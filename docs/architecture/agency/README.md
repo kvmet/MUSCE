@@ -1,11 +1,11 @@
 # Agency
 
-> Status: **canonical categorical planner, arbiter, and pursuit driver built.**
-> The planner regresses typed relation, component, locus, and existence
-> assignments, grounds multiple entity inputs from app-supplied knowledge, emits
-> canonical `GroundAction`s, and excludes refused groundings during pursuit.
-> Fresh-result dependencies, QSIM gauge regression, and full assignment
-> interference analysis remain deferred as described below.
+> Status: **canonical planner, arbiter, and pursuit driver built.** The planner
+> regresses typed relation, component, locus, existence, and qualitative gauge
+> state, including functional inequalities, side-effect interference, and
+> descendant-aware locus witnesses. It grounds multiple entity inputs from
+> app-supplied knowledge, emits canonical `GroundAction`s, and excludes refused
+> groundings during pursuit. Fresh-result dependencies remain deferred.
 
 Agency lets an entity pursue a world-state goal through the same gameplay acts a
 player uses. It adds selection and planning, not a second mutation or rule path.
@@ -66,8 +66,10 @@ functional, so assignment and interference are explicit.
 
 Creation writes a fresh result parameter. The schema and runtime reserve result
 bindings now. Until fresh-result regression is implemented, every effect
-containing a result term is excluded as a reverse-index achiever while remaining
-visible to assignment-interference analysis.
+containing a result term is excluded as a reverse-index achiever, and a schema
+with an ungroundable result-bearing effect is conservatively unavailable as a
+planner predecessor. Execution and effect-contract verification still understand
+result terms after a successful outcome supplies them.
 
 Categorical facts use functional relations or component presence. Spatial scope
 uses the derived `LocusOf` slot. Ordered values use registered gauge regions and
@@ -119,9 +121,9 @@ Backward regression unifies a goal condition with an affordance effect. The
 substitution is applied to the affordance's requirements, preserving identity:
 deleting a specific picture requires control of that picture.
 
-Remaining entity inputs are solved from their conditions. Every input is ground
-before its step executes; it may refer symbolically to a result of an earlier step
-until that result is produced.
+Remaining entity inputs are solved from their conditions. Every input in the
+current planner is ground before its step executes. Cross-step references to a
+fresh result remain the deferred extension described below.
 
 Execution calls the same app implementation as a player command or pointing
 action. It first revalidates that every entity input is live, then rechecks the
@@ -200,8 +202,6 @@ not a second semantic model.
 
 ## Deferred
 
-- the canonical AST and Rust `affordance!` authoring macro;
-- implementation of concrete affordances and planner search;
 - fresh-result regression through result-bearing effects, including `Create`
   (the schema, outcome, plan-reference, and wire shapes are decided now);
 - multi-room knowledge and richer belief;

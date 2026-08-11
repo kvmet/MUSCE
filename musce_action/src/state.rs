@@ -420,6 +420,39 @@ impl StateRegistry {
             .is_some_and(|entry| entry.by_id.contains_key(region))
     }
 
+    /// The stable ordinal of a qualitative region within its gauge.
+    pub fn gauge_region_ordinal(
+        &self,
+        gauge: &GaugeId,
+        region: &GaugeRegionId,
+    ) -> Result<usize, EvaluationError> {
+        let entry = self
+            .gauges
+            .get(gauge)
+            .ok_or_else(|| EvaluationError::UnknownGauge(gauge.clone()))?;
+        entry
+            .by_id
+            .get(region)
+            .copied()
+            .ok_or_else(|| EvaluationError::UnknownGaugeRegion {
+                gauge: gauge.clone(),
+                region: region.clone(),
+            })
+    }
+
+    /// The qualitative region at `ordinal`, if the registered gauge has one.
+    pub fn gauge_region_at(
+        &self,
+        gauge: &GaugeId,
+        ordinal: usize,
+    ) -> Result<Option<&GaugeRegion>, EvaluationError> {
+        let entry = self
+            .gauges
+            .get(gauge)
+            .ok_or_else(|| EvaluationError::UnknownGauge(gauge.clone()))?;
+        Ok(entry.regions.get(ordinal))
+    }
+
     pub fn has_symbol_domain(&self, id: &SymbolDomainId) -> bool {
         self.symbols.contains_key(id)
     }
@@ -506,6 +539,19 @@ impl StateRegistry {
     ) -> Result<bool, EvaluationError> {
         let mut locals = HashMap::new();
         self.evaluate_locals(0, formula, schema, action, outcome, world, &mut locals)
+    }
+
+    /// Resolve a non-local term against one grounded action and optional
+    /// successful results. Effect contracts use this to bind the entities named
+    /// by a schema without duplicating parameter-slot interpretation.
+    pub fn resolve_ground_term(
+        &self,
+        term: &Term,
+        schema: &AffordanceSchema,
+        action: &GroundAction,
+        outcome: Option<&ActionOutcome>,
+    ) -> Result<Value, EvaluationError> {
+        self.resolve(term, schema, action, outcome, &HashMap::new())
     }
 
     #[allow(clippy::too_many_arguments)]

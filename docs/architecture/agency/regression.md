@@ -1,9 +1,10 @@
 # Regression Semantics
 
-> Status: **foundational categorical regression built; advanced rules pending.**
-> Direct relation/component/locus/existence assignment achievement is built.
-> Full side-effect interference, inequality achievement, qualitative gauges,
-> descendant-aware locus validation, and fresh-result regression remain pending.
+> Status: **categorical and qualitative regression built.** Relation, component,
+> locus, existence, and one-sided qualitative gauge goals participate in
+> assignment achievement and full grounded side-effect interference. Functional
+> inequalities and descendant-aware locus witnesses are built. Fresh-result
+> regression remains pending.
 
 The planner first selects candidate affordances through the reverse effect index
 described in [planner.md](planner.md). It then applies the assignment and derived
@@ -42,9 +43,10 @@ undeclared applicability veto.
 
 Entity inputs are live by grounding, so a positive `Exists(input)` requirement is
 rejected as a tautology. `Create(result)` binds a fresh step result that later
-effects and steps may reference. The schema, `Step`, outcome, offers, and wire
-reserve that shape now; every result-bearing effect stays out of the reverse index
-until fresh-result unification is implemented.
+effects and steps may reference. The schema, outcome, offers, and wire reserve
+that shape now; every result-bearing effect stays out of the reverse index, and a
+schema containing an effect the planner cannot ground is conservatively rejected
+as a predecessor until fresh-result unification is implemented.
 
 ## Gauge regression
 

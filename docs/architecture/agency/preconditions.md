@@ -1,9 +1,9 @@
 # Conditions, Terms, and Binding
 
-> Status: **canonical vocabulary and categorical planning built.** Conditions
-> constrain functional relation and locus slots, component presence, existence,
-> and registered qualitative gauge regions. Gauge regression and result-dependent
-> planning remain deferred.
+> Status: **canonical vocabulary and categorical/qualitative planning built.**
+> Conditions constrain functional relation and locus slots, component presence,
+> existence, and registered qualitative gauge regions. Gauge regression is built;
+> result-dependent planning remains deferred.
 
 The planner must compare goals, preconditions, and effects statically. A predicate
 is therefore not an arbitrary app callback. It is a condition in a closed state
@@ -136,8 +136,9 @@ an effect is promoted to an input unless successful execution produces a fresh
 value, in which case it is a result. `Create(result)` introduces a fresh entity
 and binds that result. Result-aware regression is deferred, so no effect
 containing a result term is currently eligible as a reverse-index achiever. Those
-effects remain visible to interference analysis, and results remain distinct from
-grounded inputs in schemas, outcomes, and wire projections.
+effects remain execution contracts, but a predecessor whose complete effect set
+cannot be grounded is conservatively unavailable to the planner. Results remain
+distinct from grounded inputs in schemas, outcomes, and wire projections.
 
 ## Candidate binding
 

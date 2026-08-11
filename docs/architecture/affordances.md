@@ -13,9 +13,9 @@
 > it into every command and system context. Generic offer classification, app
 > exposure policy, and the typed perform wire execute through that registry. The
 > `affordance!` macro authors the reference `take`, `drop`, `put`, `eat`, `give`,
-> and `go` actions. Text, pointing, systems, sequences, and agency all converge on
-> the registry performer. The reusable generated effect-oracle harness remains
-> pending; reference behavioral tests exercise the shipped declarations.
+> `go`, and `attack` actions. Text, pointing, systems, sequences, and agency all
+> converge on the registry performer. `EffectOracle` verifies the advertised
+> post-commit effects of all seven reference affordances.
 
 An **affordance** describes an attempt an actor can make: the values that identify
 the attempt, the world conditions under which it is applicable, the state changes
@@ -85,10 +85,11 @@ leave holes in `GroundAction.inputs`.
 
 An input may also be affected; no separate `InOut` mode is needed. A result is
 absent from a perform request and from `Needs`, cannot appear in a requirement,
-and must be produced on every successful execution. A plan may carry a symbolic
-reference to a prior step's result until that step executes. Regression through
-effects containing a fresh result, including `Create`, is deferred, but these
-shapes avoid an input-only wire migration when it is implemented.
+and must be produced on every successful execution. A future result-aware plan may
+carry a symbolic reference to a prior step's result until that step executes.
+Regression through effects containing a fresh result, including `Create`, is
+deferred, but these shapes avoid an input-only wire migration when it is
+implemented.
 
 The normal authoring surface is the Rust-embedded `affordance!` description
 language specified below. It assigns the compact ids and lowers its typed names
@@ -200,9 +201,9 @@ and same-locus reparenting need not claim a locus change.
 `Create` binds a fresh entity result and establishes its existence. Result-aware
 regression and cross-step result substitution are deferred, but the canonical
 schema distinguishes results now. Until that regression exists, every effect
-containing a result term is excluded as a reverse-index achiever. Such an effect
-still participates in interference analysis when its affordance is selected by a
-result-free effect. A positive `Exists(input)` requirement is rejected because an
+containing a result term is excluded as a reverse-index achiever, and the planner
+conservatively declines a predecessor whose complete effect set cannot be grounded
+without its results. A positive `Exists(input)` requirement is rejected because an
 entity input must already be live; positive existence remains meaningful for
 goals, results, and plan validity.
 

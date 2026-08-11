@@ -5,9 +5,10 @@
 //! resolves to connections the same way it does a verb's output. See
 //! `docs/architecture/concurrency.md` and `docs/architecture/engine-and-app.md`.
 
-use musce::action::{PerformOutcome, SystemCtx, Verdict};
+use musce::action::{Action, PerformOutcome, SystemCtx, Verdict};
 use musce::world::{Controls, DestroyCause, EntityId, Fact, Id, NamedComponent, World};
 
+use crate::commit_or_log;
 use crate::exits::ExitQueries;
 use crate::verbs::{Health, Locked, Special};
 use musce::wire::EventKind;
@@ -96,6 +97,26 @@ pub fn wander(ctx: &mut SystemCtx) {
             Ok(PerformOutcome::Committed(_)) | Ok(PerformOutcome::Refused(_)) => {}
             Err(error) => tracing::error!(error = %error, "wander action failed"),
         }
+    }
+}
+
+/// Destroy entities whose app-owned health gauge has reached its `depleted`
+/// region. Gauge effects remain immediate state transitions; destruction is the
+/// threshold reaction, so `attack` never advertises a conditional `Destroy`.
+pub fn reap_depleted(ctx: &mut SystemCtx) {
+    let depleted: Vec<EntityId> = ctx
+        .world
+        .query::<(&Id, &Health)>()
+        .iter()
+        .filter(|(_, health)| health.current == 0)
+        .map(|(id, _)| id.0)
+        .collect();
+    for entity in depleted {
+        commit_or_log(
+            ctx.world,
+            Action::Destroy { entity },
+            "health: destroy depleted entity",
+        );
     }
 }
 

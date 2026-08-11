@@ -8,7 +8,8 @@
 > `execute` + `ExecError`), the `CommandTable` lookup and registration, `Ctx` and
 > its emit API, and the sim-side audience resolver (`musce_action`), plus the
 > shared vocabulary (`musce_proto`). The app content (the verbs `look`, `go`/bare
-> direction, `take`, `drop`, `say`, `help`, name resolution, the seed world, the
+> direction, `take`, `drop`, `put`, `eat`, `give`, `attack`, `say`, `help`, name
+> resolution, the seed world, the
 > takeable rule, and the `@play` actor policy) lives in the reference app
 > `musce_ref`,
 > which builds the `App` the runtime is parameterized over (see
@@ -92,8 +93,8 @@ Sorting everything into three buckets keeps the layering clear:
 1. **Mutators** (the `World` API, not player-facing): `spawn`, `despawn`,
    `relate`/`unrelate`, `insert`/`remove`/`set` component. The machine
    instructions, mostly built already in `world.rs`.
-2. **Gameplay verbs** (rule-checked, event-emitting): `Move` (with take, drop,
-   give, put), later attack, open. They compile to mutators and emit perception
+2. **Gameplay verbs** (rule-checked, event-emitting): containment acts (take, drop,
+   give, put, go) and app-state acts such as attack. They compile to mutators and emit perception
    events.
 3. **Admin verbs** (permission-gated, rule-bypassing by design): `@create`,
    `@destroy`, `@dig`, `@tel`/`@goto`/`@summon`, `@set`. They compile to the same

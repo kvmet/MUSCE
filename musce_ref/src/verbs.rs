@@ -42,7 +42,7 @@ pub use social::{say, tell, wave};
 pub(crate) use movement::Locked;
 // The combat stat components: read by `attack`, seeded on the avatar and its foes,
 // and registered for persistence in `systems::register`.
-pub(crate) use combat::{Health, Special};
+pub(crate) use combat::{Health, Special, attacker_strength, register_health_gauge, strike_health};
 // The book marker and its key helper: seeded on readable entities and registered
 // for persistence in `systems::register`.
 pub(crate) use books::{Readable, book_key};

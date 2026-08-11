@@ -1,9 +1,10 @@
 # Execution and Replanning
 
 > Status: **canonical pursuit state machine built.** It owns no world or registry
-> borrow, yields one grounded canonical action at a time, records committed or
-> refused beats, excludes refused groundings, and replans from live state. Result
-> references and persisted one-beat scheduling remain deferred.
+> borrow, yields one grounded canonical action at a time, detects a goal reached
+> ahead of a conservative plan tail, records committed or refused beats, excludes
+> refused groundings, and replans from live state. Result references and persisted
+> one-beat scheduling remain deferred.
 
 The driver is the executing half of agency. Given a committed goal, it asks the
 planner for a transient plan, runs its steps through the app's shared affordance
@@ -12,7 +13,8 @@ the remaining plan.
 
 ## Grounded beats
 
-Every `Step` carries supplied values or references to earlier results:
+The built `Step` is a canonical `GroundAction` with supplied values. The intended
+result-aware extension can additionally reference earlier results:
 
 ```rust
 struct Step {
@@ -28,14 +30,14 @@ executes. A missing or destroyed entity invalidates the proposed beat before gat
 or guard evaluation; execution performs no grammar interpretation or entity name
 resolution.
 
-The app maps its outcome onto:
+The app maps the perform outcome onto:
 
 ```text
-Beat = Committed(results) | ContestedFailure
+Beat = Committed | Refused
 ```
 
-The generic driver records returned result bindings and whether a contested
-attempt committed. Failed input-liveness validation triggers replanning. A
+The generic driver records whether the pending attempt committed. Failed
+input-liveness validation triggers replanning. A
 deterministic refusal or structural executor failure after live inputs, an
 admitting gate, and true guards is a contract violation, not a normal `Beat`.
 

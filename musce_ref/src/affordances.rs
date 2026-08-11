@@ -16,8 +16,9 @@ use crate::consume::Fed;
 use crate::exits::{LeadsFrom, LeadsTo};
 use crate::kinds::{Container, Creature, Edible, Exit, GiftRecipient, Player, Shiny};
 use crate::names::display_name;
-use crate::verbs::Locked;
-use crate::verbs::describe_room;
+use crate::verbs::{
+    Health, Locked, attacker_strength, describe_room, register_health_gauge, strike_health,
+};
 
 pub(crate) fn build(
     world: &World,
@@ -27,12 +28,14 @@ pub(crate) fn build(
     // Goal-only vocabulary belongs in the same app registry even when no
     // affordance guard or effect mentions it directly.
     state.register_component::<Shiny>()?;
+    register_health_gauge(&mut state)?;
     let take = Take::register(&mut state)?;
     let drop = Drop::register(&mut state)?;
     let put = Put::register(&mut state)?;
     let eat = Eat::register(&mut state)?;
     let give = Give::register(&mut state)?;
     let go = Go::register(&mut state)?;
+    let attack = Attack::register(&mut state)?;
     let mut builder = AffordanceRegistryBuilder::new(state);
     builder.register_typed(take)?;
     builder.register_typed(drop)?;
@@ -40,6 +43,7 @@ pub(crate) fn build(
     builder.register_typed(eat)?;
     builder.register_typed(give)?;
     builder.register_typed(go)?;
+    builder.register_typed(attack)?;
     builder.build(world)
 }
 
@@ -79,6 +83,23 @@ affordance! {
         observe ItemObservations via observe_item;
         execute execute_take;
         narrate narrate_take;
+    }
+}
+
+affordance! {
+    pub(crate) attack(target: Entity) {
+        requires {
+            target.has_component(Health) => "You can't attack that.";
+            distinct(Actor, target) => "You can't attack yourself.";
+            same_locus(Actor, target) => "You don't see that here.";
+            target.gauge_at_least("health", "critical") => "That is already down.";
+        }
+        effects { target.shift_gauge("health", Down); }
+        gate Open;
+        resolution Deterministic;
+        observe AttackObservations via observe_attack;
+        execute execute_attack;
+        narrate narrate_attack;
     }
 }
 
@@ -175,6 +196,88 @@ pub(crate) struct ItemObservations {
     item: String,
     actor: String,
     locus: Option<EntityId>,
+}
+
+pub(crate) struct AttackObservations {
+    actor: String,
+    target: String,
+    locus: Option<EntityId>,
+    health_before: u16,
+}
+
+fn observe_attack(world: &World, actor: EntityId, inputs: &AttackInputs) -> AttackObservations {
+    AttackObservations {
+        actor: display_name(world, actor),
+        target: display_name(world, inputs.target),
+        locus: world.enclosing_locus(actor),
+        health_before: world
+            .get::<Health>(inputs.target)
+            .expect("the attack component guard is checked before observation")
+            .current,
+    }
+}
+
+fn execute_attack(
+    ctx: &mut PerformCtx<'_>,
+    inputs: &AttackInputs,
+) -> TypedHandlerOutcome<AttackResults> {
+    let strength = attacker_strength(ctx.world, ctx.actor());
+    ctx.world
+        .modify::<Health>(inputs.target, |health| {
+            health.current = strike_health(*health, strength);
+        })
+        .expect("the canonical attack guard names a live target with Health");
+    TypedHandlerOutcome::committed(AttackResults {})
+}
+
+fn narrate_attack(
+    ctx: &mut NarrationCtx<'_>,
+    inputs: &AttackInputs,
+    _results: &AttackResults,
+    observations: &AttackObservations,
+) {
+    let health_after = ctx
+        .world
+        .get::<Health>(inputs.target)
+        .expect("death is a post-affordance reaction")
+        .current;
+    let damage = observations.health_before.saturating_sub(health_after);
+    if health_after == 0 {
+        ctx.emit_self(
+            EventKind::Feedback,
+            format!("You strike {} down!", observations.target),
+        );
+        if let Some(locus) = observations.locus {
+            ctx.emit_locus_except(
+                locus,
+                EventKind::Narration,
+                format!(
+                    "{} strikes {} down.",
+                    observations.actor, observations.target
+                ),
+                &[ctx.actor()],
+            );
+        }
+        return;
+    }
+
+    ctx.emit_self(
+        EventKind::Feedback,
+        format!("You hit {} for {damage} damage.", observations.target),
+    );
+    ctx.emit_entity(
+        inputs.target,
+        EventKind::Narration,
+        format!("{} hits you for {damage} damage.", observations.actor),
+    );
+    if let Some(locus) = observations.locus {
+        ctx.emit_locus_except(
+            locus,
+            EventKind::Narration,
+            format!("{} hits {}.", observations.actor, observations.target),
+            &[ctx.actor(), inputs.target],
+        );
+    }
 }
 
 fn observe_item(world: &World, actor: EntityId, inputs: &TakeInputs) -> ItemObservations {
@@ -458,9 +561,10 @@ fn narrate_go(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::consume::Fed;
     use crate::exits::{LeadsFrom, LeadsTo};
-    use crate::kinds::{Exit, Item, Player};
-    use musce::action::{Outbound, SystemCtx, Verdict};
+    use crate::kinds::{Container, Edible, Exit, GiftRecipient, Item, Player};
+    use musce::action::{EffectContractError, EffectOracle, Outbound, SystemCtx, Verdict};
     use musce::world::hecs::EntityBuilder;
     use musce::world::{Description, Locus, Name};
     use std::time::SystemTime;
@@ -525,9 +629,146 @@ mod tests {
 
     fn perform(world: &mut World, action: &GroundAction) -> PerformOutcome {
         let registry = build(world, &musce::action::CapRegistry::new()).unwrap();
+        let oracle = EffectOracle::capture(&registry, world, action).unwrap();
         let mut out: Vec<Outbound> = Vec::new();
-        let mut ctx = SystemCtx::new(world, &registry, 1, SystemTime::UNIX_EPOCH, &[], &mut out);
-        ctx.perform(&Verdict::guest(), action).unwrap()
+        let result = {
+            let mut ctx =
+                SystemCtx::new(world, &registry, 1, SystemTime::UNIX_EPOCH, &[], &mut out);
+            ctx.perform(&Verdict::guest(), action).unwrap()
+        };
+        if let PerformOutcome::Committed(outcome) = &result {
+            oracle.verify(&registry, world, outcome).unwrap();
+        }
+        result
+    }
+
+    #[test]
+    fn every_reference_affordance_keeps_its_effect_contract() {
+        let mut fixture = self::fixture();
+        assert!(matches!(
+            perform(
+                &mut fixture.world,
+                &take_action(fixture.actor, fixture.item)
+            ),
+            PerformOutcome::Committed(_)
+        ));
+
+        let mut fixture = self::fixture();
+        fixture
+            .world
+            .move_entity(fixture.item, fixture.actor)
+            .unwrap();
+        assert!(matches!(
+            perform(
+                &mut fixture.world,
+                &drop_action(fixture.actor, fixture.item, fixture.origin)
+            ),
+            PerformOutcome::Committed(_)
+        ));
+
+        let mut fixture = self::fixture();
+        fixture
+            .world
+            .move_entity(fixture.item, fixture.actor)
+            .unwrap();
+        let container = spawn(&mut fixture.world, |entity| {
+            entity.add(Container);
+            entity.add(Name("a box".into()));
+        });
+        fixture
+            .world
+            .move_entity(container, fixture.origin)
+            .unwrap();
+        assert!(matches!(
+            perform(
+                &mut fixture.world,
+                &put_action(fixture.actor, fixture.item, container)
+            ),
+            PerformOutcome::Committed(_)
+        ));
+
+        let mut fixture = self::fixture();
+        fixture.world.insert(fixture.item, Edible).unwrap();
+        fixture
+            .world
+            .move_entity(fixture.item, fixture.actor)
+            .unwrap();
+        assert!(matches!(
+            perform(&mut fixture.world, &eat_action(fixture.actor, fixture.item)),
+            PerformOutcome::Committed(_)
+        ));
+        assert!(fixture.world.has::<Fed>(fixture.actor));
+
+        let mut fixture = self::fixture();
+        fixture
+            .world
+            .move_entity(fixture.item, fixture.actor)
+            .unwrap();
+        let recipient = spawn(&mut fixture.world, |entity| {
+            entity.add(GiftRecipient);
+            entity.add(Name("a recipient".into()));
+        });
+        fixture
+            .world
+            .move_entity(recipient, fixture.origin)
+            .unwrap();
+        assert!(matches!(
+            perform(
+                &mut fixture.world,
+                &give_action(fixture.actor, fixture.item, recipient)
+            ),
+            PerformOutcome::Committed(_)
+        ));
+
+        let mut fixture = self::fixture();
+        fixture
+            .world
+            .move_entity(fixture.item, fixture.actor)
+            .unwrap();
+        assert!(matches!(
+            perform(
+                &mut fixture.world,
+                &go_action(fixture.actor, fixture.exit, fixture.destination)
+            ),
+            PerformOutcome::Committed(_)
+        ));
+        assert_eq!(
+            fixture.world.enclosing_locus(fixture.item),
+            Some(fixture.destination)
+        );
+
+        let mut fixture = self::fixture();
+        let target = spawn(&mut fixture.world, |entity| {
+            entity.add(Health { current: 8, max: 8 });
+            entity.add(Name("a target".into()));
+        });
+        fixture.world.move_entity(target, fixture.origin).unwrap();
+        assert!(matches!(
+            perform(&mut fixture.world, &attack_action(fixture.actor, target)),
+            PerformOutcome::Committed(_)
+        ));
+    }
+
+    #[test]
+    fn gauge_oracle_rejects_a_handler_that_does_not_change_region() {
+        let mut fixture = fixture();
+        let target = spawn(&mut fixture.world, |entity| {
+            entity.add(Health { current: 8, max: 8 });
+            entity.add(Name("a target".into()));
+        });
+        fixture.world.move_entity(target, fixture.origin).unwrap();
+        let registry = build(&fixture.world, &musce::action::CapRegistry::new()).unwrap();
+        let action = attack_action(fixture.actor, target);
+        let oracle = EffectOracle::capture(&registry, &fixture.world, &action).unwrap();
+
+        assert!(matches!(
+            oracle.verify(
+                &registry,
+                &fixture.world,
+                &musce::action::schema::ActionOutcome::empty()
+            ),
+            Err(EffectContractError::GaugeDirectionNotSatisfied { .. })
+        ));
     }
 
     #[test]

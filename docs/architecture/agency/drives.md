@@ -2,8 +2,8 @@
 
 > Status: **categorical reference drives built.** Drives remain app policy over
 > need state and emit canonical condition formulas. The reference hunger and
-> hoard drives use components and relations; qualitative gauge goals remain
-> specified for the deferred QSIM extension.
+> hoard drives use components and relations. Qualitative gauge planning is built,
+> though the reference app does not yet define a gauge-driven need policy.
 
 A drive turns an actor's internal need into a goal and an urgency. It does not
 choose actions. The arbiter chooses among goals, the planner finds grounded

@@ -1,10 +1,12 @@
 # Gauges
 
-> Status: **value vocabulary, evaluator registration, and qualitative conditions
-> built.** `GaugeId`, `GaugeLevel`, `GaugeDirection`, and `GaugeTarget` are built;
-> `StateRegistry` registers point evaluators and total ordered `GaugeRegion`s, maps
-> readings into regions, and evaluates canonical one-sided thresholds. Directional
-> effect contracts, executable oracles, and planner integration remain pending.
+> Status: **built through planning and executable contracts.** `GaugeId`,
+> `GaugeLevel`, `GaugeDirection`, and `GaugeTarget` are built; `StateRegistry`
+> registers point evaluators and total ordered `GaugeRegion`s, maps readings into
+> regions, and evaluates canonical one-sided thresholds. The planner performs
+> bounded QSIM regression, and `EffectOracle` verifies strict post-commit region
+> movement. The reference app exercises the whole vertical with its app-owned
+> health gauge and `attack` affordance.
 
 Component presence and relations describe categorical facts. They do not describe
 an ordered quantity such as health, hunger, temperature, or affinity without
@@ -206,6 +208,22 @@ ShiftGauge(attitude, Affinity, Up)
 ```
 
 Term identity ensures the action changes the attitude entity named by the goal.
+
+## Reference health vertical
+
+The engine defines none of Health, damage, combat, or death. The reference app
+stores `Health { current, max }`, registers a monotone `health` evaluator, and
+partitions the normalized range into `depleted < critical < hurt < sound`.
+Its canonical `attack(target)` affordance advertises
+`ShiftGauge(target, health, Down)` and guarantees that every successful strike
+crosses at least one region boundary. A planner can therefore repeat attacks to
+reach `GaugeAtMost(target, health, depleted)` without knowing hit points or damage
+arithmetic.
+
+Reaching `depleted` is immediate app state. A separate app system reacts to that
+threshold and destroys the entity through the structural executor. This keeps
+the attack's advertised effect unconditional: ordinary attacks do not falsely
+promise that every hit destroys its target.
 
 ## Component values and thresholds
 

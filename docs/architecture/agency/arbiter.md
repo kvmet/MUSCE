@@ -86,19 +86,25 @@ incumbent on its own and re-picks; the loop never calls `release`.
 
 ```rust
 let mut arbiter = Arbiter::new(hysteresis);
-loop {                                   // once per agent tick (wiring deferred)
+loop {                                   // once per scheduled agent turn
     let Some(goal) = arbiter.select(&candidate_goals) else { continue };
-    match driver.pursue(actor, &goal.condition, &known, world, run) {
+    let mut driver = Driver::new(actor, goal.condition().clone());
+    let progress = loop {
+        match driver.next(&planner, registry, &known, world) {
+            Next::Action(action) => driver.record(perform_as_beat(action)),
+            Next::Complete(progress) => break progress,
+        }
+    };
+    match progress {
         Progress::Achieved | Progress::Abandoned => arbiter.release(),
     }
 }
 ```
 
-`select` chooses and commits; the [driver](execution.md) plans and runs; `release`
-frees the commitment when the pursuit ends either way. Composing these two over a
-real agent on the sim tick is the deferred wiring step; the loop above runs today
-off-thread, which the `musce_ref` composition oracle exercises end to end through
-the same `perform` a player hits.
+`select` chooses and commits; the [driver](execution.md) plans and yields grounded
+actions; the app executes each through the same `perform` path a player hits;
+`release` frees the commitment when the pursuit ends either way. The reference
+magpie composes these pieces on the simulation tick.
 
 ## Falsifiability
 

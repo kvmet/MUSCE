@@ -5,7 +5,7 @@
 > encoding, and post-commit narration. The app-facing Rust `affordance!` procedural
 > macro implements that boundary and lowers directly into the canonical
 > representation in [affordances.md](affordances.md). The reference `take`,
-> `drop`, `put`, `eat`, `give`, and `go` affordances exercise generated
+> `drop`, `put`, `eat`, `give`, `go`, and `attack` affordances exercise generated
 > registration, grounding, execution, and narration.
 
 The authoring language resembles a typed function signature with a logical

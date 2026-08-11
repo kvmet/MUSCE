@@ -61,13 +61,14 @@ impl Driver {
             self.pending.is_none(),
             "record the pending beat before requesting another"
         );
+        if planner.goal_holds(registry, self.actor, &self.goal, known, world) {
+            self.remaining.clear();
+            return Next::Complete(Progress::Achieved);
+        }
         if let Some(action) = self.remaining.first().cloned() {
             self.remaining.remove(0);
             self.pending = Some(action.clone());
             return Next::Action(action);
-        }
-        if planner.goal_holds(registry, self.actor, &self.goal, known, world) {
-            return Next::Complete(Progress::Achieved);
         }
         if self.replans >= MAX_REPLANS {
             return Next::Complete(Progress::Abandoned);
@@ -103,7 +104,20 @@ impl Driver {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use musce_action::schema::{AffordanceId, Value};
+    use musce_action::schema::{
+        ActionOutcome, AffordanceId, AffordanceSchema, ComponentId, Condition, Effect, Guard,
+        OptionalEntity, Parameter, ParameterId, ParameterMode, Resolution, Term, Value, ValueSort,
+    };
+    use musce_action::state::StateRegistry;
+    use musce_action::{
+        AffordanceRegistryBuilder, Gate, HandlerOutcome, Outbound, PerformOutcome, SystemCtx,
+        Verdict,
+    };
+    use musce_core::hecs::EntityBuilder;
+    use musce_core::{Containment, Description, Locus, NamedComponent, Relation};
+    use std::time::SystemTime;
+
+    use crate::UnitCost;
 
     fn action(name: &str, input: EntityId) -> GroundAction {
         GroundAction::new(
@@ -140,5 +154,240 @@ mod tests {
 
         assert!(pursuit.excluded.is_empty());
         assert_eq!(pursuit.remaining, vec![next]);
+    }
+
+    struct ExecutionFixture {
+        world: World,
+        registry: AffordanceRegistry,
+        actor: EntityId,
+        item: EntityId,
+        bad: EntityId,
+        good: EntityId,
+        goal: Formula,
+    }
+
+    fn execution_fixture(with_take: bool, refuse_bad: bool) -> ExecutionFixture {
+        let mut world = World::new();
+        let actor = world.spawn(EntityBuilder::new());
+        let item = world.spawn(EntityBuilder::new());
+        let bad = world.spawn({
+            let mut builder = EntityBuilder::new();
+            builder.add(Description("bad tool".into()));
+            builder
+        });
+        let good = world.spawn({
+            let mut builder = EntityBuilder::new();
+            builder.add(Description("good tool".into()));
+            builder
+        });
+        if !with_take {
+            world.move_entity(item, actor).unwrap();
+        }
+
+        let containment = musce_action::schema::RelationId::new(Containment::TARGET_TAG).unwrap();
+        let marker = ComponentId::new(Locus::TAG).unwrap();
+        let tool_marker = ComponentId::new(Description::TAG).unwrap();
+        let item_parameter = ParameterId::new("item").unwrap();
+        let tool_parameter = ParameterId::new("tool").unwrap();
+        let mut state = StateRegistry::new();
+        state.register_relation::<Containment>().unwrap();
+        state.register_component::<Locus>().unwrap();
+        state.register_component::<Description>().unwrap();
+        let mut builder = AffordanceRegistryBuilder::new(state);
+
+        if with_take {
+            let take = AffordanceSchema::new(
+                AffordanceId::new("take").unwrap(),
+                "take",
+                vec![
+                    Parameter::new(
+                        item_parameter.clone(),
+                        "item",
+                        ValueSort::Entity,
+                        ParameterMode::Input,
+                        0,
+                    )
+                    .unwrap(),
+                ],
+                Vec::new(),
+                vec![Effect::SetRelation {
+                    source: Term::Input(item_parameter),
+                    relation: containment.clone(),
+                    target: Term::Actor,
+                }],
+                Gate::Open,
+                Resolution::Deterministic,
+            );
+            builder
+                .register(take, |ctx, action| {
+                    let item = action.inputs()[0]
+                        .as_entity()
+                        .expect("the performer validates the entity input");
+                    ctx.world.move_entity(item, ctx.actor()).unwrap();
+                    HandlerOutcome::committed(ActionOutcome::empty())
+                })
+                .unwrap();
+        }
+
+        let finish = AffordanceSchema::new(
+            AffordanceId::new("finish").unwrap(),
+            "finish",
+            vec![
+                Parameter::new(
+                    tool_parameter.clone(),
+                    "tool",
+                    ValueSort::Entity,
+                    ParameterMode::Input,
+                    0,
+                )
+                .unwrap(),
+            ],
+            vec![
+                Guard::new(
+                    Formula::all(vec![Condition::RelationTarget {
+                        source: Term::Constant(Value::Entity(item)),
+                        relation: containment,
+                        target: OptionalEntity::Is(Term::Actor),
+                    }]),
+                    "item is not held",
+                ),
+                Guard::new(
+                    Formula::all(vec![Condition::ComponentPresent {
+                        entity: Term::Input(tool_parameter),
+                        component: tool_marker,
+                        present: true,
+                    }]),
+                    "not a tool",
+                ),
+            ],
+            vec![Effect::SetComponent {
+                entity: Term::Actor,
+                component: marker.clone(),
+            }],
+            Gate::Open,
+            Resolution::Contested,
+        );
+        builder
+            .register(finish, move |ctx, action| {
+                let tool = action.inputs()[0]
+                    .as_entity()
+                    .expect("the performer validates the entity input");
+                if refuse_bad && tool == bad {
+                    return HandlerOutcome::refused("bad tool refused");
+                }
+                ctx.world.insert(ctx.actor(), Locus).unwrap();
+                HandlerOutcome::committed(ActionOutcome::empty())
+            })
+            .unwrap();
+        let registry = builder.build(&world).unwrap();
+        let goal = Formula::all(vec![Condition::ComponentPresent {
+            entity: Term::Actor,
+            component: marker,
+            present: true,
+        }]);
+        ExecutionFixture {
+            world,
+            registry,
+            actor,
+            item,
+            bad,
+            good,
+            goal,
+        }
+    }
+
+    fn perform(
+        world: &mut World,
+        registry: &AffordanceRegistry,
+        action: &GroundAction,
+    ) -> Result<PerformOutcome, musce_action::PerformError> {
+        let mut out: Vec<Outbound> = Vec::new();
+        let mut ctx = SystemCtx::new(world, registry, 0, SystemTime::UNIX_EPOCH, &[], &mut out);
+        ctx.perform(&Verdict::guest(), action)
+    }
+
+    #[test]
+    fn real_refusal_replans_from_committed_partial_progress() {
+        let mut fixture = execution_fixture(true, true);
+        let planner = Planner::new(&UnitCost);
+        let known = [fixture.item, fixture.bad, fixture.good];
+        let mut driver = Driver::new(fixture.actor, fixture.goal.clone());
+
+        let Next::Action(take) = driver.next(&planner, &fixture.registry, &known, &fixture.world)
+        else {
+            panic!("expected take");
+        };
+        assert_eq!(take.affordance().as_str(), "take");
+        assert!(matches!(
+            perform(&mut fixture.world, &fixture.registry, &take).unwrap(),
+            PerformOutcome::Committed(_)
+        ));
+        driver.record(Beat::Committed);
+
+        let Next::Action(refused) =
+            driver.next(&planner, &fixture.registry, &known, &fixture.world)
+        else {
+            panic!("expected contested finish");
+        };
+        assert_eq!(refused.inputs(), [Value::Entity(fixture.bad)]);
+        assert!(matches!(
+            perform(&mut fixture.world, &fixture.registry, &refused).unwrap(),
+            PerformOutcome::Refused(_)
+        ));
+        driver.record(Beat::Refused);
+
+        let Next::Action(replacement) =
+            driver.next(&planner, &fixture.registry, &known, &fixture.world)
+        else {
+            panic!("expected alternate finish");
+        };
+        assert_eq!(replacement.affordance().as_str(), "finish");
+        assert_eq!(replacement.inputs(), [Value::Entity(fixture.good)]);
+        assert_eq!(
+            fixture.world.container_of(fixture.item),
+            Some(fixture.actor)
+        );
+        assert!(matches!(
+            perform(&mut fixture.world, &fixture.registry, &replacement).unwrap(),
+            PerformOutcome::Committed(_)
+        ));
+        driver.record(Beat::Committed);
+        assert_eq!(
+            driver.next(&planner, &fixture.registry, &known, &fixture.world),
+            Next::Complete(Progress::Achieved)
+        );
+    }
+
+    #[test]
+    fn stale_grounding_is_refused_then_replanned_to_a_live_entity() {
+        let mut fixture = execution_fixture(false, false);
+        let planner = Planner::new(&UnitCost);
+        let known = [fixture.item, fixture.bad, fixture.good];
+        let mut driver = Driver::new(fixture.actor, fixture.goal.clone());
+
+        let Next::Action(stale) = driver.next(&planner, &fixture.registry, &known, &fixture.world)
+        else {
+            panic!("expected first finish");
+        };
+        assert_eq!(stale.inputs(), [Value::Entity(fixture.bad)]);
+        fixture.world.despawn(fixture.bad);
+        assert!(perform(&mut fixture.world, &fixture.registry, &stale).is_err());
+        driver.record(Beat::Refused);
+
+        let Next::Action(replacement) =
+            driver.next(&planner, &fixture.registry, &known, &fixture.world)
+        else {
+            panic!("expected live replacement");
+        };
+        assert_eq!(replacement.inputs(), [Value::Entity(fixture.good)]);
+        assert!(matches!(
+            perform(&mut fixture.world, &fixture.registry, &replacement).unwrap(),
+            PerformOutcome::Committed(_)
+        ));
+        driver.record(Beat::Committed);
+        assert_eq!(
+            driver.next(&planner, &fixture.registry, &known, &fixture.world),
+            Next::Complete(Progress::Achieved)
+        );
     }
 }

@@ -1,8 +1,8 @@
 # Affordance Instances and Grounded Execution
 
-> Status: **built for the reference categorical actions.** Concrete app
-> affordances use the engine-owned input/result and functional state-slot
-> representation described in [../affordances.md](../affordances.md).
+> Status: **built for the reference categorical and directional actions.**
+> Concrete app affordances use the engine-owned input/result and functional
+> state-slot representation described in [../affordances.md](../affordances.md).
 
 An affordance is the shared gameplay act beneath every front end. A text command,
 a clicked control, a script, and an autonomous plan may bind it differently, but

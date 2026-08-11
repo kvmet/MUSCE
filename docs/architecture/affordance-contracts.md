@@ -1,15 +1,15 @@
 # Affordance Execution Contracts
 
-> Status: **registration, shared execution, and the first content oracle built;
-> general oracle harness pending.**
+> Status: **registration, shared execution, and reusable effect verification
+> built.**
 > The immutable registry validates the structural and assembled-vocabulary rules,
 > builds the initial reverse effect index, and runs grounding, liveness, authority,
 > ordered guards, handlers, and result validation through one performer. The typed
 > adapter boundary enforces mutation-only execution followed by read-only
-> post-commit narration. Redundant-progress diagnostics, advertised-effect
-> verification and a reusable oracle harness remain pending. The reference
-> `give` tests falsify each canonical guard, verify its advertised containment
-> effect, and exercise its successful and contested-resolution paths.
+> post-commit narration. `EffectOracle` captures pre-execution gauge state and
+> verifies every advertised categorical, existence, locus-subtree, and directional
+> gauge effect after a commit. All seven reference affordances run successful
+> paths through it. Redundant-progress diagnostics remain pending.
 
 Logical planning requires more than effects that describe successful outcomes. It
 also requires a contract for when an applicable action succeeds and which effects
@@ -120,8 +120,10 @@ guard.
 
 Reverse-index construction omits every effect containing a `Result` term until
 fresh-result regression is enabled. This is an indexing rule, not a schema error:
-the effect remains part of the execution contract and of assignment-interference
-analysis.
+the effect remains part of the execution contract. The current planner also
+rejects a predecessor whose complete effect set cannot be grounded without fresh
+results, so result-aware assignment interference is deferred with result-aware
+regression.
 
 Validation happens once at registration. Grounding then uses compact ids and typed
 values without repeating schema checks. The authoring macro catches structural
@@ -129,14 +131,15 @@ and sort errors knowable during Rust compilation; registration handles errors th
 depend on the assembled app vocabulary, such as unknown ids or duplicate
 registrations.
 The built performer treats a deterministic handler refusal and malformed result
-bindings as contract errors. Executable-oracle tests will enforce advertised
-post-commit effects that registration cannot infer from arbitrary Rust handler
-code.
+bindings as contract errors. `EffectOracle` enforces advertised post-commit
+effects that registration cannot infer from arbitrary Rust handler code. It is a
+test utility rather than a performer phase: discovering drift after mutation
+cannot retroactively roll the mutation back.
 
 ## Behavioral oracles
 
 Registration validates the schema but cannot inspect arbitrary Rust behavior.
-Each executable affordance therefore has an oracle that:
+Executable affordance tests use the reusable oracle to:
 
 1. grounds live inputs across representative applicable states;
 2. proves refusal when each declared guard is false;

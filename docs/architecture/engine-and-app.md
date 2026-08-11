@@ -200,7 +200,8 @@ moving files.
   path an app's rule-checked handlers commit through.
 - **The canonical affordance types and `affordance!` surface.** The engine-owned
   schema, state registry, immutable affordance registry, shared performer, and
-  app-facing procedural macro are built. The description language declares
+  reusable post-commit `EffectOracle`, plus the app-facing procedural macro, are
+  built. The description language declares
   typed inputs/results, logical requirements and effects, a resolution contract,
   and the Rust observer, handler, and narrator that implement the act. It generates
   typed values, adapters, and registration metadata, then lowers to the canonical AST; see

@@ -85,31 +85,31 @@ These hold across every subsystem:
   registration, structural schema validation, reverse effect indexing, the shared
   performer, its typed execution/observation/narration boundary, and one boot-time
   registry injected into command and system contexts, and the Rust `affordance!`
-  authoring macro. Reference text, pointing, systems, sequences, and agency are
-  migrated; a reusable generated effect-oracle harness remains pending.)*
+  authoring macro and reusable `EffectOracle`. Reference text, pointing, systems,
+  sequences, and agency are migrated.)*
 - [affordance-authoring.md](affordance-authoring.md): the Rust `affordance!`
   description language, generated typed handler interface, closed-vocabulary
-  boundary, and path to future non-Rust front ends. *(Built and used by all six
+  boundary, and path to future non-Rust front ends. *(Built and used by all seven
   reference gameplay affordances.)*
 - [affordance-contracts.md](affordance-contracts.md): ordered applicability
   guards, deterministic/contested/opaque resolution, unconditional effects, and
   executable-oracle obligations. *(Built: structural registration checks, shared
   grounding/gate/guard execution, resolution enforcement, result validation, and
-  post-commit typed narration, plus reference content tests; reusable
-  effect-oracle harness pending.)*
+  post-commit typed narration, plus reusable post-commit effect verification used
+  by every reference affordance.)*
 - [gauges.md](gauges.md): the split between stored components and derived gauges,
   raw normalized readings, registered qualitative regions, strict directional
-  effects, and bounded QSIM regression. *(Built: value vocabulary, evaluator and
-  region registration, and one-sided threshold evaluation; effect contracts,
-  oracles, and planner integration pending.)*
+  effects, and bounded QSIM regression. *(Built through evaluation, planner
+  regression, strict directional effect verification, and the reference health /
+  attack vertical.)*
 - [offers.md](offers.md): parameter-aware affordance enumeration for pointing
   clients, partial typed input substitutions, result declarations,
   missing-input picks, and the generic perform wire shape. *(Built.)*
 - [agency/](agency/README.md): autonomous behavior on the shared affordance layer:
   drives, goal arbitration, backward planning over comparable effects, knowledge-
   scoped parameter binding, QSIM gauges, and grounded execution with replanning.
-  *(Canonical categorical planner, arbiter, and pursuit driver built; result
-  dependencies, full interference, and QSIM regression deferred.)*
+  *(Canonical categorical and qualitative planner, arbiter, and pursuit driver
+  built; fresh-result dependencies deferred.)*
 - [networking-and-sessions.md](networking-and-sessions.md): transports behind one
   `Connection`, input modes, and the session/control model (embodiment vs modal
   overlay, the account floor, staff multi-puppet). *(Built: raw TCP, session
@@ -192,7 +192,8 @@ Built:
   GroundAction, ActionOutcome, ...}`) with typed state readers and qualitative
   gauge evaluation (`state::StateRegistry`), plus immutable canonical
   registration and execution (`AffordanceRegistryBuilder`/`AffordanceRegistry`,
-  `Ctx::perform`, `SystemCtx::perform`),
+  `Ctx::perform`, `SystemCtx::perform`) and the reusable post-commit
+  `EffectOracle`,
   and `dispatch_command` (run by both the embodiment and
   admin frames), `Ctx` and its public emit API (the surface an app's verb handlers
   program against), `SystemCtx` and the `System` type (the tick-loop analogue of
@@ -218,18 +219,21 @@ Built:
   engine never interprets, with `container` its first consumers: `put` stashes a
   held thing in it, `give` hands one to a being, and `examine` reveals its
   contents), the combat stat components (`Special`, the seven-stat
-  block, and `Health`) landed with their first consumer `attack` (Strength drains a
-  foe's `Health`; a lethal blow destroys it, converging on the `death_cry` reaction),
+  block, and `Health`) plus the registered qualitative `health` gauge and canonical
+  `attack` consumer (Strength guarantees a downward health-region crossing; the
+  `reap_depleted` threshold reaction destroys a depleted foe, converging on
+  `death_cry`),
   the `Readable` book (the first cold-content consumer: a resident entity holds only
   the cold key, `read` fetches its text and `inscribe` overwrites it through the
   engine's async cold-op path, decoded by a UTF-8 `decode_cold`),
   the takeable rule, the control rule, and the app-owned canonical `take`, `drop`,
-  `put`, `eat`, `give`, and `go` affordances (including the `Locked`-exit guard and
-  fixed narration shared by commands, agency, wanderers, and sequences), the
+  `put`, `eat`, `give`, `go`, and `attack` affordances (including the `Locked`-exit
+  guard and fixed narration shared by commands, agency, wanderers, and sequences), the
   code-seeded starter world (with a controllable drone), the `@play` actor policy,
   and its own tick-loop systems (a `Wander` marker plus the `wander` system that
-  drifts uncontrolled wanderers between rooms, the `death_cry` reaction that
-  narrates a destroyed thing's demise from the `Fact` channel, and the sequence
+  drifts uncontrolled wanderers between rooms, the `reap_depleted` health-threshold
+  reaction, the `death_cry` reaction that narrates a destroyed thing's demise from
+  the `Fact` channel, and the sequence
   layer: the `Steps`/`Sequences` components, the `sequence_sweep` system, and a
   seeded patrolling sentry and burning torch); the `offers` affordance-enumeration
   query (the renderer-side "what can I do to this?" read over the veto model, with a
@@ -246,10 +250,9 @@ Built:
 
 Deferred (with seams in place where noted):
 
-- Affordance/agency extensions: generated effect-oracle infrastructure,
-  fresh-result dependencies, complete functional-assignment interference,
-  directional gauge-effect verification, and QSIM regression. The
-  target design is in
+- Affordance/agency extensions: fresh-result dependencies, finite-symbol planner
+  enumeration, redundant-progress diagnostics, and persisted result-aware
+  one-beat scheduling. The target design is in
   `affordances.md`, `affordance-authoring.md`, `affordance-contracts.md`,
   `gauges.md`, `offers.md`, and `agency/`.
 - App logic: timed behavior (sequences and effects) on a shared skeleton is

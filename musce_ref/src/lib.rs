@@ -48,6 +48,7 @@ pub fn app() -> App {
             hoard::hoard,
             consume::consume,
             sequences::sequence_sweep,
+            systems::reap_depleted,
             systems::death_cry,
         ],
         register: systems::register,

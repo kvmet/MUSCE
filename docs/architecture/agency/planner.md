@@ -1,12 +1,11 @@
 # The Planner
 
-> Status: **canonical categorical planner built.** It is a bounded backward-
-> regression search over canonical typed affordance schemas and emits grounded
-> canonical actions. Relation/component/locus/existence achievement, multiple
-> entity-input binding, existential entity goals, cost ordering, and exact-step
-> exclusions are built. Result references, finite-symbol enumeration, QSIM gauge
-> regression, and the complete interference rules in [regression.md](regression.md)
-> remain deferred.
+> Status: **canonical bounded planner built.** It regresses relation, component,
+> locus, existence, and qualitative gauge state; handles functional equality and
+> inequality, side-effect interference, and descendant locus witnesses; and emits
+> grounded canonical actions. Multiple entity-input binding, existential entity
+> goals, cost ordering, and exact-step exclusions are built. Fresh-result
+> references and finite-symbol input enumeration remain deferred.
 
 The planner finds a minimum-cost sequence of affordance steps whose contracted
 successful execution makes a goal condition hold. It manipulates the same canonical
@@ -51,11 +50,11 @@ an effect containing any `Result` term is excluded from the reverse index during
 this phase. This prevents a fresh result from unifying with an entity that already
 exists merely because another effect mentions the result.
 
-The exclusion applies only to selecting achievers. Result-bearing effects still
-participate in interference analysis when their affordance is selected through a
-result-free effect. Freshness can prove, for example, that assigning an existing
-source's relation slot to a result falsifies equality with every live constant even
-though the result's identity is not known yet.
+The current planner conservatively rejects a predecessor schema if any of its
+effects cannot be grounded without result bindings. It therefore makes no claim
+yet about assignment interference involving fresh results. The execution schema
+and post-commit effect oracle retain those effects; planning support waits for
+proper fresh symbols rather than approximating them as live entities.
 
 For example, the goal:
 
@@ -100,7 +99,8 @@ inactive. The later extension may bind them only as fresh step results and
 Parameter names are irrelevant to matching. They are local authoring labels;
 `ParameterId` and the substitution carry identity.
 
-Every recorded `Step` has ground inputs or references to results of earlier steps:
+The intended result-aware `Step` can carry ground inputs or references to results
+of earlier steps:
 
 ```rust
 struct Step {
@@ -110,9 +110,10 @@ struct Step {
 }
 ```
 
-The foundational planner emits only ground `Value`s because `Create` regression is
-inactive; `ResultRef` reserves the decided extension without reshaping `Step`.
-Plans are transient runtime output and are not persisted as scripted intents.
+The built planner's `Step` is currently the canonical `GroundAction` and therefore
+contains only ground `Value`s. Result-aware planning will extend that execution
+shape when `Create` regression lands. Plans are transient runtime output and are
+not persisted as scripted intents.
 
 ## Binding parameters not fixed by the goal
 
@@ -197,13 +198,15 @@ The search is total:
 - gauge regression has a repetition bound;
 - candidate enumeration is finite and knowledge-scoped.
 
-It returns a plan or `None`, never an unbounded search.
+It returns a plan or `None`, never an unbounded search. Hitting either configured
+bound emits a warning so `None` from search exhaustion is operationally distinct
+from an ordinary unreachable goal.
 
 ## Execution and replanning
 
 The planner proposes steps whose inputs are ground when their turn arrives. The
-driver executes each through the app's shared affordance implementation and binds
-its results for dependent steps. A stale or destroyed input fails live-state
+driver executes each through the app's shared affordance implementation. A stale
+or destroyed input fails live-state
 revalidation and triggers replanning before applicability is established. A
 deterministic refusal after live inputs, an admitting gate, and true guards is a
 contract violation. A contested failure excludes that exact `(affordance, actor,

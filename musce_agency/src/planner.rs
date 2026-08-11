@@ -6,10 +6,13 @@ use musce_action::schema::{
     AffordanceId, AffordanceSchema, Condition, Effect, Formula, GroundAction, LocalId,
     OptionalEntity, ParameterId, Resolution, Term, Value, ValueSort,
 };
-use musce_action::{AffordanceRegistry, Gate};
+use musce_action::{AffordanceRegistry, EffectKind, Gate, GaugeDirection};
 use musce_core::{EntityId, World};
 
 use crate::{Cost, CostModel};
+
+mod regression;
+use regression::regress_assignments;
 
 /// One executable plan beat. Canonical ground actions are used directly so no
 /// planner-only frame or app lowering step can drift from execution.
@@ -20,6 +23,13 @@ pub type Plan = Vec<Step>;
 
 const MAX_DEPTH: usize = 8;
 const MAX_SETTLED: usize = 10_000;
+
+#[derive(Default)]
+struct SearchBudget {
+    settled: usize,
+    hit_depth: bool,
+    hit_settled: bool,
+}
 
 /// A planner retains only cost policy. Registry and world are per-query borrows,
 /// allowing a caller to release them before executing the returned action.
@@ -52,8 +62,8 @@ impl<'a> Planner<'a> {
         world: &World,
         excluded: &[Step],
     ) -> Option<Plan> {
-        let mut settled = 0;
-        ground_goals(goal, known)
+        let mut budget = SearchBudget::default();
+        let plan = ground_goals(goal, known)
             .into_iter()
             .filter_map(|conditions| {
                 let mut visited = HashMap::new();
@@ -69,12 +79,23 @@ impl<'a> Planner<'a> {
                     conditions,
                     Vec::new(),
                     0,
-                    &mut settled,
+                    &mut budget,
                     &mut visited,
                 )
             })
             .min_by_key(|(cost, _)| *cost)
-            .map(|(_, plan)| plan)
+            .map(|(_, plan)| plan);
+        if budget.hit_depth || budget.hit_settled {
+            tracing::warn!(
+                actor = ?actor,
+                hit_depth = budget.hit_depth,
+                hit_settled = budget.hit_settled,
+                max_depth = MAX_DEPTH,
+                max_settled = MAX_SETTLED,
+                "planner search hit a configured bound; None may mean exhaustion rather than an unreachable goal"
+            );
+        }
+        plan
     }
 
     pub fn goal_holds(
@@ -109,10 +130,15 @@ fn regress(
     conditions: Vec<Condition>,
     plan: Plan,
     cost: Cost,
-    settled: &mut usize,
+    budget: &mut SearchBudget,
     visited: &mut HashMap<Vec<Condition>, Cost>,
 ) -> Option<(Cost, Plan)> {
-    if plan.len() > MAX_DEPTH || *settled >= MAX_SETTLED {
+    if plan.len() > MAX_DEPTH {
+        budget.hit_depth = true;
+        return None;
+    }
+    if budget.settled >= MAX_SETTLED {
+        budget.hit_settled = true;
         return None;
     }
     if visited
@@ -122,7 +148,7 @@ fn regress(
         return None;
     }
     visited.insert(conditions.clone(), cost);
-    *settled += 1;
+    budget.settled += 1;
 
     let Some((at, goal)) = conditions
         .iter()
@@ -132,13 +158,18 @@ fn regress(
         return Some((cost, plan));
     };
 
+    let kind = effect_kind(goal)?;
     let mut best = None;
-    for schema in search.registry.schemas() {
+    for id in search.registry.affordances_affecting(&kind) {
+        let schema = search
+            .registry
+            .schema(id)
+            .expect("the reverse effect index contains only registered schemas");
         if schema.resolution() == Resolution::Opaque {
             continue;
         }
         for effect in schema.effects() {
-            let Some(seed) = match_effect(effect, goal, search.actor) else {
+            let Some(seed) = match_effect(effect, goal, search) else {
                 continue;
             };
             for grounding in ground_inputs(schema, seed, &conditions, search) {
@@ -151,19 +182,10 @@ fn regress(
                     continue;
                 }
 
-                let mut next = conditions.clone();
-                next.remove(at);
-                let mut applicable = true;
-                for guard in schema.guards() {
-                    match search.registry.state().evaluate(
-                        guard.formula(),
-                        schema,
-                        &action,
-                        None,
-                        search.world,
-                    ) {
-                        Ok(true) => {}
-                        Ok(false) if guard.formula().locals().is_empty() => {
+                for mut next in regress_assignments(&conditions, at, schema, &grounding, search) {
+                    let mut applicable = true;
+                    for guard in schema.guards() {
+                        if guard.formula().locals().is_empty() {
                             for condition in guard.formula().conditions() {
                                 let Some(condition) =
                                     ground_condition(condition, schema, &grounding, search.actor)
@@ -175,32 +197,42 @@ fn regress(
                                     next.push(condition);
                                 }
                             }
+                        } else if !matches!(
+                            search.registry.state().evaluate(
+                                guard.formula(),
+                                schema,
+                                &action,
+                                None,
+                                search.world,
+                            ),
+                            Ok(true)
+                        ) {
+                            applicable = false;
                         }
-                        Ok(false) | Err(_) => applicable = false,
+                        if !applicable {
+                            break;
+                        }
                     }
                     if !applicable {
-                        break;
+                        continue;
                     }
-                }
-                if !applicable {
-                    continue;
-                }
 
-                let mut next_plan = plan.clone();
-                next_plan.insert(0, action.clone());
-                let next_cost = cost.saturating_add(search.cost.cost(
-                    search.actor,
-                    schema,
-                    &action,
-                    search.world,
-                ));
-                if let Some(candidate) =
-                    regress(search, next, next_plan, next_cost, settled, visited)
-                    && best
-                        .as_ref()
-                        .is_none_or(|(best_cost, _)| candidate.0 < *best_cost)
-                {
-                    best = Some(candidate);
+                    let mut next_plan = plan.clone();
+                    next_plan.insert(0, action.clone());
+                    let next_cost = cost.saturating_add(search.cost.cost(
+                        search.actor,
+                        schema,
+                        &action,
+                        search.world,
+                    ));
+                    if let Some(candidate) =
+                        regress(search, next, next_plan, next_cost, budget, visited)
+                        && best
+                            .as_ref()
+                            .is_none_or(|(best_cost, _)| candidate.0 < *best_cost)
+                    {
+                        best = Some(candidate);
+                    }
                 }
             }
         }
@@ -280,10 +312,25 @@ fn holds(
         .unwrap_or(false)
 }
 
+fn effect_kind(condition: &Condition) -> Option<EffectKind> {
+    match condition {
+        Condition::RelationTarget { relation, .. } => Some(EffectKind::Relation(relation.clone())),
+        Condition::ComponentPresent { component, .. } => {
+            Some(EffectKind::Component(component.clone()))
+        }
+        Condition::LocusOf { .. } => Some(EffectKind::Locus),
+        Condition::GaugeAtLeast { gauge, .. } | Condition::GaugeAtMost { gauge, .. } => {
+            Some(EffectKind::Gauge(gauge.clone()))
+        }
+        Condition::Exists { .. } => Some(EffectKind::Existence),
+        Condition::Distinct { .. } => None,
+    }
+}
+
 fn match_effect(
     effect: &Effect,
     goal: &Condition,
-    actor: EntityId,
+    search: Search<'_>,
 ) -> Option<HashMap<ParameterId, Value>> {
     let mut bindings = HashMap::new();
     let matched = match (effect, goal) {
@@ -296,11 +343,17 @@ fn match_effect(
             Condition::RelationTarget {
                 source: wanted_source,
                 relation: wanted_relation,
-                target: OptionalEntity::Is(wanted_target),
+                target: wanted_target,
             },
         ) if relation == wanted_relation => {
-            unify(source, wanted_source, actor, &mut bindings)
-                && unify(target, wanted_target, actor, &mut bindings)
+            unify(source, wanted_source, search.actor, &mut bindings)
+                && match wanted_target {
+                    OptionalEntity::Is(wanted_target) => {
+                        unify(target, wanted_target, search.actor, &mut bindings)
+                    }
+                    OptionalEntity::IsNot(_) => true,
+                    OptionalEntity::IsUnset => false,
+                }
         }
         (
             Effect::ClearRelation { source, relation },
@@ -309,7 +362,19 @@ fn match_effect(
                 relation: wanted_relation,
                 target: OptionalEntity::IsUnset,
             },
-        ) if relation == wanted_relation => unify(source, wanted_source, actor, &mut bindings),
+        ) if relation == wanted_relation => {
+            unify(source, wanted_source, search.actor, &mut bindings)
+        }
+        (
+            Effect::ClearRelation { source, relation },
+            Condition::RelationTarget {
+                source: wanted_source,
+                relation: wanted_relation,
+                target: OptionalEntity::IsNot(_),
+            },
+        ) if relation == wanted_relation => {
+            unify(source, wanted_source, search.actor, &mut bindings)
+        }
         (
             Effect::SetComponent { entity, component },
             Condition::ComponentPresent {
@@ -317,7 +382,7 @@ fn match_effect(
                 component: wanted_component,
                 present: true,
             },
-        ) if component == wanted_component => unify(entity, wanted, actor, &mut bindings),
+        ) if component == wanted_component => unify(entity, wanted, search.actor, &mut bindings),
         (
             Effect::RemoveComponent { entity, component },
             Condition::ComponentPresent {
@@ -325,31 +390,66 @@ fn match_effect(
                 component: wanted_component,
                 present: false,
             },
-        ) if component == wanted_component => unify(entity, wanted, actor, &mut bindings),
+        ) if component == wanted_component => unify(entity, wanted, search.actor, &mut bindings),
         (
-            Effect::SetLocus { entity, locus },
+            Effect::SetLocus { locus, .. },
             Condition::LocusOf {
-                entity: wanted_entity,
                 locus: OptionalEntity::Is(wanted_locus),
+                ..
             },
-        ) => {
-            unify(entity, wanted_entity, actor, &mut bindings)
-                && unify(locus, wanted_locus, actor, &mut bindings)
-        }
+        ) => unify(locus, wanted_locus, search.actor, &mut bindings),
         (
-            Effect::ClearLocus { entity },
+            Effect::SetLocus { .. },
             Condition::LocusOf {
-                entity: wanted,
-                locus: OptionalEntity::IsUnset,
+                locus: OptionalEntity::IsNot(_),
+                ..
             },
-        ) => unify(entity, wanted, actor, &mut bindings),
+        ) => true,
+        (
+            Effect::ClearLocus { .. },
+            Condition::LocusOf {
+                locus: OptionalEntity::IsUnset,
+                ..
+            },
+        ) => true,
+        (
+            Effect::ClearLocus { .. },
+            Condition::LocusOf {
+                locus: OptionalEntity::IsNot(_),
+                ..
+            },
+        ) => true,
+        (
+            Effect::ShiftGauge {
+                entity,
+                gauge,
+                direction: GaugeDirection::Up,
+            },
+            Condition::GaugeAtLeast {
+                entity: wanted,
+                gauge: wanted_gauge,
+                ..
+            },
+        ) if gauge == wanted_gauge => unify(entity, wanted, search.actor, &mut bindings),
+        (
+            Effect::ShiftGauge {
+                entity,
+                gauge,
+                direction: GaugeDirection::Down,
+            },
+            Condition::GaugeAtMost {
+                entity: wanted,
+                gauge: wanted_gauge,
+                ..
+            },
+        ) if gauge == wanted_gauge => unify(entity, wanted, search.actor, &mut bindings),
         (
             Effect::Destroy { entity },
             Condition::Exists {
                 entity: wanted,
                 exists: false,
             },
-        ) => unify(entity, wanted, actor, &mut bindings),
+        ) => unify(entity, wanted, search.actor, &mut bindings),
         _ => false,
     };
     matched.then_some(bindings)
@@ -561,171 +661,4 @@ fn collect_entities(condition: &Condition, out: &mut Vec<EntityId>) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::UnitCost;
-    use musce_action::schema::{
-        ActionOutcome, ComponentId, Guard, Parameter, ParameterMode, RelationId,
-    };
-    use musce_action::state::StateRegistry;
-    use musce_action::{AffordanceRegistryBuilder, HandlerOutcome};
-    use musce_core::hecs::EntityBuilder;
-    use musce_core::{Containment, Locus, NamedComponent, Relation};
-
-    struct Fixture {
-        world: World,
-        registry: AffordanceRegistry,
-        actor: EntityId,
-        first: EntityId,
-        second: EntityId,
-        goal: Formula,
-    }
-
-    fn fixture(held: bool) -> Fixture {
-        let mut world = World::new();
-        let actor = world.spawn(EntityBuilder::new());
-        let first = world.spawn(EntityBuilder::new());
-        let second = world.spawn(EntityBuilder::new());
-        if held {
-            world.move_entity(first, actor).unwrap();
-            world.move_entity(second, actor).unwrap();
-        }
-
-        let relation = RelationId::new(Containment::TARGET_TAG).unwrap();
-        let marker = ComponentId::new(Locus::TAG).unwrap();
-        let item = ParameterId::new("item").unwrap();
-        let food = ParameterId::new("food").unwrap();
-
-        let take = AffordanceSchema::new(
-            AffordanceId::new("take").unwrap(),
-            "take",
-            vec![
-                Parameter::new(
-                    item.clone(),
-                    "item",
-                    ValueSort::Entity,
-                    ParameterMode::Input,
-                    0,
-                )
-                .unwrap(),
-            ],
-            Vec::new(),
-            vec![Effect::SetRelation {
-                source: Term::Input(item),
-                relation: relation.clone(),
-                target: Term::Actor,
-            }],
-            Gate::Open,
-            Resolution::Deterministic,
-        );
-        let eat = AffordanceSchema::new(
-            AffordanceId::new("eat").unwrap(),
-            "eat",
-            vec![
-                Parameter::new(
-                    food.clone(),
-                    "food",
-                    ValueSort::Entity,
-                    ParameterMode::Input,
-                    0,
-                )
-                .unwrap(),
-            ],
-            vec![Guard::new(
-                Formula::all(vec![Condition::RelationTarget {
-                    source: Term::Input(food),
-                    relation,
-                    target: OptionalEntity::Is(Term::Actor),
-                }]),
-                "not held",
-            )],
-            vec![Effect::SetComponent {
-                entity: Term::Actor,
-                component: marker.clone(),
-            }],
-            Gate::Open,
-            Resolution::Contested,
-        );
-
-        let mut state = StateRegistry::new();
-        state.register_relation::<Containment>().unwrap();
-        state.register_component::<Locus>().unwrap();
-        let mut builder = AffordanceRegistryBuilder::new(state);
-        builder
-            .register(take, |_, _| {
-                HandlerOutcome::committed(ActionOutcome::empty())
-            })
-            .unwrap();
-        builder
-            .register(
-                eat,
-                |_, _| HandlerOutcome::committed(ActionOutcome::empty()),
-            )
-            .unwrap();
-        let registry = builder.build(&world).unwrap();
-        let goal = Formula::all(vec![Condition::ComponentPresent {
-            entity: Term::Actor,
-            component: marker,
-            present: true,
-        }]);
-
-        Fixture {
-            world,
-            registry,
-            actor,
-            first,
-            second,
-            goal,
-        }
-    }
-
-    #[test]
-    fn regression_emits_canonical_ground_actions() {
-        let fixture = fixture(false);
-        let costs = UnitCost;
-        let plan = Planner::new(&costs)
-            .plan(
-                &fixture.registry,
-                fixture.actor,
-                &fixture.goal,
-                &[fixture.first],
-                &fixture.world,
-            )
-            .unwrap();
-
-        assert_eq!(plan.len(), 2);
-        assert_eq!(plan[0].affordance().as_str(), "take");
-        assert_eq!(plan[1].affordance().as_str(), "eat");
-        assert_eq!(plan[0].inputs(), &[Value::Entity(fixture.first)]);
-        assert_eq!(plan[1].inputs(), &[Value::Entity(fixture.first)]);
-    }
-
-    #[test]
-    fn excluding_one_grounding_preserves_another() {
-        let fixture = fixture(true);
-        let costs = UnitCost;
-        let planner = Planner::new(&costs);
-        let first_plan = planner
-            .plan(
-                &fixture.registry,
-                fixture.actor,
-                &fixture.goal,
-                &[fixture.first, fixture.second],
-                &fixture.world,
-            )
-            .unwrap();
-        let replacement = planner
-            .plan_excluding(
-                &fixture.registry,
-                fixture.actor,
-                &fixture.goal,
-                &[fixture.first, fixture.second],
-                &fixture.world,
-                &first_plan,
-            )
-            .unwrap();
-
-        assert_eq!(replacement.len(), 1);
-        assert_ne!(replacement[0].inputs(), first_plan[0].inputs());
-    }
-}
+mod tests;

@@ -20,6 +20,7 @@
 mod audience;
 mod bindings;
 mod caps;
+pub mod contract;
 mod ctx;
 mod dispatch;
 mod event;
@@ -36,6 +37,7 @@ use musce_core::{EntityId, World};
 pub use audience::{Outbound, resolve};
 pub use bindings::Actors;
 pub use caps::{CapId, CapSet, Verdict};
+pub use contract::{EffectContractError, EffectOracle};
 pub use ctx::{Caller, ColdOp, Ctx, System, SystemCtx, run_systems};
 pub use dispatch::{CommandTable, Gate, Handler, dispatch_command, dispatch_perform};
 pub use event::{Audience, Event};

@@ -2,7 +2,9 @@
 
 > Status: **built.** `Destroyed`, `Moved`, `LocusChanged`, and `ComponentChanged`
 > are emitted at the `World` mutator layer and drained once per tick into
-> `SystemCtx::facts`; the reference app's `death_cry` reaction consumes `Destroyed`.
+> `SystemCtx::facts`; the reference app's `reap_depleted` threshold reaction
+> destroys entities through `Action::Destroy`, and `death_cry` consumes the
+> resulting `Destroyed` fact on the following system pass.
 > `ComponentChanged` is the bounded trigger a derived index rides; its first
 > consumer (`musce_index`) is built separately. See
 > [fact.rs](../../musce_core/src/fact.rs) and
