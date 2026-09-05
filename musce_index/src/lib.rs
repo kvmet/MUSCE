@@ -37,7 +37,7 @@ type Enumerate = Box<dyn Fn(&World) -> Vec<EntityId> + Send + Sync>;
 struct SourceHooks {
     type_id: TypeId,
     type_name: &'static str,
-    is_registered: fn(&World) -> bool,
+    validate: fn(&World) -> Result<(), IndexBuildError>,
     track: fn(&mut World),
 }
 
@@ -74,6 +74,7 @@ impl std::error::Error for IndexLookupError {}
 #[derive(Debug, PartialEq, Eq)]
 pub enum IndexBuildError {
     UnregisteredSource { tag: &'static str },
+    RelationSource { tag: &'static str },
 }
 
 impl std::fmt::Display for IndexBuildError {
@@ -83,6 +84,12 @@ impl std::fmt::Display for IndexBuildError {
                 write!(
                     f,
                     "index source component {tag:?} is not registered in the world"
+                )
+            }
+            Self::RelationSource { tag } => {
+                write!(
+                    f,
+                    "index source {tag:?} is a relation link and emits no component changes"
                 )
             }
         }
@@ -311,7 +318,7 @@ impl IndexRegistry {
         self.source_hooks.entry(C::TAG).or_insert(SourceHooks {
             type_id: TypeId::of::<C>(),
             type_name: type_name::<C>(),
-            is_registered: is_source_registered::<C>,
+            validate: validate_source::<C>,
             track: track_source::<C>,
         });
         self.by_name.insert(name, Box::new(index));
@@ -339,10 +346,8 @@ impl IndexRegistry {
     /// from a full scan. Run once at boot after the world is materialized. The scan
     /// establishes the current baseline; trigger tracking keeps later writes live.
     pub fn baseline(&mut self, world: &mut World) -> Result<(), IndexBuildError> {
-        for (&tag, hooks) in &self.source_hooks {
-            if !(hooks.is_registered)(world) {
-                return Err(IndexBuildError::UnregisteredSource { tag });
-            }
+        for hooks in self.source_hooks.values() {
+            (hooks.validate)(world)?;
         }
         for hooks in self.source_hooks.values() {
             (hooks.track)(world);
@@ -382,33 +387,41 @@ impl IndexRegistry {
     }
 }
 
-/// Drive the index singleton for one tick. On the first call this run it builds
-/// the registry via `init` and does the baseline scan, homing it in a `World`
-/// resource; every later call applies the tick's `facts` incrementally. An app's
+/// Drive the index singleton for one tick. If no registry is installed, build it
+/// via `init`. Baseline an unactivated registry before incremental maintenance,
+/// including one installed by the caller. An app's
 /// maintainer system is a one-liner over this, registered first among its systems
 /// so later systems in the same tick read the updated index.
 ///
 /// The registry is taken out of the resource for the apply, so it owns itself
 /// while it rereads component values through `&World`, then reinserted.
 pub fn maintain(world: &mut World, facts: &[Fact], init: impl FnOnce(&mut IndexRegistry)) {
-    match world.take_resource::<IndexRegistry>() {
-        Some(mut registry) => {
-            registry.apply(world, facts);
-            world.insert_resource(registry);
-        }
+    let mut registry = match world.take_resource::<IndexRegistry>() {
+        Some(registry) => registry,
         None => {
             let mut registry = IndexRegistry::default();
             init(&mut registry);
             registry
-                .baseline(world)
-                .expect("registered indexes must name registered source components");
-            world.insert_resource(registry);
         }
+    };
+    if registry.activated {
+        registry.apply(world, facts);
+    } else {
+        registry
+            .baseline(world)
+            .expect("index sources must be registered components with change triggers");
     }
+    world.insert_resource(registry);
 }
 
-fn is_source_registered<C: NamedComponent>(world: &World) -> bool {
-    world.is_component_registered::<C>()
+fn validate_source<C: NamedComponent>(world: &World) -> Result<(), IndexBuildError> {
+    if !world.is_component_registered::<C>() {
+        return Err(IndexBuildError::UnregisteredSource { tag: C::TAG });
+    }
+    if world.is_relation_component::<C>() {
+        return Err(IndexBuildError::RelationSource { tag: C::TAG });
+    }
+    Ok(())
 }
 
 fn track_source<C: NamedComponent>(world: &mut World) {
@@ -518,6 +531,52 @@ mod tests {
             reg.baseline(&mut world),
             Err(IndexBuildError::UnregisteredSource { tag: Cell::TAG })
         );
+    }
+
+    #[test]
+    fn baseline_rejects_relation_sources_before_tracking_or_scanning() {
+        use musce_core::{Containment, RelTarget};
+
+        let mut world = test_world();
+        let entity = spawn_cell(&mut world, 1);
+        let mut reg = cell_index();
+        reg.register_many::<RelTarget<Containment>, EntityId>("parent", |link| link.0);
+
+        let error = reg.baseline(&mut world).unwrap_err();
+        assert_eq!(
+            error,
+            IndexBuildError::RelationSource {
+                tag: "contained_by"
+            }
+        );
+        assert!(!reg.activated);
+        assert!(reg.index::<i64>("cell").unwrap().get(&1).is_empty());
+        world.insert(entity, Cell(2)).unwrap();
+        assert!(world.take_facts().is_empty());
+    }
+
+    #[test]
+    fn maintain_activates_an_installed_schema_and_tracks_later_writes() {
+        let mut world = test_world();
+        let entity = spawn_cell(&mut world, 1);
+        world.insert_resource(cell_index());
+
+        maintain(&mut world, &[], |_| panic!("schema already installed"));
+        let reg = world.resource::<IndexRegistry>().unwrap();
+        assert!(reg.activated);
+        assert_eq!(reg.index::<i64>("cell").unwrap().get(&1), &[entity]);
+
+        world.insert(entity, Cell(2)).unwrap();
+        let facts = world.take_facts();
+        assert!(matches!(
+            facts.as_slice(),
+            [Fact::ComponentChanged { tag: "cell", .. }]
+        ));
+        maintain(&mut world, &facts, |_| panic!("schema already installed"));
+        let reg = world.resource::<IndexRegistry>().unwrap();
+        let index = reg.index::<i64>("cell").unwrap();
+        assert!(index.get(&1).is_empty());
+        assert_eq!(index.get(&2), &[entity]);
     }
 
     #[test]

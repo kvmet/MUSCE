@@ -76,6 +76,14 @@ source. A successful baseline freezes the schema, so a later registration cannot
 install an untracked, unscanned index. Repeating baseline for the existing schema is
 allowed as an explicit rebuild.
 
+Baseline validates all sources before enabling tracking or scanning. Registered
+relation links are rejected with `IndexBuildError::RelationSource`: their writes
+maintain the core reverse index but emit no `ComponentChanged` trigger.
+
+`maintain` calls `init` only when the resource is absent. A caller may install a
+configured registry before its first run; `maintain` baselines it if it is not yet
+activated. Resource presence alone does not imply activation.
+
 ## Many indexes over one component
 
 An index is identified by its own **name**, not the component it reads, so several
@@ -96,9 +104,10 @@ at its write boundary and can inspect the index for drift.
 
 Named lookup is diagnostic rather than optional once a registry exists:
 `index::<K>(name)` returns `IndexLookupError::UnknownName` or `WrongKeyType`, retaining
-the name plus requested/registered Rust type names. Resource absence remains the
-only “index registry not initialized yet” state. The reference `near` query returns
-lookup misconfiguration instead of turning it into an empty gameplay result.
+the name plus requested/registered Rust type names. A configured registry must
+complete baseline before serving queries; `maintain` activates it on its first run.
+The reference `near` query returns lookup misconfiguration instead of turning it
+into an empty gameplay result.
 
 ## The reference consumer
 

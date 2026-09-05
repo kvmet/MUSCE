@@ -177,6 +177,12 @@ impl World {
         self.components.tag_of::<C>().is_some()
     }
 
+    /// Whether `C` is a registered relation's forward-link component. Relation
+    /// writes maintain reverse links instead of emitting `ComponentChanged`.
+    pub fn is_relation_component<C: 'static>(&self) -> bool {
+        self.relations.links.contains_key(&TypeId::of::<C>())
+    }
+
     /// Opt a component into the `ComponentChanged` trigger stream. Until a component
     /// is tracked it emits nothing; this is the bound that keeps the trigger charter
     /// honest (see fact.rs). `C` must be registered, so every mutator path can

@@ -59,6 +59,8 @@ whose typed entry point rejects unregistered relation kinds with `UnknownKind`.
 fact read-only so assembled derived-state vocabularies can validate their typed
 reader prerequisites before serving queries, rather than interpreting missing
 wiring as absent state.
+`is_relation_component<C>` identifies registered forward-link components, letting
+index activation reject sources whose writes emit no `ComponentChanged` trigger.
 
 ## Bulk mutation boundary
 
