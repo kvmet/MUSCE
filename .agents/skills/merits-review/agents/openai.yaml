@@ -1,0 +1,4 @@
+interface:
+  display_name: "Merits Review"
+  short_description: "Assess proposal status and remaining work on its merits"
+  default_prompt: "Use $merits-review to check which proposals are built or superseded and independently assess the merit of each remaining measure."
