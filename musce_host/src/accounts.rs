@@ -79,27 +79,34 @@ pub(crate) struct Authorization {
     pub su: bool,
 }
 
-/// What an [`AccountOp`] produced. Always a line for the originating connection;
-/// optionally a session binding (an authentication) or a refresh of some account's
-/// cached authorization (a mutation that must reach an online target).
+/// The session change produced by an account operation.
+pub(crate) enum AccountEffect {
+    Feedback,
+    Authentication(Option<Authorization>),
+    Refresh(Authorization),
+}
+
+/// An account operation's reply and its session effect.
 pub(crate) struct AccountOutcome {
     pub conn: ConnectionId,
     pub line: String,
-    /// Present iff this op authenticated `conn`: bind it to this authorization.
-    pub authenticated: Option<Authorization>,
-    /// Present iff this op changed an account's authorization: refresh it wherever
-    /// that account is online.
-    pub refreshed: Option<Authorization>,
+    pub effect: AccountEffect,
 }
 
 impl AccountOutcome {
-    /// An outcome that only feeds a line back, changing no session state.
     fn line(conn: ConnectionId, line: impl Into<String>) -> Self {
         Self {
             conn,
             line: line.into(),
-            authenticated: None,
-            refreshed: None,
+            effect: AccountEffect::Feedback,
+        }
+    }
+
+    fn refused(conn: ConnectionId, line: impl Into<String>) -> Self {
+        Self {
+            conn,
+            line: line.into(),
+            effect: AccountEffect::Authentication(None),
         }
     }
 }
@@ -169,17 +176,19 @@ async fn authenticate(
 ) -> AccountOutcome {
     let account = match store.account_by_username(&username).await {
         Ok(Some(a)) => a,
-        Ok(None) => return AccountOutcome::line(conn, format!("No account named \"{username}\".")),
+        Ok(None) => {
+            return AccountOutcome::refused(conn, format!("No account named \"{username}\"."));
+        }
         Err(e) => {
             tracing::error!(error = %e, username, "account lookup failed");
-            return AccountOutcome::line(conn, "Authentication failed.");
+            return AccountOutcome::refused(conn, "Authentication failed.");
         }
     };
 
     // Engine hard gate: a disabled account cannot authenticate, ahead of any app
     // policy, and the app veto below cannot lift it.
     if account.status() == AccountStatus::Disabled {
-        return AccountOutcome::line(conn, "That account is disabled.");
+        return AccountOutcome::refused(conn, "That account is disabled.");
     }
 
     // Credential check. A `None` password is the passwordless `@operator` bootstrap
@@ -189,25 +198,25 @@ async fn authenticate(
     match (password, account.credential().map(str::to_owned)) {
         (None, None) => {}
         (None, Some(_)) => {
-            return AccountOutcome::line(conn, "That account requires a password.");
+            return AccountOutcome::refused(conn, "That account requires a password.");
         }
         (Some(_), None) => {
-            return AccountOutcome::line(conn, "That account has no password set.");
+            return AccountOutcome::refused(conn, "That account has no password set.");
         }
         (Some(pw), Some(hash)) => {
             match tokio::task::spawn_blocking(move || musce_auth::verify_password(&pw, &hash)).await
             {
                 Ok(Ok(true)) => {}
-                Ok(Ok(false)) => return AccountOutcome::line(conn, "Incorrect password."),
+                Ok(Ok(false)) => return AccountOutcome::refused(conn, "Incorrect password."),
                 Ok(Err(e)) => {
                     // A stored hash that will not parse: corrupt data, never a wrong
                     // password, so it is logged and refused, not counted as a miss.
                     tracing::error!(error = %e, username, "stored credential is malformed");
-                    return AccountOutcome::line(conn, "Authentication failed.");
+                    return AccountOutcome::refused(conn, "Authentication failed.");
                 }
                 Err(e) => {
                     tracing::error!(error = %e, username, "verify task failed");
-                    return AccountOutcome::line(conn, "Authentication failed.");
+                    return AccountOutcome::refused(conn, "Authentication failed.");
                 }
             }
         }
@@ -220,7 +229,7 @@ async fn authenticate(
         app_data: account.app_data(),
     };
     if let Err(reason) = veto(&view) {
-        return AccountOutcome::line(conn, reason);
+        return AccountOutcome::refused(conn, reason);
     }
 
     let authz = Authorization {
@@ -231,8 +240,7 @@ async fn authenticate(
     AccountOutcome {
         conn,
         line: format!("You are now logged in as {username}."),
-        authenticated: Some(authz),
-        refreshed: None,
+        effect: AccountEffect::Authentication(Some(authz)),
     }
 }
 
@@ -388,8 +396,7 @@ async fn mutate(
     AccountOutcome {
         conn,
         line: format!("{verb} \"{cap}\" {prep} {target}."),
-        authenticated: None,
-        refreshed: Some(Authorization {
+        effect: AccountEffect::Refresh(Authorization {
             account: account.id(),
             caps: resolve_caps(caps, &account),
             su: account.is_su(),
@@ -435,7 +442,9 @@ mod tests {
             None,
         )
         .await;
-        let authz = out.authenticated.expect("a known account authenticates");
+        let AccountEffect::Authentication(Some(authz)) = out.effect else {
+            panic!("a known account authenticates")
+        };
         assert_eq!(authz.account, acc.id());
         assert!(!authz.su);
         assert_eq!(authz.caps.len(), 1, "the build grant resolved");
@@ -457,7 +466,7 @@ mod tests {
         )
         .await;
         assert!(
-            ok.authenticated.is_some(),
+            matches!(ok.effect, AccountEffect::Authentication(Some(_))),
             "the right password authenticates"
         );
 
@@ -471,7 +480,7 @@ mod tests {
             Some("nope".into()),
         )
         .await;
-        assert!(bad.authenticated.is_none());
+        assert!(matches!(bad.effect, AccountEffect::Authentication(None)));
         assert!(bad.line.contains("Incorrect password"));
     }
 
@@ -488,7 +497,7 @@ mod tests {
             Some("x".into()),
         )
         .await;
-        assert!(out.authenticated.is_none());
+        assert!(matches!(out.effect, AccountEffect::Authentication(None)));
         assert!(out.line.contains("no password set"));
     }
 
@@ -506,7 +515,7 @@ mod tests {
             None,
         )
         .await;
-        assert!(out.authenticated.is_none());
+        assert!(matches!(out.effect, AccountEffect::Authentication(None)));
         assert!(out.line.contains("requires a password"));
     }
 
@@ -521,7 +530,7 @@ mod tests {
             None,
         )
         .await;
-        assert!(out.authenticated.is_none());
+        assert!(matches!(out.effect, AccountEffect::Authentication(None)));
         assert!(out.line.contains("No account"));
     }
 
@@ -542,7 +551,7 @@ mod tests {
             None,
         )
         .await;
-        assert!(out.authenticated.is_none());
+        assert!(matches!(out.effect, AccountEffect::Authentication(None)));
         assert!(out.line.contains("disabled"));
     }
 
@@ -563,7 +572,7 @@ mod tests {
             None,
         )
         .await;
-        assert!(out.authenticated.is_none());
+        assert!(matches!(out.effect, AccountEffect::Authentication(None)));
         assert!(out.line.contains("pending approval"));
     }
 
@@ -598,7 +607,10 @@ mod tests {
             Some("new-pw".into()),
         )
         .await;
-        assert!(with_new.authenticated.is_some(), "the new password works");
+        assert!(
+            matches!(with_new.effect, AccountEffect::Authentication(Some(_))),
+            "the new password works"
+        );
 
         let with_old = authenticate(
             &store,
@@ -609,7 +621,10 @@ mod tests {
             Some("old-pw".into()),
         )
         .await;
-        assert!(with_old.authenticated.is_none(), "the old password is dead");
+        assert!(
+            matches!(with_old.effect, AccountEffect::Authentication(None)),
+            "the old password is dead"
+        );
     }
 
     #[tokio::test]
@@ -636,7 +651,10 @@ mod tests {
             Some("old-pw".into()),
         )
         .await;
-        assert!(still.authenticated.is_some(), "a failed change is a no-op");
+        assert!(
+            matches!(still.effect, AccountEffect::Authentication(Some(_))),
+            "a failed change is a no-op"
+        );
     }
 
     #[tokio::test]
@@ -673,7 +691,9 @@ mod tests {
             true,
         )
         .await;
-        let authz = out.refreshed.expect("a grant refreshes the target");
+        let AccountEffect::Refresh(authz) = out.effect else {
+            panic!("a grant refreshes the target")
+        };
         assert_eq!(authz.caps.len(), 1);
 
         // It is durable: a re-fetch holds the grant.
@@ -698,7 +718,65 @@ mod tests {
             true,
         )
         .await;
-        assert!(out.refreshed.is_none(), "an unknown cap is never persisted");
+        assert!(
+            matches!(out.effect, AccountEffect::Feedback),
+            "an unknown cap is never persisted"
+        );
         assert!(out.line.contains("no capability"));
+    }
+
+    #[tokio::test]
+    async fn revoke_removes_duplicate_grants_from_store_and_refresh() {
+        let store = store().await;
+        let fresh = Account::new("builder");
+        let account = Account::from_stored(
+            fresh.id(),
+            "builder".into(),
+            None,
+            vec!["build".into(), "build".into()],
+            false,
+            AccountStatus::Active,
+            fresh.app_data().clone(),
+        );
+        store.account_upsert(&account).await.unwrap();
+        let caps = caps();
+        let outcome = mutate(
+            &store,
+            &caps,
+            ConnectionId(1),
+            "builder".into(),
+            "build".into(),
+            false,
+        )
+        .await;
+        assert!(outcome.line.contains("Revoked"));
+        let AccountEffect::Refresh(authz) = outcome.effect else {
+            panic!("a revoke refreshes the target")
+        };
+        assert!(authz.caps.is_empty());
+        let saved = store.account_by_id(&account.id()).await.unwrap().unwrap();
+        assert!(
+            !saved.caps().iter().any(|cap| cap == "build"),
+            "successful revoke persisted a remaining grant"
+        );
+    }
+
+    #[tokio::test]
+    async fn truncated_credential_is_refused_as_a_storage_fault() {
+        let store = store().await;
+        let mut account = Account::new("builder");
+        account.set_credential(Some("$argon2id".into()));
+        store.account_upsert(&account).await.unwrap();
+        let out = authenticate(
+            &store,
+            &caps(),
+            admit,
+            ConnectionId(1),
+            "builder".into(),
+            Some("password".into()),
+        )
+        .await;
+        assert!(matches!(out.effect, AccountEffect::Authentication(None)));
+        assert_eq!(out.line, "Authentication failed.");
     }
 }

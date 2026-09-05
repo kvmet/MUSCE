@@ -15,7 +15,7 @@ use musce_proto::{
     Command, ConnectionId, Delivery, EventKind, Input, Outgoing, Perform, Query, ServerMsg,
 };
 
-use crate::accounts::{AccountOp, AccountOutcome};
+use crate::accounts::{AccountEffect, AccountOp, AccountOutcome};
 use crate::interaction::{
     classified_to_wire, grounding_from_wire, parse_wire_id, performed_to_wire, refusal_text,
 };
@@ -92,21 +92,20 @@ impl Dispatch {
         outcome: AccountOutcome,
         emit: &mut impl FnMut(Outgoing),
     ) {
-        // Any authentication outcome, admit or refuse, ends the pending state; a
-        // refused login must not wedge the connection. Safe to clear unconditionally:
-        // only an authenticate op sets pending, and a pending connection can issue
-        // nothing else, so no other op's outcome reaches a pending connection.
-        self.floor.clear_pending(outcome.conn);
         emit(Outgoing::Event(Delivery::new(
             outcome.conn,
             EventKind::Feedback,
             outcome.line,
         )));
-        if let Some(authz) = outcome.authenticated {
-            self.floor.bind(outcome.conn, authz);
-        }
-        if let Some(authz) = outcome.refreshed {
-            self.floor.refresh(authz);
+        match outcome.effect {
+            AccountEffect::Feedback => {}
+            AccountEffect::Authentication(authz) => {
+                self.floor.clear_pending(outcome.conn);
+                if let Some(authz) = authz {
+                    self.floor.bind(outcome.conn, authz);
+                }
+            }
+            AccountEffect::Refresh(authz) => self.floor.refresh(authz),
         }
     }
 
@@ -392,6 +391,8 @@ fn dispatch_through_actor(
 
 #[cfg(test)]
 mod tests {
+    mod authentication;
+
     use super::*;
     use crate::accounts::Authorization;
     use musce_action::schema::{
@@ -869,207 +870,6 @@ mod tests {
         assert!(
             out.iter()
                 .all(|outgoing| !matches!(outgoing, Outgoing::Reply(_, ServerMsg::Performed(_))))
-        );
-    }
-
-    /// A superuser session passes a capability-gated admin verb by su bypass.
-    #[test]
-    fn su_session_passes_a_gated_verb() {
-        let app = test_app();
-        let mut world = World::new();
-        (app.seed)(&mut world);
-        let mut d = Dispatch::new(app, &world).unwrap();
-        let id = ConnectionId(1);
-        connect(&mut d, &mut world, id);
-        bind_su(&mut d, id);
-        line(&mut d, &mut world, id, "@play");
-
-        let out = line(&mut d, &mut world, id, "@poke");
-        assert!(
-            conn_texts(&out).iter().any(|t| t.contains("poked")),
-            "got: {out:?}"
-        );
-    }
-
-    /// A plain account holding the cap passes it, without su.
-    #[test]
-    fn capped_session_passes_its_granted_verb() {
-        let app = test_app();
-        let poke = app.caps.resolve("poke").unwrap();
-        let mut world = World::new();
-        (app.seed)(&mut world);
-        let mut d = Dispatch::new(app, &world).unwrap();
-        let id = ConnectionId(1);
-        connect(&mut d, &mut world, id);
-        bind_capped(&mut d, id, poke);
-        line(&mut d, &mut world, id, "@play");
-
-        let out = line(&mut d, &mut world, id, "@poke");
-        assert!(
-            conn_texts(&out).iter().any(|t| t.contains("poked")),
-            "got: {out:?}"
-        );
-    }
-
-    /// A guest (a connection bound to no account) is refused a gated verb.
-    #[test]
-    fn guest_is_refused_a_gated_verb() {
-        let app = test_app();
-        let mut world = World::new();
-        (app.seed)(&mut world);
-        let mut d = Dispatch::new(app, &world).unwrap();
-        let id = ConnectionId(1);
-        connect(&mut d, &mut world, id);
-        line(&mut d, &mut world, id, "@play");
-
-        let out = line(&mut d, &mut world, id, "@poke");
-        assert!(
-            conn_texts(&out)
-                .iter()
-                .any(|t| t.contains("aren't allowed")),
-            "a guest should be refused, got: {out:?}"
-        );
-    }
-
-    /// `@quell` drops a superuser session to its character: the gated verb is then
-    /// refused, and un-quelling restores it.
-    #[test]
-    fn quell_drops_su_to_the_character() {
-        let app = test_app();
-        let mut world = World::new();
-        (app.seed)(&mut world);
-        let mut d = Dispatch::new(app, &world).unwrap();
-        let id = ConnectionId(1);
-        connect(&mut d, &mut world, id);
-        bind_su(&mut d, id);
-        line(&mut d, &mut world, id, "@play");
-
-        line(&mut d, &mut world, id, "@quell");
-        let refused = line(&mut d, &mut world, id, "@poke");
-        assert!(
-            conn_texts(&refused)
-                .iter()
-                .any(|t| t.contains("aren't allowed")),
-            "quelled su holds nothing, got: {refused:?}"
-        );
-
-        line(&mut d, &mut world, id, "@quell");
-        let allowed = line(&mut d, &mut world, id, "@poke");
-        assert!(
-            conn_texts(&allowed).iter().any(|t| t.contains("poked")),
-            "un-quelled, su is back, got: {allowed:?}"
-        );
-    }
-
-    /// `@login` (from loopback) raises an authenticate op and marks the connection
-    /// pending; a line arriving before the result lands is rejected, not run.
-    #[test]
-    fn login_marks_pending_and_rejects_in_flight_lines() {
-        let mut world = World::new();
-        let mut d = Dispatch::new(test_app(), &world).unwrap();
-        let id = ConnectionId(1);
-        connect(&mut d, &mut world, id);
-
-        let raised = ops(&mut d, &mut world, id, "@login builder secret");
-        assert!(
-            matches!(
-                raised.as_slice(),
-                [HostOp::Account(AccountOp::Authenticate { .. })]
-            ),
-            "@login raises exactly one authenticate op"
-        );
-
-        let out = line(&mut d, &mut world, id, "look");
-        assert!(
-            conn_texts(&out)
-                .iter()
-                .any(|t| t.contains("Still authenticating")),
-            "a line mid-auth is rejected, got: {out:?}"
-        );
-
-        // A perform mid-auth is rejected the same way: it mutates, so it must not run
-        // before the connection's authority is settled.
-        let acted = perform(
-            &mut d,
-            &mut world,
-            id,
-            Perform {
-                affordance: "ping".into(),
-                inputs: Vec::new(),
-            },
-        );
-        assert!(
-            conn_texts(&acted)
-                .iter()
-                .any(|t| t.contains("Still authenticating")),
-            "a perform mid-auth is rejected, got: {acted:?}"
-        );
-    }
-
-    /// Applying an `Authenticated` outcome binds the connection and feeds its line
-    /// back; the bound authority then passes a gated verb.
-    #[test]
-    fn apply_outcome_binds_the_connection() {
-        let app = test_app();
-        let mut world = World::new();
-        (app.seed)(&mut world);
-        let mut d = Dispatch::new(app, &world).unwrap();
-        let id = ConnectionId(1);
-        connect(&mut d, &mut world, id);
-
-        let mut out = Vec::new();
-        d.apply_account_outcome(
-            AccountOutcome {
-                conn: id,
-                line: "You are now logged in as operator.".into(),
-                authenticated: Some(Authorization {
-                    account: AccountId::generate(),
-                    caps: CapSet::new(),
-                    su: true,
-                }),
-                refreshed: None,
-            },
-            &mut |o| out.push(o),
-        );
-        assert!(conn_texts(&out).iter().any(|t| t.contains("logged in")));
-
-        line(&mut d, &mut world, id, "@play");
-        let poke = line(&mut d, &mut world, id, "@poke");
-        assert!(
-            conn_texts(&poke).iter().any(|t| t.contains("poked")),
-            "bound su passes"
-        );
-    }
-
-    /// A refused authentication (no binding) still clears the pending flag, or the
-    /// connection would be wedged, rejecting every retry.
-    #[test]
-    fn refused_auth_outcome_clears_pending() {
-        let mut world = World::new();
-        let mut d = Dispatch::new(test_app(), &world).unwrap();
-        let id = ConnectionId(1);
-        connect(&mut d, &mut world, id);
-
-        // Enter pending via a login, then apply a refusal (authenticated: None).
-        ops(&mut d, &mut world, id, "@login builder secret");
-        d.apply_account_outcome(
-            AccountOutcome {
-                conn: id,
-                line: "Incorrect password.".into(),
-                authenticated: None,
-                refreshed: None,
-            },
-            &mut |_| {},
-        );
-
-        // The next line runs (reporting no character) rather than being rejected as
-        // still-authenticating.
-        let out = line(&mut d, &mut world, id, "look");
-        assert!(
-            !conn_texts(&out)
-                .iter()
-                .any(|t| t.contains("Still authenticating")),
-            "pending cleared after a refusal, got: {out:?}"
         );
     }
 

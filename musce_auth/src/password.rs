@@ -29,7 +29,7 @@ impl std::fmt::Display for HashError {
 
 impl std::error::Error for HashError {}
 
-/// A stored hash string could not be parsed (corrupt or truncated data). Distinct
+/// A stored hash string is malformed, incomplete, or unsupported. Distinct
 /// from a wrong password, which is `Ok(false)`: a malformed stored hash must surface
 /// as an error and never read as an ordinary failed login, so the two are never
 /// confused.
@@ -58,12 +58,14 @@ pub fn hash_password(password: &str) -> Result<String, HashError> {
 }
 
 /// Check `password` against a stored PHC string. `Ok(true)` is a match; `Ok(false)`
-/// is a valid hash the password does not satisfy; `Err` is a hash string that would
-/// not parse. A wrong password and corrupt stored data are kept distinct so a
-/// storage fault is never counted as an ordinary failed login. CPU-heavy by design;
-/// call off the sim thread.
+/// is a valid hash the password does not satisfy; `Err` is a malformed, incomplete,
+/// or unsupported hash. A storage fault is never counted as an ordinary failed
+/// login. CPU-heavy by design; call off the sim thread.
 pub fn verify_password(password: &str, phc: &str) -> Result<bool, VerifyError> {
     let parsed = PasswordHash::new(phc).map_err(VerifyError)?;
+    if parsed.salt.is_none() || parsed.hash.is_none() {
+        return Err(VerifyError(argon2::password_hash::Error::PhcStringField));
+    }
     match Argon2::default().verify_password(password.as_bytes(), &parsed) {
         Ok(()) => Ok(true),
         Err(argon2::password_hash::Error::Password) => Ok(false),
@@ -118,5 +120,18 @@ mod tests {
         let phc = hash_password("").unwrap();
         assert!(verify_password("", &phc).unwrap());
         assert!(!verify_password("x", &phc).unwrap());
+    }
+
+    #[test]
+    fn incomplete_phc_is_an_error() {
+        let phc = hash_password("password").unwrap();
+        for (i, _) in phc.match_indices('$').skip(1) {
+            let truncated = &phc[..i];
+            assert!(
+                verify_password("password", truncated).is_err(),
+                "{truncated}"
+            );
+        }
+        assert!(verify_password("password", &phc).unwrap());
     }
 }

@@ -133,8 +133,8 @@ A reboot dropping your open menu is fine; a reboot dropping the fact you're pilo
 
 The **account is not a world entity.** It is a persisted DB record (auth, owned characters, permissions, settings) plus a live session, which is the floor.
 
-- Login establishes the session floor; no world attachment yet.
-- `@play <char>` attaches the session to a character entity (a session→world `EntityId` pointer), re-established each login.
+- Login establishes the session floor. Changing account identity clears any character attachment, including a guest attachment. Reauthenticating the same account preserves it.
+- `@play <char>` attaches the session to a character entity (a session→world `EntityId` pointer), re-established after an account change or reconnect.
 - In-world control extends from that character via `Controls`.
 - On reboot, char→robot and the character's `Focus` persist; on next login only the cheap session→char attachment is rebuilt, and you resume where you left off.
 

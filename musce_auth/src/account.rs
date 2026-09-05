@@ -194,12 +194,9 @@ impl Account {
 
     /// Remove a capability name; returns whether it was present.
     pub fn revoke(&mut self, cap: &str) -> bool {
-        if let Some(i) = self.caps.iter().position(|held| held == cap) {
-            self.caps.remove(i);
-            true
-        } else {
-            false
-        }
+        let before = self.caps.len();
+        self.caps.retain(|held| held != cap);
+        self.caps.len() != before
     }
 
     /// Whether this account is a superuser. The engine's authorization bypass, a
@@ -341,5 +338,26 @@ mod tests {
             serde_json::to_value(AccountStatus::Disabled).unwrap(),
             serde_json::json!("disabled")
         );
+    }
+
+    #[test]
+    fn revoke_removes_duplicate_stored_and_deserialized_grants() {
+        let original = Account::new("builder");
+        let stored = Account::from_stored(
+            original.id(),
+            "builder".into(),
+            None,
+            vec!["build".into(), "read".into(), "build".into()],
+            false,
+            AccountStatus::Active,
+            original.app_data().clone(),
+        );
+        let deserialized =
+            serde_json::from_value::<Account>(serde_json::to_value(&stored).unwrap()).unwrap();
+        for mut account in [stored, deserialized] {
+            assert!(account.revoke("build"));
+            assert_eq!(account.caps(), ["read"]);
+            assert!(!account.revoke("build"));
+        }
     }
 }

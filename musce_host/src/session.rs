@@ -141,9 +141,12 @@ impl Sessions {
 
     /// Bind a connection to an authenticated account, caching its resolved
     /// authorization and clearing the pending flag. Applied from an account-task
-    /// `Authenticated` outcome.
+    /// authentication outcome. Changing accounts clears the character attachment.
     pub fn bind(&mut self, id: ConnectionId, authz: Authorization) {
         if let Some(s) = self.map.get_mut(&id) {
+            if s.account != Some(authz.account) {
+                s.character = None;
+            }
             s.account = Some(authz.account);
             s.caps = authz.caps;
             s.su = authz.su;
@@ -883,5 +886,47 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn same_account_reauthentication_preserves_attachment_and_quell() {
+        let mut sessions = Sessions::default();
+        let id = ConnectionId(1);
+        let account = AccountId::generate();
+        let mut world = World::new();
+        let actor = spawn_avatar(&mut world);
+        sessions.connect(id, loopback(), &mut |_| {});
+        sessions.bind(
+            id,
+            Authorization {
+                account,
+                caps: CapSet::new(),
+                su: true,
+            },
+        );
+        sessions.attach(id, actor);
+        cmd(&mut sessions, &world, id, "quell");
+        sessions.bind(
+            id,
+            Authorization {
+                account,
+                caps: CapSet::new(),
+                su: true,
+            },
+        );
+        assert_eq!(sessions.character_of(id), Some(actor));
+        assert!(!sessions.verdict_of(id).is_su());
+    }
+
+    #[test]
+    fn guest_attachment_is_cleared_on_authentication() {
+        let mut sessions = Sessions::default();
+        let id = ConnectionId(1);
+        let mut world = World::new();
+        let actor = spawn_avatar(&mut world);
+        sessions.connect(id, loopback(), &mut |_| {});
+        sessions.attach(id, actor);
+        sessions.bind(id, su_authz());
+        assert_eq!(sessions.character_of(id), None);
     }
 }

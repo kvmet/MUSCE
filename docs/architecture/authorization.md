@@ -67,7 +67,8 @@ app-agnostic. Its fields, and why each is shaped the way it is:
   no password.
 - **`caps`** — capability *names*, as a JSON array. Names, not ids: the record is a
   leaf that knows nothing of any app's interned vocabulary. Stored as names because
-  a `CapId` is a runtime handle, not a stable key (see below).
+  a `CapId` is a runtime handle, not a stable key (see below). Revocation removes
+  every matching name, including duplicates reconstructed from storage.
 - **`su`** — the superuser bit, its own column. A distinct axis, *not* a capability,
   so it maps onto the verdict's su override and stays off the generic grant path
   (elevating someone to su is a guarded operation, not "grant a cap like any
@@ -140,7 +141,8 @@ Two rules it holds:
   side, on a blocking pool.
 - **A corrupt hash is not a wrong password.** `verify_password` returns `Ok(false)`
   for a valid hash the password does not satisfy, but `Err` for a stored hash that
-  will not parse. A storage fault must never be counted as an ordinary failed login.
+  is malformed, incomplete (missing salt or digest), or unsupported. A storage
+  fault must never be counted as an ordinary failed login.
 
 ## Storage: the `accounts` table
 
@@ -178,7 +180,11 @@ the account's status and `app_data` that may refuse an `Active` account (approva
 workflows, region locks). The veto can only *further restrict*; it cannot lift
 `Disabled`. On success the task hands the sim
 `{ conn, AccountId, CapSet, su }`, and the sim caches the resolved caps and su in the
-connection's session.
+connection's session. Changing account identity clears the character attachment;
+reauthenticating the same account preserves it. Account outcomes distinguish
+authentication completion (success or refusal), feedback, and authorization refresh.
+Only authentication completion clears the pending flag, so a reply to an earlier
+password change or grant cannot admit commands during a pending login.
 
 **Authorized command.** The gate builds the `Verdict` from the session's cached
 `{ CapSet, su, quelled }`, no store touch on the hot path.
