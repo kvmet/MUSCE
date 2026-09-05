@@ -56,8 +56,8 @@ than hand-rolling each relationship type. See
 [relation.rs](../../musce_core/src/relation.rs).
 
 Relations are **one-to-many**: a source has at most one target; a target has
-many sources. (One-to-one is the degenerate case; many-to-many would be a
-different primitive, not yet needed.)
+many sources. Many-to-many relationships use intermediate entities with separate
+links to their participants, as exits do below.
 
 - `RelTarget<R>` on the source is the **forward link and the source of truth**.
   It is a persisted component.
@@ -239,26 +239,18 @@ doors exist); exits work without it.
 
 ### Traversal and veto
 
-Movement through an exit is the usual validate -> mutate -> emit (see
-[actions.md](actions.md)), and the veto is a **app rule, not an engine concept**.
-The app defines the exit entity and a home for door/lock state; the engine bakes
-in no lock semantics. The app's `go` handler: (1) finds the exit out of the mover's room
-whose `Name` matches (reverse index of `LeadsFrom`, resolved through the unified
-name resolver: exact then whole-or-word prefix on the `Name`, then aliases, then a
-description substring), (2) runs a shared `can_traverse(world, mover, exit) -> Result<(),
-Reason>` app rule (a locked portal, a guard, a size limit) *before* committing,
-and (3) on pass `Move`s the mover into the exit's `LeadsTo` destination.
-`can_traverse` is a shared helper (like `is_takeable`), so a scripted NPC walking
-into a locked door fails exactly as a player does; "you cannot enter" is always a
-pre-commit rule, never a reaction. With no doors yet, `can_traverse` is an app-side
-stub returning `Ok`.
+Movement follows validate -> mutate -> narrate. The text command resolves an exit
+through the unified name/alias resolver and reads its destination, then invokes
+canonical `go`. Its shared guards check exit connectivity, destination, and the
+`Locked` marker before `Move` commits. Players, systems, sequences, and agency use
+that same contract. Richer lock rules remain deferred until content needs them.
 
 ### Wiring exits: the `Relate` action
 
 Exits are wired through the executor, not by hand. The `Relate` / `Unrelate`
 actions (in the [actions.md](actions.md) vocabulary) are the typed face of
-`World::relate_tag`/`unrelate_tag`, so wiring an exit goes through `execute` and the
-future action journal like every other mutation. `@dig` `Create`s the exit entity
+`World::relate_tag`/`unrelate_tag`, so wiring an exit goes through `execute` and
+marks the affected world state dirty for persistence. `@dig` `Create`s the exit entity
 (marker + `Name`), then `Relate`s it `LeadsFrom` its room and `LeadsTo` the new
 room, with the reciprocal a second exit the other way.
 

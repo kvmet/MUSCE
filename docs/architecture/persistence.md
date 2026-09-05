@@ -152,19 +152,28 @@ the fragile case, and it is handled explicitly:
   A since-despawned id is dropped here (it rides `deletes` instead), never resurrected
   into the live set.
 
-So a failed save loses nothing: deletes ride the next snapshot (copied), and the
-live delta is put back (re-dirtied). The two rules are mirror images because a
+During continued operation, failed-save state remains pending: deletes ride the
+next snapshot and the live delta is re-dirtied. The two rules are mirror images because a
 delete is monotonic (an id, once dead, never re-dirties, so clear-on-confirm is
 safe) while a live change is not (the same id re-dirties with new state, so
-drain-and-restore is required). A command journal for sub-snapshot crash recovery
-stays deferred; this contract is the minimum that keeps both durable across a save
-failure.
+drain-and-restore is required). Sub-snapshot crash recovery stays deferred; this
+contract retains both for retry, but does not itself make failed writes durable.
+Shutdown settles all pending acknowledgements before taking its final snapshot,
+so failed earlier deltas are included at their latest state. A failed final write
+or closed persistence channel returns an error; success requires the final write
+acknowledgement. See [world durability](production-hardening-durability.md).
+The design
+spike in [production-hardening.md](production-hardening.md) compares saving every
+tick with a schema-versioned world-delta journal. It deliberately does not journal
+raw commands, because systems and reactions mutate without one and command replay
+could repeat external effects.
 
 ## ID allocation
 
 `EntityId`s come from a monotonic counter whose high-water mark lives in `meta`.
-The DB owns it, which also pre-solves shard allocation: a future hub hands
-disjoint id ranges to shards from the same source.
+The live `World` owns allocation and snapshots persist the high-water mark.
+Multiple writers would need a separate allocation contract, such as disjoint
+ranges, when a concrete sharded deployment is designed.
 
 Both persistence assembly and the public `World::load` boundary clamp `next_id` to
 `max(stored marker, max live id + 1)`, so a direct snapshot load cannot fall to or
@@ -255,5 +264,5 @@ a real Postgres.
 **Deployment note:** unlike SQLite (`create_if_missing`), Postgres has no
 create-on-connect. The database must already exist; `init` only creates tables
 within it. A remote Postgres only adds latency to the async save path, never to the
-tick, which is the intended growth lever: move the DB off-box before sharding the
-sim.
+tick. Off-box deployment remains an operational option when measured capacity or
+operating requirements justify it; the built backend does not imply that deployment.

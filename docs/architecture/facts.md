@@ -71,9 +71,8 @@ cosmetic. A reaction is just a `System` iterating `ctx.facts`; the reference app
 ## Destroyed
 
 `Fact::Destroyed { entity, last_locus, name, cause }`. `last_locus` and `name` are a
-**pre-removal snapshot** (captured while the entity is still live, between the
-cascade-handler loop and the index removal, because a reaction reads them after it is
-gone): `name` is the entity's `Name` handle, falling back to its `Description` (`None`
+**pre-removal snapshot** (captured while the entity is still live, before cascade
+handlers run, because a reaction reads them after it is gone): `name` is the entity's `Name` handle, falling back to its `Description` (`None`
 if it carries neither), and `last_locus` the `enclosing_locus` (`None` for a top-level
 locus or a location-less entity). `cause` is `Direct` for the targeted entity and
 `Cascade` for one swept up by a cascade; this discriminator lets one reaction catch

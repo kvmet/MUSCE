@@ -159,14 +159,12 @@ Permissions are *not* such a kind: authorization is account-scoped, resolved to 
 verdict at dispatch, not a marker the engine reads off the actor (see
 [authorization.md](authorization.md)). An app whose perception is not
 containment-hierarchical (a coordinate grid, a radius) would need the engine to
-grow a parameterization seam (an app-supplied scope function); it is not built,
-because it is not needed yet. The containment-scoped `Locus` is the one deliberate
+grow an app-supplied scope function. Defer that seam until a concrete app requires
+it. The containment-scoped `Locus` is the one deliberate
 model assumption the "an app never modifies the engine" rule is scoped within.
 
-A plain struct of values plus fn pointers, matching the style the command and
-component registries already use. A `trait App` is the alternative if an app ever
-needs to carry its own state into these hooks; nothing needs that yet, so we do
-not add it.
+`App` is a plain struct of values and function pointers, matching the command
+and component registries. World state belongs in components or resources.
 
 The account floor (`@quit`/`@who`/`@help`) stays in the runtime: it is session
 management, not app content. Only `@play`'s choice of actor is app policy, which

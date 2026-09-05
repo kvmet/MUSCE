@@ -43,7 +43,8 @@
 > typed acts, and refreshes after each act. SSH, char/raw input-mode switching,
 > encrypted remote authentication, and modal overlays remain proposed; password
 > operations fail closed for non-loopback connections until a transport can attest
-> encryption.
+> encryption. Independent hardening work and conditional remote features are in
+> [production-hardening.md](production-hardening.md).
 
 ## Three layers, and the thread boundary
 
@@ -123,8 +124,13 @@ that no longer point within their controller's chain before actor resolution run
 
 ### Durability tiers
 
-- **World control chain + `Focus`**: survives disconnect *and* reboot (persisted world state).
-- **Session** (overlays, input mode, connection↔account, character attachments): survives disconnect (kept server-side, keyed by account), rebuilt on reboot.
+- **World control chain + `Focus`**: survives disconnect *and* reboot (persisted
+  world state).
+- **Live session** (account binding, character attachment, quell, overlays, input
+  mode): currently connection-scoped and lost on disconnect.
+- **Proposed resumption credential**: proves account identity to a new session; it
+  does not preserve a socket, quell, overlay, or character attachment. See
+  [production-hardening.md](production-hardening.md).
 - **Connection**: ephemeral.
 
 A reboot dropping your open menu is fine; a reboot dropping the fact you're piloting the robot is not.
@@ -152,7 +158,8 @@ connection  →  session  →  character  →  Focus  →  actor
 ```
 
 1. **connection → session**: the live transport; re-established on every connect.
-2. **session → character**: the `@play` attachment (a slot, `p1` by default). Session state: survives disconnect, rebuilt on login.
+2. **session → character**: the `@play` attachment (a slot, `p1` by default).
+   Connection-scoped session state: rebuilt after login or future token resumption.
 3. **character → `Focus` → actor**: `actor = focus_of(character).unwrap_or(character)`. World state, read live, so a `pilot` command that changes `Focus` redirects subsequent commands at once.
 
 The reverse walk, from a driven puppet back up to its character, is `World::control_root` (app verbs like `pilot`/`release` act on the character, not the puppet, so they walk up from the resolved actor). The two compose safely because `set_focus` refuses a cursor outside the controller's `Controls` chain (`FocusError::NotControlled`): a character's `Focus` is always within its own control subtree, so down-then-up returns where it started. Establishing the `Controls` edge is app/admin policy; constraining where the cursor may point is structure, enforced at the single `set_focus` mutator.
@@ -176,9 +183,8 @@ Creating a `Controls` edge at runtime is a staff `@possess <target>` /
 grants the capability to pilot the target and stops there. Aiming the control
 cursor is the player `pilot` verb's job, which keeps "may drive" and "is driving"
 separate (the `Controls` / `Focus` split above) so possessing a thing does not
-yank your keystrokes onto it. `@unpossess` drops the edge; because that can strand
-a `Focus` pointing into the now-detached subtree, it first clears a focus aimed at
-the target or any of its descendants, then unrelates. It is named `@unpossess`,
+yank your keystrokes onto it. `@unpossess` drops the edge; core relation mutation
+clears any focus invalidated by the resulting control chain. It is named `@unpossess`,
 not `@release`, to avoid colliding with the bare `release` focus verb. A later
 gameplay possession (you may pilot this *if* you hold the key) is an app verb with
 an app-supplied gate, the way the takeable rule is app policy.
@@ -191,6 +197,7 @@ A **known boundary**, out of scope for this slice: possessing a character that i
 itself actively piloted nests control, and the focused entity's `control_root`
 relocates to wherever that inner character's own pilot writes `Focus`. The flat
 case is what is built: staff drives an NPC or object not itself driving anything.
+Define nested-possession policy with an actual nested-control gameplay consumer.
 
 The engine/app split holds throughout: `Controls` and `Focus` are engine
 primitives, the resolution path and the possession actions (`Relate`/`Unrelate`
@@ -199,9 +206,17 @@ verbs, and any gameplay gate are app policy in the reference app.
 
 ### Staff multi-puppet
 
-A session holds several character attachments (the `p1`/`p2`/... slots), each a session→entity pointer. A command prefix (`p2 say hi`) selects the slot; that character's `Focus` resolves the active driven entity. The slots are session state; everything they point at is world state. The targeted entities may live in different zones/shards, and the locator routes the resulting action accordingly.
+The proposed session holds several character attachments (the `p1`/`p2`/... slots), each a session→entity pointer. A command prefix (`p2 say hi`) selects the slot; that character's `Focus` resolves the active driven entity. The slots are session state; everything they point at is world state. Cross-shard slots would additionally require the unbuilt locator and routing contract.
 
-## Build order
+## Feature triggers
+
+Raw/character input and modal overlays need an actual editor, menu, or gameplay
+client. Multi-puppet slots and gameplay possession need their corresponding game
+consumer. Account ownership and character selection belong with the first
+multi-character account. SSH and Telnet need a named terminal client; OpenID
+Connect needs an identity-provider integration. None is a mandatory next step.
+
+## Built features and conditional extensions
 
 1. **Built.** Raw TCP line-mode transport, to make the loop interactive (feeds the command inbox; events out to the connection).
 2. **WebSocket built; SSH proposed.** Both behind the same `Connection`
@@ -270,8 +285,8 @@ A session holds several character attachments (the `p1`/`p2`/... slots), each a 
   land on the session floor (`session.rs`); a bare command routes to the
   embodiment frame, which this slice realizes as the connection's session
   attachment plus the injected app's command table ([actions.md](actions.md)).
-  Durable `Controls`/`Focus` embodiment will back the attachment behind this same
-  entry point without touching the floor or the verb handlers.
+  Built `Controls`/`Focus` relations resolve that attachment to the driven actor
+  behind the same entry point.
 
 Durable embodiment added two `musce_core` pieces, both new instances of the
 relation layer with cascade `Detach`: the `Controls` relation (the capability

@@ -27,8 +27,9 @@ action that mutates the backing world state. Most evaluators will read one
 component, but they may combine several. `None` means the gauge does not apply to
 that entity.
 
-The point read is the execution and evaluation primitive. Batch evaluation or
-indexing may optimize it later without changing its meaning.
+The point read is the execution and evaluation primitive. Defer batch evaluation
+until repeated reads measure hot. Gauge indexing needs a concrete candidate/range
+query and source-invalidation contract; it does not follow from point reads alone.
 
 ## Common ordered space
 

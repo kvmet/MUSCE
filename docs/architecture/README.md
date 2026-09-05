@@ -21,9 +21,9 @@ These hold across every subsystem:
   for that machinery: the absence of it is a design choice, not a gap. Validation
   is the only veto point; reactions respond to what happened, they never unwind
   it.
-- **Message-shaped interaction.** Entities affect each other through messages
-  addressed by `EntityId`, never by synchronously reaching into another
-  entity's components. This is what keeps later sharding reachable.
+- **Explicit world ownership.** Actions and reads execute synchronously within
+  one `World`. Stable `EntityId` values preserve identity; cross-shard routing
+  and ownership transfer remain unbuilt.
 - **Global identity.** Every entity has a stable `EntityId` distinct from its
   local `hecs::Entity` handle, so references survive persistence and shard
   boundaries.
@@ -67,7 +67,7 @@ These hold across every subsystem:
   quell rule), and the async auth flow. *(Built: the account model and store, the
   interner and verdict, the off-thread account task, the host wiring, and real
   password login and self-service `@password` change, argon2 verify/hash off-thread.
-  Operator-set passwords and OAuth deferred.)*
+  Operator-set passwords and OpenID Connect deferred.)*
 - [engine-and-app.md](engine-and-app.md): the boundary between the engine
   substrate and an app built on it, the `App` the runtime is parameterized over,
   and the in-repo reference app `musce_ref`. *(Built.)*
@@ -112,8 +112,11 @@ These hold across every subsystem:
   built; fresh-result dependencies deferred.)*
 - [networking-and-sessions.md](networking-and-sessions.md): transports behind one
   `Connection`, input modes, and the session/control model (embodiment vs modal
-  overlay, the account floor, staff multi-puppet). *(Built: raw TCP, session
-  floor, and durable `Controls`/`Focus` embodiment; the rest proposed.)*
+  overlay, the account floor, staff multi-puppet). *(Built: raw TCP/WebSocket, session
+  floor, and durable `Controls`/`Focus` embodiment; the rest conditional.)*
+- [production-hardening.md](production-hardening.md): built final-save failure handling,
+  worthwhile local hardening, and conditional remote auth, resumption, recovery,
+  and crash-durability contracts.
 - [sharding.md](sharding.md): the deferred sharding plan and the seams kept now
   to make it possible.
 - [benchmarks.md](benchmarks.md): the criterion benchmark set, where micro vs
@@ -125,10 +128,8 @@ These hold across every subsystem:
 Built:
 
 - `musce_core`: world, identity, relation layer, containment and control (the
-  `Controls` and `Focus` relations behind durable embodiment), relation-backed exit
-  connectivity (the `LeadsFrom`/`LeadsTo` relations plus the general `Name`
-  component, wired with the `DespawnSources` cascade; the `Exit` kind marker itself
-  is app vocabulary), the structural-fact channel
+  `Controls` and `Focus` relations behind durable embodiment), general `Name`,
+  relation cascade policies used by app-owned exit connectivity, the structural-fact channel
   (`Fact::Destroyed`/`Moved`/`LocusChanged`, emitted at the mutator layer; see
   facts.md), compile-time acyclic ancestor/descendant walking with caller-controlled
   pruning, JSON snapshot, and a transient `World` resource store for derived,
@@ -248,50 +249,41 @@ Built:
   the `xyz_cell`/`xyz_level` indexes, `near` range queries, and the
   `@setpos`/`@pos`/`@nearby` verbs. See indexes.md.
 
-Deferred (with seams in place where noted):
+Required and worthwhile work:
 
-- Affordance/agency extensions: fresh-result dependencies, finite-symbol planner
-  enumeration, redundant-progress diagnostics, and persisted result-aware
-  one-beat scheduling. The target design is in
-  `affordances.md`, `affordance-authoring.md`, `affordance-contracts.md`,
-  `gauges.md`, `offers.md`, and `agency/`.
-- App logic: timed behavior (sequences and effects) on a shared skeleton is
-  **built** in `musce_ref` (the `Steps`/`Sequences` components, the
-  `sequence_sweep` system, a seeded patroller and torch; see sequences.md), over
-  the phase pipeline that carries the app's systems and the reaction /
-  structural-fact channel the torch converges with (`death_cry` narrates the
-  burn-out; see actions.md and concurrency.md). What remains deferred: a runtime
-  verb to attach/detach a sequence (it is seed-only for now), branch/condition
-  intents (the scripting layer below), bounded-repeat effects (a repeat-count),
-  and the seeded-world RNG for stochastic beats. The admin builder verbs
-  (`@tel`/`@goto`/`@summon`/`@create`/`@dig`/`@set`/`@destroy`/`@purge`/`@possess`/`@unpossess`)
-  are built, riding the structural action set through the capability-gated admin
-  frame.
-- Networking: encrypted remote authentication, SSH, OAuth as an additional auth
-  method, the
-  gameplay possess-gate, the `p1`/`p2` multi-puppet slots, and modal overlays
-  (designed in networking-and-sessions.md). Raw TCP, the session floor, the session
-  attachment that `@play` sets, durable `Controls`/`Focus` embodiment, and the
-  `@possess`/`@unpossess` admin verbs are built. The account/authorization layer is
-  built, including real password login (argon2 verify on `@login`, hash on `@account
-  new`, both off-thread) and self-service password change (`@password`/`@pw`), with
-  every password-bearing command loopback-only until encryption lands and
-  `@operator` the passwordless loopback bootstrap; operator-set passwords and OAuth
-  are deferred (see authorization.md).
-- Doors: the optional `Portal`/`Through` layer over the built exit entities (a
-  two-sided lockable door reading identically from both rooms), and explicit exit
-  aliases. Designed in ecs-and-relations.md. A minimal `Locked` exit marker now
-  exists in `musce_ref` as the first `can_traverse` veto (the seam a richer door /
-  skill-check check grows from), but two-sided door state is still deferred.
-- Sharding: locator, hub, entity handoff.
-- A scripting layer for builders.
-- A non-Rust affordance authoring surface for hot reload or non-Rust content
-  authors. The target Rust `affordance!` description language and its canonical
-  AST are designed in
-  [affordance-authoring.md](affordance-authoring.md).
-- Relationship traversal index (the generic secondary index and the spatial
-  proximity index over room coordinates are **built**; see indexes.md).
-- Sense propagation (sound/smell/light) as timed exit-graph walks.
-- Command journal for sub-snapshot crash recovery. (Dirty-tracked delta snapshots
-  are **built**: a save serializes only entities changed since the last one, with a
-  drain-and-restore confirm contract; see persistence.md.)
+- Choose the crash window and benchmark the built delta-save path before
+  considering a journal. Final-save failure reporting is built and tested. See
+  [world durability](production-hardening-durability.md).
+- Typed private browser credentials, secret/log inventory, listener startup and
+  exposure policy, resource bounds, Origin policy, and credential byte limits. See
+  [production hardening](production-hardening.md).
+- Field-level `@set` for existing structured components and builder `@find`.
+  Whole-component reflection is built. See [admin verbs](admin-verbs.md).
+
+Deferred with consumer or measurement triggers:
+
+- Fresh-result plans with a producer/consumer goal; unbound symbol enumeration with
+  a symbolic planning input. Actor interleaving needs a scheduling consumer;
+  persisted pursuit continuity is a separate decision. See [agency](agency/README.md).
+- Runtime sequence attach/detach with builder authorship; repeat counts with a
+  bounded-repeat effect; branching and state waits with a concrete script. Seeded
+  world RNG comes with the first stochastic system. See [sequences](sequences.md).
+- Protected remote login and verifier abuse controls with the first authenticated
+  non-loopback deployment. Resumption needs a reconnect client, recovery needs
+  operated accounts, and SSH/OpenID Connect need a client or identity requirement.
+  See [production hardening](production-hardening.md).
+- Gameplay possession, multi-puppet slots, and modal input with the corresponding
+  gameplay/client consumer. See [networking and sessions](networking-and-sessions.md).
+- Shared `Portal`/`Through` state with a two-sided door; richer locks with actual
+  content. Exit aliases and the canonical `Locked` movement guard are built. See
+  [ECS and relations](ecs-and-relations.md).
+- Locator, subset loading, allocation, and handoff with paging or a concrete
+  multi-shard deployment. See [sharding](sharding.md).
+- Non-Rust affordance authoring with an author or hot-reload requirement. See
+  [affordance authoring](affordance-authoring.md).
+- Relation traversal acceleration and gauge batch/index work with measured hot
+  reads; ordered secondary indexes with sparse/range queries. See
+  [indexes](indexes.md) and [gauges](gauges.md).
+- Sound, smell, and light as timed exit-graph propagation with corresponding
+  hearing, scent, or visibility gameplay. A different perception scope needs a
+  non-containment app. See [engine and app](engine-and-app.md).

@@ -109,8 +109,8 @@ Substitutions are sort-checked. An `Entity` parameter cannot unify with `Text`,
 and a relation position accepts only entity-valued terms.
 
 Different variables may denote the same value unless the formula explicitly
-requires distinctness. A distinctness constraint, when needed, is a logical
-built-in rather than a semantic participant role. A result bound by `Create` is
+requires distinctness. `Distinct` is a built logical primitive, used by reference
+`attack` and `give` schemas. A result bound by `Create` is
 intrinsically fresh and therefore distinct from every live input, constant, and
 previously produced result.
 
@@ -167,7 +167,9 @@ condition available for regression through `take`.
 Candidate domains are sort-specific:
 
 - entities come from the actor's knowledge/perception model;
-- finite symbols come from a declared finite domain;
+- symbols may be supplied, but enumeration of unbound symbol inputs is deferred
+  until a planned affordance needs it; registered finite domains alone do not
+  implement planner enumeration;
 - text and other non-enumerable values must be supplied as constants.
 
 An empty candidate set means no known grounding exists. The planner does not scan

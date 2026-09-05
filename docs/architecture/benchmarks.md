@@ -75,10 +75,10 @@ work is (re-check them, don't trust the prose blindly):
   bind-variable limit) instead of a statement per row. Measured against a `pre-batch`
   baseline on the in-memory SQLite bench, that cut `save` by ~9-10x across the sweep
   (100/1k/10k entities: ~4.6->0.5 ms, ~52->5.1 ms, ~504->54 ms), leaving `load`
-  unchanged (it was already three bulk SELECTs). The remaining save cost still scales
-  linearly with world size, so the storage-layout redesign (the dirty-tracked /
-  incremental snapshot and the EAV split discussed in
-  [persistence.md](persistence.md)) is the next lever, now against a ~10x-lower base.
+  unchanged (it was already three bulk SELECTs). Delta snapshots and per-component
+  storage are also built (see [persistence.md](persistence.md)); current save cost
+  scales with changed entities. These batch measurements do not measure the
+  incremental-save gain or establish a new optimization requirement.
 - **The in-memory engine loop is not currently a concern.** Command dispatch and a
   bare tick sit in the low microseconds against the seed; the ECS hot paths (`hecs`
   queries) are fast. Effort spent there now would be premature.
@@ -115,7 +115,6 @@ cargo bench -- --baseline pre-<change>
 The baseline must be captured on the immediately-preceding code, not weeks earlier,
 or unrelated drift pollutes the delta. The batched-save win already used this: a
 `pre-batch` baseline on `snapshot_roundtrip` is what turned "batching should help"
-into the ~9-10x above. The next planned use is the persistence storage-layout
-redesign (the dirty-tracked / incremental snapshot and EAV split in
-[persistence.md](persistence.md)): a `pre-incremental` baseline taken right before
-that merge is what will size its gain against today's batched save.
+into the ~9-10x above. Capture a fresh baseline for the next measured change.
+The [durability investigation](production-hardening-durability.md) should measure
+the built delta-save path at the proposed cadence before adding storage machinery.

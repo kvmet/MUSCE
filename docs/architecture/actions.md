@@ -197,30 +197,18 @@ the sim thread runs ordered systems with exclusive `&mut World`, so an action
 mutates the world directly and immediately inside `execute`. The deferral
 machinery those engines need does not arise here.
 
-## Journal
+## Recovery and event history
 
-The deferred crash-recovery journal is an *action journal*: a deterministic replay
-log of structural mutation, kept as an intent log rather than a component diff so it
-survives rule changes and stays auditable. The durable observation seam is the
-`World` mutator layer, not `execute`. The structural-fact channel already records
-from there (`despawn` emits `Fact::Destroyed` from *below* `execute`, where cascade
-removals are visible), so the mutators, not `execute`, are where the world's changes
-become observable. A journal hooking that seam captures a mutation wherever it enters
-the world, including a handler that pokes `&mut World` directly rather than routing
-through `execute`. So `Ctx` exposing the world raw is not a journal bypass; the seam
-does the enforcing. The subtle part when this lands is not the log's shape but
-`EntityId` stability across replay: a replayed `Create` allocates a fresh id, so
-determinism rides on restoring the id counter's high-water from the snapshot and
-replaying single-threaded and ordered. That is a journal-writer concern, not a shape
-the `Action` enum must carry now.
+Recovery restores stored world state. Delta snapshots capture mutations from
+commands, systems, and reactions through the `World` dirty tracking boundary.
+The [durability investigation](production-hardening-durability.md) will compare
+save cadence with a state-delta journal only if measurements justify one. Recovery
+must not execute action handlers or repeat narration and external operations.
 
-Speech changes no world state, so it is not in this journal; an optional
-chat/experience log would be a separate log over the Event stream. That log is the
-one place `Event`'s `text: String` acquires a persisted edge: structuring the live
-`Event` stays a cheap funneled change (every construction runs through the `Event`
-constructors and `Ctx`'s emit API), but once the log persists plain-string text,
-restructuring *that log's* format is a migration. Version the log, or land structured
-text before persisting it; not a concern until that log is designed.
+A durable chat/experience log would be a separate consumer of the Event stream.
+Defer it until an application needs durable history. Choose a versioned log format
+with that consumer: once event text is stored, changing its shape requires a
+migration.
 
 ## Where it lives
 
@@ -266,9 +254,8 @@ minimal:
 - `@play` records a connection's actor `EntityId` as a session attachment on the
   floor (session state), so bare commands have an actor; the audience resolver
   reads a conn->actor index derived from those attachments
-  (`musce_action::Actors`). Durable embodiment (the `Controls` relation + `Focus`
-  component, world state) is deferred and will back the attachment without
-  touching handlers, which already take the actor explicitly.
+  (`musce_action::Actors`). Built durable `Controls` and `Focus` relations
+  resolve the attachment to its live actor. Handlers take that actor explicitly.
 - A code-seeded world (a hall, a garden, a cellar linked by exit entities; a
   takeable key; a player avatar), built with `World::spawn` when the DB loads empty,
   as ground truth for tests and play.

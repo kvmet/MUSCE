@@ -3,9 +3,8 @@
 > Status: **built.** The single sim thread, the tick loop, and the system pipeline
 > run; `musce_host` carries the app's `App.systems` on the pipeline every tick
 > (the reference app's wandering creature is the first), so tick scheduling and
-> the dual clocks are exercised, not just declared. Multi-rate cadences beyond a
-> system's own `tick % N` gating are not yet a pipeline feature. This records the
-> threading model, the tick shape, and their rationale.
+> the dual clocks are exercised. Each system owns its cadence through its clocks.
+> This records the threading model, the tick shape, and their rationale.
 
 ## One authoritative sim thread
 
@@ -47,14 +46,18 @@ or connection, because a system acts for the world, not a player.
 `SystemCtx` carries both clocks: `tick` (deterministic sim time, the default for
 app logic) and `now` (wall-clock). A system schedules its own cadence off these,
 e.g. `tick % N == 0` (the wanderer steps every `WANDER_EVERY` ticks) rather than
-running its full body each tick. A pipeline-level multi-rate scheduler is not
-built; per-system gating covers the need for now.
+running its full body each tick. Per-system gating supplies the cadence policy.
 
 What `SystemCtx` carries versus what lives in the world is a rule, not a habit: it
 holds only facts the runtime uniquely owns and must capture once per tick so every
 system sees the same value (the two clocks). Anything that is persisted world
 state advanced by app logic is a component, not context, and stays out of
 `SystemCtx`.
+
+On shutdown, the sim waits for outstanding saves, then captures and waits for one
+final snapshot. Settling earlier acknowledgements first includes failed deltas in
+that snapshot. Write failure or channel closure returns an error; see
+[persistence.md](persistence.md).
 
 ### Randomness
 

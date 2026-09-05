@@ -26,7 +26,8 @@ model already leaves room for it without a migration.
   engine-opaque bytes the app encodes and decodes; the engine never interprets cold
   data, which is why it can stay off-heap. `KvStore` is a **separate trait** from
   `Persistence` (the whole-world save/load contract) precisely so cold storage can
-  later be backed differently (object storage) without disturbing world save. Core
+  be backed by object storage when payload size or operating requirements justify
+  it, without disturbing world save. Core
   needs no change: a cold payload is simply *not a registered hot component*, so it
   never enters the component rows. The invariant to preserve: the `ComponentRegistry`
   stays the single authority for what the component rows contain, so "cold" means
@@ -41,13 +42,15 @@ model already leaves room for it without a migration.
   `App.decode_cold` the task calls; the engine still interprets nothing. A read of an
   absent key delivers a blank-page line, not an error. The task applies same-key ops in
   issue order (read-your-writes, no lost writes), free today from the single consumer;
-  a future parallel cold path must preserve that *per-key* order (route by `hash(key)`).
+  parallelize only if measured queue pressure requires it, preserving that
+  *per-key* order (route by `hash(key)`).
   This is the task's processing order, distinct from the cold-data-first write
   sequencing below (which concerns only content-derived keys).
 - **No cascade, no cross-store transaction.** A deleted entity does **not** delete
   `kv` rows: a row may be shared, so its lifetime is not entity-scoped. Orphans (a `kv`
   row no entity references) are an accepted storage cost; a GC pass (mark-sweep over
-  referenced keys, or a refcount) is a future addition. The reference app's book path
+  referenced keys, or a refcount) is deferred until measured orphan growth warrants
+  it. The reference app's book path
   keys cold rows to the entity id (`book:<id>`), so the key is fixed at spawn and the
   referencing component is written *before* any bytes exist: reading an unwritten key
   reads as blank, not as a dangling reference, so write ordering is moot for it (a
@@ -78,15 +81,13 @@ model already leaves room for it without a migration.
   collapsing rows after the fact means rewriting live entities' keys, i.e. mutating
   world-truth out of band, which fights "the world is authoritative, the DB is
   derived." Sharing is decided at authoring time or not at all.
-- **Transparency is deferred.** We may later want cold access to feel like an
-  ordinary component (auto-materialized on read, written back on change), or a way
-  to pre-flag a component type as cold. That is a larger abstraction touching the
-  registry and the access path; we are **not** building it yet, and specifically
-  not engine-side. The book case is served by an explicit fetch by key.
+- **Cold content uses explicit access.** The book path fetches opaque bytes by
+  key through `ColdOp`; registered components stay resident world state.
+
 - **Cold entities (paging) is a different feature.** A vast library where most
   entities are not resident until browsed is not field-laziness; it is paging, and
   it lands on the `EntityIndex`, which today is binary (an id resolves to a live
   handle or is absent) and would need a third "exists but not loaded" state. It
   overlaps sharding's zone-scoped load (the same `zone` column selects a subset),
-  so whenever one is built the other should be looked at with it. Deferred until a
-  concrete need appears.
+  so review both with a shared subset-load consumer. Defer paging until measured
+  resident-world size requires it.

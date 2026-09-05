@@ -3,8 +3,8 @@
 > Status: **canonical pursuit state machine built.** It owns no world or registry
 > borrow, yields one grounded canonical action at a time, detects a goal reached
 > ahead of a conservative plan tail, records committed or refused beats, excludes
-> refused groundings, and replans from live state. Result references and persisted
-> one-beat scheduling remain deferred.
+> refused groundings, and replans from live state. Result references and cross-tick
+> scheduling remain deferred until a consumer needs them.
 
 The driver is the executing half of agency. Given a committed goal, it asks the
 planner for a transient plan, runs its steps through the app's shared affordance
@@ -97,9 +97,11 @@ The logical driver is independent of scheduling. An app may:
 - budget several beats per actor;
 - interleave actors round-robin.
 
-One-beat-per-tick execution stores the committed goal, remaining plan, and
-exclusions as app-owned runtime or persisted state. Before each beat it revalidates
-the action inputs and guards against the live world.
+With a concrete interleaved-actor consumer, one-beat-per-tick execution can retain
+the committed goal, remaining plan, and exclusions as app-owned runtime state.
+Persisting that pursuit is a separate decision requiring a restart-continuity
+consumer. Retained pursuit state stays separate from scripted `Steps`. Before
+each beat, the driver revalidates action inputs and guards against the live world.
 
 ## Gauge steps
 

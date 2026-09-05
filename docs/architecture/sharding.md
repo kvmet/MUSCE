@@ -1,83 +1,64 @@
 # Sharding
 
-> Status: not built. Only the seams below are kept now. The point of this
-> document is to record what those seams are and why, so sharding stays possible
-> without being built prematurely.
+> Status: deferred until measured capacity or a concrete deployment requires
+> multiple world owners. Paging may independently require zone-scoped loading.
 
-Sharding means a large world split across processes, with each entity **owned by
-one shard at a time**, partitioned spatially. It will not be necessary for a long
-time, but a few cheap conventions kept now make it reachable without a rewrite.
+A sharded world gives each entity one owner at a time. The current engine runs one
+complete `World`; actions and component reads are synchronous within it.
 
-## Seams kept now
+## Built seams
 
-- **Global `EntityId`** distinct from `hecs::Entity` (see
-  [ecs-and-relations.md](ecs-and-relations.md)). The single most important seam:
-  references that cross a shard boundary use the global id, not a local handle.
-- **Message-shaped interaction.** Entities affect each other by message, never by
-  synchronous reach-in, so an interaction can become a cross-process message
-  later without changing call sites.
-- **Zone as a first-class concept.** A shard is "a set of zones." The
-  persistence schema already extracts a `zone` column for shard-scoped loads,
-  and `World::zone_of` is the single seam that derives it (a `None` stub today).
-  Two constraints for when zones become real: it stays **one zone per entity**
-  (an entity is owned by one shard at a time), and it is either **derived** at
-  snapshot time or modeled as a **relation**, never a raw `EntityId` stored as
-  authoritative component data (that would be a cross-reference the despawn
-  cascade cannot see; the same rule that keeps exits relation-backed).
-- **A locator indirection** (`EntityId -> shard`) that today always answers
-  "local." All addressing routes through it, so there is one place to make it
-  real.
-- **Complete-world relation validation today.** `World::load` rejects a relation
-  target absent from the loaded world, matching the current single-world ownership
-  model and the cascade/read paths that assume local targets. A future zone-scoped
-  loader must validate an absent local target through the locator and represent a
-  legitimate remote reference explicitly; it must not simply disable dangling-link
-  validation.
-- **DB-owned id allocation**, so a hub can later hand disjoint id ranges to
-  shards from the same source.
+- Stable `EntityId` values are separate from local `hecs::Entity` handles.
+- Snapshots and both database backends carry a nullable `zone` column.
+  `World::zone_of` currently returns `None`; zones and subset loads are unbuilt.
+- Complete-world load validates relation targets and cycles before rebuilding
+  reverse indexes. Live mutation and cascades also assume local targets.
+- The live `World` allocates from a monotonic id counter and snapshots persist its
+  high-water mark. This is a single-writer allocation contract.
 
-## The room MUD advantage
+There is no shard locator, remote interaction protocol, distributed id reservation,
+or durable ownership handoff. Those require new contracts with their consumers.
 
-A room-based world is far easier to shard than a continuous one. You generally
-cannot act on something in another room, so the shard boundary goes **at room
-exits**, where interaction is already discrete. Movement between rooms is already
-an atomic event; when it crosses a shard line it simply becomes a handoff.
+## Zones and partial loading
 
-## Two kinds of crossing
+Pair real zones and subset loading with paging or an actual sharded deployment.
+Keep one zone per entity, derived at snapshot time or represented by a relation so
+reference validation and cascades can see it. Paging and sharding should share the
+subset-load design.
 
-- **Migration** (an entity changes owner, e.g. walking between zones): handled by
-  **handoff**. This is the common case and the tractable one.
-- **Interaction** (entities stay put, one affects another across the line): rare
-  by construction in a room MUD. If ever needed it is a shard-to-shard message,
-  never a DB read (the DB is the lagging saved state, not a live RPC bus).
+An absent local relation target needs an explicit unloaded or remote representation
+and validation against its authoritative owner. A subset loader must not simply
+turn off dangling-link validation. Several live allocators also need durable,
+disjoint id reservations, such as ranges issued by a hub.
 
-## Handoff (when built)
+## Routing and ownership transfer
 
-Handoff is a transaction across two shards whose failure modes are entity
-duplication or loss, so it commits **through the durable layer**:
+Build a locator and addressed routing with the first multi-shard topology. Room
+exits provide a discrete candidate boundary, but a local move does not itself
+implement transfer. A cross-shard interaction that leaves both entities in place
+needs its own message protocol when gameplay actually requires it; the saved DB is
+not a live-world query bus.
 
-1. Source shard freezes the entity and buffers messages addressed to it.
-2. Serialize its state.
-3. Commit the ownership change durably (the DB is the arbiter on crash).
-4. Destination instantiates and acks; source removes its copy and flushes
-   buffered messages onward.
+Ownership transfer must prevent duplicate or lost entities across failures. Design
+and test these steps together:
 
-The locator update must be atomic with the commit, and in-flight messages must
-forward to the new owner.
+1. Freeze the source entity and buffer addressed work.
+2. Serialize the migrating state and commit ownership durably.
+3. Instantiate at the destination and acknowledge it.
+4. Remove the source copy and forward buffered work.
 
-## Topology: a leader, not a democracy
+The ownership commit and locator update must be atomic, and stale routes must
+forward in-flight work. Destination insertion into a running world also needs a
+contract; the existing fresh-world loader does not provide it.
 
-Coordination is **hub-and-spoke**, not peer-to-peer. At MUD scale (a handful of
-shards, ever) distributed consensus is the wrong complexity. A single hub owns
-the locator and handoff arbitration and hosts global services; spatial shards are
-workers that route to it. The hub is not on the per-tick hot path, its
-authoritative state is DB-backed and restartable, and a hot global service can
-graduate into its own process individually.
+## Topology and global services
 
-## Global state is a separate concern
+For a concrete small multi-shard deployment, a DB-backed restartable hub is the
+candidate owner of locator and handoff arbitration. Review its failure/recovery
+contract with that topology rather than introducing a coordinator for one world.
 
-Things that belong to no room (chat channels, the economy, the world clock,
-presence) are **services**, not spatial entities, addressed by message. Do not
-force them into a spatial shard. And much "global" state is actually a pure
-function of time (clock, day/night, formulaic weather): derive it locally from a
-shared epoch with zero coordination rather than communicating it.
+Add shared nonspatial services only when a cross-process consumer needs them.
+Chat, presence, or economy need not be assigned to a spatial owner. A game model
+that derives clock or weather from a shared epoch can compute it locally; choose
+that model with the actual consumer. Extract a global service into another process
+only when its measured load warrants the operating cost.

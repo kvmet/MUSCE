@@ -48,10 +48,9 @@ the scan. So the index is built once and kept current by reacting to change:
   and the registry is stored in the resource. The scan absorbs all writes before
   activation; tracking covers all writes after it, so index registration and its
   trigger prerequisite cannot drift. This runs post-load, inside the tick
-  loop, not from a host boot hook. No client is connected at tick 0 (sessions are
-  not persisted) and commands drain before systems within a tick, so there is no
-  observable window where a query sees an empty index. A host hook stays a cheap
-  later addition if that ever changes; it was not worth adding for a non-problem.
+  loop. Listeners start before the sim; this is not a guarantee that no client
+  command can arrive before the first system pass. A boot activation hook remains
+  deferred until a consumer needs indexed reads before that pass.
 - **Incremental** thereafter: each tick the maintainer applies the fact batch.
   `Fact::ComponentChanged { entity, tag }` is a payload-free trigger; the index
   *rereads* the entity's current key and moves it between buckets (a missing
@@ -137,9 +136,7 @@ O(results) retrieve back into an O(candidates) scan of random ECS lookups, and a
 linear archetype scan beats that until the world is enormous. Exact geometry,
 sorting, nearest-first: all of it is the caller's, layered over the batch, never the
 index's. Results come back in arbitrary bucket order; an app that needs
-request-order or range-order sorts the batch itself. A `preserve_order` retrieval
-convenience could live in the index later, but ordering is not what an index is for
-and it is not built.
+request-order or range-order sorts the batch itself.
 
 ## Ranges
 

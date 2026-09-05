@@ -31,8 +31,8 @@ beats with delays between them, optionally repeating); an **effect** is a
 sequence with a shape, a finite program whose terminal beat removes or transforms
 the thing. The torch is the canonical effect: a one-shot program whose last beat
 destroys the carrier. There is no separate "repeat until tick N" mechanism; a
-bounded effect (poison "damage x10") would later want a repeat-count, which is
-deferred.
+bounded effect (poison "damage x10") would need a repeat-count. Add that
+persisted field with an actual bounded-repeat effect.
 
 ## Program vs instance
 
@@ -83,7 +83,7 @@ The MVP intent set is exactly two:
 
 Branches, conditionals, and world-state waits are deliberately absent: the moment
 sequences gain them they become a per-entity scripting language, which is the
-deferred builder-scripting layer, not MVP creep.
+builder-scripting layer. Add each form only with a concrete script that needs it.
 
 ## The sweep
 
@@ -104,9 +104,9 @@ Two hazards shape the loop:
 - **A 0-delay burst** resolves inline in one tick (an authored burst fires
   together). The one danger is `repeat` plus an all-zero-delay cycle, which would
   loop forever inside a single tick. The cursor advance is system-internal
-  bookkeeping written directly to the component, not routed through
-  `execute(SetComponent)`, so a high-frequency cursor tick never pollutes the
-  (deferred) action journal; the beats themselves are the actions worth replaying.
+  bookkeeping updated through the tracked component mutation path. Both cursor
+  state and the beat's mutations enter delta snapshots; recovery restores them
+  without replaying beats.
 
 ## Multiple concurrent sequences
 
@@ -146,7 +146,8 @@ one-shot zero-delay chain terminates and is fine. `attach` also fixes the first
 verb reuses the same validator and passes the current tick instead.
 
 For MVP, sequences are **seed-only**: the patroller and torch are wired in
-`seed.rs`. A runtime verb to attach/detach a sequence is deferred.
+`seed.rs`. Pair runtime attachment, current-tick scheduling, and detachment with
+a concrete runtime builder-authoring consumer.
 
 ## Convergence with the fact channel
 

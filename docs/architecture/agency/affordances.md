@@ -182,8 +182,8 @@ The registered set is indexed in two ways:
   its relation/component/gauge id; term unification happens after lookup. Opaque
   affordances are excluded.
 
-The planner generates groundings lazily. It does not materialize every
-affordance/entity combination.
+The planner uses the effect index to select candidate schemas. For each schema
+and seed, `ground_inputs` materializes compatible input combinations.
 
 ## Authoring surface
 

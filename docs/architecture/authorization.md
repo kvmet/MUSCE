@@ -9,7 +9,10 @@
 > command wiring are all implemented and tested. Command authority is enforced
 > by `CommandTable` gates and canonical affordance authority by the shared
 > performer before app code runs. Still deferred: operator-set passwords for
-> another account, non-password auth (OAuth), and encrypted remote authentication.
+> another account, non-password auth (OpenID Connect), encrypted remote
+> authentication, verifier abuse controls, and revocable session resumption. Their
+> dependency order and completion contracts are in
+> [production-hardening.md](production-hardening.md).
 > Until a transport can prove encryption, password-bearing commands are
 > loopback-only rather than sending credentials in cleartext.
 
@@ -124,8 +127,7 @@ Two properties the verdict enforces:
 - **`@quell` makes you your character.** A quelled connection drops to the guest
   verdict, setting aside *both* su and every granted cap. Quell is not "set aside
   god-mode only"; it is "act as a plain user," which is what the vast majority of
-  connections already are. (A cap that should survive quell would be a later opt-out
-  flag, unbuilt because nothing needs it.)
+  connections already are.
 
 ## Credentials and hashing
 
@@ -210,15 +212,18 @@ account it authenticated as, plus play state (the driven character, the quell bi
 It dies with the connection, which is correct: a process restart drops every
 connection anyway, so persisting session state would persist garbage.
 
-**Resumable sessions** (close the client, reconnect still logged in) are deferred and
-purely additive: a `sessions` table of `{ token, account_id, expires_at }`, a token
-minted at login, and a resume path that looks the token up to an `AccountId` and
-skips the credential check. Two decisions already in place make it drop-in rather
-than surgery: the token references the immutable `id` (not the rename-able username),
-and authentication already yields an `AccountId` regardless of method, so
-token-resume is a third method into the same "establish a session from an
-`AccountId`" step. Getting the *body* back on reconnect is a separate concern
-(durable `Controls`/`Focus` embodiment plus `@play`), not the session's job.
+**Resumable sessions** (a new connection resumes account identity without resending
+the password) are deferred until a reconnect client needs them. The proposed
+durable record holds only a digest of a random,
+opaque, expiring and revocable bearer token plus its `AccountId` and lifecycle
+metadata; successful use rotates it atomically. The plaintext token crosses only a
+protected typed channel and never enters a URL or ordinary diagnostic. Two
+decisions already in place keep this additive: the record references the immutable
+id (not the rename-able username), and every authentication method already
+converges on an `AccountId`. Getting the *body* back is separate (durable
+`Controls`/`Focus` plus a fresh `@play` attachment), not the token's job. The full
+contract and browser-storage boundary are in
+[production-hardening.md](production-hardening.md).
 
 ## Built vs deferred
 
@@ -241,14 +246,21 @@ Built and tested:
   old password and stores a new hash, keyed off the session's `AccountId` via
   `account_by_id`, both hashing steps off-thread.
 
-Deferred:
+Worthwhile now: typed/redacted browser secret input and private controls, bounded
+queued auth work, and username/password byte limits. Active verifier concurrency
+is already bounded to one by the serial account task; malformed hashes already
+log operational faults and return a generic refusal.
 
-- Operator-set passwords for another account (resetting a forgotten password), still
-  unbuilt; the `account_by_id` primitive it needs now exists.
-- Encrypted remote password authentication. Password-bearing commands fail closed
-  on non-loopback sessions until a transport can attest encryption.
-- Resumable sessions (the token store).
-- Cross-connection auth rate limiting (per-connection one-in-flight is the current
-  floor).
-- External authentication (OAuth) as an additional method resolving to an
-  `AccountId`.
+Deferred with triggers:
+
+- Operator reset and first-password administration with operated accounts; pair
+  live authorization, session invalidation, and redacted durable audit. Revoke
+  resumable tokens when present, without making tokens a prerequisite.
+- Protected remote passwords and cross-connection abuse controls with the first
+  authenticated non-loopback deployment. Current remote refusal remains in force.
+- Resumable tokens with a reconnect client and its storage/lifecycle policy.
+- OpenID Connect with an identity-provider requirement, resolving the same
+  `AccountId` and current authorization.
+- Ownership and character selection with a multi-character account consumer.
+
+See [production hardening](production-hardening.md) for the coupled contracts.

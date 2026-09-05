@@ -202,9 +202,13 @@ not a second semantic model.
 
 ## Deferred
 
-- fresh-result regression through result-bearing effects, including `Create`
-  (the schema, outcome, plan-reference, and wire shapes are decided now);
-- multi-room knowledge and richer belief;
-- one-beat-per-tick plan interleaving;
-- per-actor cost learning;
-- optional non-Rust authoring syntax for hot reload or non-Rust content authors.
+- Fresh-result regression, interference checks, and result references with the
+  first producer/consumer plan that uses a created result.
+- Unbound finite-symbol input enumeration with the first planned affordance that
+  requires it.
+- Multi-room knowledge with content that needs it; belief separate from truth with
+  a consumer that can act on mistaken information.
+- One-beat-per-tick or round-robin interleaving with a concrete multi-actor consumer.
+  Runtime retention and persisted pursuit continuity are separate decisions.
+- Per-actor cost learning with an actual learning policy.
+- Non-Rust authoring with a content author or hot-reload requirement.

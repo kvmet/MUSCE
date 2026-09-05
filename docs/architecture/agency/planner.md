@@ -139,12 +139,13 @@ filters candidates while `RelationTargetIs(food, ContainedBy, Actor)` can regres
 `take`.
 
 Binding several free parameters forms the constrained product of their candidate
-sets. Search remains lazy: it produces one compatible substitution per successor
-instead of materializing every action/entity combination.
+sets. `ground_inputs` materializes compatible groundings for each candidate schema
+and seed before recursive search visits them.
 
 Non-enumerable input values are never invented. An unbound `Text` input makes that
 grounding unavailable unless a caller supplied it. Finite symbol domains must be
-declared explicitly.
+declared explicitly. Enumerating unbound symbol inputs remains deferred until
+a planned affordance needs one.
 
 ## Existential goals
 
@@ -177,7 +178,8 @@ effect-goal unification and use only the closed state algebra.
 
 ## Cost and search order
 
-Search is uniform-cost initially. `CostModel` receives the actor, affordance,
+Search uses bounded recursive regression and compares candidate plan costs.
+`CostModel` receives the actor, affordance,
 partial or complete grounding, and world:
 
 ```text
@@ -185,8 +187,8 @@ cost(actor, affordance, grounding, world)
 ```
 
 This supports actor-specific preferences and input-sensitive choices without
-placing cost in the affordance schema. A heuristic may be added only if it is
-admissible for the mixed boolean/QSIM state model.
+placing cost in the affordance schema. Defer heuristic search until measured search
+cost warrants it; any heuristic must be admissible for the mixed boolean/QSIM model.
 
 ## Termination
 

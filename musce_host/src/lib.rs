@@ -167,7 +167,7 @@ pub struct TickCtx {
 /// so a failed save must re-dirty them or the changes are lost).
 enum Ack {
     Saved(Vec<EntityId>),
-    Failed(Vec<EntityId>),
+    Failed { dirty: Vec<EntityId>, error: String },
 }
 
 /// Boot, run the tick loop until `shutdown` is set, then save and stop. The
@@ -263,11 +263,8 @@ pub async fn run(
         })
         .expect("spawn sim thread");
 
-    // Fires after the final save is acked, or with an error if the world failed
-    // to load (the sim refuses to boot rather than run empty over real data).
-    let report = done_rx
-        .await?
-        .map_err(Box::<dyn std::error::Error + Send + Sync>::from)?;
+    // Drain background work even when boot or the final save fails.
+    let report = done_rx.await;
     let _ = persist.await; // ends once the sim thread drops snap_tx
     // The cold and account tasks end when the sim drops their op senders; awaiting
     // drains any buffered work (a final `inscribe`'s bytes, an in-flight account
@@ -275,7 +272,7 @@ pub async fn run(
     let _ = cold.await;
     let _ = account.await;
     let _ = sim.join();
-    Ok(report)
+    report?.map_err(Box::<dyn std::error::Error + Send + Sync>::from)
 }
 
 /// Receives snapshots, writes them, and acks. A failed save sends `Failed` (not
@@ -295,7 +292,10 @@ async fn persistence_task(
                 // deletes are retained automatically (copied, not drained).
                 tracing::error!(error = %e, "snapshot save failed; delta retained for retry");
                 let dirty = snap.entities.iter().map(|b| b.id).collect();
-                let _ = ack_tx.send(Ack::Failed(dirty));
+                let _ = ack_tx.send(Ack::Failed {
+                    dirty,
+                    error: e.to_string(),
+                });
             }
         }
     }
@@ -434,23 +434,22 @@ fn sim_loop(
     let mut pending_saves: u32 = 0;
     let mut saves: u64 = 0;
 
-    loop {
+    let result = loop {
         // Apply any saves that completed since last tick.
         while let Ok(ack) = ack_rx.try_recv() {
-            apply_ack(&mut world, ack, &mut pending_saves);
+            if let Err(error) = apply_ack(&mut world, ack, &mut pending_saves) {
+                tracing::warn!(%error, "save failed; delta retained for retry");
+            }
         }
 
         if shutdown.load(Ordering::Relaxed) {
-            send_snapshot(&mut world, &snap_tx, &mut pending_saves, &mut saves);
-            // Block until every outstanding save (including the final one) is
-            // durable. This is the one place the sim waits on the DB.
-            while pending_saves > 0 {
-                match ack_rx.recv() {
-                    Ok(ack) => apply_ack(&mut world, ack, &mut pending_saves),
-                    Err(_) => break, // persistence gone; nothing more we can do
-                }
-            }
-            break;
+            break save_on_shutdown(
+                &mut world,
+                &snap_tx,
+                &ack_rx,
+                &mut pending_saves,
+                &mut saves,
+            );
         }
 
         let start = Instant::now();
@@ -500,7 +499,10 @@ fn sim_loop(
 
         since_save += 1;
         if since_save >= config.save_every {
-            send_snapshot(&mut world, &snap_tx, &mut pending_saves, &mut saves);
+            if let Err(error) = send_snapshot(&mut world, &snap_tx, &mut pending_saves, &mut saves)
+            {
+                break Err(error);
+            }
             since_save = 0;
         }
 
@@ -509,9 +511,9 @@ fn sim_loop(
         if let Some(remaining) = config.tick_interval.checked_sub(start.elapsed()) {
             std::thread::sleep(remaining);
         }
-    }
+    };
 
-    let _ = done_tx.send(Ok(RunReport { ticks: tick, saves }));
+    let _ = done_tx.send(result.map(|()| RunReport { ticks: tick, saves }));
 }
 
 /// Bring loaded blobs from their stored schema version up to the current one, in
@@ -531,13 +533,16 @@ fn migrate_blobs(from: u32, _entities: &mut Vec<EntityBlob>) -> Result<(), Strin
     ))
 }
 
-fn apply_ack(world: &mut World, ack: Ack, pending: &mut u32) {
+fn apply_ack(world: &mut World, ack: Ack, pending: &mut u32) -> Result<(), String> {
     *pending = pending.saturating_sub(1);
     match ack {
-        Ack::Saved(deletes) => world.confirm_saved(&deletes),
-        Ack::Failed(dirty) => {
-            tracing::warn!("save failed; re-dirtying the delta and retaining deletes for retry");
+        Ack::Saved(deletes) => {
+            world.confirm_saved(&deletes);
+            Ok(())
+        }
+        Ack::Failed { dirty, error } => {
             world.remark_dirty(&dirty);
+            Err(error)
         }
     }
 }
@@ -547,14 +552,39 @@ fn send_snapshot(
     snap_tx: &UnboundedSender<Snapshot>,
     pending: &mut u32,
     saves: &mut u64,
-) {
+) -> Result<(), String> {
     let snap = world.snapshot();
-    if snap_tx.send(snap).is_ok() {
-        *pending += 1;
-        *saves += 1;
-    } else {
-        tracing::error!("persistence channel closed; snapshot dropped");
+    if let Err(error) = snap_tx.send(snap) {
+        let dirty: Vec<_> = error.0.entities.iter().map(|entity| entity.id).collect();
+        world.remark_dirty(&dirty);
+        return Err("persistence channel closed; world was not saved".into());
     }
+    *pending += 1;
+    *saves += 1;
+    Ok(())
+}
+
+fn save_on_shutdown(
+    world: &mut World,
+    snap_tx: &UnboundedSender<Snapshot>,
+    ack_rx: &Receiver<Ack>,
+    pending: &mut u32,
+    saves: &mut u64,
+) -> Result<(), String> {
+    // Settle prior saves first so failed deltas enter the final snapshot.
+    while *pending > 0 {
+        let ack = ack_rx
+            .recv()
+            .map_err(|_| "persistence acknowledgement channel closed")?;
+        if let Err(error) = apply_ack(world, ack, pending) {
+            tracing::warn!(%error, "save failed; retrying delta in final snapshot");
+        }
+    }
+    send_snapshot(world, snap_tx, pending, saves)?;
+    let ack = ack_rx
+        .recv()
+        .map_err(|_| "final save acknowledgement channel closed")?;
+    apply_ack(world, ack, pending).map_err(|error| format!("final world save failed: {error}"))
 }
 
 #[cfg(test)]
@@ -585,9 +615,8 @@ mod tests {
     }
 
     /// The delta is drained at snapshot time, so a failed save must re-dirty it or
-    /// the change is lost. `apply_ack(Ack::Failed(..))` restores it: the next
-    /// snapshot re-serializes the entity. The falsifying test for the confirm
-    /// contract's failure half.
+    /// the change is lost. `apply_ack` restores it: the next
+    /// snapshot re-serializes the entity.
     #[test]
     fn a_failed_ack_re_dirties_the_delta() {
         let mut world = World::new();
@@ -600,7 +629,17 @@ mod tests {
 
         let dirty: Vec<_> = snap.entities.iter().map(|e| e.id).collect();
         let mut pending = 1;
-        apply_ack(&mut world, Ack::Failed(dirty), &mut pending);
+        assert!(
+            apply_ack(
+                &mut world,
+                Ack::Failed {
+                    dirty,
+                    error: "write failed".into()
+                },
+                &mut pending
+            )
+            .is_err()
+        );
         assert_eq!(pending, 0);
 
         let retry: Vec<_> = world.snapshot().entities.iter().map(|e| e.id).collect();
@@ -609,6 +648,135 @@ mod tests {
             vec![id],
             "a failed delta re-enters the next snapshot"
         );
+    }
+
+    #[tokio::test]
+    async fn failed_final_save_must_not_report_success() {
+        let path =
+            std::env::temp_dir().join(format!("musce-host-shutdown-{}.sqlite", std::process::id()));
+        let store = WorldStore::connect(&format!("sqlite://{}", path.display()))
+            .await
+            .unwrap();
+        store.init().await.unwrap();
+        store.kv_init().await.unwrap();
+        store.accounts_init().await.unwrap();
+        store.save(&World::new().snapshot()).await.unwrap();
+        let mut account = Account::new("operator");
+        account.set_su(true);
+        store.account_upsert(&account).await.unwrap();
+        let readonly = WorldStore::connect(&format!("sqlite://{}?mode=ro", path.display()))
+            .await
+            .unwrap();
+        assert!(
+            readonly.save(&World::new().snapshot()).await.is_err(),
+            "fault injection must reject writes"
+        );
+        let mut app = test_app();
+        app.seed = |world| {
+            let mut b = EntityBuilder::new();
+            b.add(Description("unsaved entity".into()));
+            world.spawn(b).unwrap();
+        };
+        let config = Config {
+            tick_interval: Duration::from_millis(1),
+            save_every: 100,
+            listen_addr: None,
+            ws_listen_addr: None,
+        };
+        let result = run(readonly, config, Arc::new(AtomicBool::new(true)), app).await;
+        assert!(
+            store.load().await.unwrap().entities.is_empty(),
+            "failed save must leave the database empty"
+        );
+        std::fs::remove_file(&path).unwrap();
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains("final world save failed"), "{error}");
+        assert!(error.contains("readonly"), "{error}");
+    }
+
+    #[test]
+    fn shutdown_rejects_closed_persistence_channels() {
+        for (close_snapshot, pending) in [(true, 0), (false, 0), (false, 1)] {
+            let mut world = World::new();
+            let mut builder = EntityBuilder::new();
+            builder.add(Description("unsaved".into()));
+            let id = world.spawn(builder).unwrap();
+            let (snap_tx, snap_rx) = tokio::sync::mpsc::unbounded_channel();
+            let (ack_tx, ack_rx) = crossbeam_channel::unbounded();
+            drop(ack_tx);
+            if close_snapshot {
+                drop(snap_rx);
+            }
+            let mut pending = pending;
+            let mut saves = 0;
+            let error = save_on_shutdown(&mut world, &snap_tx, &ack_rx, &mut pending, &mut saves)
+                .unwrap_err();
+            assert!(error.contains("channel closed"), "{error}");
+            if close_snapshot {
+                assert_eq!(saves, 0);
+                assert_eq!(pending, 0);
+                assert_eq!(world.snapshot().entities[0].id, id);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn shutdown_retries_pending_failures_with_latest_state() {
+        let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+        store.init().await.unwrap();
+        let mut world = World::new();
+        let mut builder = EntityBuilder::new();
+        builder.add(Description("unchanged since failed save".into()));
+        let unchanged = world.spawn(builder).unwrap();
+        let mut builder = EntityBuilder::new();
+        builder.add(Description("old value".into()));
+        let changed = world.spawn(builder).unwrap();
+        let removed = world.spawn(EntityBuilder::new()).unwrap();
+        store.save(&world.snapshot()).await.unwrap();
+        world
+            .modify::<Description>(unchanged, |value| value.0 = "pending value".into())
+            .unwrap();
+        world
+            .modify::<Description>(changed, |value| value.0 = "intermediate".into())
+            .unwrap();
+        world.despawn(removed);
+        let failed = world.snapshot();
+        world
+            .modify::<Description>(changed, |value| value.0 = "latest".into())
+            .unwrap();
+
+        let (snap_tx, mut snap_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (ack_tx, ack_rx) = crossbeam_channel::unbounded();
+        let sim = tokio::task::spawn_blocking(move || {
+            let mut pending = 1;
+            let mut saves = 1;
+            save_on_shutdown(&mut world, &snap_tx, &ack_rx, &mut pending, &mut saves).unwrap();
+            assert_eq!(pending, 0);
+            assert_eq!(saves, 2);
+            let remaining = world.snapshot();
+            assert!(remaining.entities.is_empty());
+            assert!(remaining.deletes.is_empty());
+        });
+        ack_tx
+            .send(Ack::Failed {
+                dirty: failed.entities.iter().map(|entity| entity.id).collect(),
+                error: "injected periodic failure".into(),
+            })
+            .unwrap();
+        let final_snapshot = snap_rx.recv().await.unwrap();
+        store.save(&final_snapshot).await.unwrap();
+        ack_tx.send(Ack::Saved(final_snapshot.deletes)).unwrap();
+        sim.await.unwrap();
+
+        let loaded = store.load().await.unwrap();
+        let mut recovered = World::new();
+        recovered.load(&loaded.entities, loaded.next_id).unwrap();
+        assert_eq!(
+            recovered.get::<Description>(unchanged).unwrap().0,
+            "pending value"
+        );
+        assert_eq!(recovered.get::<Description>(changed).unwrap().0, "latest");
+        assert!(!recovered.contains(removed));
     }
 
     #[test]

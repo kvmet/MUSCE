@@ -9,7 +9,7 @@
 > post-commit narration. `EffectOracle` captures pre-execution gauge state and
 > verifies every advertised categorical, existence, locus-subtree, and directional
 > gauge effect after a commit. All seven reference affordances run successful
-> paths through it. Redundant-progress diagnostics remain pending.
+> paths through it.
 
 Logical planning requires more than effects that describe successful outcomes. It
 also requires a contract for when an applicable action succeeds and which effects
@@ -84,8 +84,8 @@ every successful attack destroys it.
 
 A contested affordance may have several outcomes, but every effect in its schema
 must hold for every successful committed outcome. An outcome-specific state change
-requires an explicit outcome model in a future extension; it is not silently made
-conditional now.
+requires an explicit outcome model. Defer that extension until a concrete act
+needs different effects for different successful outcomes.
 
 Narration is not an effect. `PerformCtx` has no output capability. A typed
 definition captures app-owned observations before mutation; after the handler
@@ -113,10 +113,8 @@ Affordance registration rejects malformed schemas:
 These checks are built in `AffordanceRegistryBuilder`; supplying the handler in
 the same registration call makes a missing implementation unrepresentable.
 Non-enumerable inputs are valid. A text command or script may supply them; a
-planner simply cannot form a grounding while one remains unbound. Redundant
-effect/progress analysis remains pending; until it lands, registration rejects
-incompatible assignments but does not diagnose an effect already implied by a
-guard.
+planner simply cannot form a grounding while one remains unbound. Registration
+rejects incompatible assignments; an effect already implied by a guard is allowed.
 
 Reverse-index construction omits every effect containing a `Result` term until
 fresh-result regression is enabled. This is an indexing rule, not a schema error:
