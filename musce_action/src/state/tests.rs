@@ -29,7 +29,7 @@ fn input(name: &str, slot: u16) -> Parameter {
 }
 
 fn entity(world: &mut World) -> EntityId {
-    world.spawn(EntityBuilder::new())
+    world.spawn(EntityBuilder::new()).unwrap()
 }
 
 #[test]
@@ -38,7 +38,7 @@ fn evaluates_relations_components_locus_and_existence() {
     let room = {
         let mut builder = EntityBuilder::new();
         builder.add(Locus);
-        world.spawn(builder)
+        world.spawn(builder).unwrap()
     };
     let bag = entity(&mut world);
     let coin = entity(&mut world);
@@ -98,7 +98,7 @@ fn gauge_thresholds_use_registered_region_order() {
     let actor = {
         let mut builder = EntityBuilder::new();
         builder.add(Description("1234567890".into()));
-        world.spawn(builder)
+        world.spawn(builder).unwrap()
     };
     let gauge = GaugeId::new("description_length");
     let short = GaugeRegionId::new("short").unwrap();

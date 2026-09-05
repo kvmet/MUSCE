@@ -620,17 +620,17 @@ mod tests {
         let mut b = EntityBuilder::new();
         b.add(Locus);
         b.add(Description("hall".into()));
-        let hall = w.spawn(b);
+        let hall = w.spawn(b).unwrap();
 
         // bag/coin are just described entities: container/item are app kinds and
         // this test exercises the kind-agnostic DB round-trip.
         let mut b = EntityBuilder::new();
         b.add(Description("bag".into()));
-        let bag = w.spawn(b);
+        let bag = w.spawn(b).unwrap();
 
         let mut b = EntityBuilder::new();
         b.add(Description("coin".into()));
-        let coin = w.spawn(b);
+        let coin = w.spawn(b).unwrap();
 
         w.move_entity(bag, hall).unwrap();
         w.move_entity(coin, bag).unwrap();
@@ -665,7 +665,7 @@ mod tests {
         let mut b = EntityBuilder::new();
         b.add(Description("a sign".into()));
         b.add(Name("north".into()));
-        let sign = w.spawn(b);
+        let sign = w.spawn(b).unwrap();
 
         let store = test_world_store().await;
         store.init().await.unwrap();
@@ -691,7 +691,7 @@ mod tests {
         let mut w = World::new();
         let mut b = EntityBuilder::new();
         b.add(Description("a thing".into()));
-        w.spawn(b);
+        w.spawn(b).unwrap();
 
         let store = test_world_store().await;
         store.init().await.unwrap();
@@ -705,7 +705,7 @@ mod tests {
         let mut w = World::new();
         let mut b = EntityBuilder::new();
         b.add(Description("a thing".into()));
-        w.spawn(b);
+        w.spawn(b).unwrap();
 
         let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
         store.init().await.unwrap();
@@ -731,7 +731,7 @@ mod tests {
         for _ in 0..3 {
             let mut b = EntityBuilder::new();
             b.add(Description("x".into()));
-            w.spawn(b);
+            w.spawn(b).unwrap();
         }
 
         let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
@@ -795,7 +795,7 @@ mod tests {
         let mut w = World::new();
         let mut b = EntityBuilder::new();
         b.add(Description("a thing".into()));
-        let thing = w.spawn(b);
+        let thing = w.spawn(b).unwrap();
 
         let store = test_world_store().await;
         store.init().await.unwrap();

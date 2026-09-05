@@ -329,7 +329,7 @@ fn creature(world: &mut World, name: &str, desc: &str) -> EntityId {
 fn spawn(world: &mut World, f: impl FnOnce(&mut EntityBuilder)) -> EntityId {
     let mut b = EntityBuilder::new();
     f(&mut b);
-    world.spawn(b)
+    world.spawn(b).expect("seed: spawn entity")
 }
 
 /// Spawn an exit entity leading from `from` to `to`, named `name` (its direction),
@@ -355,6 +355,7 @@ mod tests {
     #[test]
     fn seed_links_rooms_and_places_things() {
         let mut w = World::new();
+        crate::systems::register(&mut w);
         seed(&mut w);
 
         // The seed makes exactly one player avatar, standing in a room.
@@ -374,6 +375,7 @@ mod tests {
     #[test]
     fn choose_actor_selects_the_seeded_avatar() {
         let mut w = World::new();
+        crate::systems::register(&mut w);
         seed(&mut w);
         assert_eq!(choose_actor(&w, None), find_player(&w));
         assert!(choose_actor(&w, None).is_some());
@@ -382,6 +384,7 @@ mod tests {
     #[test]
     fn seed_wires_a_controllable_drone() {
         let mut w = World::new();
+        crate::systems::register(&mut w);
         seed(&mut w);
         let avatar = find_player(&w).expect("seed places a player");
 
@@ -397,6 +400,7 @@ mod tests {
     fn seed_wires_the_sequence_demonstrators() {
         use crate::sequences::Sequences;
         let mut w = World::new();
+        crate::systems::register(&mut w);
         seed(&mut w);
 
         // The sentry runs one repeating patrol; the torch runs one finite burn.

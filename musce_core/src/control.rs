@@ -5,8 +5,12 @@
 //! reuse. Modeled on `containment.rs`: a `Relation` impl plus a small typed
 //! `World` helper block.
 
+use std::any::TypeId;
+
+use crate::component::Id;
 use crate::id::EntityId;
-use crate::relation::{AcyclicRelation, Cascade, Relation, RelationError};
+use crate::relation::{AcyclicRelation, Cascade, RelTarget, Relation, RelationError};
+use crate::snapshot::LoadError;
 use crate::world::World;
 
 /// The capability wiring: which controller an entity is plugged into and *may* be
@@ -71,15 +75,55 @@ impl World {
     /// place stays app policy (the `pilot`/`@possess` gate); this governs only
     /// where an existing controller's cursor may land.
     pub fn set_focus(&mut self, controller: EntityId, target: EntityId) -> Result<(), FocusError> {
+        self.relate::<Focus>(controller, target)
+            .map_err(|error| match error {
+                RelationError::NotControlled { .. } => FocusError::NotControlled,
+                error => FocusError::Structural(error),
+            })
+    }
+
+    pub(crate) fn validate_focus(
+        &self,
+        controller: EntityId,
+        target: EntityId,
+    ) -> Result<(), RelationError> {
         if target == controller
             || !self
                 .ancestors::<Controls>(target)
                 .any(|id| id == controller)
         {
-            return Err(FocusError::NotControlled);
+            return Err(RelationError::NotControlled { controller, target });
         }
-        self.relate::<Focus>(controller, target)
-            .map_err(FocusError::Structural)
+        Ok(())
+    }
+
+    pub(crate) fn affected_controllers<R: Relation>(&self, source: EntityId) -> Vec<EntityId> {
+        if TypeId::of::<R>() == TypeId::of::<Controls>() {
+            self.ancestors::<Controls>(source).collect()
+        } else {
+            Vec::new()
+        }
+    }
+
+    pub(crate) fn clear_invalid_focus(&mut self, controllers: &[EntityId]) {
+        for &controller in controllers {
+            if let Some(target) = self.focus_of(controller)
+                && self.validate_focus(controller, target).is_err()
+            {
+                self.clear_focus(controller);
+            }
+        }
+    }
+
+    pub(crate) fn validate_focus_links(&self) -> Result<(), LoadError> {
+        for (controller, target) in self.query::<(&Id, &RelTarget<Focus>)>().iter() {
+            self.validate_focus(controller.0, target.0)
+                .map_err(|_| LoadError::InvalidFocus {
+                    controller: controller.0,
+                    target: target.0,
+                })?;
+        }
+        Ok(())
     }
 
     /// Drop a controller's cursor back to itself.
@@ -113,7 +157,7 @@ mod tests {
     fn being(w: &mut World, desc: &str) -> EntityId {
         let mut b = EntityBuilder::new();
         b.add(Description(desc.into()));
-        w.spawn(b)
+        w.spawn(b).unwrap()
     }
 
     #[test]

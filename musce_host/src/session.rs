@@ -497,7 +497,7 @@ mod tests {
         let mut b = EntityBuilder::new();
         b.add(Avatar);
         b.add(Description("a tester".into()));
-        world.spawn(b)
+        world.spawn(b).unwrap()
     }
 
     /// Drive one account command, returning both the connection output and the ops

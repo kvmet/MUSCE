@@ -67,7 +67,7 @@ fn fixture() -> Fixture {
 fn spawn(w: &mut World, f: impl FnOnce(&mut EntityBuilder)) -> EntityId {
     let mut b = EntityBuilder::new();
     f(&mut b);
-    w.spawn(b)
+    w.spawn(b).unwrap()
 }
 
 fn link(w: &mut World, from: EntityId, to: EntityId, dir: &str) {

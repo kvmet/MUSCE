@@ -22,13 +22,13 @@ fn snapshot_of(n: usize) -> Snapshot {
         let mut b = EntityBuilder::new();
         b.add(Locus);
         b.add(Description("a room".into()));
-        world.spawn(b)
+        world.spawn(b).unwrap()
     };
     for i in 0..n {
         let mut b = EntityBuilder::new();
         b.add(Description("an item".into()));
         b.add(Name(format!("item{i}")));
-        let id = world.spawn(b);
+        let id = world.spawn(b).unwrap();
         world.move_entity(id, room).unwrap();
     }
     world.snapshot()

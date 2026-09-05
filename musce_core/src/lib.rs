@@ -36,7 +36,7 @@ mod tests {
         let mut b = EntityBuilder::new();
         b.add(Locus);
         b.add(Description(name.into()));
-        w.spawn(b)
+        w.spawn(b).unwrap()
     }
 
     // The core tests exercise the engine machinery (containment, snapshot,
@@ -45,13 +45,13 @@ mod tests {
     fn item(w: &mut World, name: &str) -> EntityId {
         let mut b = EntityBuilder::new();
         b.add(Description(name.into()));
-        w.spawn(b)
+        w.spawn(b).unwrap()
     }
 
     fn container(w: &mut World, name: &str) -> EntityId {
         let mut b = EntityBuilder::new();
         b.add(Description(name.into()));
-        w.spawn(b)
+        w.spawn(b).unwrap()
     }
 
     #[test]
@@ -264,7 +264,7 @@ mod tests {
         let mut w = World::new();
         // An entity with neither a `Name` nor a `Description` has nothing to name
         // it, so its fact carries no name.
-        let bare = w.spawn(EntityBuilder::new());
+        let bare = w.spawn(EntityBuilder::new()).unwrap();
 
         w.despawn(bare);
         let facts = w.take_facts();
@@ -766,7 +766,7 @@ mod tests {
     #[test]
     fn component_value_absent_is_none() {
         let mut w = World::new();
-        let bare = w.spawn(EntityBuilder::new());
+        let bare = w.spawn(EntityBuilder::new()).unwrap();
         assert_eq!(w.component_value(bare, "description"), None);
     }
 
@@ -901,7 +901,7 @@ mod tests {
         let mut w = World::new();
         w.track_component::<Description>();
         let it = item(&mut w, "old");
-        let bare = w.spawn(EntityBuilder::new());
+        let bare = w.spawn(EntityBuilder::new()).unwrap();
         let _ = w.take_facts();
 
         // Present: mutate in place, report true, emit one trigger.
@@ -970,7 +970,7 @@ mod tests {
     #[test]
     fn typed_mutator_absence_contract_is_precise() {
         let mut w = World::new();
-        let entity = w.spawn(EntityBuilder::new());
+        let entity = w.spawn(EntityBuilder::new()).unwrap();
         let missing = EntityId(u64::MAX);
         let _ = w.snapshot();
         let _ = w.take_facts();

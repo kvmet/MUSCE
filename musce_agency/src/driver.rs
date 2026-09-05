@@ -168,18 +168,22 @@ mod tests {
 
     fn execution_fixture(with_take: bool, refuse_bad: bool) -> ExecutionFixture {
         let mut world = World::new();
-        let actor = world.spawn(EntityBuilder::new());
-        let item = world.spawn(EntityBuilder::new());
-        let bad = world.spawn({
-            let mut builder = EntityBuilder::new();
-            builder.add(Description("bad tool".into()));
-            builder
-        });
-        let good = world.spawn({
-            let mut builder = EntityBuilder::new();
-            builder.add(Description("good tool".into()));
-            builder
-        });
+        let actor = world.spawn(EntityBuilder::new()).unwrap();
+        let item = world.spawn(EntityBuilder::new()).unwrap();
+        let bad = world
+            .spawn({
+                let mut builder = EntityBuilder::new();
+                builder.add(Description("bad tool".into()));
+                builder
+            })
+            .unwrap();
+        let good = world
+            .spawn({
+                let mut builder = EntityBuilder::new();
+                builder.add(Description("good tool".into()));
+                builder
+            })
+            .unwrap();
         if !with_take {
             world.move_entity(item, actor).unwrap();
         }

@@ -423,13 +423,13 @@ mod tests {
                 let mut b = EntityBuilder::new();
                 b.add(Locus);
                 b.add(Description("a test chamber".into()));
-                world.spawn(b)
+                world.spawn(b).unwrap()
             };
             let avatar = {
                 let mut b = EntityBuilder::new();
                 b.add(Avatar);
                 b.add(Description("a tester".into()));
-                world.spawn(b)
+                world.spawn(b).unwrap()
             };
             world.move_entity(avatar, room).unwrap();
         }
@@ -1086,12 +1086,12 @@ mod tests {
         fn add_a(ctx: &mut SystemCtx) {
             let mut b = EntityBuilder::new();
             b.add(MarkA);
-            ctx.world.spawn(b);
+            ctx.world.spawn(b).unwrap();
         }
         fn add_b(ctx: &mut SystemCtx) {
             let mut b = EntityBuilder::new();
             b.add(MarkB);
-            ctx.world.spawn(b);
+            ctx.world.spawn(b).unwrap();
         }
 
         let app = App {

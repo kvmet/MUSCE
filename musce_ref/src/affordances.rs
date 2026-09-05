@@ -582,7 +582,7 @@ mod tests {
     fn spawn(world: &mut World, build: impl FnOnce(&mut EntityBuilder)) -> EntityId {
         let mut entity = EntityBuilder::new();
         build(&mut entity);
-        world.spawn(entity)
+        world.spawn(entity).unwrap()
     }
 
     fn fixture() -> Fixture {

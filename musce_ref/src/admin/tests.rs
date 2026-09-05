@@ -10,7 +10,7 @@ use musce::world::{Description, Locus};
 fn spawn(w: &mut World, f: impl FnOnce(&mut EntityBuilder)) -> EntityId {
     let mut b = EntityBuilder::new();
     f(&mut b);
-    w.spawn(b)
+    w.spawn(b).unwrap()
 }
 
 fn described(w: &mut World, marker: impl FnOnce(&mut EntityBuilder), desc: &str) -> EntityId {

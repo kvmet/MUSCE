@@ -99,6 +99,10 @@ pub enum RelationError {
         target: EntityId,
     },
     UnknownKind(String),
+    NotControlled {
+        controller: EntityId,
+        target: EntityId,
+    },
 }
 
 impl std::fmt::Display for RelationError {
@@ -116,6 +120,12 @@ impl std::fmt::Display for RelationError {
                 "relation {kind} from {source:?} to {target:?} would create a cycle"
             ),
             Self::UnknownKind(kind) => write!(f, "unknown relation kind: {kind}"),
+            Self::NotControlled { controller, target } => {
+                write!(
+                    f,
+                    "focus target {target:?} is not controlled by {controller:?}"
+                )
+            }
         }
     }
 }

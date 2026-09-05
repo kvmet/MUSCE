@@ -34,6 +34,10 @@ pub enum LoadError {
         kind: String,
         cycle: Vec<EntityId>,
     },
+    InvalidFocus {
+        controller: EntityId,
+        target: EntityId,
+    },
     Registry(RegistryError),
 }
 
@@ -79,6 +83,12 @@ impl std::fmt::Display for LoadError {
             ),
             Self::RelationCycle { kind, cycle } => {
                 write!(f, "relation {kind} contains cycle {cycle:?}")
+            }
+            Self::InvalidFocus { controller, target } => {
+                write!(
+                    f,
+                    "focus target {target:?} is not controlled by {controller:?}"
+                )
             }
             Self::Registry(error) => error.fmt(f),
         }

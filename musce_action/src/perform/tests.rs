@@ -44,7 +44,7 @@ fn schema(
 }
 
 fn actor(world: &mut World) -> EntityId {
-    world.spawn(EntityBuilder::new())
+    world.spawn(EntityBuilder::new()).unwrap()
 }
 
 fn empty_handler(_ctx: &mut PerformCtx<'_>, _action: &GroundAction) -> HandlerOutcome {

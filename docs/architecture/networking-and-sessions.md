@@ -117,6 +117,10 @@ The distinction that matters: embodied control is a *fact about the world*, not 
   Both persist, so a character piloting a robot survives a reboot still piloting it. The distinction only becomes *visible* with nested control (a cursor needs a chain to walk) or with stepping out of a puppet while keeping the ability to re-enter; in the flat single-puppet case the two look identical, which is why they are worth naming apart before that case arrives.
 - **Modal UI overlay is session state, ephemeral.** Menus, an editor's cursor and undo buffer, the input mode. Even in-app VI splits this way: the *file* is a world entity (persisted), the *editing session* is the overlay (ephemeral).
 
+Core enforces focus membership on every relation write and on load. A control
+link change, including an intermediate controller's destruction, clears cursors
+that no longer point within their controller's chain before actor resolution runs.
+
 ### Durability tiers
 
 - **World control chain + `Focus`**: survives disconnect *and* reboot (persisted world state).

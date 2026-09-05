@@ -91,7 +91,7 @@ mod tests {
     fn spawn(w: &mut World, f: impl FnOnce(&mut EntityBuilder)) -> EntityId {
         let mut b = EntityBuilder::new();
         f(&mut b);
-        w.spawn(b)
+        w.spawn(b).unwrap()
     }
 
     /// A room holding the actor, a readable journal (key set as at seed), and a

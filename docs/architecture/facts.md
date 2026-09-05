@@ -46,10 +46,9 @@ A mutation whose result is fully queryable afterward *and* that no maintainer ne
 trigger for earns no fact; an app that wants to fire on such an event uses a marker
 or a system, not this channel. Facts recover the *unrecoverable* or feed a *bounded
 maintainer*; they do not narrate. This is the test every candidate fact is measured
-against, and the live proof it still has teeth is that `Created` is **declined** on
-the trigger half (see below): a payload-free birth signal fails the "bounded" clause,
-because `spawn` cannot enumerate which tracked components a built entity carries, so
-it could not be gated by `track_component`.
+against. `Created` has no consumer requiring a separate birth signal: boot-time
+creation is covered by the index baseline, and runtime creation uses tracked
+`ComponentChanged` triggers from `create`.
 
 ## Where facts are emitted, and when they are read
 
@@ -86,6 +85,10 @@ enrichment is deferred until a reaction needs to group a cascade by origin.
 locus and name (unrecoverable after the fact, hence the pre-removal snapshot) *and*
 its cascade removals happen below `execute` (otherwise unobservable). Both halves of
 the test at once, which is why it was the first fact.
+
+Destruction captures the name and locus before running any cascade handler. An
+entity already being destroyed cannot reenter destruction through another relation
+kind, so it emits one fact and retains its first destruction cause.
 
 ## Movement: Moved and LocusChanged
 
@@ -165,10 +168,10 @@ actually indexes, not to all mutation.
 **Emitted from the mutator layer, at every write it mediates:** `set_component` /
 `remove_component` (tag-driven), the typed `insert<C>` / `remove<C>`, `create` (once
 per tracked tag in the blob, post-spawn so a rereading maintainer sees the new
-values), and `modify<C>`. It is **not** emitted from `spawn`, which takes an
-already-built `EntityBuilder` and cannot enumerate the tracked components inside it;
-boot content built through `spawn` (and `seed`, which runs through it) is invisible to
-the trigger stream and is instead covered by a maintainer's one-time baseline scan.
+values), and `modify<C>`. It is **not** emitted from `spawn`: boot content built
+through `spawn` (and `seed`, which runs through it) is covered by a maintainer's
+one-time baseline scan. Runtime creation of tracked components uses `create` or a
+post-spawn typed `insert`.
 Typed `remove<C>` or `modify<C>` on an absent component returns `Ok(false)` and
 emits nothing; the closure passed to `modify` is not invoked. Tag-driven
 `remove_component` has its existing whole-request `Result<()>` contract. A missing
@@ -214,13 +217,8 @@ trigger would earn its place only if an app wanted a *keyed* index over relation
 rather than the reverse-membership the side map already gives, which nothing needs
 yet.
 
-`Created` is the instructive one: it fails **both** halves of the test. It carries
-nothing unrecoverable (a spawned entity is right there to query), and as a trigger it
-cannot be bounded, because `spawn` takes a built `EntityBuilder` and cannot enumerate
-which tracked components it holds, so a `Created` signal could not be gated by
-`track_component` and would fire on *every* spawn while an index cares about a
-fraction of them. That is the narrate-everything bloat the opt-in exists to prevent.
-Creation reaches a maintainer by two other paths instead: the one-time baseline scan
-at boot, and `ComponentChanged` from a post-boot `create`/`insert`/`set`. A real
-`Created` trigger is added only if a genuine post-boot bare-`spawn` path (a builder
-already carrying a tracked component) ever falsifies that coverage.
+`Created` carries no unrecoverable state and has no current trigger consumer.
+Creation reaches a maintainer through the baseline scan at boot and through
+`ComponentChanged` from runtime `create`/`insert`/`set`. `EntityBuilder` exposes its
+component types, so `spawn` could emit tracked component triggers if a runtime
+builder consumer requires them. That remains deferred until such a consumer exists.

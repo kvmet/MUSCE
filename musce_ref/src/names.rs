@@ -180,7 +180,7 @@ mod tests {
     use musce::world::{Locus, Name};
 
     fn spawn(w: &mut World, builder: EntityBuilder) -> EntityId {
-        w.spawn(builder)
+        w.spawn(builder).unwrap()
     }
 
     fn described(marker: impl FnOnce(&mut EntityBuilder), desc: &str) -> EntityBuilder {
@@ -269,6 +269,7 @@ mod tests {
     #[test]
     fn resolves_exits_by_name_and_items_by_description() {
         let (mut w, room, actor) = world_with_actor();
+        crate::exits::register(&mut w);
 
         // An exit named "north" leading out of the actor's room.
         let dest = spawn(

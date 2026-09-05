@@ -7,6 +7,7 @@
 //! change in slope, not just a single number.
 
 use std::hint::black_box;
+use std::time::{Duration, Instant};
 
 use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use musce_core::hecs::EntityBuilder;
@@ -20,14 +21,14 @@ fn room_with_items(n: usize) -> (World, EntityId, Vec<EntityId>) {
         let mut b = EntityBuilder::new();
         b.add(Locus);
         b.add(Description("a room".into()));
-        world.spawn(b)
+        world.spawn(b).unwrap()
     };
     let mut items = Vec::with_capacity(n);
     for i in 0..n {
         let mut b = EntityBuilder::new();
         b.add(Description("an item".into()));
         b.add(Name(format!("item{i}")));
-        let id = world.spawn(b);
+        let id = world.spawn(b).unwrap();
         world.move_entity(id, room).unwrap();
         items.push(id);
     }
@@ -43,7 +44,7 @@ fn nested_chain(depth: usize) -> (World, EntityId) {
     let root = {
         let mut b = EntityBuilder::new();
         b.add(Locus);
-        world.spawn(b)
+        world.spawn(b).unwrap()
     };
     let mut parent = root;
     let mut deepest = root;
@@ -51,7 +52,7 @@ fn nested_chain(depth: usize) -> (World, EntityId) {
         let child = {
             let mut b = EntityBuilder::new();
             b.add(Description("a box".into()));
-            world.spawn(b)
+            world.spawn(b).unwrap()
         };
         world.move_entity(child, parent).unwrap();
         parent = child;
@@ -94,14 +95,14 @@ fn move_entity(c: &mut Criterion) {
     let spawn_locus = |world: &mut World| {
         let mut b = EntityBuilder::new();
         b.add(Locus);
-        world.spawn(b)
+        world.spawn(b).unwrap()
     };
     let a = spawn_locus(&mut world);
     let d = spawn_locus(&mut world);
     let item = {
         let mut b = EntityBuilder::new();
         b.add(Description("x".into()));
-        world.spawn(b)
+        world.spawn(b).unwrap()
     };
     world.move_entity(item, a).unwrap();
     world.take_facts();
@@ -131,13 +132,13 @@ fn despawn_reparent(c: &mut Criterion) {
                     let bag = {
                         let mut eb = EntityBuilder::new();
                         eb.add(Description("a bag".into()));
-                        world.spawn(eb)
+                        world.spawn(eb).unwrap()
                     };
                     world.move_entity(bag, room).unwrap();
                     for i in 0..n {
                         let mut eb = EntityBuilder::new();
                         eb.add(Name(format!("c{i}")));
-                        let child = world.spawn(eb);
+                        let child = world.spawn(eb).unwrap();
                         world.move_entity(child, bag).unwrap();
                     }
                     world.take_facts();
@@ -162,9 +163,19 @@ fn snapshot(c: &mut Criterion) {
     let mut group = c.benchmark_group("snapshot");
     for &n in &[100usize, 1_000, 10_000] {
         let (mut world, _room, _items) = room_with_items(n);
-        group.throughput(Throughput::Elements(n as u64));
+        group.throughput(Throughput::Elements((n + 1) as u64));
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| {
-            b.iter(|| black_box(world.snapshot()));
+            b.iter_custom(|iterations| {
+                let mut elapsed = Duration::ZERO;
+                for _ in 0..iterations {
+                    world.mark_all_dirty();
+                    let start = Instant::now();
+                    let snapshot = black_box(world.snapshot());
+                    elapsed += start.elapsed();
+                    assert_eq!(snapshot.entities.len(), n + 1);
+                }
+                elapsed
+            });
         });
     }
     group.finish();

@@ -229,12 +229,12 @@ mod tests {
         let locus = {
             let mut b = EntityBuilder::new();
             b.add(Locus);
-            world.spawn(b)
+            world.spawn(b).unwrap()
         };
         let actor = {
             let mut b = EntityBuilder::new();
             b.add(Description("an actor".into()));
-            world.spawn(b)
+            world.spawn(b).unwrap()
         };
         world.move_entity(actor, locus).unwrap();
 

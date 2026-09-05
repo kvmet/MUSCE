@@ -120,7 +120,7 @@ mod tests {
     fn place(world: &mut World, x: i64, y: i64, z: i64) -> EntityId {
         let mut b = EntityBuilder::new();
         b.add(Xyz { x, y, z });
-        world.spawn(b)
+        world.spawn(b).unwrap()
     }
 
     fn build_index(world: &mut World) {

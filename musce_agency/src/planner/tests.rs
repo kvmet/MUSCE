@@ -19,9 +19,9 @@ struct Fixture {
 
 fn fixture(held: bool) -> Fixture {
     let mut world = World::new();
-    let actor = world.spawn(EntityBuilder::new());
-    let first = world.spawn(EntityBuilder::new());
-    let second = world.spawn(EntityBuilder::new());
+    let actor = world.spawn(EntityBuilder::new()).unwrap();
+    let first = world.spawn(EntityBuilder::new()).unwrap();
+    let second = world.spawn(EntityBuilder::new()).unwrap();
     if held {
         world.move_entity(first, actor).unwrap();
         world.move_entity(second, actor).unwrap();
@@ -168,8 +168,8 @@ fn excluding_one_grounding_preserves_another() {
 #[test]
 fn side_effect_interference_rejects_a_self_defeating_achiever() {
     let mut world = World::new();
-    let actor = world.spawn(EntityBuilder::new());
-    let item = world.spawn(EntityBuilder::new());
+    let actor = world.spawn(EntityBuilder::new()).unwrap();
+    let item = world.spawn(EntityBuilder::new()).unwrap();
     let relation = RelationId::new(Containment::TARGET_TAG).unwrap();
     let marker = ComponentId::new(Locus::TAG).unwrap();
     let input = ParameterId::new("item").unwrap();
@@ -234,9 +234,9 @@ fn side_effect_interference_rejects_a_self_defeating_achiever() {
 #[test]
 fn a_different_functional_assignment_achieves_inequality() {
     let mut world = World::new();
-    let actor = world.spawn(EntityBuilder::new());
-    let destination = world.spawn(EntityBuilder::new());
-    let item = world.spawn(EntityBuilder::new());
+    let actor = world.spawn(EntityBuilder::new()).unwrap();
+    let destination = world.spawn(EntityBuilder::new()).unwrap();
+    let item = world.spawn(EntityBuilder::new()).unwrap();
     world.move_entity(item, actor).unwrap();
     let relation = RelationId::new(Containment::TARGET_TAG).unwrap();
     let input = ParameterId::new("item").unwrap();
@@ -287,18 +287,22 @@ fn a_different_functional_assignment_achieves_inequality() {
 #[test]
 fn descendant_locus_regression_can_take_then_move_the_carrier() {
     let mut world = World::new();
-    let origin = world.spawn({
-        let mut builder = EntityBuilder::new();
-        builder.add(Locus);
-        builder
-    });
-    let destination = world.spawn({
-        let mut builder = EntityBuilder::new();
-        builder.add(Locus);
-        builder
-    });
-    let actor = world.spawn(EntityBuilder::new());
-    let item = world.spawn(EntityBuilder::new());
+    let origin = world
+        .spawn({
+            let mut builder = EntityBuilder::new();
+            builder.add(Locus);
+            builder
+        })
+        .unwrap();
+    let destination = world
+        .spawn({
+            let mut builder = EntityBuilder::new();
+            builder.add(Locus);
+            builder
+        })
+        .unwrap();
+    let actor = world.spawn(EntityBuilder::new()).unwrap();
+    let item = world.spawn(EntityBuilder::new()).unwrap();
     world.move_entity(actor, origin).unwrap();
     world.move_entity(item, origin).unwrap();
     let relation = RelationId::new(Containment::TARGET_TAG).unwrap();
@@ -377,11 +381,13 @@ fn descendant_locus_regression_can_take_then_move_the_carrier() {
 #[test]
 fn gauge_regression_repeats_a_directional_affordance_by_region() {
     let mut world = World::new();
-    let actor = world.spawn({
-        let mut builder = EntityBuilder::new();
-        builder.add(musce_core::Description("low".into()));
-        builder
-    });
+    let actor = world
+        .spawn({
+            let mut builder = EntityBuilder::new();
+            builder.add(musce_core::Description("low".into()));
+            builder
+        })
+        .unwrap();
     let gauge = GaugeId::new("description-length");
     let low = musce_action::schema::GaugeRegionId::new("low").unwrap();
     let middle = musce_action::schema::GaugeRegionId::new("middle").unwrap();

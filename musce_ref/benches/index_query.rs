@@ -66,7 +66,7 @@ fn build(n: usize) -> (World, Xyz) {
                     y: j * SPACING,
                     z: k * SPACING,
                 });
-                world.spawn(b);
+                world.spawn(b).unwrap();
                 count += 1;
             }
         }

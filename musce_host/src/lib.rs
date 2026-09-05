@@ -593,7 +593,7 @@ mod tests {
         let mut world = World::new();
         let mut b = EntityBuilder::new();
         b.add(Description("a thing".into()));
-        let id = world.spawn(b);
+        let id = world.spawn(b).unwrap();
 
         let snap = world.snapshot(); // drains {id}
         assert!(world.snapshot().entities.is_empty(), "delta drained");
@@ -629,10 +629,10 @@ mod tests {
             let mut w = World::new();
             let mut b = EntityBuilder::new();
             b.add(Locus);
-            let hall = w.spawn(b);
+            let hall = w.spawn(b).unwrap();
             let mut b = EntityBuilder::new();
             b.add(Description("a thing".into()));
-            let thing = w.spawn(b);
+            let thing = w.spawn(b).unwrap();
             w.move_entity(thing, hall).unwrap();
             store.save(&w.snapshot()).await.unwrap();
         }

@@ -45,8 +45,8 @@ runs (see the sugar table in [actions.md](actions.md) for the per-verb action):
   container (the safe, recoverable default); `@purge #<target>` is the recursive
   opt-in that takes the contents with it (irreversible).
 - `@possess #<target>` establishes the `Controls` capability edge from you onto a
-  target so you may pilot it; `@unpossess #<target>` tears that edge down and clears
-  a focus left dangling on the detached subtree. Both act only on your own edge:
+  target so you may pilot it; `@unpossess #<target>` tears that edge down. Core
+  clears focus outside the resulting control chain. Both act only on your own edge:
   `@possess` refuses a target someone else already controls (no silent steal) and
   `@unpossess` refuses one you do not control, so neither can strand another
   controller's cursor. Aiming the control cursor stays with the player `pilot` verb

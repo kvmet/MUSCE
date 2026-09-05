@@ -96,7 +96,7 @@ mod tests {
     // An actor is just an entity a connection binds to; "player" is an app kind,
     // not needed to exercise audience routing.
     fn player(w: &mut World) -> EntityId {
-        w.spawn(EntityBuilder::new())
+        w.spawn(EntityBuilder::new()).unwrap()
     }
 
     #[test]
@@ -105,7 +105,7 @@ mod tests {
         let locus = {
             let mut b = EntityBuilder::new();
             b.add(Locus);
-            w.spawn(b)
+            w.spawn(b).unwrap()
         };
         let alice = player(&mut w);
         let bob = player(&mut w);
@@ -137,9 +137,9 @@ mod tests {
         let locus = {
             let mut b = EntityBuilder::new();
             b.add(Locus);
-            w.spawn(b)
+            w.spawn(b).unwrap()
         };
-        let container = w.spawn(EntityBuilder::new());
+        let container = w.spawn(EntityBuilder::new()).unwrap();
         let alice = player(&mut w);
         w.move_entity(container, locus).unwrap();
         w.move_entity(alice, container).unwrap();
@@ -169,12 +169,12 @@ mod tests {
         let outer = {
             let mut b = EntityBuilder::new();
             b.add(Locus);
-            w.spawn(b)
+            w.spawn(b).unwrap()
         };
         let inner = {
             let mut b = EntityBuilder::new();
             b.add(Locus);
-            w.spawn(b)
+            w.spawn(b).unwrap()
         };
         let outer_actor = player(&mut w);
         let inner_actor = player(&mut w);
@@ -219,7 +219,7 @@ mod tests {
         let locus = {
             let mut b = EntityBuilder::new();
             b.add(Locus);
-            w.spawn(b)
+            w.spawn(b).unwrap()
         };
         let alice = player(&mut w);
         let bob = player(&mut w);
@@ -249,7 +249,7 @@ mod tests {
         let locus = {
             let mut b = EntityBuilder::new();
             b.add(Locus);
-            w.spawn(b)
+            w.spawn(b).unwrap()
         };
         let alice = player(&mut w);
         let bob = player(&mut w);

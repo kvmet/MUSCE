@@ -56,6 +56,12 @@ clears only entity-derived load state, preserving registrations/resources so the
 fresh receiver is reusable for a corrected attempt; no partially rebuilt reverse
 indexes escape.
 
+Once the individual relation graphs validate, load also checks each `Focus`
+against its controller's transitive `Controls` chain. `InvalidFocus` retains both
+endpoints and leaves the receiver clean and retryable. Live control changes clear
+invalidated cursors through ordinary relation mutation, so the next delta persists
+their removal.
+
 ## Storage shape
 
 The tick never queries the DB, so components need not be individually SQL-queryable

@@ -62,6 +62,7 @@ read_query_tuple!(A, B, C, D, E, F);
 #[derive(Default, Clone)]
 struct RelationRegistry {
     registered: HashSet<TypeId>,
+    links: HashMap<TypeId, &'static str>,
     despawn: Vec<DespawnHandler>,
     validate: Vec<ValidateHandler>,
     rebuild: Vec<RebuildHandler>,
@@ -81,6 +82,8 @@ pub struct World {
     /// copies (does not drain) this; it clears only once persistence acks via
     /// `confirm_saved`, so a failed save can't lose a pending delete.
     despawned: Vec<EntityId>,
+    /// A cascade can return to an entity through a different relation kind.
+    destroying: HashSet<EntityId>,
     /// Live EntityIds whose persisted state changed since the last snapshot: the
     /// dirty set a delta snapshot serializes instead of walking the whole world.
     /// Marked at every mutator chokepoint that touches a persisted component or
@@ -140,6 +143,7 @@ impl World {
             relations: RelationRegistry::default(),
             components: ComponentRegistry::default(),
             despawned: Vec::new(),
+            destroying: HashSet::new(),
             dirty: HashSet::new(),
             facts: Vec::new(),
             tracked: HashSet::new(),
@@ -225,6 +229,9 @@ impl World {
         // cycle check and reverse-index bookkeeping that `relate` owns.
         self.components.mark_relation_tag(R::TARGET_TAG);
         self.relations.registered.insert(TypeId::of::<R>());
+        self.relations
+            .links
+            .insert(TypeId::of::<RelTarget<R>>(), R::TARGET_TAG);
         self.relations.despawn.push(despawn_relation::<R>);
         self.relations.validate.push(validate_relation::<R>);
         self.relations.rebuild.push(rebuild_relation::<R>);
@@ -260,13 +267,20 @@ impl World {
     }
 
     /// Spawn an entity from a builder, assigning it a fresh `EntityId`.
-    pub fn spawn(&mut self, mut builder: hecs::EntityBuilder) -> EntityId {
+    /// Rejects registered relation links before allocation. Establish links
+    /// through `relate` after spawning.
+    pub fn spawn(&mut self, mut builder: hecs::EntityBuilder) -> Result<EntityId, MutateError> {
+        for component in builder.component_types() {
+            if let Some(tag) = self.relations.links.get(&component) {
+                return Err(MutateError::RelationTag((*tag).to_string()));
+            }
+        }
         let id = self.alloc_id();
         builder.add(Id(id));
         let e = self.ecs.spawn(builder.build());
         self.index.insert(id, e);
         self.mark_dirty(id);
-        id
+        Ok(id)
     }
 
     /// Despawn an entity, running every relation's cascade first. A directly
@@ -280,26 +294,18 @@ impl World {
     /// the `Destroyed` fact so a reaction can tell a directly destroyed entity from
     /// one swept up by a relation cascade.
     fn despawn_with_cause(&mut self, id: EntityId, cause: DestroyCause) {
-        if self.index.get(id).is_none() {
+        if self.index.get(id).is_none() || !self.destroying.insert(id) {
             return;
         }
+        let last_locus = self.enclosing_locus(id);
+        let name = self
+            .name_of(id)
+            .or_else(|| self.get::<Description>(id).map(|d| d.0.clone()));
         // fn pointers are Copy; take a local list so we can call &mut self freely.
         let handlers = self.relations.despawn.clone();
         for h in handlers {
             h(self, id);
         }
-        // Snapshot what a reaction needs before the entity leaves the world. It is
-        // still live here: a cascade handler may have detached it from a target's
-        // reverse list, but never strips its own forward `Containment` link, its
-        // `Name`, or its `Description`, so `enclosing_locus` and the name still
-        // resolve. After `index.remove` below they would not. The name is the
-        // entity's `Name` handle, falling back to its `Description` for content
-        // that carries only prose (a quick-create thing), mirroring how the app
-        // displays it; `None` if it has neither.
-        let last_locus = self.enclosing_locus(id);
-        let name = self
-            .name_of(id)
-            .or_else(|| self.get::<Description>(id).map(|d| d.0.clone()));
         self.emit_fact(Fact::Destroyed {
             entity: id,
             last_locus,
@@ -321,6 +327,7 @@ impl World {
             m.remove(&id);
         }
         self.despawned.push(id);
+        self.destroying.remove(&id);
     }
 
     fn emit_fact(&mut self, fact: Fact) {
@@ -442,7 +449,7 @@ impl World {
         }
         let mut b = hecs::EntityBuilder::new();
         self.components.deserialize_into(components, &mut b)?;
-        let id = self.spawn(b);
+        let id = self.spawn(b)?;
         // Post-spawn: the entity is live, so a maintainer that rereads on the trigger
         // sees the new values. Only tracked tags emit; the identity tag `spawn` adds
         // is not in the blob and is never tracked.
@@ -583,6 +590,9 @@ impl World {
         source: EntityId,
         target: EntityId,
     ) -> Result<(), RelationError> {
+        if !self.is_relation_registered::<R>() {
+            return Err(RelationError::UnknownKind(R::TARGET_TAG.to_string()));
+        }
         if self.index.get(source).is_none() {
             return Err(RelationError::NoSuchEntity {
                 kind: R::TARGET_TAG.to_string(),
@@ -597,6 +607,9 @@ impl World {
                 entity: target,
             });
         }
+        if TypeId::of::<R>() == TypeId::of::<Focus>() {
+            self.validate_focus(source, target)?;
+        }
         if R::ACYCLIC && self.would_cycle::<R>(source, target) {
             return Err(RelationError::Cycle {
                 kind: R::TARGET_TAG.to_string(),
@@ -608,6 +621,7 @@ impl World {
         if from == Some(target) {
             return Ok(());
         }
+        let controllers = self.affected_controllers::<R>(source);
         // Capture the pre-move locus while the old link still stands; it is gone
         // once the link is rewritten (see `emit_movement`). Only the containment
         // relation reaches this branch.
@@ -625,6 +639,7 @@ impl World {
         // The forward link is a persisted component on the source; the reverse list
         // on the target is derived (rebuilt on load), so only the source is dirtied.
         self.mark_dirty(source);
+        self.clear_invalid_focus(&controllers);
         if R::EMITS_MOVEMENT {
             self.emit_movement(source, from, Some(target), from_locus);
         }
@@ -740,6 +755,7 @@ impl World {
 
     pub fn clear_target<R: Relation>(&mut self, source: EntityId) {
         let from = self.target_of::<R>(source);
+        let controllers = self.affected_controllers::<R>(source);
         let from_locus = if R::EMITS_MOVEMENT {
             self.enclosing_locus(source)
         } else {
@@ -756,6 +772,7 @@ impl World {
         if from.is_some() {
             self.mark_dirty(source);
         }
+        self.clear_invalid_focus(&controllers);
         // A cleared containment link is a move to root (no container); nothing
         // moved if there was no link to begin with.
         if R::EMITS_MOVEMENT && from.is_some() {
@@ -917,13 +934,14 @@ impl World {
         for validate in &self.relations.validate {
             validate(self)?;
         }
-        Ok(())
+        self.validate_focus_links()
     }
 
     pub(crate) fn is_fresh_for_load(&self) -> bool {
         self.index.is_empty()
             && self.next_id == 1
             && self.despawned.is_empty()
+            && self.destroying.is_empty()
             && self.dirty.is_empty()
             && self.facts.is_empty()
             && self.reverse.is_empty()
@@ -943,9 +961,7 @@ impl World {
     }
 }
 
-/// A structural failure from the type-erased mutation paths (`create`,
-/// `set_component`, `remove_component`). Thin: it wraps the registry's existing
-/// failures and adds the two guards these paths enforce.
+/// A component mutation or spawn failed validation before changing the world.
 #[derive(Debug, thiserror::Error)]
 pub enum MutateError {
     #[error("no such entity: {0:?}")]

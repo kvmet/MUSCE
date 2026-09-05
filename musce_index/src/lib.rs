@@ -453,7 +453,7 @@ mod tests {
     fn spawn_cell(world: &mut World, c: i64) -> EntityId {
         let mut b = EntityBuilder::new();
         b.add(Cell(c));
-        world.spawn(b)
+        world.spawn(b).unwrap()
     }
 
     fn changed(entity: EntityId, tag: &'static str) -> Fact {
@@ -689,7 +689,7 @@ mod tests {
         let mut b = EntityBuilder::new();
         b.add(Cell(1));
         b.add(Level(7));
-        let a = world.spawn(b);
+        let a = world.spawn(b).unwrap();
 
         let mut reg = IndexRegistry::default();
         reg.register_many::<Cell, i64>("cell", |c| c.0);

@@ -56,6 +56,10 @@ automatically.
 `contents` measures iterating the borrowed reverse-index slice. The lookup itself is
 O(1) and allocation-free; the sweep catches regressions in per-occupant traversal.
 
+`snapshot` marks the full world dirty before each timed serialization. Dirty
+marking and snapshot disposal are outside the timer; each iteration checks that
+the payload contains every item plus its room. Throughput counts those rows.
+
 ### What the set already shows
 
 Two findings are durable enough to record, because they point at where the next

@@ -347,12 +347,7 @@ pub fn possess(ctx: &mut Ctx, args: &str) {
 }
 
 /// `@unpossess #<target>`: tear down your control edge onto a target. Refuses a
-/// target you do not control, so it only ever drops your own edge: that keeps the
-/// dangling-focus clear below sound (it touches only your cursor) and avoids
-/// stranding another controller's. Removing the edge can strand your focus
-/// pointing into the target's now-detached subtree, so while the chain is still
-/// intact this clears a focus aimed at the target or any of its descendants before
-/// unrelating.
+/// target you do not control. Core clears cursors outside the resulting chain.
 pub fn unpossess(ctx: &mut Ctx, args: &str) {
     let Some(target) = parse_ref(ctx.world, args.trim()) else {
         ctx.emit_self(EventKind::Feedback, bad_ref());
@@ -374,15 +369,6 @@ pub fn unpossess(ctx: &mut Ctx, args: &str) {
             );
             return;
         }
-    }
-    if let Some(f) = ctx.world.focus_of(ctx.actor())
-        && (f == target
-            || ctx
-                .world
-                .ancestors::<Controls>(f)
-                .any(|ancestor| ancestor == target))
-    {
-        ctx.world.clear_focus(ctx.actor());
     }
     // `Unrelate` of a registered, hardcoded kind only fails on an unknown kind,
     // so this cannot fail; report success, and let `commit_or_log` shout if the

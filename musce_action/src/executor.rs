@@ -167,18 +167,18 @@ mod tests {
     fn locus(w: &mut World) -> EntityId {
         let mut b = EntityBuilder::new();
         b.add(Locus);
-        w.spawn(b)
+        w.spawn(b).unwrap()
     }
 
     // Container/item are app kinds, not engine machinery, so these executor tests
     // (which exercise the kind-agnostic structural actions) use bare entities: a
     // "container" is just something other things get moved into.
     fn container(w: &mut World) -> EntityId {
-        w.spawn(EntityBuilder::new())
+        w.spawn(EntityBuilder::new()).unwrap()
     }
 
     fn item(w: &mut World) -> EntityId {
-        w.spawn(EntityBuilder::new())
+        w.spawn(EntityBuilder::new()).unwrap()
     }
 
     /// A component blob `{ "locus": null, "description": <desc> }`, built through

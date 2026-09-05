@@ -26,12 +26,12 @@ fn fixture(
     EntityId,
 ) {
     let mut world = World::new();
-    let actor = world.spawn(EntityBuilder::new());
-    let item = world.spawn(EntityBuilder::new());
+    let actor = world.spawn(EntityBuilder::new()).unwrap();
+    let item = world.spawn(EntityBuilder::new()).unwrap();
     let recipient = {
         let mut b = EntityBuilder::new();
         b.add(Locus);
-        world.spawn(b)
+        world.spawn(b).unwrap()
     };
     world.move_entity(item, actor).unwrap();
 
@@ -102,7 +102,7 @@ fn partial(bindings: Vec<ParameterBinding>) -> crate::schema::PartialGrounding {
 #[test]
 fn a_ground_guard_can_veto_while_an_earlier_guard_is_unbound() {
     let (mut world, registry, actor, _item, recipient) = fixture(Gate::Open);
-    let wrong = world.spawn(EntityBuilder::new());
+    let wrong = world.spawn(EntityBuilder::new()).unwrap();
 
     let vetoed = registry
         .classify_offer(
@@ -170,7 +170,7 @@ fn complete_grounding_is_dense_and_available() {
 #[test]
 fn candidate_sets_are_typed_live_and_only_for_missing_inputs() {
     let (mut world, registry, actor, item, recipient) = fixture(Gate::Open);
-    let dead = world.spawn(EntityBuilder::new());
+    let dead = world.spawn(EntityBuilder::new()).unwrap();
     world.despawn(dead);
     let grounding = partial(vec![ParameterBinding::new(
         id("recipient"),

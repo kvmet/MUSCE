@@ -468,7 +468,7 @@ mod tests {
     fn spawn(w: &mut World, f: impl FnOnce(&mut EntityBuilder)) -> EntityId {
         let mut b = EntityBuilder::new();
         f(&mut b);
-        w.spawn(b)
+        w.spawn(b).unwrap()
     }
 
     /// Run `hoard` at an explicit tick, returning its emitted outbound buffer.

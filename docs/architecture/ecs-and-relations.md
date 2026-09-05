@@ -98,6 +98,16 @@ before rebuilding any reverse list: every target must exist, and an `ACYCLIC`
 relation is checked in O(V) for cycles. Cycles remain legal for relation kinds that
 explicitly declare `ACYCLIC = false`.
 
+Typed `relate` rejects unregistered kinds before writing. Builder-based `spawn`
+returns `Result<EntityId, MutateError>` and rejects registered relation links
+before allocating an identity; callers spawn first, then establish links through
+`relate`. App relations must be registered before constructing entities.
+
+Destruction tracks entities whose cascades are in progress. A cascade returning
+through another relation kind cannot destroy the same entity twice. Each removal
+emits one `Destroyed` fact with the first request's cause and captures its name and
+locus before running its cascade handlers.
+
 ### Important: relations are ergonomics, not speed
 
 The forward link compiles down to the same component you would hand-roll, and the
@@ -148,8 +158,11 @@ session resolves a driven actor (see
   cursor must stay *within* the control chain: `set_focus` rejects (with
   `FocusError::NotControlled`) a target the controller does not transitively
   control, since a `Focus` outside the `Controls` subtree is a structurally
-  invalid state, not rejected play. Establishing control in the first place stays
-  app policy; where an existing cursor may land is structure.
+  invalid state, not rejected play. Typed and tag-driven `relate` enforce the same
+  check; load rejects invalid focus after validating the control chains. Removing
+  or reparenting a control link, including during a cascade, clears former
+  ancestors' cursors that fall outside the resulting chain. Cursors still within
+  the chain remain intact. Establishing control stays app policy.
 - Helpers: `focus_of`, `set_focus`, `clear_focus`, and `control_root` (the topmost
   controller of an entity, walking `Controls` up; the inverse of resolving a
   driven actor down through `Focus`).

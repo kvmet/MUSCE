@@ -73,7 +73,7 @@ mod tests {
     fn room(w: &mut World) -> EntityId {
         let mut b = EntityBuilder::new();
         b.add(Locus);
-        w.spawn(b)
+        w.spawn(b).unwrap()
     }
 
     /// Spawn an exit entity from `from` to `to`, wired both relations.
@@ -81,7 +81,7 @@ mod tests {
         let mut b = EntityBuilder::new();
         b.add(Exit);
         b.add(Name(name.into()));
-        let e = w.spawn(b);
+        let e = w.spawn(b).unwrap();
         w.relate::<LeadsFrom>(e, from).unwrap();
         w.relate::<LeadsTo>(e, to).unwrap();
         e
@@ -94,12 +94,12 @@ mod tests {
         let hall = {
             let mut b = EntityBuilder::new();
             b.add(Locus);
-            w.spawn(b)
+            w.spawn(b).unwrap()
         };
         let garden = {
             let mut b = EntityBuilder::new();
             b.add(Locus);
-            w.spawn(b)
+            w.spawn(b).unwrap()
         };
         let north = exit(&mut w, hall, garden, "north");
 
@@ -115,12 +115,12 @@ mod tests {
         let hall = {
             let mut b = EntityBuilder::new();
             b.add(Locus);
-            w.spawn(b)
+            w.spawn(b).unwrap()
         };
         let garden = {
             let mut b = EntityBuilder::new();
             b.add(Locus);
-            w.spawn(b)
+            w.spawn(b).unwrap()
         };
         let out = exit(&mut w, hall, garden, "north"); // hall leads to garden
         let back = exit(&mut w, garden, hall, "south"); // garden leads to hall

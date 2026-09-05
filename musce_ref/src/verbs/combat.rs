@@ -204,7 +204,7 @@ mod tests {
     fn spawn(w: &mut World, f: impl FnOnce(&mut EntityBuilder)) -> EntityId {
         let mut b = EntityBuilder::new();
         f(&mut b);
-        w.spawn(b)
+        w.spawn(b).unwrap()
     }
 
     fn run(world: &mut World, actor: EntityId, f: impl FnOnce(&mut Ctx)) -> Vec<Outbound> {
