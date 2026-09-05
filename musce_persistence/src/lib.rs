@@ -7,7 +7,7 @@
 //! Postgres both back these, one schema behind the traits, picked by the
 //! connection URL's scheme. See `docs/architecture/persistence.md`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use musce_auth::{Account, AccountId, AccountStatus};
 use musce_core::{EntityBlob, EntityId, Id, Map, NamedComponent, Snapshot, Value};
@@ -20,13 +20,19 @@ pub use sqlite::SqliteStore;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("invalid snapshot: {0}")]
+    InvalidSnapshot(String),
+    #[error("entity ID space has no successor")]
+    IdSpaceExhausted,
+    #[error("malformed metadata {key}: {cause}")]
+    MalformedMetadata { key: String, cause: String },
     #[error(transparent)]
     Sqlx(#[from] sqlx::Error),
     #[error("malformed component value: {0}")]
     Json(#[from] serde_json::Error),
     #[error("entity {0:?} blob is not a JSON object")]
     NotAnObject(EntityId),
-    #[error("entity {0:?} loaded with no Id component; its component rows are missing")]
+    #[error("entity {0:?} has no Id component")]
     IdlessEntity(EntityId),
     #[error("component rows reference entities absent from the roster: {0:?}")]
     OrphanComponents(Vec<EntityId>),
@@ -224,11 +230,10 @@ fn assemble_account(
 /// clears the live max). Unit-tested without a database.
 ///
 /// `marker`/`schema_version` are the parsed `meta` values, `None` when the row is
-/// missing or unparseable; `max_id` is the live id high-water from the roster.
+/// missing.
 fn assemble(
     roster: Vec<(i64, Option<i64>)>,
     comp_rows: Vec<(i64, String, String)>,
-    max_id: Option<i64>,
     marker: Option<u64>,
     schema_version: Option<u32>,
 ) -> Result<Loaded> {
@@ -269,7 +274,13 @@ fn assemble(
     // reissue it over a stored entity. Enforce max(marker, live_max + 1); a
     // missing or stale-low marker (a restored dump without meta) is corrected
     // and warned, not silently trusted.
-    let floor = max_id.map(|m| m as u64 + 1).unwrap_or(1);
+    let floor = roster
+        .iter()
+        .map(|(id, _)| *id as u64)
+        .max()
+        .map(|id| id.checked_add(1).ok_or(Error::IdSpaceExhausted))
+        .transpose()?
+        .unwrap_or(1);
     let marker = marker.unwrap_or(1);
     if marker < floor {
         tracing::warn!(
@@ -404,6 +415,54 @@ impl AccountStore for WorldStore {
     }
 }
 
+fn validate_snapshot(snapshot: &Snapshot) -> Result<()> {
+    let mut live = HashSet::with_capacity(snapshot.entities.len());
+    for blob in &snapshot.entities {
+        let object = blob.data.as_object().ok_or(Error::NotAnObject(blob.id))?;
+        let value = object.get(Id::TAG).ok_or(Error::IdlessEntity(blob.id))?;
+        let id: Id = serde_json::from_value(value.clone())?;
+        if id.0 != blob.id {
+            return Err(Error::InvalidSnapshot(format!(
+                "Id does not match {:?}",
+                blob.id
+            )));
+        }
+        if blob.id.0 == u64::MAX {
+            return Err(Error::IdSpaceExhausted);
+        }
+        if !live.insert(blob.id) {
+            return Err(Error::InvalidSnapshot(format!(
+                "duplicate live ID {:?}",
+                blob.id
+            )));
+        }
+    }
+    for id in &snapshot.deletes {
+        if live.contains(id) {
+            return Err(Error::InvalidSnapshot(format!(
+                "live ID {id:?} is also deleted"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn parse_meta<T: std::str::FromStr>(key: &str, value: Option<String>) -> Result<Option<T>>
+where
+    T::Err: std::fmt::Display,
+{
+    value
+        .map(|value| {
+            value
+                .parse()
+                .map_err(|error: T::Err| Error::MalformedMetadata {
+                    key: key.to_owned(),
+                    cause: error.to_string(),
+                })
+        })
+        .transpose()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -416,7 +475,7 @@ mod tests {
     /// black-box assertions against Postgres. On Postgres each test gets its own
     /// schema for parallel isolation, the equivalent of SQLite's per-connection
     /// `:memory:` database.
-    async fn test_world_store() -> WorldStore {
+    pub(super) async fn test_world_store() -> WorldStore {
         match std::env::var("MUSCE_TEST_DB") {
             Ok(base) => {
                 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -551,14 +610,7 @@ mod tests {
 
     #[test]
     fn assemble_reassembles_entities_with_zone() {
-        let loaded = assemble(
-            vec![(1, Some(2))],
-            vec![id_row(1)],
-            Some(1),
-            Some(2),
-            Some(1),
-        )
-        .unwrap();
+        let loaded = assemble(vec![(1, Some(2))], vec![id_row(1)], Some(2), Some(1)).unwrap();
         assert_eq!(loaded.entities.len(), 1);
         assert_eq!(loaded.entities[0].id, EntityId(1));
         assert_eq!(loaded.entities[0].zone, Some(EntityId(2)));
@@ -567,14 +619,14 @@ mod tests {
     #[test]
     fn assemble_rejects_an_idless_entity() {
         // A roster row whose component rows are missing reassembles Id-less.
-        let err = assemble(vec![(1, None)], vec![], None, Some(1), Some(1)).unwrap_err();
+        let err = assemble(vec![(1, None)], vec![], Some(1), Some(1)).unwrap_err();
         assert!(matches!(err, Error::IdlessEntity(EntityId(1))));
     }
 
     #[test]
     fn assemble_rejects_orphan_components() {
         // A component row whose entity has no roster row is an orphan.
-        let err = assemble(vec![], vec![id_row(99)], None, Some(1), Some(1)).unwrap_err();
+        let err = assemble(vec![], vec![id_row(99)], Some(1), Some(1)).unwrap_err();
         assert!(matches!(err, Error::OrphanComponents(ids) if ids == vec![EntityId(99)]));
     }
 
@@ -582,7 +634,7 @@ mod tests {
     fn assemble_next_id_clears_the_live_max() {
         // A marker at or below the live max would reissue a stored id; the floor
         // (live_max + 1) wins.
-        let loaded = assemble(vec![(5, None)], vec![id_row(5)], Some(5), Some(3), Some(1)).unwrap();
+        let loaded = assemble(vec![(5, None)], vec![id_row(5)], Some(3), Some(1)).unwrap();
         assert_eq!(loaded.next_id, 6);
     }
 
@@ -590,26 +642,25 @@ mod tests {
     fn assemble_next_id_honors_a_marker_above_the_floor() {
         // A marker past the live max is authoritative: ids were minted for
         // entities since removed, and must not be reissued.
-        let loaded =
-            assemble(vec![(5, None)], vec![id_row(5)], Some(5), Some(10), Some(1)).unwrap();
+        let loaded = assemble(vec![(5, None)], vec![id_row(5)], Some(10), Some(1)).unwrap();
         assert_eq!(loaded.next_id, 10);
     }
 
     #[test]
     fn assemble_missing_next_id_uses_the_live_floor() {
-        let loaded = assemble(vec![(2, None)], vec![id_row(2)], Some(2), None, Some(1)).unwrap();
+        let loaded = assemble(vec![(2, None)], vec![id_row(2)], None, Some(1)).unwrap();
         assert_eq!(loaded.next_id, 3);
     }
 
     #[test]
     fn assemble_rejects_an_unversioned_nonempty_world() {
-        let err = assemble(vec![(2, None)], vec![id_row(2)], Some(2), None, None).unwrap_err();
+        let err = assemble(vec![(2, None)], vec![id_row(2)], None, None).unwrap_err();
         assert!(matches!(err, Error::MissingSchemaVersion));
     }
 
     #[test]
     fn assemble_allows_an_unversioned_empty_database() {
-        let loaded = assemble(vec![], vec![], None, None, None).unwrap();
+        let loaded = assemble(vec![], vec![], None, None).unwrap();
         assert_eq!(loaded.schema_version, SCHEMA_VERSION);
     }
 
@@ -846,3 +897,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod regression;

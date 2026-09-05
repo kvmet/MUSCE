@@ -1,0 +1,180 @@
+use super::*;
+use crate::accounts::AccountEffect;
+use musce_proto::ConnectionId;
+use std::path::{Path, PathBuf};
+
+async fn file_store(name: &str) -> (WorldStore, PathBuf) {
+    let path =
+        std::env::temp_dir().join(format!("musce-host-{name}-{}.sqlite", std::process::id()));
+    let store = WorldStore::connect(&format!("sqlite://{}", path.display()))
+        .await
+        .unwrap();
+    store.init().await.unwrap();
+    store.accounts_init().await.unwrap();
+    store.kv_init().await.unwrap();
+    (store, path)
+}
+
+fn execute_sql(path: &Path, sql: &str) {
+    let output = std::process::Command::new("sqlite3")
+        .arg(path)
+        .arg(sql)
+        .output()
+        .expect("sqlite3 CLI must be installed for malformed storage tests");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires sqlite3 CLI to inject malformed rows"]
+async fn account_lookup_failure_refuses_and_worker_serves_next_op() {
+    let (store, path) = file_store("malformed-account").await;
+    for username in ["malformed", "valid"] {
+        store.account_upsert(&Account::new(username)).await.unwrap();
+    }
+    execute_sql(
+        &path,
+        "UPDATE accounts SET caps = X'00' WHERE username = 'malformed'",
+    );
+    assert!(store.account_by_username("malformed").await.is_err());
+    let (op_tx, op_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (outcome_tx, outcome_rx) = crossbeam_channel::unbounded();
+    for username in ["malformed", "valid"] {
+        op_tx
+            .send(AccountOp::Authenticate {
+                conn: ConnectionId(1),
+                username: username.into(),
+                password: None,
+            })
+            .unwrap();
+    }
+    drop(op_tx);
+    account_task(
+        store,
+        Arc::new(CapRegistry::new()),
+        |_| Ok(()),
+        op_rx,
+        outcome_tx,
+    )
+    .await;
+    let refused = outcome_rx.try_recv().unwrap();
+    assert!(matches!(
+        refused.effect,
+        AccountEffect::Authentication(None)
+    ));
+    assert_eq!(refused.line, "Authentication failed.");
+    let admitted = outcome_rx.try_recv().unwrap();
+    assert!(matches!(
+        admitted.effect,
+        AccountEffect::Authentication(Some(_))
+    ));
+    assert!(admitted.line.contains("valid"));
+    std::fs::remove_file(path).unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires sqlite3 CLI to inject malformed rows"]
+async fn cold_read_failure_reports_feedback_and_worker_serves_next_op() {
+    let (store, path) = file_store("malformed-cold").await;
+    execute_sql(
+        &path,
+        "INSERT INTO kv (key, value) VALUES ('malformed', 42)",
+    );
+    assert!(store.kv_get("malformed").await.is_err());
+    let (cold_tx, cold_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (event_tx, mut event_rx) = tokio::sync::mpsc::unbounded_channel();
+    cold_tx
+        .send(ColdOp::Read {
+            key: "malformed".into(),
+            conn: ConnectionId(1),
+            kind: EventKind::Narration,
+        })
+        .unwrap();
+    cold_tx
+        .send(ColdOp::Write {
+            key: "valid".into(),
+            bytes: b"readable".to_vec(),
+            conn: ConnectionId(1),
+        })
+        .unwrap();
+    cold_tx
+        .send(ColdOp::Read {
+            key: "valid".into(),
+            conn: ConnectionId(1),
+            kind: EventKind::Narration,
+        })
+        .unwrap();
+    drop(cold_tx);
+    cold_task(store.clone(), cold_rx, event_tx, |bytes| {
+        String::from_utf8(bytes.to_vec()).map_err(|error| error.to_string())
+    })
+    .await;
+    for (kind, text) in [
+        (EventKind::Feedback, "The words swim and refuse to resolve."),
+        (EventKind::Feedback, "You finish writing."),
+        (EventKind::Narration, "readable"),
+    ] {
+        let Outgoing::Event(delivery) = event_rx.recv().await.unwrap() else {
+            panic!("cold operation must return a delivery");
+        };
+        assert_eq!(delivery.kind, kind);
+        assert_eq!(delivery.text, text);
+    }
+    assert_eq!(store.kv_get("valid").await.unwrap().unwrap(), b"readable");
+    std::fs::remove_file(path).unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires sqlite3 CLI to inject malformed rows"]
+async fn bootstrap_refuses_invalid_authority_alongside_valid_superuser() {
+    let (store, path) = file_store("malformed-authority").await;
+    let mut valid = Account::new("valid");
+    valid.set_su(true);
+    store.account_upsert(&valid).await.unwrap();
+    store
+        .account_upsert(&Account::new("malformed"))
+        .await
+        .unwrap();
+    execute_sql(
+        &path,
+        "UPDATE accounts SET su = 2 WHERE username = 'malformed'",
+    );
+    let mut app = test_app();
+    app.seed = |_| panic!("invalid authority must refuse boot before sim starts");
+    let error = run(
+        store.clone(),
+        Config {
+            listen_addr: None,
+            ws_listen_addr: None,
+            ..Config::default()
+        },
+        Arc::new(AtomicBool::new(true)),
+        app,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("su must be integer 0 or 1"),
+        "{error}"
+    );
+    assert!(
+        store
+            .account_by_username(OPERATOR_USERNAME)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        store
+            .account_by_username("valid")
+            .await
+            .unwrap()
+            .unwrap()
+            .is_su()
+    );
+    assert!(store.load().await.unwrap().entities.is_empty());
+    std::fs::remove_file(path).unwrap();
+}

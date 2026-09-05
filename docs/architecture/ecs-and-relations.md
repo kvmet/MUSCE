@@ -32,6 +32,9 @@ across persistence or shard boundaries. So every entity also carries a global
   mismatched `Id`s, duplicate blob ids, and an exhausted identity range with the
   offending id in the error; it also floors `next_id` above every loaded identity,
   so the index cannot be silently overwritten by a later spawn.
+- The last allocatable ID is `u64::MAX - 1`. The counter may reach `u64::MAX`,
+  but further `spawn` and `create` calls return `MutateError::IdSpaceExhausted`
+  before changing the counter, entities, index, dirty state, or facts.
 - The index is derived, never persisted: it is rebuilt as entities load.
 
 ## Kinds

@@ -148,20 +148,28 @@ the fragile case, and it is handled explicitly:
   next delta.
 - On a **failed** save, the persistence layer hands the delta's entity ids back
   (`Ack::Failed`), and the sim calls `World::remark_dirty(&ids)` to return them to
-  the dirty set, so the next snapshot re-serializes them at their then-current state.
+  the dirty set before stopping the sim with an error.
   A since-despawned id is dropped here (it rides `deletes` instead), never resurrected
   into the live set.
 
-During continued operation, failed-save state remains pending: deletes ride the
-next snapshot and the live delta is re-dirtied. The two rules are mirror images because a
-delete is monotonic (an id, once dead, never re-dirties, so clear-on-confirm is
-safe) while a live change is not (the same id re-dirties with new state, so
-drain-and-restore is required). Sub-snapshot crash recovery stays deferred; this
-contract retains both for retry, but does not itself make failed writes durable.
-Shutdown settles all pending acknowledgements before taking its final snapshot,
-so failed earlier deltas are included at their latest state. A failed final write
-or closed persistence channel returns an error; success requires the final write
-acknowledgement. See [world durability](production-hardening-durability.md).
+The writer stops on the first failed save and drops later queued deltas. Later
+snapshots can depend on entities created by an earlier snapshot, so continuing
+past a failure could persist dangling references. The sim returns an error when
+it observes a failed acknowledgement or a closed persistence channel. The host
+retains the writer's original error even if a send races with writer termination.
+Dirty restoration preserves pending state but the host does not retry.
+
+Shutdown settles successful pending saves, then captures one final snapshot and
+waits for its success. A pending failure aborts shutdown without submitting a final
+snapshot. Account and cold work already accepted by their queues drains before
+`run` returns. See [world durability](production-hardening-durability.md).
+
+Transactions preserve a committed prefix of the ordered delta stream. A COMMIT
+error can leave its outcome uncertain: the failed call may have committed its
+whole delta. The writer never submits a later delta after that error. Unsaved
+simulation changes can be lost on restart; this is not a durable-before-feedback
+contract.
+
 The design
 spike in [production-hardening.md](production-hardening.md) compares saving every
 tick with a schema-versioned world-delta journal. It deliberately does not journal
@@ -180,9 +188,22 @@ Both persistence assembly and the public `World::load` boundary clamp `next_id` 
 below a live id and reissue it. A missing or stale-low marker (a restored dump with
 no `meta`) is corrected and warned by persistence; `World::load` independently
 enforces the floor. A live `u64::MAX` identity is rejected because no successor can
-be represented.
+be represented. The floor is computed in unsigned order after decoding SQL IDs;
+negative SQL integers preserve the high-bit `u64` identities. A counter of
+`u64::MAX` is valid but exhausted: `spawn` and `create` return
+`MutateError::IdSpaceExhausted` without changing world state.
 
 ## Integrity and evolution
+
+- Both save backends validate every blob before writing: object shape, a valid
+  `Id` matching the blob ID, unique live IDs, no live/delete overlap, and a
+  representable identity successor. Component vocabulary and relation validation
+  belong to the complete core load, since a delta is not a complete world.
+- Each load reads roster, components, and metadata in one transaction. PostgreSQL
+  uses a read-only REPEATABLE READ transaction; SQLite holds one read transaction.
+- Stored column decode errors return storage errors rather than panicking. Present
+  malformed `next_id` or `schema_version` values are errors, including on an empty
+  database. Only absent metadata receives the documented missing-marker fallback.
 
 - On load, the DB primary key and the entity's own `Id` component are checked to
   agree in every build. `LoadError::IdMismatch` retains both the blob id and the

@@ -114,7 +114,7 @@ These hold across every subsystem:
   `Connection`, input modes, and the session/control model (embodiment vs modal
   overlay, the account floor, staff multi-puppet). *(Built: raw TCP/WebSocket, session
   floor, and durable `Controls`/`Focus` embodiment; the rest conditional.)*
-- [production-hardening.md](production-hardening.md): built final-save failure handling,
+- [production-hardening.md](production-hardening.md): built ordered-save failure handling,
   worthwhile local hardening, and conditional remote auth, resumption, recovery,
   and crash-durability contracts.
 - [sharding.md](sharding.md): the deferred sharding plan and the seams kept now
@@ -252,7 +252,7 @@ Built:
 Required and worthwhile work:
 
 - Choose the crash window and benchmark the built delta-save path before
-  considering a journal. Final-save failure reporting is built and tested. See
+  considering a journal. Ordered-save failure reporting is built and tested. See
   [world durability](production-hardening-durability.md).
 - Typed private browser credentials, secret/log inventory, listener startup and
   exposure policy, resource bounds, Origin policy, and credential byte limits. See

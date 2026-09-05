@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
-use crossbeam_channel::{Receiver, Sender};
+use crossbeam_channel::{Receiver, Sender, TryRecvError};
 use musce_action::{AffordanceRegistry, CapRegistry, ColdOp, CommandTable, RegistryError, System};
 use musce_auth::Account;
 use musce_core::{EntityBlob, EntityId, Snapshot, World};
@@ -160,11 +160,8 @@ pub struct TickCtx {
     pub now: SystemTime,
 }
 
-/// Result of a completed save, sent back to the sim thread to reconcile the
-/// snapshot's pending sets once the write's fate is known. `Saved` carries the
-/// deletes to clear from the pending-delete set; `Failed` carries the snapshot's
-/// entity ids to restore to the dirty set (the delta was drained at snapshot time,
-/// so a failed save must re-dirty them or the changes are lost).
+/// A completed save confirms deletes. A failed save restores dirty ids and stops
+/// the sim, because later queued deltas may depend on that save.
 enum Ack {
     Saved(Vec<EntityId>),
     Failed { dirty: Vec<EntityId>, error: String },
@@ -265,40 +262,42 @@ pub async fn run(
 
     // Drain background work even when boot or the final save fails.
     let report = done_rx.await;
-    let _ = persist.await; // ends once the sim thread drops snap_tx
+    let persisted = persist.await; // ends once the sim thread drops snap_tx
     // The cold and account tasks end when the sim drops their op senders; awaiting
     // drains any buffered work (a final `inscribe`'s bytes, an in-flight account
     // upsert) to durability, the same reason the snapshot writer is awaited.
     let _ = cold.await;
     let _ = account.await;
     let _ = sim.join();
+    // The writer retains the save cause even if the sim saw a closed snapshot
+    // channel before it could receive the failure acknowledgement.
+    persisted??;
     report?.map_err(Box::<dyn std::error::Error + Send + Sync>::from)
 }
 
-/// Receives snapshots, writes them, and acks. A failed save sends `Failed` (not
-/// nothing) so the sim thread never blocks forever waiting on the final save.
+/// Saves in order and stops on the first error, before any dependent delta writes.
 async fn persistence_task(
     store: WorldStore,
     mut snap_rx: UnboundedReceiver<Snapshot>,
     ack_tx: Sender<Ack>,
-) {
+) -> musce_persistence::Result<()> {
     while let Some(snap) = snap_rx.recv().await {
         match store.save(&snap).await {
             Ok(()) => {
                 let _ = ack_tx.send(Ack::Saved(snap.deletes));
             }
             Err(e) => {
-                // Hand the delta's entity ids back so the sim re-dirties them;
-                // deletes are retained automatically (copied, not drained).
-                tracing::error!(error = %e, "snapshot save failed; delta retained for retry");
+                tracing::error!(error = %e, "snapshot save failed; stopping persistence writer");
                 let dirty = snap.entities.iter().map(|b| b.id).collect();
                 let _ = ack_tx.send(Ack::Failed {
                     dirty,
                     error: e.to_string(),
                 });
+                return Err(e);
             }
         }
     }
+    Ok(())
 }
 
 /// Serves cold-store requests off the sim thread: this task is the only holder of
@@ -434,11 +433,19 @@ fn sim_loop(
     let mut pending_saves: u32 = 0;
     let mut saves: u64 = 0;
 
-    let result = loop {
+    let result = 'ticks: loop {
         // Apply any saves that completed since last tick.
-        while let Ok(ack) = ack_rx.try_recv() {
-            if let Err(error) = apply_ack(&mut world, ack, &mut pending_saves) {
-                tracing::warn!(%error, "save failed; delta retained for retry");
+        loop {
+            match ack_rx.try_recv() {
+                Ok(ack) => {
+                    if let Err(error) = apply_ack(&mut world, ack, &mut pending_saves) {
+                        break 'ticks Err(error);
+                    }
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    break 'ticks Err("persistence acknowledgement channel closed".into());
+                }
             }
         }
 
@@ -571,14 +578,12 @@ fn save_on_shutdown(
     pending: &mut u32,
     saves: &mut u64,
 ) -> Result<(), String> {
-    // Settle prior saves first so failed deltas enter the final snapshot.
+    // A failed prior save makes the final delta unsafe to commit.
     while *pending > 0 {
         let ack = ack_rx
             .recv()
             .map_err(|_| "persistence acknowledgement channel closed")?;
-        if let Err(error) = apply_ack(world, ack, pending) {
-            tracing::warn!(%error, "save failed; retrying delta in final snapshot");
-        }
+        apply_ack(world, ack, pending)?;
     }
     send_snapshot(world, snap_tx, pending, saves)?;
     let ack = ack_rx
@@ -589,6 +594,9 @@ fn save_on_shutdown(
 
 #[cfg(test)]
 mod tests {
+    mod malformed_storage;
+    mod persistence;
+
     use super::*;
     use musce_core::hecs::EntityBuilder;
     use musce_core::{Description, Locus, World};
@@ -652,8 +660,19 @@ mod tests {
 
     #[tokio::test]
     async fn failed_final_save_must_not_report_success() {
-        let path =
-            std::env::temp_dir().join(format!("musce-host-shutdown-{}.sqlite", std::process::id()));
+        runtime_save_failure(true).await;
+    }
+
+    #[tokio::test]
+    async fn failed_periodic_save_stops_without_shutdown_signal() {
+        runtime_save_failure(false).await;
+    }
+
+    async fn runtime_save_failure(shutdown_requested: bool) {
+        let path = std::env::temp_dir().join(format!(
+            "musce-host-shutdown-{}-{shutdown_requested}.sqlite",
+            std::process::id()
+        ));
         let store = WorldStore::connect(&format!("sqlite://{}", path.display()))
             .await
             .unwrap();
@@ -679,19 +698,30 @@ mod tests {
         };
         let config = Config {
             tick_interval: Duration::from_millis(1),
-            save_every: 100,
+            save_every: 1,
             listen_addr: None,
             ws_listen_addr: None,
         };
-        let result = run(readonly, config, Arc::new(AtomicBool::new(true)), app).await;
+        let shutdown = Arc::new(AtomicBool::new(shutdown_requested));
+        let mut running = Box::pin(run(readonly, config, shutdown.clone(), app));
+        let result = tokio::time::timeout(Duration::from_secs(5), running.as_mut()).await;
+        if result.is_err() {
+            shutdown.store(true, Ordering::Relaxed);
+            let _ = running.await;
+        }
+        let error = result
+            .expect("runtime must stop after save failure")
+            .unwrap_err();
         assert!(
             store.load().await.unwrap().entities.is_empty(),
             "failed save must leave the database empty"
         );
         std::fs::remove_file(&path).unwrap();
-        let error = result.unwrap_err().to_string();
-        assert!(error.contains("final world save failed"), "{error}");
-        assert!(error.contains("readonly"), "{error}");
+        assert!(
+            error.downcast_ref::<musce_persistence::Error>().is_some(),
+            "original save error was replaced: {error}"
+        );
+        assert!(error.to_string().contains("readonly"), "{error}");
     }
 
     #[test]
@@ -721,7 +751,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn shutdown_retries_pending_failures_with_latest_state() {
+    async fn shutdown_stops_on_pending_failure() {
         let store = WorldStore::connect("sqlite::memory:").await.unwrap();
         store.init().await.unwrap();
         let mut world = World::new();
@@ -748,14 +778,13 @@ mod tests {
         let (snap_tx, mut snap_rx) = tokio::sync::mpsc::unbounded_channel();
         let (ack_tx, ack_rx) = crossbeam_channel::unbounded();
         let sim = tokio::task::spawn_blocking(move || {
-            let mut pending = 1;
-            let mut saves = 1;
-            save_on_shutdown(&mut world, &snap_tx, &ack_rx, &mut pending, &mut saves).unwrap();
-            assert_eq!(pending, 0);
+            let mut pending = 2;
+            let mut saves = 2;
+            let error = save_on_shutdown(&mut world, &snap_tx, &ack_rx, &mut pending, &mut saves)
+                .unwrap_err();
+            assert_eq!(error, "injected periodic failure");
+            assert_eq!(pending, 1);
             assert_eq!(saves, 2);
-            let remaining = world.snapshot();
-            assert!(remaining.entities.is_empty());
-            assert!(remaining.deletes.is_empty());
         });
         ack_tx
             .send(Ack::Failed {
@@ -763,20 +792,25 @@ mod tests {
                 error: "injected periodic failure".into(),
             })
             .unwrap();
-        let final_snapshot = snap_rx.recv().await.unwrap();
-        store.save(&final_snapshot).await.unwrap();
-        ack_tx.send(Ack::Saved(final_snapshot.deletes)).unwrap();
+        drop(ack_tx);
         sim.await.unwrap();
+        assert!(
+            snap_rx.recv().await.is_none(),
+            "no final delta after failure"
+        );
 
         let loaded = store.load().await.unwrap();
         let mut recovered = World::new();
         recovered.load(&loaded.entities, loaded.next_id).unwrap();
         assert_eq!(
             recovered.get::<Description>(unchanged).unwrap().0,
-            "pending value"
+            "unchanged since failed save"
         );
-        assert_eq!(recovered.get::<Description>(changed).unwrap().0, "latest");
-        assert!(!recovered.contains(removed));
+        assert_eq!(
+            recovered.get::<Description>(changed).unwrap().0,
+            "old value"
+        );
+        assert!(recovered.contains(removed));
     }
 
     #[test]
@@ -845,8 +879,8 @@ mod tests {
 
         // Persist an otherwise-valid entity carrying a component tag no app
         // registers, so load fails on the unknown tag. A hand-built snapshot writes
-        // it (the normal save path only emits known tags); save does not validate,
-        // it just stores the rows. The `id` component keeps it structurally valid so
+        // it (the normal save path only emits known tags); save does not interpret
+        // component tags. The `id` component keeps it structurally valid so
         // it is the *unknown tag*, not a missing Id, that refuses the boot.
         let mut data = Map::new();
         data.insert("id".into(), Value::from(1u64));

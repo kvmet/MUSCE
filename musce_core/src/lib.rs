@@ -992,4 +992,30 @@ mod tests {
         assert!(w.take_facts().is_empty());
         assert!(w.snapshot().entities.is_empty());
     }
+    #[test]
+    fn allocation_exhaustion_preserves_world_state() {
+        let mut world = World::new();
+        world.load(&[], u64::MAX - 1).unwrap();
+        world.track_component::<Description>();
+        let last = world.spawn(EntityBuilder::new()).unwrap();
+        assert_eq!(last, EntityId(u64::MAX - 1));
+        let saved = world.snapshot();
+        assert_eq!(saved.next_id, u64::MAX);
+        assert_eq!(saved.entities.len(), 1);
+        for _ in 0..2 {
+            assert!(matches!(
+                world.spawn(EntityBuilder::new()),
+                Err(MutateError::IdSpaceExhausted)
+            ));
+            assert!(matches!(
+                world.create(&serde_json::json!({"description": "no room"})),
+                Err(MutateError::IdSpaceExhausted)
+            ));
+            assert_eq!(world.next_id(), u64::MAX);
+            assert_eq!(world.index().len(), 1);
+            assert!(world.contains(last));
+            assert!(world.snapshot().entities.is_empty());
+            assert!(world.take_facts().is_empty());
+        }
+    }
 }

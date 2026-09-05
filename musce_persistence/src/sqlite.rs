@@ -52,6 +52,7 @@ impl Persistence for SqliteStore {
     }
 
     async fn save(&self, snapshot: &Snapshot) -> Result<()> {
+        crate::validate_snapshot(snapshot)?;
         let mut tx = self.pool.begin().await?;
 
         // Flatten the snapshot into row sets once, so the writes below are plain
@@ -150,52 +151,51 @@ impl Persistence for SqliteStore {
     }
 
     async fn load(&self) -> Result<Loaded> {
-        // Extract primitives from the driver, then hand the backend-free
-        // `assemble` the grouping, invariant checks, and next_id floor.
+        let mut tx = self.pool.begin().await?;
         let roster = sqlx::query("SELECT entity_id, zone FROM entities")
-            .fetch_all(&self.pool)
+            .fetch_all(&mut *tx)
             .await?
             .into_iter()
             .map(|r| {
-                (
-                    r.get::<i64, _>("entity_id"),
-                    r.get::<Option<i64>, _>("zone"),
-                )
+                Ok((
+                    r.try_get::<i64, _>("entity_id")?,
+                    r.try_get::<Option<i64>, _>("zone")?,
+                ))
             })
-            .collect();
+            .collect::<std::result::Result<Vec<_>, sqlx::Error>>()?;
         let comp_rows = sqlx::query("SELECT entity_id, tag, data FROM components")
-            .fetch_all(&self.pool)
+            .fetch_all(&mut *tx)
             .await?
             .into_iter()
             .map(|r| {
-                (
-                    r.get::<i64, _>("entity_id"),
-                    r.get::<String, _>("tag"),
-                    r.get::<String, _>("data"),
-                )
+                Ok((
+                    r.try_get::<i64, _>("entity_id")?,
+                    r.try_get::<String, _>("tag")?,
+                    r.try_get::<String, _>("data")?,
+                ))
             })
-            .collect();
-        let max_id: Option<i64> = sqlx::query("SELECT MAX(entity_id) AS m FROM entities")
-            .fetch_one(&self.pool)
-            .await?
-            .get("m");
-        let marker = read_meta(&self.pool, NEXT_ID_KEY).await?;
-        let schema_version = read_meta(&self.pool, SCHEMA_VERSION_KEY).await?;
-
-        assemble(roster, comp_rows, max_id, marker, schema_version)
+            .collect::<std::result::Result<Vec<_>, sqlx::Error>>()?;
+        let marker = read_meta(&mut tx, NEXT_ID_KEY).await?;
+        let schema_version = read_meta(&mut tx, SCHEMA_VERSION_KEY).await?;
+        tx.commit().await?;
+        assemble(roster, comp_rows, marker, schema_version)
     }
 }
 
-/// Read a `meta` value and parse it, `None` when the row is missing or does not
-/// parse (a restored dump without meta, a hand-edited store). SQLite-side; the
-/// Postgres store has its own `$1`-placeholder twin.
-async fn read_meta<T: FromStr>(pool: &SqlitePool, key: &str) -> Result<Option<T>> {
-    Ok(sqlx::query("SELECT value FROM meta WHERE key = ?")
+async fn read_meta<T: FromStr>(
+    connection: &mut sqlx::SqliteConnection,
+    key: &str,
+) -> Result<Option<T>>
+where
+    T::Err: std::fmt::Display,
+{
+    let value = sqlx::query("SELECT value FROM meta WHERE key = ?")
         .bind(key)
-        .fetch_optional(pool)
+        .fetch_optional(connection)
         .await?
-        .map(|r| r.get::<String, _>("value"))
-        .and_then(|s| s.parse().ok()))
+        .map(|r| r.try_get::<String, _>("value"))
+        .transpose()?;
+    crate::parse_meta(key, value)
 }
 
 impl KvStore for SqliteStore {
@@ -211,7 +211,7 @@ impl KvStore for SqliteStore {
             .bind(key)
             .fetch_optional(&self.pool)
             .await?;
-        Ok(row.map(|r| r.get::<Vec<u8>, _>("value")))
+        Ok(row.map(|r| r.try_get::<Vec<u8>, _>("value")).transpose()?)
     }
 
     async fn kv_put(&self, key: &str, value: &[u8]) -> Result<()> {
@@ -282,11 +282,14 @@ impl AccountStore for SqliteStore {
     }
 
     async fn any_superuser(&self) -> Result<bool> {
-        let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM accounts WHERE su = ?)")
-            .bind(true)
-            .fetch_one(&self.pool)
-            .await?;
-        Ok(exists)
+        let row = sqlx::query("SELECT
+            EXISTS(SELECT 1 FROM accounts WHERE typeof(su) != 'integer' OR su NOT IN (0, 1)) AS invalid,
+            EXISTS(SELECT 1 FROM accounts WHERE su = 1) AS present")
+            .fetch_one(&self.pool).await?;
+        if row.try_get::<bool, _>("invalid")? {
+            return Err(Error::MalformedAccount("su must be integer 0 or 1".into()));
+        }
+        Ok(row.try_get("present")?)
     }
 }
 
@@ -294,12 +297,35 @@ impl AccountStore for SqliteStore {
 /// [`assemble_account`], so both stores enforce the same parse checks.
 fn account_from_row(row: sqlx::sqlite::SqliteRow) -> Result<Account> {
     assemble_account(
-        row.get("id"),
-        row.get("username"),
-        row.get("credential"),
-        row.get("caps"),
-        row.get("su"),
-        row.get("status"),
-        row.get("app_data"),
+        row.try_get("id")?,
+        row.try_get("username")?,
+        row.try_get("credential")?,
+        row.try_get("caps")?,
+        strict_su(&row)?,
+        row.try_get("status")?,
+        row.try_get("app_data")?,
     )
+}
+
+fn strict_su(row: &sqlx::sqlite::SqliteRow) -> Result<bool> {
+    match row.try_get::<Option<i64>, _>("su")? {
+        Some(0) => Ok(false),
+        Some(1) => Ok(true),
+        _ => Err(Error::MalformedAccount("su must be integer 0 or 1".into())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn authority_null_is_rejected() {
+        let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+        let row = sqlx::query("SELECT NULL AS su")
+            .fetch_one(&store.pool)
+            .await
+            .unwrap();
+        assert!(matches!(strict_su(&row), Err(Error::MalformedAccount(_))));
+    }
 }

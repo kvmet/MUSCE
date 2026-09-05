@@ -258,10 +258,14 @@ impl World {
 
     // --- identity / lifecycle -------------------------------------------
 
-    fn alloc_id(&mut self) -> EntityId {
+    fn alloc_id(&mut self) -> Result<EntityId, MutateError> {
+        let next = self
+            .next_id
+            .checked_add(1)
+            .ok_or(MutateError::IdSpaceExhausted)?;
         let id = EntityId(self.next_id);
-        self.next_id += 1;
-        id
+        self.next_id = next;
+        Ok(id)
     }
 
     pub fn next_id(&self) -> u64 {
@@ -281,7 +285,7 @@ impl World {
                 return Err(MutateError::RelationTag((*tag).to_string()));
             }
         }
-        let id = self.alloc_id();
+        let id = self.alloc_id()?;
         builder.add(Id(id));
         let e = self.ecs.spawn(builder.build());
         self.index.insert(id, e);
@@ -970,6 +974,8 @@ impl World {
 /// A component mutation or spawn failed validation before changing the world.
 #[derive(Debug, thiserror::Error)]
 pub enum MutateError {
+    #[error("entity ID space exhausted")]
+    IdSpaceExhausted,
     #[error("no such entity: {0:?}")]
     NoSuchEntity(EntityId),
     /// A relation forward-link tag was passed to a live mutation path; it must go

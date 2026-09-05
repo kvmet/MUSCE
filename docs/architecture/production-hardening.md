@@ -28,10 +28,9 @@ current contracts.
   login
   and the `@play` attachment must be established again.
 - Transactional delta snapshots capture persisted world mutations. Failed
-  saves
-  restore dirty ids for a later snapshot. Shutdown settles pending saves before
-  its final snapshot and returns an error if that write fails or a persistence
-  channel closes.
+  saves stop the writer and sim before any later queued delta can commit.
+  Shutdown settles successful pending saves before its final snapshot and returns
+  an error on any save failure or persistence channel closure.
 
 ## Work justified now
 

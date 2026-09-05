@@ -1,20 +1,27 @@
 # Production Hardening: World Durability
 
-> Status: final-save failure handling is built and tested. Crash-window
+> Status: ordered-save failure handling is built and tested. Crash-window
 > investigation is worthwhile now; a world-delta journal remains conditional.
 
-## Final-save contract
+## Ordered-save contract
 
-Shutdown settles outstanding saves before capturing the final snapshot. Failed
-periodic deltas are re-dirtied first, so the final snapshot includes their latest
-state and pending deletes. The host returns success only after that write succeeds.
-A failed final write returns its storage error; a closed snapshot or acknowledgement
-channel also returns an error. Shutdown makes one final save attempt rather than
-retrying indefinitely. Background account and cold work drains before `run` returns,
-including on failure.
+The writer stops on the first failed world save and discards later queued deltas.
+The sim exits on the failed acknowledgement or channel closure. The host retains
+the original save error across channel races. Later deltas can depend on earlier
+creates, so skipping a failed delta would break the stored world's relations.
 
-Tests cover a forced read-only SQLite failure, closed channels, and recovery of
-unchanged, changed, and deleted entities after a pending periodic save fails.
+Shutdown settles successful outstanding saves before capturing the final snapshot.
+A pending failure aborts that submission. Success requires the final write to
+succeed; there is no automatic retry. Accepted account and cold work drains before
+`run` returns, including on failure and after outcome receivers close.
+
+A transaction commits all its changes or none, but a COMMIT error can leave the
+caller uncertain which occurred. Fail-stop prevents later deltas from committing
+past that point. It does not recover unsaved simulation state or promise that
+player-visible success is already durable.
+
+Regression tests cover queued dependent saves, periodic and final failure, closed
+channels, original error propagation, and draining accepted background operations.
 
 ## Investigate the crash window
 
@@ -29,10 +36,9 @@ cost on the intended backend and workload. If ordinary delta transactions meet t
 chosen window and throughput, use that path.
 
 A durable-before-success promise would also require withholding mutation success
-until acknowledgement and defining the fault policy for failed writes. Because the
-world has already mutated and has no rollback, that policy must stop further
-mutation or otherwise preserve the promise. These requirements are conditional on
-choosing that stronger contract; final-save correctness is independent of them.
+until acknowledgement and aligning the existing fail-stop policy with that promise. The
+world has already mutated and has no rollback. Withholding feedback remains
+conditional on choosing that stronger contract.
 
 ## Conditional candidate: world-delta journal
 

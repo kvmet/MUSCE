@@ -146,9 +146,8 @@ pub(crate) async fn account_task(
                 new,
             } => set_password(&store, conn, account, old, new).await,
         };
-        if outcomes.send(outcome).is_err() {
-            break; // the sim is gone; nothing more to serve
-        }
+        // Accepted mutations must finish even after the sim drops its receiver.
+        let _ = outcomes.send(outcome);
     }
 }
 
@@ -423,6 +422,31 @@ mod tests {
 
     fn admit(_: &AccountView) -> Result<(), String> {
         Ok(())
+    }
+
+    #[tokio::test]
+    async fn drains_accepted_mutations_after_outcomes_close() {
+        let store = store().await;
+        let (op_tx, op_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (outcome_tx, outcome_rx) = crossbeam_channel::unbounded();
+        for username in ["first", "second", "third"] {
+            store.account_upsert(&Account::new(username)).await.unwrap();
+            op_tx
+                .send(AccountOp::Grant {
+                    conn: ConnectionId(1),
+                    target: username.into(),
+                    cap: "build".into(),
+                    add: true,
+                })
+                .unwrap();
+        }
+        drop(op_tx);
+        drop(outcome_rx);
+        account_task(store.clone(), Arc::new(caps()), admit, op_rx, outcome_tx).await;
+        for username in ["first", "second", "third"] {
+            let account = store.account_by_username(username).await.unwrap().unwrap();
+            assert_eq!(account.caps(), ["build"], "{username} was not updated");
+        }
     }
 
     #[tokio::test]

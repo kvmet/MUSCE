@@ -54,9 +54,12 @@ system sees the same value (the two clocks). Anything that is persisted world
 state advanced by app logic is a component, not context, and stays out of
 `SystemCtx`.
 
-On shutdown, the sim waits for outstanding saves, then captures and waits for one
-final snapshot. Settling earlier acknowledgements first includes failed deltas in
-that snapshot. Write failure or channel closure returns an error; see
+The writer stops at its first failed save, discarding queued later deltas. The sim
+stops with an error on a failed acknowledgement or persistence channel closure.
+On shutdown, successful outstanding saves settle before one final snapshot is
+submitted and confirmed. A pending failure aborts that final submission. Accepted
+account and cold operations drain before the host returns, even after the sim has
+dropped their outcome receivers. See
 [persistence.md](persistence.md).
 
 ### Randomness

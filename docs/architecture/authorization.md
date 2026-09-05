@@ -155,6 +155,12 @@ word, `INTEGER` on SQLite / `BOOLEAN` on Postgres), `status`, and `app_data` (JS
 text). Columnar over a JSON blob so the row is legible and `username`/`su` are real
 indexed columns rather than fields buried in a document.
 
+Stored column decoding is fallible. SQLite accepts only integer 0 or 1 for `su`;
+other values are storage errors on either account lookup. Bootstrap checks all
+stored authority values and rejects malformed authority even when a valid
+superuser also exists. PostgreSQL uses its native boolean column. Accepted account
+operations drain after the sim exits, even when their outcomes cannot be delivered.
+
 `AccountStore` is a trait beside `Persistence` and `KvStore`, implemented on both
 backends and forwarded through `WorldStore`, with five methods: `accounts_init`,
 `account_by_username` (login and admin lookup), `account_by_id` (self-service, where

@@ -1,0 +1,232 @@
+use super::*;
+use musce_core::Value;
+use musce_proto::ConnectionId;
+
+#[tokio::test]
+async fn failed_parent_stops_queued_dependent_saves() {
+    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    store.init().await.unwrap();
+    let mut world = World::new();
+    let existing = world.spawn(EntityBuilder::new()).unwrap();
+    let committed = world.snapshot();
+    let mut builder = EntityBuilder::new();
+    builder.add(Locus);
+    let parent = world.spawn(builder).unwrap();
+    let mut failed = world.snapshot();
+    failed.entities[0].data = Value::Null;
+    let child = world.spawn(EntityBuilder::new()).unwrap();
+    world.move_entity(child, parent).unwrap();
+    let dependent = world.snapshot();
+    assert_eq!(dependent.entities.len(), 1);
+    assert_eq!(dependent.entities[0].id, child);
+
+    let (snap_tx, snap_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (ack_tx, ack_rx) = crossbeam_channel::unbounded();
+    for snapshot in [committed.clone(), failed, dependent] {
+        snap_tx.send(snapshot).unwrap();
+    }
+    drop(snap_tx);
+    let error = persistence_task(store.clone(), snap_rx, ack_tx)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, musce_persistence::Error::NotAnObject(id) if id == parent));
+    assert!(matches!(ack_rx.try_recv(), Ok(Ack::Saved(_))));
+    assert!(matches!(ack_rx.try_recv(), Ok(Ack::Failed { .. })));
+    assert!(matches!(
+        ack_rx.try_recv(),
+        Err(crossbeam_channel::TryRecvError::Disconnected)
+    ));
+
+    let loaded = store.load().await.unwrap();
+    assert_eq!(loaded.entities.len(), committed.entities.len());
+    assert_eq!(loaded.entities[0].id, existing);
+    assert_eq!(loaded.entities[0].data, committed.entities[0].data);
+    assert_eq!(loaded.next_id, committed.next_id);
+    let mut recovered = World::new();
+    recovered.load(&loaded.entities, loaded.next_id).unwrap();
+    assert!(recovered.contains(existing));
+    assert!(!recovered.contains(parent));
+    assert!(!recovered.contains(child));
+}
+
+#[tokio::test]
+async fn writer_retains_save_cause_after_snapshot_channel_closes() {
+    for close_ack in [false, true] {
+        let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+        store.init().await.unwrap();
+        let mut world = World::new();
+        let id = world.spawn(EntityBuilder::new()).unwrap();
+        let mut failed = world.snapshot();
+        failed.entities[0].data = Value::Null;
+        let (snap_tx, snap_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (ack_tx, ack_rx) = crossbeam_channel::unbounded();
+        assert!(matches!(ack_rx.try_recv(), Err(TryRecvError::Empty)));
+        let ack_rx = if close_ack { None } else { Some(ack_rx) };
+        snap_tx.send(failed).unwrap();
+
+        // Complete the failure between the sim's acknowledgement poll and send.
+        let writer = tokio::spawn(persistence_task(store, snap_rx, ack_tx));
+        let result = writer.await.unwrap();
+        let mut pending = 1;
+        let mut saves = 1;
+        let send_error = send_snapshot(&mut world, &snap_tx, &mut pending, &mut saves).unwrap_err();
+        assert!(send_error.contains("persistence channel closed"));
+        assert_eq!(pending, 1);
+        assert_eq!(saves, 1);
+        assert!(
+            matches!(result, Err(musce_persistence::Error::NotAnObject(entity)) if entity == id)
+        );
+        if let Some(ack_rx) = ack_rx {
+            assert!(matches!(ack_rx.try_recv(), Ok(Ack::Failed { .. })));
+            assert!(matches!(ack_rx.try_recv(), Err(TryRecvError::Disconnected)));
+        }
+    }
+}
+
+#[tokio::test]
+async fn writer_drains_accepted_saves_when_ack_receiver_closes() {
+    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    store.init().await.unwrap();
+    let mut world = World::new();
+    let (snap_tx, snap_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (ack_tx, ack_rx) = crossbeam_channel::unbounded();
+    for _ in 0..3 {
+        world.spawn(EntityBuilder::new()).unwrap();
+        snap_tx.send(world.snapshot()).unwrap();
+    }
+    drop(snap_tx);
+    drop(ack_rx);
+    persistence_task(store.clone(), snap_rx, ack_tx)
+        .await
+        .unwrap();
+    let loaded = store.load().await.unwrap();
+    assert_eq!(loaded.entities.len(), 3);
+    World::new().load(&loaded.entities, loaded.next_id).unwrap();
+}
+
+#[tokio::test]
+async fn tick_loop_stops_on_failed_or_disconnected_ack() {
+    for failed in [false, true] {
+        let (snap_tx, mut snap_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (ack_tx, ack_rx) = crossbeam_channel::unbounded();
+        if failed {
+            ack_tx
+                .send(Ack::Failed {
+                    dirty: vec![],
+                    error: "injected periodic failure".into(),
+                })
+                .unwrap();
+        }
+        drop(ack_tx);
+        let (_cmd_tx, cmd_rx) = crossbeam_channel::unbounded();
+        let (event_tx, _event_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (cold_tx, _cold_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (account_tx, _account_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (_result_tx, result_rx) = crossbeam_channel::unbounded();
+        let (done_tx, done_rx) = oneshot::channel();
+        let mut app = test_app();
+        app.systems = vec![|_| panic!("sim ran a system after terminal persistence failure")];
+        let sim = tokio::task::spawn_blocking(move || {
+            sim_loop(
+                Loaded {
+                    entities: vec![],
+                    next_id: 1,
+                    schema_version: SCHEMA_VERSION,
+                },
+                snap_tx,
+                ack_rx,
+                cmd_rx,
+                event_tx,
+                cold_tx,
+                account_tx,
+                result_rx,
+                Arc::new(AtomicBool::new(false)),
+                Config {
+                    listen_addr: None,
+                    ws_listen_addr: None,
+                    ..Config::default()
+                },
+                app,
+                done_tx,
+            );
+        });
+        sim.await.unwrap();
+        let error = done_rx.await.unwrap().unwrap_err();
+        if failed {
+            assert_eq!(error, "injected periodic failure");
+        } else {
+            assert!(error.contains("acknowledgement channel closed"), "{error}");
+        }
+        assert!(snap_rx.recv().await.is_none());
+    }
+}
+
+#[tokio::test]
+async fn shutdown_settles_successes_then_saves_final_delta() {
+    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    store.init().await.unwrap();
+    let mut world = World::new();
+    let removed = world.spawn(EntityBuilder::new()).unwrap();
+    let changed = world.spawn(EntityBuilder::new()).unwrap();
+    store.save(&world.snapshot()).await.unwrap();
+    world.despawn(removed);
+    let earlier = world.snapshot();
+    world
+        .insert(changed, Description("final value".into()))
+        .unwrap();
+    let (snap_tx, mut snap_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (ack_tx, ack_rx) = crossbeam_channel::unbounded();
+    store.save(&earlier).await.unwrap();
+    ack_tx.send(Ack::Saved(earlier.deletes)).unwrap();
+    let sim = tokio::task::spawn_blocking(move || {
+        let mut pending = 1;
+        let mut saves = 1;
+        save_on_shutdown(&mut world, &snap_tx, &ack_rx, &mut pending, &mut saves).unwrap();
+        assert_eq!(pending, 0);
+        assert_eq!(saves, 2);
+        let remaining = world.snapshot();
+        assert!(remaining.entities.is_empty());
+        assert!(remaining.deletes.is_empty());
+    });
+    let final_delta = snap_rx.recv().await.unwrap();
+    assert!(
+        final_delta.deletes.is_empty(),
+        "earlier delete was confirmed"
+    );
+    assert_eq!(final_delta.entities.len(), 1);
+    assert_eq!(final_delta.entities[0].id, changed);
+    store.save(&final_delta).await.unwrap();
+    ack_tx.send(Ack::Saved(final_delta.deletes)).unwrap();
+    sim.await.unwrap();
+    assert!(snap_rx.recv().await.is_none(), "exactly one final delta");
+    let loaded = store.load().await.unwrap();
+    let mut recovered = World::new();
+    recovered.load(&loaded.entities, loaded.next_id).unwrap();
+    assert!(!recovered.contains(removed));
+    assert_eq!(
+        recovered.get::<Description>(changed).unwrap().0,
+        "final value"
+    );
+}
+
+#[tokio::test]
+async fn cold_task_drains_writes_after_events_close() {
+    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    store.kv_init().await.unwrap();
+    let (cold_tx, cold_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (event_tx, event_rx) = tokio::sync::mpsc::unbounded_channel();
+    for (key, value) in [("first", "one"), ("second", "two"), ("first", "three")] {
+        cold_tx
+            .send(ColdOp::Write {
+                key: key.into(),
+                bytes: value.as_bytes().to_vec(),
+                conn: ConnectionId(1),
+            })
+            .unwrap();
+    }
+    drop(cold_tx);
+    drop(event_rx);
+    cold_task(store.clone(), cold_rx, event_tx, |_| Ok(String::new())).await;
+    assert_eq!(store.kv_get("first").await.unwrap().unwrap(), b"three");
+    assert_eq!(store.kv_get("second").await.unwrap().unwrap(), b"two");
+}

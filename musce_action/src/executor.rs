@@ -192,6 +192,24 @@ mod tests {
     }
 
     #[test]
+    fn create_reports_id_exhaustion() {
+        let mut world = World::new();
+        world.load(&[], u64::MAX).unwrap();
+        let result = execute(
+            &mut world,
+            Action::Create {
+                components: locus_blob("full"),
+            },
+        );
+        assert!(matches!(
+            result,
+            Err(ExecError::Mutate(MutateError::IdSpaceExhausted))
+        ));
+        assert!(world.index().is_empty());
+        assert_eq!(world.next_id(), u64::MAX);
+    }
+
+    #[test]
     fn move_commits() {
         let mut w = World::new();
         let hall = locus(&mut w);

@@ -43,6 +43,7 @@ impl Persistence for PostgresStore {
     }
 
     async fn save(&self, snapshot: &Snapshot) -> Result<()> {
+        crate::validate_snapshot(snapshot)?;
         let mut tx = self.pool.begin().await?;
 
         // Flatten the snapshot into row sets once, so the writes below are plain
@@ -133,48 +134,54 @@ impl Persistence for PostgresStore {
     }
 
     async fn load(&self) -> Result<Loaded> {
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .await?;
         let roster = sqlx::query("SELECT entity_id, zone FROM entities")
-            .fetch_all(&self.pool)
+            .fetch_all(&mut *tx)
             .await?
             .into_iter()
             .map(|r| {
-                (
-                    r.get::<i64, _>("entity_id"),
-                    r.get::<Option<i64>, _>("zone"),
-                )
+                Ok((
+                    r.try_get::<i64, _>("entity_id")?,
+                    r.try_get::<Option<i64>, _>("zone")?,
+                ))
             })
-            .collect();
+            .collect::<std::result::Result<Vec<_>, sqlx::Error>>()?;
         let comp_rows = sqlx::query("SELECT entity_id, tag, data FROM components")
-            .fetch_all(&self.pool)
+            .fetch_all(&mut *tx)
             .await?
             .into_iter()
             .map(|r| {
-                (
-                    r.get::<i64, _>("entity_id"),
-                    r.get::<String, _>("tag"),
-                    r.get::<String, _>("data"),
-                )
+                Ok((
+                    r.try_get::<i64, _>("entity_id")?,
+                    r.try_get::<String, _>("tag")?,
+                    r.try_get::<String, _>("data")?,
+                ))
             })
-            .collect();
-        let max_id: Option<i64> = sqlx::query("SELECT MAX(entity_id) AS m FROM entities")
-            .fetch_one(&self.pool)
-            .await?
-            .get("m");
-        let marker = read_meta_pg(&self.pool, NEXT_ID_KEY).await?;
-        let schema_version = read_meta_pg(&self.pool, SCHEMA_VERSION_KEY).await?;
-
-        assemble(roster, comp_rows, max_id, marker, schema_version)
+            .collect::<std::result::Result<Vec<_>, sqlx::Error>>()?;
+        let marker = read_meta_pg(&mut tx, NEXT_ID_KEY).await?;
+        let schema_version = read_meta_pg(&mut tx, SCHEMA_VERSION_KEY).await?;
+        tx.commit().await?;
+        assemble(roster, comp_rows, marker, schema_version)
     }
 }
 
-/// The Postgres twin of `read_meta`: a `$1`-placeholder read of a `meta` value.
-async fn read_meta_pg<T: FromStr>(pool: &PgPool, key: &str) -> Result<Option<T>> {
-    Ok(sqlx::query("SELECT value FROM meta WHERE key = $1")
+async fn read_meta_pg<T: FromStr>(
+    connection: &mut sqlx::PgConnection,
+    key: &str,
+) -> Result<Option<T>>
+where
+    T::Err: std::fmt::Display,
+{
+    let value = sqlx::query("SELECT value FROM meta WHERE key = $1")
         .bind(key)
-        .fetch_optional(pool)
+        .fetch_optional(connection)
         .await?
-        .map(|r| r.get::<String, _>("value"))
-        .and_then(|s| s.parse().ok()))
+        .map(|r| r.try_get::<String, _>("value"))
+        .transpose()?;
+    crate::parse_meta(key, value)
 }
 
 impl KvStore for PostgresStore {
@@ -190,7 +197,7 @@ impl KvStore for PostgresStore {
             .bind(key)
             .fetch_optional(&self.pool)
             .await?;
-        Ok(row.map(|r| r.get::<Vec<u8>, _>("value")))
+        Ok(row.map(|r| r.try_get::<Vec<u8>, _>("value")).transpose()?)
     }
 
     async fn kv_put(&self, key: &str, value: &[u8]) -> Result<()> {
@@ -274,12 +281,12 @@ impl AccountStore for PostgresStore {
 /// [`assemble_account`], so both stores enforce the same parse checks.
 fn account_from_row(row: sqlx::postgres::PgRow) -> Result<Account> {
     assemble_account(
-        row.get("id"),
-        row.get("username"),
-        row.get("credential"),
-        row.get("caps"),
-        row.get("su"),
-        row.get("status"),
-        row.get("app_data"),
+        row.try_get("id")?,
+        row.try_get("username")?,
+        row.try_get("credential")?,
+        row.try_get("caps")?,
+        row.try_get("su")?,
+        row.try_get("status")?,
+        row.try_get("app_data")?,
     )
 }
