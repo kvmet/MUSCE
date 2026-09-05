@@ -93,6 +93,11 @@ Line vs char/raw is a **switchable property of the connection, driven by the act
 
 So "real-time echo-back" is just the active controller asking for keystrokes. VI, WASD, menus, a fullscreen map all fall out of one mechanism. SSH/PTY and WebSocket support it natively; telnet via negotiation; a line-only client simply can't enter those modes (graceful degradation).
 
+Network ownership, shutdown, and cancellation-safe framing are defined in
+[concurrency.md](concurrency.md#network-lifetime-and-framing). Connection IDs use
+a shared counter that returns `None` on exhaustion; net refuses the connection.
+`u64::MAX` is the exhausted counter, never an allocated connection ID.
+
 ## Sessions and control
 
 The **input stack is never empty**: its bottom frame is always the account/session floor. What can be empty is the *control (embodiment) stack* on top of it. First login = empty control stack, so only the floor is active.

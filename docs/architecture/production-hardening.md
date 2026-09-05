@@ -24,6 +24,8 @@ current contracts.
 - Tungstenite already bounds frames and messages. Explicit application
   budgets,
   raw TCP line bounds, and queue/backpressure policy remain work.
+- Listener startup is atomic. The host propagates bind failures and owns network
+  shutdown, including pending handshakes and live connections.
 - Sessions end on disconnect. Durable `Controls`/`Focus` survives; account
   login
   and the `@play` attachment must be established again.
@@ -36,8 +38,8 @@ current contracts.
 
 1. Inventory secret inputs and logs. Add one typed browser credential slice with
    redacted requests, typed replies, and private input controls.
-2. Choose explicit listener exposure and resource budgets. Make listener startup
-   failures coherent; bound raw TCP lines, handshakes, outbound mailboxes,
+2. Choose explicit listener exposure and resource budgets. Bound raw TCP lines,
+   handshakes, outbound mailboxes,
    authentication admission, and net-to-sim admission. Define slow-consumer and
    tick-fairness behavior while preserving lifecycle delivery. Add browser Origin
    policy and username/password byte limits.

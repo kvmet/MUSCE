@@ -11,8 +11,12 @@ formatting, typed replies, and private input controls as one slice. This improve
 loopback use without requiring TLS. Choose username/password byte limits and bound
 queued account work before expensive hashing. Active argon2 work is already serial.
 
-Choose an explicit non-loopback plaintext policy, coherent listener startup
-failure, raw TCP line limits, handshake timeout, bounded outbound mailboxes,
+Listener binding is atomic and failures propagate before the sim starts. Network
+shutdown drains output, cancels pending handshakes, and closes connections with a
+five-second drain deadline. These lifecycle guarantees are built.
+
+Choose an explicit non-loopback plaintext policy, raw TCP line limits, handshake
+timeout, bounded outbound mailboxes,
 slow-consumer overflow/write-stall behavior, bounded sim admission with tick
 fairness, and a browser Origin policy. Preserve lifecycle delivery under pressure.
 Tungstenite already bounds frames and messages; tune those bounds as part of the

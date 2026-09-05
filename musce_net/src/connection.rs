@@ -1,7 +1,7 @@
 //! The transport-agnostic core. A transport turns its byte stream into a
 //! `Connection` (a pair of line-oriented halves plus capabilities); everything
 //! above this line is identical for TCP, WebSocket, or SSH. The sim never sees
-//! any of these types: it speaks only `Command`/`Outgoing` from `boundary`.
+//! any of these types: it speaks only `Command`/`Outgoing` from `musce_proto`.
 
 use std::collections::HashMap;
 use std::io;
@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use crossbeam_channel::Sender;
 use tokio::sync::mpsc;
+use tokio::task::JoinSet;
 
 use musce_proto::{Capabilities, Command, ConnectionId, Delivery, Input, Outgoing, ServerMsg};
 
@@ -20,6 +21,7 @@ use musce_proto::{Capabilities, Command, ConnectionId, Delivery, Input, Outgoing
 /// transport's concern; the layers above only ever see typed `Input`. A telnet
 /// transport only ever yields `Input::Line`; a WebSocket transport also yields
 /// `Input::Query` from its JSON envelope.
+/// Cancelling `next_input` must preserve partially read input.
 pub trait InputReader: Send + 'static {
     fn next_input(&mut self)
     -> impl std::future::Future<Output = io::Result<Option<Input>>> + Send;
@@ -51,6 +53,12 @@ pub trait Connection: Send + 'static {
 
     fn capabilities(&self) -> Capabilities;
     fn split(self) -> (Self::Reader, Self::Writer);
+
+    /// Complete transport closure, including any peer acknowledgement.
+    fn close(
+        reader: &mut Self::Reader,
+        writer: &mut Self::Writer,
+    ) -> impl std::future::Future<Output = io::Result<()>> + Send;
 }
 
 /// What the router pushes into a single connection's mailbox.
@@ -71,7 +79,7 @@ pub type Registry = Arc<Mutex<HashMap<ConnectionId, mpsc::UnboundedSender<ConnMs
 
 /// Allocate an id for an established connection, register its mailbox, and spawn
 /// its `serve_connection` task. Shared by every transport's accept loop: the id
-/// comes from one process-wide counter (`ids`), so two transports running at once
+/// comes from one shared counter (`ids`), so two transports running at once
 /// never mint the same `ConnectionId` (which is the registry key). A transport
 /// calls this once its handshake, if any, has produced a live `Connection`.
 pub(crate) fn spawn_serve<C: Connection>(
@@ -80,12 +88,16 @@ pub(crate) fn spawn_serve<C: Connection>(
     inbox: Sender<Command>,
     registry: Registry,
     ids: &Arc<AtomicU64>,
+    tasks: &mut JoinSet<()>,
 ) {
-    let id = ConnectionId::next(ids);
+    let Some(id) = ConnectionId::next(ids) else {
+        tracing::error!("connection ID space exhausted; refusing connection");
+        return;
+    };
     let (tx, rx) = mpsc::unbounded_channel();
     registry.lock().unwrap().insert(id, tx);
     tracing::info!(?id, ?peer, "connection opened");
-    tokio::spawn(serve_connection(id, peer, conn, inbox, rx, registry));
+    tasks.spawn(serve_connection(id, peer, conn, inbox, rx, registry));
 }
 
 /// Own one connection end to end: announce it, pump input up as `Command`s and
@@ -104,10 +116,16 @@ pub async fn serve_connection<C: Connection>(
     let (mut reader, mut writer) = conn.split();
 
     // The sim allocates a session off this; it is the first thing it hears.
-    let _ = inbox.send(Command {
-        connection: id,
-        input: Input::Connected { caps, peer },
-    });
+    if inbox
+        .send(Command {
+            connection: id,
+            input: Input::Connected { caps, peer },
+        })
+        .is_err()
+    {
+        registry.lock().unwrap().remove(&id);
+        return;
+    }
 
     loop {
         tokio::select! {
@@ -141,6 +159,11 @@ pub async fn serve_connection<C: Connection>(
         }
     }
 
+    match tokio::time::timeout(crate::CLOSE_TIMEOUT, C::close(&mut reader, &mut writer)).await {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => tracing::debug!(?id, %error, "connection close failed"),
+        Err(_) => tracing::debug!(?id, "connection close timed out"),
+    }
     registry.lock().unwrap().remove(&id);
     let _ = inbox.send(Command {
         connection: id,
@@ -148,20 +171,18 @@ pub async fn serve_connection<C: Connection>(
     });
 }
 
-/// Drain the sim's outbox and fan each message into the right connection mailbox.
+/// Route one sim message into the destination connection mailbox.
 /// Net is a pure pipe: a `Delivery` is already bound to a connection (the action
 /// layer's audience resolver expanded `Entity`/`Locus` sim-side), so there is no
 /// audience left to route on and an unresolved one cannot reach here by
 /// construction.
-pub async fn route_events(mut outbox: mpsc::UnboundedReceiver<Outgoing>, registry: Registry) {
-    while let Some(out) = outbox.recv().await {
-        match out {
-            Outgoing::Event(ev) => send_to(&registry, ev.to, ConnMsg::Event(ev)),
-            Outgoing::Reply(to, reply) => send_to(&registry, to, ConnMsg::Reply(reply)),
-            Outgoing::Close(id) => {
-                send_to(&registry, id, ConnMsg::Close);
-                registry.lock().unwrap().remove(&id);
-            }
+pub(crate) fn route_event(out: Outgoing, registry: &Registry) {
+    match out {
+        Outgoing::Event(ev) => send_to(registry, ev.to, ConnMsg::Event(ev)),
+        Outgoing::Reply(to, reply) => send_to(registry, to, ConnMsg::Reply(reply)),
+        Outgoing::Close(id) => {
+            send_to(registry, id, ConnMsg::Close);
+            registry.lock().unwrap().remove(&id);
         }
     }
 }

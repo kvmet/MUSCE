@@ -59,7 +59,9 @@ stops with an error on a failed acknowledgement or persistence channel closure.
 On shutdown, successful outstanding saves settle before one final snapshot is
 submitted and confirmed. A pending failure aborts that final submission. Accepted
 account and cold operations drain before the host returns, even after the sim has
-dropped their outcome receivers. See
+dropped their outcome receivers. The host then awaits network shutdown, which
+drains queued output and releases listeners and connections before `run` returns.
+Bind failures prevent the sim from starting. See
 [persistence.md](persistence.md).
 
 ### Randomness
@@ -101,3 +103,23 @@ So: ordered, deterministic systems now; rayon on a hot loop if one appears;
 sharding for real scale. (If the design ever shifts toward a heavy per-tick
 field simulation in a single zone, that calculus changes; the room-based model is
 specifically what keeps it from arising.)
+
+## Network lifetime and framing
+
+`musce_net::start` binds all requested listeners before launching tasks. A bind
+failure releases earlier listeners and prevents the host from starting the sim.
+The returned `Network` owns listeners, pending WebSocket handshakes, routing, and
+connection tasks; `bound()` exposes the actual addresses.
+
+The host retains this handle through simulation and background account/cold
+writes, then awaits `shutdown()`. Closing the event outbox also starts shutdown.
+Shutdown stops accepts, cancels unfinished handshakes, drains queued output, and
+closes live connections. A five-second deadline bounds connection draining; stalled
+tasks are aborted and shutdown returns an error. Dropping the handle instead
+aborts its tasks, including when a shutdown future is cancelled.
+
+`InputReader::next_input` must preserve partial input when cancelled by outbound
+work. TCP uses Tokio's persistent `Lines` reader so an event cannot discard a
+partially received command. `Connection::close` implements transport closure:
+TCP shuts down its write half; WebSocket sends or flushes Close and waits for the
+peer's acknowledgement. Individual close handshakes have a five-second deadline.

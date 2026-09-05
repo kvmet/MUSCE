@@ -5,21 +5,16 @@
 //! upgraded socket to the same `spawn_serve`/`serve_connection` path every
 //! transport shares.
 
-use std::io;
-use std::net::SocketAddr;
-use std::sync::Arc;
-use std::sync::atomic::AtomicU64;
-
-use crossbeam_channel::Sender;
 use futures_util::sink::SinkExt;
 use futures_util::stream::{SplitSink, SplitStream, StreamExt};
-use tokio::net::{TcpListener, TcpStream};
+use std::io;
+use tokio::net::TcpStream;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 
-use musce_proto::{Capabilities, ClientMsg, Command, Delivery, Input, ServerMsg};
+use musce_proto::{Capabilities, ClientMsg, Delivery, Input, ServerMsg};
 
-use crate::connection::{Connection, EventWriter, InputReader, Registry, spawn_serve};
+use crate::connection::{Connection, EventWriter, InputReader};
 
 type Ws = WebSocketStream<TcpStream>;
 
@@ -80,7 +75,7 @@ impl EventWriter for WsWriter {
 }
 
 /// One upgraded WebSocket connection.
-pub struct WsConnection(Ws);
+pub struct WsConnection(pub(crate) Ws);
 
 impl Connection for WsConnection {
     type Reader = WsReader;
@@ -100,42 +95,17 @@ impl Connection for WsConnection {
         let (sink, stream) = self.0.split();
         (WsReader(stream), WsWriter(sink))
     }
-}
-
-/// Bind and run the accept loop. The upgrade handshake runs inside each
-/// connection's own task so a slow client cannot stall the accept loop; only a
-/// successful upgrade mints an id (from the shared counter) and joins the
-/// registry. Returns the bound address. The loop runs until the task is dropped.
-pub async fn listen(
-    addr: SocketAddr,
-    inbox: Sender<Command>,
-    registry: Registry,
-    ids: Arc<AtomicU64>,
-) -> io::Result<SocketAddr> {
-    let listener = TcpListener::bind(addr).await?;
-    let bound = listener.local_addr()?;
-
-    tokio::spawn(async move {
-        loop {
-            let (stream, peer) = match listener.accept().await {
-                Ok(pair) => pair,
-                Err(e) => {
-                    tracing::warn!(error = %e, "ws accept failed");
-                    continue;
+    async fn close(reader: &mut Self::Reader, writer: &mut Self::Writer) -> io::Result<()> {
+        writer.0.close().await.map_err(io::Error::other)?;
+        while let Some(message) = reader.0.next().await {
+            match message.map_err(io::Error::other)? {
+                Message::Close(_) => {
+                    writer.0.flush().await.map_err(io::Error::other)?;
+                    break;
                 }
-            };
-            let _ = stream.set_nodelay(true);
-            let inbox = inbox.clone();
-            let registry = registry.clone();
-            let ids = ids.clone();
-            tokio::spawn(async move {
-                match tokio_tungstenite::accept_async(stream).await {
-                    Ok(ws) => spawn_serve(WsConnection(ws), Some(peer), inbox, registry, &ids),
-                    Err(e) => tracing::debug!(%peer, error = %e, "ws handshake failed"),
-                }
-            });
+                _ => continue,
+            }
         }
-    });
-
-    Ok(bound)
+        Ok(())
+    }
 }

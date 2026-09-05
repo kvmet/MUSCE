@@ -4,34 +4,19 @@
 //! accept loop and everything above are transport-agnostic.
 
 use std::io;
-use std::net::SocketAddr;
-use std::sync::Arc;
-use std::sync::atomic::AtomicU64;
-
-use crossbeam_channel::Sender;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpListener;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 
-use musce_proto::{Capabilities, Command, Delivery, Input, ServerMsg};
+use musce_proto::{Capabilities, Delivery, Input, ServerMsg};
 
-use crate::connection::{Connection, EventWriter, InputReader, Registry, spawn_serve};
+use crate::connection::{Connection, EventWriter, InputReader};
 
 /// A TCP connection's read half, buffered for line framing.
-pub struct TcpReader(BufReader<OwnedReadHalf>);
+pub struct TcpReader(Lines<BufReader<OwnedReadHalf>>);
 
 impl InputReader for TcpReader {
     async fn next_input(&mut self) -> io::Result<Option<Input>> {
-        let mut buf = String::new();
-        match self.0.read_line(&mut buf).await? {
-            0 => Ok(None), // EOF
-            _ => {
-                // Strip the line terminator (\n or \r\n) the client sent. A telnet
-                // client only ever sends text, so every line is an `Input::Line`.
-                let line = buf.trim_end_matches(['\r', '\n']).to_string();
-                Ok(Some(Input::Line(line)))
-            }
-        }
+        Ok(self.0.next_line().await?.map(Input::Line))
     }
 }
 
@@ -56,7 +41,7 @@ impl EventWriter for TcpWriter {
 }
 
 /// One accepted TCP connection.
-pub struct TcpConnection(tokio::net::TcpStream);
+pub struct TcpConnection(pub(crate) tokio::net::TcpStream);
 
 impl Connection for TcpConnection {
     type Reader = TcpReader;
@@ -74,43 +59,9 @@ impl Connection for TcpConnection {
 
     fn split(self) -> (Self::Reader, Self::Writer) {
         let (r, w) = self.0.into_split();
-        (TcpReader(BufReader::new(r)), TcpWriter(w))
+        (TcpReader(BufReader::new(r).lines()), TcpWriter(w))
     }
-}
-
-/// Bind and run the accept loop. Each accepted socket becomes a `TcpConnection`
-/// handed to `spawn_serve`, which allocates its id (from the shared counter, so
-/// ids never collide with another transport's) and drives it. Returns the bound
-/// address (useful when binding to port 0). The loop runs until the task is
-/// dropped.
-pub async fn listen(
-    addr: SocketAddr,
-    inbox: Sender<Command>,
-    registry: Registry,
-    ids: Arc<AtomicU64>,
-) -> io::Result<SocketAddr> {
-    let listener = TcpListener::bind(addr).await?;
-    let bound = listener.local_addr()?;
-
-    tokio::spawn(async move {
-        loop {
-            let (stream, peer) = match listener.accept().await {
-                Ok(pair) => pair,
-                Err(e) => {
-                    tracing::warn!(error = %e, "accept failed");
-                    continue;
-                }
-            };
-            let _ = stream.set_nodelay(true);
-            spawn_serve(
-                TcpConnection(stream),
-                Some(peer),
-                inbox.clone(),
-                registry.clone(),
-                &ids,
-            );
-        }
-    });
-
-    Ok(bound)
+    async fn close(_reader: &mut Self::Reader, writer: &mut Self::Writer) -> io::Result<()> {
+        writer.0.shutdown().await
+    }
 }

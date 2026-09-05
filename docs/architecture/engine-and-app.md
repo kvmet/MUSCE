@@ -42,7 +42,7 @@ generalizing; if you need a different choice, you fork this piece, not the engin
 ## Topology: the runtime is a library, the app is the binary
 
 `musce_host` is a runtime *library*. Its `run` owns the sim thread, the tick loop,
-boot load, and persistence, and it holds no app knowledge. It takes the app as
+boot load, persistence, and networking, and it holds no app knowledge. It takes the app as
 an injected value:
 
 ```
@@ -50,6 +50,10 @@ musce_host::run(store, config, shutdown, app) -> RunReport
 ```
 
 `musce_ref` is the binary. Its `main` builds the reference `App` and calls `run`.
+Listener bind failures return an error before simulation starts. On exit, `run`
+drains background work and awaits network shutdown, so the caller can keep its
+Tokio runtime alive without retaining engine listeners.
+
 An external app does the same from its own repo: depend on the `musce` facade,
 build its own `App`, call `run`. The runtime is reused; only the content differs.
 The single in-repo consequence is that `main` moves from `musce_host` into

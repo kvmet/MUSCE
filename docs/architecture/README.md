@@ -173,7 +173,8 @@ Built:
   capability vocabulary or verdict (that lives in `musce_action`). See
   authorization.md.
 - `musce_net`: raw TCP line-mode transport behind a transport-agnostic
-  `Connection`, plus the commands-in/events-out pipe and event router. The
+  `Connection`, plus the commands-in/events-out pipe and event router. An owned
+  `Network` provides atomic listener startup and bounded shutdown. The
   authenticated session floor lives above it in `musce_host`; password-bearing
   commands are loopback-only until encrypted transport is available.
 - `musce_proto`: the wire vocabulary (`Command`/`Input`, `Outgoing` with its
@@ -254,7 +255,7 @@ Required and worthwhile work:
 - Choose the crash window and benchmark the built delta-save path before
   considering a journal. Ordered-save failure reporting is built and tested. See
   [world durability](production-hardening-durability.md).
-- Typed private browser credentials, secret/log inventory, listener startup and
+- Typed private browser credentials, secret/log inventory, listener
   exposure policy, resource bounds, Origin policy, and credential byte limits. See
   [production hardening](production-hardening.md).
 - Field-level `@set` for existing structured components and builder `@find`.

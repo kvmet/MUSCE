@@ -36,9 +36,12 @@ pub use web::{
 pub struct ConnectionId(pub u64);
 
 impl ConnectionId {
-    /// Allocate the next id from a shared counter.
-    pub fn next(counter: &AtomicU64) -> Self {
-        ConnectionId(counter.fetch_add(1, Ordering::Relaxed))
+    /// Allocate the next id, or return `None` when the counter is exhausted.
+    pub fn next(counter: &AtomicU64) -> Option<Self> {
+        counter
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .ok()
+            .map(ConnectionId)
     }
 }
 
@@ -140,4 +143,22 @@ pub enum EventKind {
     Feedback,
     /// World description (room look, arrivals, things others do).
     Narration,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn connection_ids_stop_before_wrapping() {
+        let counter = AtomicU64::new(u64::MAX - 1);
+        assert_eq!(
+            ConnectionId::next(&counter),
+            Some(ConnectionId(u64::MAX - 1))
+        );
+        for _ in 0..2 {
+            assert_eq!(ConnectionId::next(&counter), None);
+            assert_eq!(counter.load(Ordering::Relaxed), u64::MAX);
+        }
+    }
 }

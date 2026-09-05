@@ -43,9 +43,10 @@ async fn websocket_speaks_the_json_envelope_both_ways() {
     let (cmd_tx, cmd_rx) = crossbeam_channel::unbounded::<Command>();
     let (event_tx, event_rx) = tokio::sync::mpsc::unbounded_channel::<Outgoing>();
 
-    let bound = musce_net::start(None, Some("127.0.0.1:0".parse().unwrap()), cmd_tx, event_rx)
+    let network = musce_net::start(None, Some("127.0.0.1:0".parse().unwrap()), cmd_tx, event_rx)
         .await
         .expect("start networking");
+    let bound = network.bound();
     assert!(bound.tcp.is_none(), "no TCP transport was requested");
     let ws_addr = bound.ws.expect("a bound ws address");
 

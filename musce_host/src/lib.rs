@@ -218,12 +218,9 @@ pub async fn run(
     let account_caps = app.caps.clone();
     let login_veto = app.login_veto;
 
-    if config.listen_addr.is_some() || config.ws_listen_addr.is_some() {
-        match musce_net::start(config.listen_addr, config.ws_listen_addr, cmd_tx, event_rx).await {
-            Ok(bound) => tracing::info!(?bound, "listening"),
-            Err(e) => tracing::error!(error = %e, "failed to start networking"),
-        }
-    }
+    let network =
+        musce_net::start(config.listen_addr, config.ws_listen_addr, cmd_tx, event_rx).await?;
+    tracing::info!(bound = ?network.bound(), "networking started");
 
     let persist = tokio::spawn(persistence_task(store.clone(), snap_rx, ack_tx));
     let cold = tokio::spawn(cold_task(
@@ -269,9 +266,11 @@ pub async fn run(
     let _ = cold.await;
     let _ = account.await;
     let _ = sim.join();
+    let network_result = network.shutdown().await;
     // The writer retains the save cause even if the sim saw a closed snapshot
     // channel before it could receive the failure acknowledgement.
     persisted??;
+    network_result?;
     report?.map_err(Box::<dyn std::error::Error + Send + Sync>::from)
 }
 
@@ -595,6 +594,7 @@ fn save_on_shutdown(
 #[cfg(test)]
 mod tests {
     mod malformed_storage;
+    mod networking;
     mod persistence;
 
     use super::*;
