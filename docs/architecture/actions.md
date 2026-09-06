@@ -184,9 +184,9 @@ Two consequences:
   rule, not a post-event reaction. The veto/react split is exactly the
   validate/mutate line.
 - **Compound actions front-load every check.** `@dig` creates a room and two exit
-  links. No concurrency can split it, but a precondition that fails after the room
-  exists would leave a half-dug room. Validate the whole compound before the first
-  mutation, then the mutation sequence runs clean.
+  entities. No concurrency can split it, but exhausted identity capacity after the
+  room exists would leave a partial result. It checks capacity for all three new
+  identities before the first mutation, then the mutation sequence runs clean.
 
 ## No command buffer needed
 

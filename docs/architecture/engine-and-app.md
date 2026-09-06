@@ -116,12 +116,15 @@ below the action layer as a leaf rather than in a line above `musce_core`.
   registry provenance so accidentally mixing registries fails closed. Empty for an
   app with no capability-gated verbs.
 - **`snapshot: fn(&World, EntityId) -> web::SnapshotData`** is the pointing web
-  client's world projection: the perceivable containment tree for an actor, rooted at its locus
-  and including that locus's relation-backed exits as clickable nodes (a click has
-  no `go` box to type into), each node carrying the passive detail it perceives by
-  presence, such as a `Description`. This is app policy because names, kinds, and
-  detail projection are app vocabulary; the engine only routes the read and
-  serializes the result (see
+  client's world projection: the perceivable containment tree for an actor, rooted
+  at its locus and including that locus's relation-backed exits as clickable nodes.
+  A nested locus appears as a visible shell, but its contents, exits, and references
+  to them stay behind that perception boundary. Every projected child passes the
+  same visibility predicate as pointing offers. An actor without an enclosing locus
+  keeps the actor-rooted fallback, with the same nested-locus boundary. Each visible
+  node carries passive detail perceived by presence, such as a `Description`. This
+  is app policy because names, kinds, and detail projection are app vocabulary; the
+  engine only routes the read and serializes the result (see
   [networking-and-sessions.md](networking-and-sessions.md) and
   [offers.md](offers.md)). An app with no pointing client returns empty projections.
 - **`interactions: InteractionPolicy`** owns the pointing client's app-specific

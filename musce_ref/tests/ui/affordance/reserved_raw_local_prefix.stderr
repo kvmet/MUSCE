@@ -1,0 +1,5 @@
+error: local names beginning with __musce_ are reserved
+ --> tests/ui/affordance/reserved_raw_local_prefix.rs:7:20
+  |
+7 |             exists(r#__musce_actor: Entity) {
+  |                    ^^^^^^^^^^^^^^^

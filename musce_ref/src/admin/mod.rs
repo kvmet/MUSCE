@@ -218,6 +218,13 @@ pub fn dig(ctx: &mut Ctx, args: &str) {
         );
         return;
     }
+    if ctx.world.next_id().checked_add(3).is_none() {
+        ctx.emit_self(
+            EventKind::Feedback,
+            "Couldn't dig: entity ID space exhausted.",
+        );
+        return;
+    }
 
     let new = match execute(
         ctx.world,
@@ -445,15 +452,25 @@ pub fn purge(ctx: &mut Ctx, args: &str) {
 
 // --- helpers -------------------------------------------------------------
 
-/// Recursively despawn `e` and its containment subtree, post-order so each child
-/// is gone before its parent. Contents are collected into an owned Vec first, as
-/// despawning mutates the world while we walk it.
+/// Snapshot before mutation because a cascade can remove later candidates and
+/// reparent their contents. Skip only candidates the cascade already removed.
 fn purge_entity(world: &mut World, e: EntityId) {
-    for child in world.contents(e).to_vec() {
-        purge_entity(world, child);
+    let mut candidates = Vec::new();
+    collect_purge_postorder(world, e, &mut candidates);
+    for candidate in candidates {
+        if !world.contains(candidate) {
+            continue;
+        }
+        execute(world, Action::Destroy { entity: candidate })
+            .expect("live purge candidate must remain valid through execution");
     }
-    execute(world, Action::Destroy { entity: e })
-        .expect("purge candidate must remain live through execution");
+}
+
+fn collect_purge_postorder(world: &World, entity: EntityId, candidates: &mut Vec<EntityId>) {
+    for &child in world.contents(entity) {
+        collect_purge_postorder(world, child, candidates);
+    }
+    candidates.push(entity);
 }
 
 /// Resolve a `#<id>` token to a live entity. `None` if it lacks the `#`, is not a

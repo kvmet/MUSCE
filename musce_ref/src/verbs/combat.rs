@@ -96,6 +96,7 @@ pub(crate) fn health_level(health: &Health) -> Option<GaugeLevel> {
         return None;
     }
     let normalized = u32::from(health.current) * u32::from(u8::MAX) / u32::from(health.max);
+    let normalized = normalized.max(u32::from(health.current > 0));
     Some(GaugeLevel::new(normalized as u8))
 }
 
@@ -110,7 +111,11 @@ pub(crate) fn strike_health(health: Health, strength: u8) -> u16 {
         1..=63 => 0,
         0 => return 0,
     };
-    let boundary_hp = ((u32::from(boundary) + 1) * u32::from(health.max) - 1) / u32::from(u8::MAX);
+    let boundary_hp = if boundary == 0 {
+        0
+    } else {
+        ((u32::from(boundary) + 1) * u32::from(health.max) - 1) / u32::from(u8::MAX)
+    };
     health
         .current
         .saturating_sub(u16::from(strength.max(1)))
@@ -373,6 +378,47 @@ mod tests {
         let out = run(&mut f.world, brawler, |c| attack(c, "rat"));
         assert_eq!(hp(&f.world, f.rat), 7); // 8 - 1
         assert!(feedback(&out).iter().any(|t| t.contains("for 1 damage")));
+    }
+
+    #[test]
+    fn positive_health_never_projects_as_depleted() {
+        for max in [255, 256, 1000, 65535] {
+            assert!(health_level(&Health { current: 1, max }).unwrap().get() > 0);
+            assert!(
+                health_level(&Health {
+                    current: max - 1,
+                    max
+                })
+                .unwrap()
+                    < GaugeLevel::MAX
+            );
+            assert_eq!(
+                health_level(&Health { current: max, max }).unwrap(),
+                GaugeLevel::MAX
+            );
+        }
+    }
+
+    #[test]
+    fn attack_reaches_zero_and_reaper_removes_large_health_targets() {
+        for (current, max) in [(1, 255), (2, 256), (4, 1000), (258, 65535)] {
+            let mut f = fixture();
+            f.world
+                .insert(
+                    f.actor,
+                    Special {
+                        strength: 1,
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            f.world.insert(f.rat, Health { current, max }).unwrap();
+
+            run(&mut f.world, f.actor, |ctx| attack(ctx, "rat"));
+            assert_eq!(hp(&f.world, f.rat), 0, "max health {max}");
+            reap(&mut f.world);
+            assert!(!f.world.contains(f.rat), "max health {max}");
+        }
     }
 
     #[test]

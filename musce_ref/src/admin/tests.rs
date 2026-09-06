@@ -214,6 +214,38 @@ fn dig_creates_a_room_with_reciprocal_exits() {
 }
 
 #[test]
+fn dig_preflights_capacity_for_the_room_and_both_exits() {
+    let (mut seed, hall, builder) = world_with_builder();
+    let snapshot = seed.snapshot();
+
+    for remaining in 0..=3 {
+        let mut w = World::new();
+        crate::systems::register(&mut w);
+        let next_id = u64::MAX - remaining;
+        w.load(&snapshot.entities, next_id).unwrap();
+        let entity_count = w.index().len();
+
+        run(&mut w, builder, |c| dig(c, "north a winding stair"));
+
+        if remaining < 3 {
+            assert_eq!(w.index().len(), entity_count, "remaining: {remaining}");
+            assert_eq!(w.next_id(), next_id, "remaining: {remaining}");
+            assert_eq!(exit_to(&w, hall, "north"), None);
+            let delta = w.snapshot();
+            assert!(delta.entities.is_empty(), "remaining: {remaining}");
+            assert!(delta.deletes.is_empty(), "remaining: {remaining}");
+            assert_eq!(delta.next_id, next_id, "remaining: {remaining}");
+        } else {
+            assert_eq!(w.index().len(), entity_count + 3);
+            assert_eq!(w.next_id(), u64::MAX);
+            let new = exit_to(&w, hall, "north").expect("north exit added to here");
+            assert!(w.has::<Locus>(new));
+            assert_eq!(exit_to(&w, new, "south"), Some(hall));
+        }
+    }
+}
+
+#[test]
 fn dig_refuses_a_colliding_exit_and_creates_nothing() {
     let (mut w, _hall, builder) = world_with_builder();
     run(&mut w, builder, |c| dig(c, "north")); // first dig: succeeds
@@ -338,6 +370,49 @@ fn purge_removes_the_entity_and_its_contents() {
 
     assert!(!w.contains(box_));
     assert!(!w.contains(coin)); // went with the box, not spilled
+}
+
+#[test]
+fn purge_survives_a_cascade_reparenting_a_later_candidates_descendant() {
+    let (mut w, hall, builder) = world_with_builder();
+    let bag = described(
+        &mut w,
+        |b| {
+            b.add(Container);
+        },
+        "a bag",
+    );
+    w.move_entity(bag, hall).unwrap();
+    run(&mut w, builder, |c| dig(c, "north a test room"));
+    let room = exit_to(&w, hall, "north").expect("dug room");
+    let north = w
+        .exits_of(hall)
+        .iter()
+        .copied()
+        .find(|&exit| w.name_of(exit).as_deref() == Some("north"))
+        .expect("north exit");
+    let south = w
+        .exits_of(room)
+        .iter()
+        .copied()
+        .find(|&exit| w.name_of(exit).as_deref() == Some("south"))
+        .expect("south exit");
+    w.move_entity(room, bag).unwrap();
+    w.move_entity(north, bag).unwrap();
+    let coin = described(
+        &mut w,
+        |b| {
+            b.add(Item);
+        },
+        "a coin",
+    );
+    w.move_entity(coin, north).unwrap();
+
+    run(&mut w, builder, |c| purge(c, &re(bag)));
+
+    for entity in [bag, room, north, south, coin] {
+        assert!(!w.contains(entity), "entity survived purge: {entity:?}");
+    }
 }
 
 #[test]

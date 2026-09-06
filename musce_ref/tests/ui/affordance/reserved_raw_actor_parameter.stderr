@@ -1,0 +1,5 @@
+error: Actor is supplied by the execution context and cannot be a parameter
+ --> tests/ui/affordance/reserved_raw_actor_parameter.rs:5:12
+  |
+5 |     sample(r#Actor: Entity) {
+  |            ^^^^^^^

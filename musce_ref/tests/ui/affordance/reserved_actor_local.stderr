@@ -1,0 +1,5 @@
+error: Actor is supplied by the execution context and cannot be a formula local
+ --> tests/ui/affordance/reserved_actor_local.rs:7:20
+  |
+7 |             exists(Actor: Entity) {
+  |                    ^^^^^

@@ -20,8 +20,9 @@ pub fn say(ctx: &mut Ctx, args: &str) {
         return;
     };
 
-    let who = display_name(ctx.world, ctx.actor());
-    ctx.emit_self(EventKind::Feedback, format!("You say, \"{msg}\""));
+    let actor = ctx.actor();
+    let who = display_name(ctx.world, actor);
+    ctx.emit_entity(actor, EventKind::Feedback, format!("You say, \"{msg}\""));
     ctx.emit_locus_except_self(room, EventKind::Narration, format!("{who} says, \"{msg}\""));
 }
 
@@ -79,10 +80,11 @@ pub fn wave(ctx: &mut Ctx, args: &str) {
         ctx.emit_self(EventKind::Feedback, "There is no one to see you.");
         return;
     };
-    let who = display_name(ctx.world, ctx.actor());
+    let actor = ctx.actor();
+    let who = display_name(ctx.world, actor);
 
     if query.is_empty() {
-        ctx.emit_self(EventKind::Feedback, "You wave.");
+        ctx.emit_entity(actor, EventKind::Feedback, "You wave.");
         ctx.emit_locus_except_self(room, EventKind::Narration, format!("{who} waves."));
         return;
     }
@@ -95,12 +97,12 @@ pub fn wave(ctx: &mut Ctx, args: &str) {
         return;
     };
     let them = display_name(ctx.world, target);
-    ctx.emit_self(EventKind::Feedback, format!("You wave at {them}."));
+    ctx.emit_entity(actor, EventKind::Feedback, format!("You wave at {them}."));
     ctx.emit_entity(target, EventKind::Narration, format!("{who} waves at you."));
     ctx.emit_locus_except(
         room,
         EventKind::Narration,
         format!("{who} waves at {them}."),
-        &[ctx.actor(), target],
+        &[actor, target],
     );
 }

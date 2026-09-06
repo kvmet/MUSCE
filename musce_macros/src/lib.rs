@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use proc_macro::TokenStream;
 use proc_macro2::{Span, TokenStream as TokenStream2};
 use quote::{format_ident, quote};
+use syn::ext::IdentExt;
 use syn::{Expr, ExprCall, ExprMethodCall, ExprPath, Ident, LitStr, Path, Result};
 
 mod syntax;
@@ -59,10 +60,17 @@ impl<'a> Lowering<'a> {
             )
         {
             let name = parameter.name.to_string();
-            if name == "Actor" {
+            let rust_name = parameter.name.unraw().to_string();
+            if rust_name == "Actor" {
                 return Err(syn::Error::new(
                     parameter.name.span(),
                     "Actor is supplied by the execution context and cannot be a parameter",
+                ));
+            }
+            if rust_name.starts_with("__musce_") {
+                return Err(syn::Error::new(
+                    parameter.name.span(),
+                    "parameter names beginning with __musce_ are reserved",
                 ));
             }
             if let Sort::Symbol(domain) = &parameter.sort {
@@ -546,7 +554,15 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
             FormulaDecl::Block { local, conditions } => {
                 if let Some(local) = local {
                     validate_identifier(&local.name, "local")?;
-                    if local.name.to_string().starts_with("__musce_") {
+                    let name = local.name.to_string();
+                    let rust_name = local.name.unraw().to_string();
+                    if rust_name == "Actor" {
+                        return Err(syn::Error::new(
+                            local.name.span(),
+                            "Actor is supplied by the execution context and cannot be a formula local",
+                        ));
+                    }
+                    if rust_name.starts_with("__musce_") {
                         return Err(syn::Error::new(
                             local.name.span(),
                             "local names beginning with __musce_ are reserved",
@@ -558,7 +574,6 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
                             "Text locals are not enumerable",
                         ));
                     }
-                    let name = local.name.to_string();
                     if lowering.parameters.contains_key(&name) {
                         return Err(syn::Error::new(
                             local.name.span(),
@@ -742,13 +757,13 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
         }
 
         #visibility fn #action_name(
-            actor: ::musce::world::EntityId,
+            __musce_actor: ::musce::world::EntityId,
             #(#action_arguments,)*
         ) -> ::musce::action::schema::GroundAction {
             ::musce::action::schema::GroundAction::new(
                 ::musce::action::schema::AffordanceId::new(#const_name)
                     .expect("macro-validated affordance id"),
-                actor,
+                __musce_actor,
                 vec![#(#input_values),*],
             )
         }

@@ -3,9 +3,8 @@
 //! [`validate`] narrows complete client groundings before shared execution. The
 //! host owns routing and canonical validation but no game vocabulary.
 //!
-//! Perception is the reference game's MVP rule: an actor sees its enclosing room
-//! and everything nested within. Relation-backed exits are also projected under
-//! the room so a pointing client can render them.
+//! An actor sees its enclosing room up to nested locus boundaries. The room's
+//! relation-backed exits are also projected for pointing clients.
 //!
 //! See `docs/architecture/networking-and-sessions.md` and
 //! `docs/architecture/offers.md`.
@@ -25,9 +24,17 @@ use crate::verbs::Locked;
 /// Project the perceivable containment tree for `actor`, rooted at its enclosing
 /// room. The actor node's contents are its inventory.
 pub fn snapshot(world: &World, actor: EntityId) -> SnapshotData {
-    let root = world.enclosing_locus(actor).unwrap_or(actor);
+    let enclosing_locus = world.enclosing_locus(actor);
+    let root = enclosing_locus.unwrap_or(actor);
     let mut entities = Vec::new();
-    collect(world, root, &mut entities);
+    collect(
+        world,
+        actor,
+        root,
+        enclosing_locus.is_some(),
+        root,
+        &mut entities,
+    );
     SnapshotData {
         root: root.0.to_string(),
         actor: actor.0.to_string(),
@@ -35,10 +42,25 @@ pub fn snapshot(world: &World, actor: EntityId) -> SnapshotData {
     }
 }
 
-fn collect(world: &World, id: EntityId, out: &mut Vec<Entity>) {
-    let mut contents = world.contents(id).to_vec();
-    if world.has::<Locus>(id) {
+fn collect(
+    world: &World,
+    actor: EntityId,
+    root: EntityId,
+    bounded: bool,
+    id: EntityId,
+    out: &mut Vec<Entity>,
+) {
+    let nested_locus = id != root && world.has::<Locus>(id);
+    let mut contents = if nested_locus {
+        Vec::new()
+    } else {
+        world.contents(id).to_vec()
+    };
+    if !nested_locus && world.has::<Locus>(id) {
         contents.extend_from_slice(world.exits_of(id));
+    }
+    if bounded {
+        contents.retain(|child| perceivable(world, actor, *child));
     }
     out.push(Entity {
         id: id.0.to_string(),
@@ -48,7 +70,7 @@ fn collect(world: &World, id: EntityId, out: &mut Vec<Entity>) {
         details: details_of(world, id),
     });
     for child in contents {
-        collect(world, child, out);
+        collect(world, actor, root, bounded, child, out);
     }
 }
 
@@ -250,6 +272,153 @@ mod tests {
                 .contains(&exit.0.to_string())
         );
         assert!(perceivable(&fixture.world, fixture.actor, exit));
+    }
+
+    #[test]
+    fn snapshot_stops_at_nested_perception_boundaries() {
+        let mut fixture = fixture();
+        let inner = spawn(&mut fixture.world, |builder| {
+            builder.add(Locus);
+            builder.add(Name("a sealed room".into()));
+        });
+        fixture.world.move_entity(inner, fixture.room).unwrap();
+        let secret = spawn(&mut fixture.world, |builder| {
+            builder.add(Item);
+            builder.add(Name("a hidden ledger".into()));
+            builder.add(Description("names no outsider should read".into()));
+        });
+        fixture.world.move_entity(secret, inner).unwrap();
+        let inner_exit = spawn(&mut fixture.world, |builder| {
+            builder.add(Exit);
+            builder.add(Name("hidden passage".into()));
+        });
+        fixture
+            .world
+            .relate::<LeadsFrom>(inner_exit, inner)
+            .unwrap();
+        let ordinary_child = spawn(&mut fixture.world, |builder| {
+            builder.add(Item);
+            builder.add(Name("a visible spool".into()));
+        });
+        fixture
+            .world
+            .move_entity(ordinary_child, fixture.chest)
+            .unwrap();
+
+        let snapshot = snapshot(&fixture.world, fixture.actor);
+        let ids = snapshot
+            .entities
+            .iter()
+            .map(|entity| entity.id.as_str())
+            .collect::<Vec<_>>();
+
+        assert!(ids.contains(&inner.0.to_string().as_str()));
+        assert!(ids.contains(&ordinary_child.0.to_string().as_str()));
+        assert!(!ids.contains(&secret.0.to_string().as_str()));
+        assert!(!ids.contains(&inner_exit.0.to_string().as_str()));
+        assert!(node(&snapshot, inner).contents.is_empty());
+        assert!(snapshot.entities.iter().all(|entity| {
+            !entity.contents.contains(&secret.0.to_string())
+                && !entity.contents.contains(&inner_exit.0.to_string())
+        }));
+        assert!(snapshot.entities.iter().all(|entity| {
+            entity.id == snapshot.root
+                || perceivable(
+                    &fixture.world,
+                    fixture.actor,
+                    EntityId(entity.id.parse().unwrap()),
+                )
+        }));
+    }
+
+    #[test]
+    fn visible_exit_behind_nested_locus_does_not_expose_its_contents() {
+        let mut fixture = fixture();
+        let inner = spawn(&mut fixture.world, |builder| {
+            builder.add(Locus);
+            builder.add(Name("a sealed room".into()));
+        });
+        fixture.world.move_entity(inner, fixture.room).unwrap();
+        let exit = spawn(&mut fixture.world, |builder| {
+            builder.add(Exit);
+            builder.add(Name("a remote hatch".into()));
+        });
+        fixture
+            .world
+            .relate::<LeadsFrom>(exit, fixture.room)
+            .unwrap();
+        fixture.world.move_entity(exit, inner).unwrap();
+        let hidden = spawn(&mut fixture.world, |builder| {
+            builder.add(Item);
+            builder.add(Name("a hidden token".into()));
+        });
+        fixture.world.move_entity(hidden, exit).unwrap();
+
+        let snapshot = snapshot(&fixture.world, fixture.actor);
+
+        assert!(perceivable(&fixture.world, fixture.actor, exit));
+        assert!(!perceivable(&fixture.world, fixture.actor, hidden));
+        assert!(
+            snapshot
+                .entities
+                .iter()
+                .any(|entity| entity.id == exit.0.to_string())
+        );
+        assert!(
+            snapshot
+                .entities
+                .iter()
+                .all(|entity| entity.id != hidden.0.to_string())
+        );
+        assert!(node(&snapshot, exit).contents.is_empty());
+    }
+
+    #[test]
+    fn actor_without_a_locus_keeps_actor_rooted_fallback() {
+        let mut world = World::new();
+        crate::systems::register(&mut world);
+        let actor = spawn(&mut world, |builder| {
+            builder.add(Player);
+            builder.add(Name("a drifting actor".into()));
+        });
+        let nested = spawn(&mut world, |builder| {
+            builder.add(Locus);
+            builder.add(Name("a carried model".into()));
+        });
+        world.move_entity(nested, actor).unwrap();
+        let ordinary = spawn(&mut world, |builder| {
+            builder.add(Item);
+            builder.add(Name("a loose compass".into()));
+        });
+        world.move_entity(ordinary, actor).unwrap();
+        let child = spawn(&mut world, |builder| {
+            builder.add(Item);
+            builder.add(Name("a model figure".into()));
+        });
+        world.move_entity(child, nested).unwrap();
+
+        let snapshot = snapshot(&world, actor);
+
+        assert_eq!(snapshot.root, actor.0.to_string());
+        assert!(
+            snapshot
+                .entities
+                .iter()
+                .any(|entity| entity.id == ordinary.0.to_string())
+        );
+        assert!(
+            snapshot
+                .entities
+                .iter()
+                .any(|entity| entity.id == nested.0.to_string())
+        );
+        assert!(node(&snapshot, nested).contents.is_empty());
+        assert!(
+            snapshot
+                .entities
+                .iter()
+                .all(|entity| entity.id != child.0.to_string())
+        );
     }
 
     #[test]

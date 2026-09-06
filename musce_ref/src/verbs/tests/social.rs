@@ -1,6 +1,28 @@
 use super::*;
 use crate::kinds::Creature;
 use crate::verbs::{say, tell, wave};
+use musce::action::{Actors, resolve};
+use musce::wire::ConnectionId;
+
+fn deliveries(world: &World, actors: &Actors, out: &[Outbound]) -> Vec<String> {
+    let mut deliveries = Vec::new();
+    for outbound in out.iter().cloned() {
+        resolve(world, actors, outbound, &mut |delivery| {
+            deliveries.push(format!("{delivery:?}"));
+        });
+    }
+    deliveries
+}
+
+fn assert_delivery(deliveries: &[String], conn: ConnectionId, text: &str) {
+    let address = format!("to: ConnectionId({})", conn.0);
+    let matching = deliveries
+        .iter()
+        .filter(|delivery| delivery.contains(&address))
+        .collect::<Vec<_>>();
+    assert_eq!(matching.len(), 1, "connection {}", conn.0);
+    assert!(matching[0].contains(text), "connection {}", conn.0);
+}
 
 #[test]
 fn tell_addresses_the_target_privately() {
@@ -88,11 +110,12 @@ fn wave_bare_greets_the_room() {
     let room = room_narration(&out);
     assert_eq!(room.len(), 1);
     assert!(room[0].contains("waves."));
-    // No target, so no directed line.
-    assert!(
-        out.iter()
-            .all(|o| !matches!(o.event.to, Audience::Entity(_)))
-    );
+    let directed = out
+        .iter()
+        .filter(|out| matches!(out.event.to, Audience::Entity(_)))
+        .collect::<Vec<_>>();
+    assert_eq!(directed.len(), 1);
+    assert!(matches!(directed[0].event.to, Audience::Entity(e) if e == f.actor));
 }
 
 #[test]
@@ -112,4 +135,72 @@ fn say_emits_both_views_and_mutates_nothing() {
             .iter()
             .any(|t| t.contains("says, \"hello\""))
     );
+}
+
+#[test]
+fn social_success_reaches_shared_avatar_connections_and_bystanders() {
+    let mut f = fixture();
+    let target = spawn(&mut f.world, |b| {
+        b.add(Creature);
+        b.add(Name("a stone guard".into()));
+    });
+    f.world.move_entity(target, f.hall).unwrap();
+    let bystander = spawn(&mut f.world, |b| {
+        b.add(Creature);
+        b.add(Name("a quiet witness".into()));
+    });
+    f.world.move_entity(bystander, f.hall).unwrap();
+    let mut actors = Actors::default();
+    actors.bind(ConnectionId(1), f.actor);
+    actors.bind(ConnectionId(2), f.actor);
+    actors.bind(ConnectionId(3), target);
+    actors.bind(ConnectionId(4), bystander);
+
+    for (args, expected) in [("hello", "You say"), ("", "You wave.")] {
+        let out = if args.is_empty() {
+            run(&mut f.world, f.actor, |ctx| wave(ctx, args))
+        } else {
+            run(&mut f.world, f.actor, |ctx| say(ctx, args))
+        };
+        assert!(matches!(out[0].event.to, Audience::Entity(e) if e == f.actor));
+        assert!(out[0].event.text.contains(expected));
+        let deliveries = deliveries(&f.world, &actors, &out);
+        assert_delivery(&deliveries, ConnectionId(1), expected);
+        assert_delivery(&deliveries, ConnectionId(2), expected);
+        let bystander_text = if args.is_empty() { "waves." } else { "says" };
+        assert_delivery(&deliveries, ConnectionId(3), bystander_text);
+        assert_delivery(&deliveries, ConnectionId(4), bystander_text);
+    }
+
+    let out = run(&mut f.world, f.actor, |ctx| wave(ctx, "at guard"));
+    assert!(matches!(out[0].event.to, Audience::Entity(e) if e == f.actor));
+    assert!(
+        out.iter()
+            .any(|out| matches!(out.event.to, Audience::Entity(e) if e == target))
+    );
+    assert!(out.iter().any(|out| {
+        matches!(out.event.to, Audience::Locus(locus) if locus == f.hall)
+            && out.exclude.contains(&f.actor)
+            && out.exclude.contains(&target)
+    }));
+    let deliveries = deliveries(&f.world, &actors, &out);
+    assert_delivery(&deliveries, ConnectionId(1), "You wave at a stone guard.");
+    assert_delivery(&deliveries, ConnectionId(2), "You wave at a stone guard.");
+    assert_delivery(&deliveries, ConnectionId(3), "waves at you.");
+    assert_delivery(&deliveries, ConnectionId(4), "waves at a stone guard.");
+}
+
+#[test]
+fn social_errors_stay_with_the_issuing_connection() {
+    let mut f = fixture();
+    for out in [
+        run(&mut f.world, f.actor, |ctx| say(ctx, "")),
+        run(&mut f.world, f.actor, |ctx| wave(ctx, "at nobody")),
+    ] {
+        assert_eq!(out.len(), 1);
+        assert!(matches!(
+            out[0].event.to,
+            Audience::Connection(ConnectionId(1))
+        ));
+    }
 }

@@ -33,6 +33,23 @@ affordance! {
     }
 }
 
+affordance! {
+    delegate(actor: Entity) {
+        requires {}
+        effects {}
+        gate Open;
+        resolution Deterministic;
+        execute execute_delegate;
+    }
+}
+
+fn execute_delegate(
+    _ctx: &mut PerformCtx<'_>,
+    _inputs: &DelegateInputs,
+) -> TypedHandlerOutcome<DelegateResults> {
+    TypedHandlerOutcome::committed(DelegateResults {})
+}
+
 fn execute_ping(
     _ctx: &mut PerformCtx<'_>,
     _inputs: &PingInputs,
@@ -119,6 +136,61 @@ fn empty_signatures_generate_ground_actions_and_unit_observations() {
     assert!(action.inputs().is_empty());
     assert_eq!(definition.decode_inputs(&action).unwrap(), PingInputs {});
     assert_eq!(Value::text("unused").sort(), ValueSort::Text);
+}
+
+#[test]
+fn constructor_keeps_execution_actor_separate_from_actor_input() {
+    let action = delegate_action(EntityId(11), EntityId(22));
+    assert_eq!(action.actor(), EntityId(11));
+    assert_eq!(action.inputs(), &[Value::Entity(EntityId(22))]);
+
+    let definition = Delegate::register(&mut StateRegistry::new()).unwrap();
+    assert_eq!(
+        definition.decode_inputs(&action).unwrap().actor,
+        EntityId(22)
+    );
+}
+
+#[test]
+fn ordinary_raw_parameter_keeps_its_canonical_spelling() {
+    affordance! {
+        raw_input(r#actor: Entity) {
+            requires {
+                distinct(Actor, r#actor) => "same actor";
+            }
+            effects {}
+            gate Open;
+            resolution Deterministic;
+            execute execute_raw_input;
+        }
+    }
+
+    fn execute_raw_input(
+        _ctx: &mut PerformCtx<'_>,
+        _inputs: &RawInputInputs,
+    ) -> TypedHandlerOutcome<RawInputResults> {
+        TypedHandlerOutcome::committed(RawInputResults {})
+    }
+
+    let definition = RawInput::register(&mut StateRegistry::new()).unwrap();
+    let schema = definition.schema();
+    assert_eq!(schema.inputs().next().unwrap().id().as_str(), "r#actor");
+    assert_eq!(
+        schema.guards()[0].formula().conditions(),
+        &[musce::action::schema::Condition::Distinct {
+            left: musce::action::schema::Term::Actor,
+            right: musce::action::schema::Term::Input(
+                musce::action::schema::ParameterId::new("r#actor").unwrap(),
+            ),
+        }]
+    );
+    let action = raw_input_action(EntityId(11), EntityId(22));
+    assert_eq!(action.actor(), EntityId(11));
+    assert_eq!(action.inputs(), &[Value::Entity(EntityId(22))]);
+    assert_eq!(
+        definition.decode_inputs(&action).unwrap().r#actor,
+        EntityId(22)
+    );
 }
 
 #[test]

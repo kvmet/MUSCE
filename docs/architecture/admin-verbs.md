@@ -28,7 +28,8 @@ runs (see the sugar table in [actions.md](actions.md) for the per-verb action):
   pointing at `@tel`); `@summon` brings a thing to you regardless of where it is.
 - `@create <kind>` spawns from a kind table into your room; `@dig <dir> [name]`
   digs a room, then creates an exit entity each way (wired by `Relate`, hardcoded
-  opposites n/s, e/w, u/d). Both report the new entity's id. The `Action::Create`
+  opposites n/s, e/w, u/d). `@dig` checks capacity for all three new identities
+  before creating the room. Both report the new entity's id. The `Action::Create`
   payload is a tag->value blob; this
   statically-known content builds it with `ComponentBlob`, naming Rust components
   (`Item`, `Description`, `Wander`, ...) so the tags come from `NamedComponent::TAG`
@@ -43,7 +44,10 @@ runs (see the sugar table in [actions.md](actions.md) for the per-verb action):
   which is what feeds the index.
 - `@destroy #<target>` despawns one entity, spilling its contents up into its own
   container (the safe, recoverable default); `@purge #<target>` is the recursive
-  opt-in that takes the contents with it (irreversible).
+  opt-in that takes the contents with it (irreversible). Purge snapshots the full
+  original subtree in postorder before mutation. It skips candidates already
+  removed by a relation cascade, while errors on remaining live candidates stay
+  visible. The snapshot keeps descendants in scope when a cascade reparents them.
 - `@possess #<target>` establishes the `Controls` capability edge from you onto a
   target so you may pilot it; `@unpossess #<target>` tears that edge down. Core
   clears focus outside the resulting control chain. Both act only on your own edge:

@@ -215,16 +215,18 @@ Term identity ensures the action changes the attitude entity named by the goal.
 The engine defines none of Health, damage, combat, or death. The reference app
 stores `Health { current, max }`, registers a monotone `health` evaluator, and
 partitions the normalized range into `depleted < critical < hurt < sound`.
+Normalization uses floor scaling, clamps positive health to at least level 1, and
+reserves level 255 for full health. Only zero health maps to `depleted`.
 Its canonical `attack(target)` affordance advertises
 `ShiftGauge(target, health, Down)` and guarantees that every successful strike
 crosses at least one region boundary. A planner can therefore repeat attacks to
 reach `GaugeAtMost(target, health, depleted)` without knowing hit points or damage
 arithmetic.
 
-Reaching `depleted` is immediate app state. A separate app system reacts to that
-threshold and destroys the entity through the structural executor. This keeps
-the attack's advertised effect unconditional: ordinary attacks do not falsely
-promise that every hit destroys its target.
+Reaching `depleted` sets hit points to zero as part of the strike. A separate app
+system reacts to that threshold and destroys the entity through the structural
+executor. This keeps the attack's advertised effect unconditional: ordinary
+attacks do not falsely promise that every hit destroys its target.
 
 ## Component values and thresholds
 

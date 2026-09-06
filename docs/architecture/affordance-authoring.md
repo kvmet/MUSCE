@@ -51,7 +51,9 @@ affordance! {
 
 The signature declares action-local parameters and their sorts. `Actor` is
 privileged, supplied by the execution context, and therefore absent from the
-parameter list. A formula refers to it explicitly as `Actor`.
+parameter list. A formula refers to it explicitly as `Actor`. The name `Actor`
+and names beginning with `__musce_`, including raw spellings, cannot name
+parameters or existential locals. Lowercase `actor` is an ordinary input name.
 
 Each `requires` entry is an ordered guard written as
 `condition => refusal_reason`. Together the conditions form the affordance's
@@ -250,8 +252,9 @@ statically comparable.
 
 The procedural macro reports errors knowable from one declaration during Rust
 compilation, including duplicate parameter names, undeclared names, illegal local
-or result use, positive existence tests on entity inputs, operations incompatible
-with a parameter sort, unsupported negations, and malformed declaration syntax.
+or result use, reserved authored names, positive existence tests on entity inputs,
+operations incompatible with a parameter sort, unsupported negations, and
+malformed declaration syntax.
 Registration validates facts that depend on the assembled app vocabulary,
 including unknown relation/component/gauge ids, duplicate affordance ids, missing
 implementations or narrators, contradictory slot assignments, and registry-wide

@@ -1,0 +1,5 @@
+error: parameter names beginning with __musce_ are reserved
+ --> tests/ui/affordance/reserved_raw_constructor_actor.rs:5:12
+  |
+5 |     sample(r#__musce_actor: Entity) {
+  |            ^^^^^^^^^^^^^^^

@@ -6,10 +6,11 @@
 > builds the initial reverse effect index, and runs grounding, liveness, authority,
 > ordered guards, handlers, and result validation through one performer. The typed
 > adapter boundary enforces mutation-only execution followed by read-only
-> post-commit narration. `EffectOracle` captures pre-execution gauge state and
-> verifies every advertised categorical, existence, locus-subtree, and directional
-> gauge effect after a commit. All seven reference affordances run successful
-> paths through it.
+> post-commit narration. `EffectOracle` captures the pre-execution identity
+> allocation frontier and gauge state. After a commit, it requires every `Create`
+> result to be a fresh, live identity and verifies every advertised categorical,
+> existence, locus-subtree, and directional gauge effect. All seven reference
+> affordances run successful paths through it.
 
 Logical planning requires more than effects that describe successful outcomes. It
 also requires a contract for when an applicable action succeeds and which effects
@@ -143,13 +144,15 @@ Executable affordance tests use the reusable oracle to:
 2. proves refusal when each declared guard is false;
 3. proves an applicable deterministic affordance commits;
 4. validates every returned result sort and required result binding;
-5. verifies every advertised state-slot assignment after commitment, including
+5. requires every `Create` result to be live and at or beyond the identity
+   allocation frontier captured before execution;
+6. verifies every advertised state-slot assignment after commitment, including
    the moved root and every post-commit containment descendant for a `SetLocus`
    or `ClearLocus` effect;
-6. verifies movement to a strictly different registered region for every
+7. verifies movement to a strictly different registered region for every
    advertised gauge shift;
-7. exercises every successful contested outcome and verifies the common effects;
-8. treats structural failure in an applicable deterministic case as a test
+8. exercises every successful contested outcome and verifies the common effects;
+9. treats structural failure in an applicable deterministic case as a test
    failure.
 
 These tests do not mathematically prove arbitrary code over every world. They make

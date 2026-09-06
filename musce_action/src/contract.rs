@@ -123,6 +123,7 @@ pub struct EffectOracle {
     action: GroundAction,
     effects: Box<[Effect]>,
     gauges: Box<[GaugeBefore]>,
+    identity_frontier: EntityId,
 }
 
 impl EffectOracle {
@@ -171,6 +172,7 @@ impl EffectOracle {
             action: action.clone(),
             effects: schema.effects().into(),
             gauges: gauges.into_boxed_slice(),
+            identity_frontier: EntityId(world.next_id()),
         })
     }
 
@@ -185,6 +187,21 @@ impl EffectOracle {
         })?;
         for (index, effect) in self.effects.iter().enumerate() {
             match effect {
+                Effect::Create { result } => {
+                    let entity = entity_value(
+                        registry,
+                        schema,
+                        &self.action,
+                        outcome,
+                        &Term::Result(result.clone()),
+                    )?;
+                    if !world.contains(entity) || entity < self.identity_frontier {
+                        return Err(EffectContractError::EffectNotSatisfied {
+                            index,
+                            effect: effect.clone(),
+                        });
+                    }
+                }
                 Effect::ShiftGauge { .. } => self.verify_gauge(registry, world, index)?,
                 Effect::SetLocus { entity, locus } => {
                     let expected = entity_value(registry, schema, &self.action, outcome, locus)?;
@@ -362,16 +379,122 @@ fn categorical_condition(effect: &Effect) -> Condition {
             component: component.clone(),
             present: false,
         },
-        Effect::Create { result } => Condition::Exists {
-            entity: Term::Result(result.clone()),
-            exists: true,
-        },
         Effect::Destroy { entity } => Condition::Exists {
             entity: entity.clone(),
             exists: false,
         },
-        Effect::SetLocus { .. } | Effect::ClearLocus { .. } | Effect::ShiftGauge { .. } => {
+        Effect::Create { .. }
+        | Effect::SetLocus { .. }
+        | Effect::ClearLocus { .. }
+        | Effect::ShiftGauge { .. } => {
             unreachable!("special effects are verified separately")
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use musce_core::hecs::EntityBuilder;
+
+    use super::*;
+    use crate::schema::{
+        AffordanceSchema, Parameter, ParameterId, ParameterMode, Resolution, Value, ValueSort,
+    };
+    use crate::state::StateRegistry;
+    use crate::{AffordanceRegistryBuilder, Gate, HandlerOutcome};
+
+    #[derive(Clone, Copy)]
+    enum CreateResult {
+        Actor,
+        Existing,
+        Fresh,
+        FreshDestroyed,
+    }
+
+    fn verify_create_effect(result_kind: CreateResult) -> Result<(), EffectContractError> {
+        let mut world = World::new();
+        let actor = world.spawn(EntityBuilder::new()).unwrap();
+        let existing = world.spawn(EntityBuilder::new()).unwrap();
+        let result = ParameterId::new("product").unwrap();
+        let affordance = AffordanceId::new("make").unwrap();
+        let schema = AffordanceSchema::new(
+            affordance.clone(),
+            "make",
+            vec![
+                Parameter::new(
+                    result.clone(),
+                    "product",
+                    ValueSort::Entity,
+                    ParameterMode::Result,
+                    0,
+                )
+                .unwrap(),
+            ],
+            Vec::new(),
+            vec![Effect::Create { result }],
+            Gate::Open,
+            Resolution::Deterministic,
+        );
+        let mut builder = AffordanceRegistryBuilder::new(StateRegistry::new());
+        builder
+            .register(schema, |_ctx, _action| {
+                HandlerOutcome::committed(ActionOutcome::empty())
+            })
+            .unwrap();
+        let registry = builder.build(&world).unwrap();
+        let action = GroundAction::new(affordance, actor, Vec::new());
+        let oracle = EffectOracle::capture(&registry, &world, &action).unwrap();
+        let product = match result_kind {
+            CreateResult::Actor => actor,
+            CreateResult::Existing => existing,
+            CreateResult::Fresh | CreateResult::FreshDestroyed => {
+                let product = world.spawn(EntityBuilder::new()).unwrap();
+                if matches!(result_kind, CreateResult::FreshDestroyed) {
+                    world.despawn(product);
+                }
+                product
+            }
+        };
+        let outcome = ActionOutcome::new(vec![Value::Entity(product)]);
+
+        oracle.verify(&registry, &world, &outcome)
+    }
+
+    fn unsatisfied_create() -> Result<(), EffectContractError> {
+        Err(EffectContractError::EffectNotSatisfied {
+            index: 0,
+            effect: Effect::Create {
+                result: ParameterId::new("product").unwrap(),
+            },
+        })
+    }
+
+    #[test]
+    fn create_rejects_actor_result() {
+        assert_eq!(
+            verify_create_effect(CreateResult::Actor),
+            unsatisfied_create()
+        );
+    }
+
+    #[test]
+    fn create_rejects_unrelated_existing_result() {
+        assert_eq!(
+            verify_create_effect(CreateResult::Existing),
+            unsatisfied_create()
+        );
+    }
+
+    #[test]
+    fn create_accepts_fresh_live_result() {
+        verify_create_effect(CreateResult::Fresh).unwrap();
+    }
+
+    #[test]
+    fn create_rejects_fresh_destroyed_result() {
+        assert_eq!(
+            verify_create_effect(CreateResult::FreshDestroyed),
+            unsatisfied_create()
+        );
     }
 }

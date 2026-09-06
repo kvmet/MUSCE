@@ -103,6 +103,9 @@ no channel, which is correct until then. When the need lands, add the field and 
   `Connection`-addressed events before output reaches net. Net is a pure
   `Connection` pipe and never resolves audiences. (See
   [networking-and-sessions.md](networking-and-sessions.md).)
+- Successful first-person `say` and `wave` output is entity-addressed, so every
+  connection driving the speaker receives it. Parse and lookup errors remain
+  addressed only to the connection that issued the command.
 - `Say`/`Emote`/`look` are commands whose handlers emit Events and mutate nothing.
   Just as take/drop/give collapse to one `Move`, speech/emote/narrate collapse to
   one emit. The difference: `Move` is an action (it mutates) and emit is not (it
