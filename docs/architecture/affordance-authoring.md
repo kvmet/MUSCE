@@ -62,7 +62,11 @@ order; the planner reads only the conditions, and the refusal prose never
 participates in unification.
 
 `effects` contains unconditional planner-visible promises of every successful
-commit. `gate` is either `Open` or `Cap(name)`. The latter adds an app-minted
+commit. Planner-eligible handlers declare every resulting containment and `Locus`
+marker change, including changes made through helpers. Effects describe final
+state. Reference `go` declares both `Actor.set_relation(Containment, destination)`
+and `Actor.set_locus(destination)`; the derived locus guarantee alone does not
+identify the immediate container. `gate` is either `Open` or `Cap(name)`. The latter adds an app-minted
 `CapId` named `name` to the generated registration function; capability names are
 still interned by the app, never string-resolved by an action handler. `resolution`
 declares whether true guards guarantee commitment, permit a contested failure, or

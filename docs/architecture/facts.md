@@ -117,7 +117,9 @@ A move fires `Moved`/`LocusChanged` for the entity whose **own** containment lin
 changed, and for nothing it carries. A character walking from the hall to the garden
 reparents only itself; the sword in its hand and the coin in its bag keep their links
 (`contained_by` the character), so the engine emits no fact for them, even though
-their *enclosing locus* changed along with the character's.
+their *enclosing locus* changed along with the character's, provided no nested
+locus shields them. A marked container moves as a shell; its contents retain that
+container as their enclosing locus.
 
 This is not an oversight; it follows from the selection test rather than
 contradicting it. The sword's locus change is **derivable**: after the move the
@@ -133,7 +135,9 @@ The **right way for a consumer** to react to the carried subtree is to start fro
 mover's fact and call `walk_descendants::<Containment>(entity, visitor)`, only when it
 needs to (a region trigger usually cares about the character stepping into the lava,
 not each coin in the bag). The visitor chooses `Descend`, `Prune`, or `Stop`, so only
-the app decides whether the subtree matters and where traversal terminates. The
+the app decides whether the subtree matters and where traversal terminates. To
+follow the mover's enclosing locus, include boundary shells and prune below them;
+a marked mover shields all its contents. The
 engine owns the relation walk and computes it cheaply on demand, whereas
 the engine emitting it eagerly would pay that cost on every move for reactions that
 mostly do not want it. The rule (fire for the entity whose own link changed) is also

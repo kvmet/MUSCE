@@ -29,6 +29,7 @@ struct SearchBudget {
     settled: usize,
     hit_depth: bool,
     hit_settled: bool,
+    hit_witness: bool,
 }
 
 /// A planner retains only cost policy. Registry and world are per-query borrows,
@@ -85,11 +86,12 @@ impl<'a> Planner<'a> {
             })
             .min_by_key(|(cost, _)| *cost)
             .map(|(_, plan)| plan);
-        if budget.hit_depth || budget.hit_settled {
+        if budget.hit_depth || budget.hit_settled || budget.hit_witness {
             tracing::warn!(
                 actor = ?actor,
                 hit_depth = budget.hit_depth,
                 hit_settled = budget.hit_settled,
+                hit_witness = budget.hit_witness,
                 max_depth = MAX_DEPTH,
                 max_settled = MAX_SETTLED,
                 "planner search hit a configured bound; None may mean exhaustion rather than an unreachable goal"
@@ -182,7 +184,9 @@ fn regress(
                     continue;
                 }
 
-                for mut next in regress_assignments(&conditions, at, schema, &grounding, search) {
+                for mut next in
+                    regress_assignments(&conditions, at, schema, &grounding, search, budget)
+                {
                     let mut applicable = true;
                     for guard in schema.guards() {
                         if guard.formula().locals().is_empty() {
@@ -662,3 +666,6 @@ fn collect_entities(condition: &Condition, out: &mut Vec<EntityId>) {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod locus_tests;

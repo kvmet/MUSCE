@@ -26,8 +26,7 @@ A fixed-order pipeline of phases:
 ```
 loop {
     drain command inbox        // the only entry point for external mutation
-    run systems in fixed order // App.systems, each scheduling by tick/now
-    collect emitted events     // push to the outbox
+    run systems in fixed order // App.systems, flush each system's output to outbox
     every N ticks: snapshot    // hand to the persistence thread
 }
 ```
@@ -43,6 +42,14 @@ the runtime resolves to connections through the same audience resolver verbs use
 so a system's narration reaches players exactly as a verb's does. It has no actor
 or connection, because a system acts for the world, not a player.
 
+Before the pipeline, `run_systems` drains structural facts once. Every system sees
+that same batch; facts emitted during the pipeline wait for the next tick. Output
+flushes after each system returns: a nonempty buffer refreshes the audience map
+once from current session embodiment, then resolves all events and exclusions
+against that map and the current world. Focus changes and destruction cascades
+apply even to output queued earlier in that system. Later systems cannot reroute
+already flushed output, and empty buffers do not build an audience map.
+
 `SystemCtx` carries both clocks: `tick` (deterministic sim time, the default for
 app logic) and `now` (wall-clock). A system schedules its own cadence off these,
 e.g. `tick % N == 0` (the wanderer steps every `WANDER_EVERY` ticks) rather than
@@ -50,7 +57,7 @@ running its full body each tick. Per-system gating supplies the cadence policy.
 
 What `SystemCtx` carries versus what lives in the world is a rule, not a habit: it
 holds only facts the runtime uniquely owns and must capture once per tick so every
-system sees the same value (the two clocks). Anything that is persisted world
+system sees the same value (the two clocks and drained fact batch). Persisted world
 state advanced by app logic is a component, not context, and stays out of
 `SystemCtx`.
 

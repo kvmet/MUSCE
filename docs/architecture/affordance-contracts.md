@@ -9,7 +9,7 @@
 > post-commit narration. `EffectOracle` captures the pre-execution identity
 > allocation frontier and gauge state. After a commit, it requires every `Create`
 > result to be a fresh, live identity and verifies every advertised categorical,
-> existence, locus-subtree, and directional gauge effect. All seven reference
+> existence, boundary-aware locus, and directional gauge effect. All seven reference
 > affordances run successful paths through it.
 
 Logical planning requires more than effects that describe successful outcomes. It
@@ -78,6 +78,19 @@ Every advertised effect is an unconditional promise of every successful commit.
 Conditional or delayed consequences are modeled as reactions to guaranteed state
 changes, not as effects that sometimes occur.
 
+`SetLocus` and `ClearLocus` promise the root's enclosing locus and the same locus
+for descendants reached through ordinary containers. A nested locus's shell is
+included; its contents are behind a boundary and are excluded. A locus-marked
+root changes its own enclosing locus but blocks propagation to its contents.
+The oracle uses the resulting containment tree and locus markers, including
+changes made in the same commit.
+
+Planner-eligible handlers must declare every resulting containment and locus
+marker assignment, including changes made through helpers. Effects describe final
+state. A locus guarantee does not specify a direct containment parent: moving
+into an ordinary container within the destination satisfies the same guarantee.
+Declare that parent with `SetRelation` or `ClearRelation` separately.
+
 For example, an attack may guarantee `ShiftGauge(target, Health, Down)`. A kill
 goal targets the fatal health threshold; reaching it triggers a death reaction
 that destroys the entity. The attack does not advertise `Destroy(target)` unless
@@ -113,6 +126,9 @@ Affordance registration rejects malformed schemas:
 
 These checks are built in `AffordanceRegistryBuilder`; supplying the handler in
 the same registration call makes a missing implementation unrepresentable.
+`StateRegistry::new` and `Default` include the engine-owned `Containment` relation
+and `Locus` component readers. Typed re-registration is idempotent; another type
+using either stable id is a collision. App vocabulary still needs registration.
 Non-enumerable inputs are valid. A text command or script may supply them; a
 planner simply cannot form a grounding while one remains unbound. Registration
 rejects incompatible assignments; an effect already implied by a guard is allowed.
@@ -147,8 +163,8 @@ Executable affordance tests use the reusable oracle to:
 5. requires every `Create` result to be live and at or beyond the identity
    allocation frontier captured before execution;
 6. verifies every advertised state-slot assignment after commitment, including
-   the moved root and every post-commit containment descendant for a `SetLocus`
-   or `ClearLocus` effect;
+   the root and its descendants through ordinary containers, stopping below each
+   locus boundary, for a `SetLocus` or `ClearLocus` effect;
 7. verifies movement to a strictly different registered region for every
    advertised gauge shift;
 8. exercises every successful contested outcome and verifies the common effects;
@@ -158,6 +174,15 @@ Executable affordance tests use the reusable oracle to:
 These tests do not mathematically prove arbitrary code over every world. They make
 the intended completeness and soundness obligations executable, reviewable, and
 fail-fast when content changes.
+
+Gauge capture reads actor, input, and constant subjects directly. Result subjects
+are unknown until commit, so the oracle captures sparse pre-execution readings by
+entity identity across live entities once per distinct result gauge. Verification
+resolves the returned identity and requires both its before and after readings.
+Unrelated unreadable entities are skipped during capture; evaluator errors
+propagate. A newly created result has no before reading and cannot satisfy a
+directional shift. This scan stays inside the test oracle; direct-only contracts
+retain their existing capture cost.
 
 ## Relation to the other docs
 

@@ -1,8 +1,11 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-use musce_core::{Containment, Relation};
+use musce_core::{Containment, Locus, NamedComponent, Relation};
 
 use super::*;
+
+mod locus;
+use locus::{conjoin, locus_predecessors, structural_condition, structural_effect};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum GroundedEffect {
@@ -36,7 +39,6 @@ enum Impact {
     None,
     Achieves,
     Replace(Condition),
-    Witnesses(Vec<Vec<Condition>>),
     Conflicts,
 }
 
@@ -46,6 +48,7 @@ pub(super) fn regress_assignments(
     schema: &AffordanceSchema,
     bindings: &HashMap<ParameterId, Value>,
     search: Search<'_>,
+    budget: &mut SearchBudget,
 ) -> Vec<Vec<Condition>> {
     let Some(effects) = schema
         .effects()
@@ -55,56 +58,71 @@ pub(super) fn regress_assignments(
     else {
         return Vec::new();
     };
-    if !compatible_effects(&effects, search) {
+    if !compatible_effects(&effects) {
+        return Vec::new();
+    }
+    let structural = effects.iter().any(structural_effect);
+    let guarantees: Vec<_> = effects
+        .iter()
+        .filter_map(|effect| match effect {
+            GroundedEffect::Locus { root, locus } => Some(Condition::LocusOf {
+                entity: Term::Constant(Value::Entity(*root)),
+                locus: locus.map_or(OptionalEntity::IsUnset, |entity| {
+                    OptionalEntity::Is(Term::Constant(Value::Entity(entity)))
+                }),
+            }),
+            _ => None,
+        })
+        .collect();
+    if effects
+        .iter()
+        .any(|effect| matches!(effect, GroundedEffect::Existence { exists: false, .. }))
+        && (conditions.iter().any(structural_condition) || !guarantees.is_empty())
+    {
         return Vec::new();
     }
 
     let mut branches = vec![Vec::new()];
-    for (index, condition) in conditions.iter().enumerate() {
-        let mut impact = Impact::None;
-        for effect in &effects {
-            let Some(combined) =
-                combine_impacts(impact, effect_impact(effect, condition, &effects, search))
-            else {
+    for (index, condition) in conditions.iter().chain(&guarantees).enumerate() {
+        let condition = normalize_actor(condition.clone(), search.actor);
+        let witnesses = if let Condition::LocusOf { entity, locus } = &condition
+            && (structural || !guarantees.is_empty())
+        {
+            let Some(entity) = condition_entity(entity, search.actor) else {
                 return Vec::new();
             };
-            impact = combined;
-        }
-        if index == selected && impact == Impact::None {
-            return Vec::new();
-        }
-        match impact {
-            Impact::None => append_to_all(&mut branches, condition.clone()),
-            Impact::Achieves => {}
-            Impact::Replace(replacement) => append_to_all(&mut branches, replacement),
-            Impact::Witnesses(witnesses) => {
-                branches = branches
-                    .into_iter()
-                    .flat_map(|branch| {
-                        witnesses.iter().map(move |witness| {
-                            let mut branch = branch.clone();
-                            for condition in witness {
-                                if !branch.contains(condition) {
-                                    branch.push(condition.clone());
-                                }
-                            }
-                            branch
-                        })
-                    })
-                    .collect();
+            locus_predecessors(entity, locus, &effects, search, budget)
+        } else {
+            let impact = assignment_impact(&condition, &effects, search);
+            if index == selected && impact == Impact::None {
+                return Vec::new();
             }
-            Impact::Conflicts => return Vec::new(),
+            match impact {
+                Impact::None => vec![vec![condition]],
+                Impact::Achieves => vec![vec![]],
+                Impact::Replace(replacement) => vec![vec![replacement]],
+                Impact::Conflicts => return Vec::new(),
+            }
+        };
+        branches = conjoin(&branches, &witnesses, budget);
+        if branches.is_empty() {
+            break;
         }
     }
     branches
 }
 
-fn append_to_all(branches: &mut [Vec<Condition>], condition: Condition) {
-    for branch in branches {
-        if !branch.contains(&condition) {
-            branch.push(condition.clone());
-        }
-    }
+fn assignment_impact(
+    condition: &Condition,
+    effects: &[GroundedEffect],
+    search: Search<'_>,
+) -> Impact {
+    effects
+        .iter()
+        .try_fold(Impact::None, |impact, effect| {
+            combine_impacts(impact, effect_impact(effect, condition, search))
+        })
+        .unwrap_or(Impact::Conflicts)
 }
 
 fn combine_impacts(left: Impact, right: Impact) -> Option<Impact> {
@@ -114,9 +132,6 @@ fn combine_impacts(left: Impact, right: Impact) -> Option<Impact> {
         (Impact::Achieves, Impact::Achieves) => Some(Impact::Achieves),
         (Impact::Replace(left), Impact::Replace(right)) if left == right => {
             Some(Impact::Replace(left))
-        }
-        (Impact::Witnesses(left), Impact::Witnesses(right)) if left == right => {
-            Some(Impact::Witnesses(left))
         }
         _ => None,
     }
@@ -194,7 +209,7 @@ fn ground_entity(
     }
 }
 
-fn compatible_effects(effects: &[GroundedEffect], search: Search<'_>) -> bool {
+fn compatible_effects(effects: &[GroundedEffect]) -> bool {
     for (index, left) in effects.iter().enumerate() {
         for right in &effects[index + 1..] {
             let compatible = match (left, right) {
@@ -259,11 +274,7 @@ fn compatible_effects(effects: &[GroundedEffect], search: Search<'_>) -> bool {
                         root: right_root,
                         locus: right_locus,
                     },
-                ) if post_descendant(*left_root, *right_root, effects, search)
-                    || post_descendant(*right_root, *left_root, effects, search) =>
-                {
-                    left_locus == right_locus
-                }
+                ) if left_root == right_root => left_locus == right_locus,
                 _ => true,
             };
             if !compatible {
@@ -274,12 +285,7 @@ fn compatible_effects(effects: &[GroundedEffect], search: Search<'_>) -> bool {
     true
 }
 
-fn effect_impact(
-    effect: &GroundedEffect,
-    condition: &Condition,
-    effects: &[GroundedEffect],
-    search: Search<'_>,
-) -> Impact {
+fn effect_impact(effect: &GroundedEffect, condition: &Condition, search: Search<'_>) -> Impact {
     match (effect, condition) {
         (
             GroundedEffect::Relation {
@@ -315,23 +321,6 @@ fn effect_impact(
                 Impact::Achieves
             } else {
                 Impact::Conflicts
-            }
-        }
-        (
-            GroundedEffect::Locus { root, locus },
-            Condition::LocusOf {
-                entity: wanted,
-                locus: wanted_locus,
-            },
-        ) if condition_entity(wanted, search.actor).is_some() => {
-            let wanted = condition_entity(wanted, search.actor)
-                .expect("the match guard proved the locus entity is ground");
-            match optional_impact(*locus, wanted_locus, search.actor) {
-                Impact::Achieves if post_descendant(wanted, *root, effects, search) => {
-                    Impact::Achieves
-                }
-                Impact::Achieves => Impact::Witnesses(containment_witnesses(wanted, *root, search)),
-                impact => impact,
             }
         }
         (
@@ -439,111 +428,4 @@ fn gauge_impact(
             region: region.id().clone(),
         }
     })
-}
-
-fn containment_witnesses(
-    entity: EntityId,
-    root: EntityId,
-    search: Search<'_>,
-) -> Vec<Vec<Condition>> {
-    const MAX_WITNESSES: usize = 128;
-
-    fn edge(source: EntityId, target: EntityId) -> Condition {
-        Condition::RelationTarget {
-            source: Term::Constant(Value::Entity(source)),
-            relation: musce_action::schema::RelationId::new(Containment::TARGET_TAG)
-                .expect("the containment tag is a valid relation id"),
-            target: OptionalEntity::Is(Term::Constant(Value::Entity(target))),
-        }
-    }
-
-    fn visit(
-        current: EntityId,
-        root: EntityId,
-        candidates: &[EntityId],
-        path: &mut Vec<Condition>,
-        visited: &mut HashSet<EntityId>,
-        out: &mut Vec<Vec<Condition>>,
-    ) {
-        if out.len() >= MAX_WITNESSES || path.len() >= MAX_DEPTH {
-            return;
-        }
-        let mut direct = path.clone();
-        direct.push(edge(current, root));
-        out.push(direct);
-        if path.len() + 1 >= MAX_DEPTH {
-            return;
-        }
-        for middle in candidates {
-            if *middle == root || !visited.insert(*middle) {
-                continue;
-            }
-            path.push(edge(current, *middle));
-            visit(*middle, root, candidates, path, visited, out);
-            path.pop();
-            visited.remove(middle);
-            if out.len() >= MAX_WITNESSES {
-                return;
-            }
-        }
-    }
-
-    if entity == root {
-        return vec![Vec::new()];
-    }
-    let mut candidates = search.known.to_vec();
-    candidates.push(search.actor);
-    candidates.sort();
-    candidates.dedup();
-    candidates.retain(|candidate| *candidate != entity);
-    let mut visited = HashSet::from([entity]);
-    let mut out = Vec::new();
-    visit(
-        entity,
-        root,
-        &candidates,
-        &mut Vec::new(),
-        &mut visited,
-        &mut out,
-    );
-    out.sort_by_key(Vec::len);
-    out.dedup();
-    out
-}
-
-fn post_descendant(
-    entity: EntityId,
-    root: EntityId,
-    effects: &[GroundedEffect],
-    search: Search<'_>,
-) -> bool {
-    if entity == root {
-        return true;
-    }
-    let containment = musce_action::schema::RelationId::new(Containment::TARGET_TAG)
-        .expect("the containment tag is a valid relation id");
-    let mut current = entity;
-    let mut seen = HashSet::new();
-    while seen.insert(current) {
-        let parent = effects.iter().find_map(|effect| match effect {
-            GroundedEffect::Relation {
-                source,
-                relation,
-                target,
-            } if *source == current && *relation == containment => Some(*target),
-            _ => None,
-        });
-        let parent = match parent {
-            Some(parent) => parent,
-            None => search.world.container_of(current),
-        };
-        let Some(parent) = parent else {
-            return false;
-        };
-        if parent == root {
-            return true;
-        }
-        current = parent;
-    }
-    false
 }

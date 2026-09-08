@@ -9,7 +9,7 @@ use std::any::{TypeId, type_name};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
-use musce_core::{EntityId, Id, NamedComponent, Relation, World};
+use musce_core::{Containment, EntityId, Id, Locus, NamedComponent, Relation, World};
 
 use crate::schema::{
     ActionOutcome, AffordanceSchema, ComponentId, Condition, Formula, GaugeRegionId, GroundAction,
@@ -274,13 +274,31 @@ impl fmt::Display for EvaluationError {
 
 impl std::error::Error for EvaluationError {}
 
-/// The app-assembled read vocabulary for canonical conditions.
-#[derive(Default)]
+/// The read vocabulary for canonical conditions, including the engine-owned
+/// containment relation and locus marker.
 pub struct StateRegistry {
     relations: HashMap<RelationId, RelationEntry>,
     components: HashMap<ComponentId, ComponentEntry>,
     gauges: HashMap<GaugeId, GaugeEntry>,
     symbols: HashMap<SymbolDomainId, Box<[SymbolId]>>,
+}
+
+impl Default for StateRegistry {
+    fn default() -> Self {
+        let mut state = Self {
+            relations: HashMap::new(),
+            components: HashMap::new(),
+            gauges: HashMap::new(),
+            symbols: HashMap::new(),
+        };
+        state
+            .register_relation::<Containment>()
+            .expect("valid built-in containment reader");
+        state
+            .register_component::<Locus>()
+            .expect("valid built-in locus reader");
+        state
+    }
 }
 
 impl StateRegistry {

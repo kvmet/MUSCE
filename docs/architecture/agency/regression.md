@@ -3,8 +3,8 @@
 > Status: **categorical and qualitative regression built.** Relation, component,
 > locus, existence, and one-sided qualitative gauge goals participate in
 > assignment achievement and full grounded side-effect interference. Functional
-> inequalities and descendant-aware locus witnesses are built. Fresh-result
-> regression remains pending.
+> inequalities and boundary-aware locus proofs are built. Fresh-result
+> and destruction-cascade regression remain pending.
 
 The planner first selects candidate affordances through the reverse effect index
 described in [planner.md](planner.md). It then applies the assignment and derived
@@ -32,10 +32,11 @@ different targets to a unifiable relation slot are mutually exclusive; clearing 
 slot interferes with every positive target constraint. The same assignment logic
 rejects contradictory component, locus, existence, and gauge effects.
 
-`SetLocus(root, locus)` and `ClearLocus(root)` are bulk assignments over the
-derived locus slots of `root` and its post-transition containment descendants.
-Achievement and interference use that same closure; movement cannot silently
-invalidate a descendant's locus condition.
+`SetLocus(root, locus)` and `ClearLocus(root)` guarantee the root's derived locus
+and that of its descendants up to the next locus boundary, including the boundary
+shell. A marked root shields its contents. Containment and marker assignments can
+also change derived loci; retained locus conditions regress through those writes
+even when a step has no explicit locus effect.
 
 Execution still rechecks every step because another actor or a contested outcome
 can invalidate a sound symbolic plan. A deterministic handler may not add an
@@ -89,26 +90,42 @@ exists locus:
     AtLocus(item, locus)
 ```
 
-`go(exit, destination)` advertises `SetLocus(Actor, destination)`. The app derives
-`destination` from the exit while grounding the action; it is an ordinary input by
-the time a step is recorded. No `LocatedIn` edge is stored or maintained, and
-nesting depth does not affect the query.
+`go(exit, destination)` advertises both its containment assignment and
+`SetLocus(Actor, destination)`. The app grounds `destination` as an ordinary input.
+Planner-eligible handlers declare every resulting containment and locus-marker
+change. A locus guarantee alone cannot identify the immediate container.
 
-`SetLocus(root, destination)` guarantees the destination for `root` and every
-entity transitively contained by it after the affordance's relation assignments.
-`ClearLocus(root)` likewise guarantees an unset locus for that subtree. Regression
-of a descendant locus goal cannot rely only on the containment tree currently in
-the world. It constructs one successor branch per finite containment witness from
-the goal entity to `root`; each witness is a conjunction of ordinary
-`RelationTarget == parent` constraints. The zero-length witness covers
-`goal_entity == root`, while longer witnesses can themselves regress through
-`take`, `put`, and other containment assignments. Same-step relation assignments
-are applied before the remaining witness links are regressed. The actor's finite,
-knowledge-scoped entity domain bounds witness enumeration.
+Regression constructs paths to the first marked ancestor for equality, or to
+unset containment for an absent locus. Inequality requires a different marked
+ancestor or an unset path. Each edge and marker condition is explicit; the queried
+entity's own marker is irrelevant. Proofs use known entities, the actor, and
+entities named by the grounded effects or goal. Hidden intermediate containers
+cannot be discovered through a global scan.
 
-The live containment tree can satisfy a witness, but is not treated as immutable.
-This lets `take coin; go hall` establish `AtLocus(coin, hall)` and lets interference
-analysis see that walking away falsifies a carried coin's old locus.
+Each proof regresses through all same-step structural assignments. Matching writes
+discharge conditions, contradictory writes reject branches, and untouched
+conditions remain requirements for earlier steps. The live tree can prioritize
+paths but cannot establish that a future path remains unchanged. This supports
+`take coin; go hall`, nested boundaries, and earlier marker changes.
+
+Every advertised locus root guarantee contributes proof requirements, even when
+it is not the selected goal. Conjoining these with retained goal proofs checks
+compatibility between overlapping effects. Contradictory grounded aliases, edges,
+and marker states reject the branch; different compatible witnesses combine.
+
+Witness construction limits paths to eight containment edges, each proof search
+to 4096 path expansions, and each proof/branch set to 128 alternatives. Branch
+products are built incrementally within those limits. Hitting a bound emits the
+planner's exhaustion warning; missing witnesses never prove non-interference.
+Explicit locus effects remain the reverse-index discovery mechanism. Structural
+writes selected for another goal must still preserve locus requirements.
+
+Destruction can remove or reparent dependencies through any registered relation's
+cascade. Until cascade regression is available, a destruction predecessor with a
+retained locus, containment, or locus-marker condition, or an advertised locus
+guarantee, is declined. This also covers locus proofs already expanded into
+ordinary conditions. Cascade modeling waits for a planning consumer that needs
+destruction combined with structural requirements.
 
 ## Relation to the other docs
 

@@ -120,3 +120,10 @@ So mutation funnels through `execute` (which emits nothing); output flows out as
 Events from the verb and command handlers; the sim resolves their audiences to
 connections on the way out. The same path carries a `System`'s output and a
 reaction's narration (see [actions.md](actions.md)).
+
+Each system's nonempty output buffer calls a host-supplied `&World -> Actors`
+provider once after the system returns. The host derives these resolved bindings
+from live sessions and `Focus`; the action layer owns no session storage. Every
+event and exclusion in that buffer uses the same mapping and current world,
+including output queued before a focus change. Delivery preserves event order
+and finishes before the next system runs. Empty buffers build no audience index.

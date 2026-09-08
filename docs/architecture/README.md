@@ -77,7 +77,7 @@ These hold across every subsystem:
   a seeded patroller and burning torch.)*
 - [affordances.md](affordances.md): the engine-owned canonical affordance
   representation: actor plus typed inputs/results, functional state slots,
-  derived locus, grounding and substitution, guards, resolution contracts, gates,
+  boundary-aware derived locus, grounding, guards, resolution contracts, gates,
   and schema validation. *(Built: canonical identifiers, typed values and
   input/result declarations, formulas/effects, partial bindings, grounded actions,
   outcomes, typed state-reader registration, closed-condition evaluation, finite
@@ -95,7 +95,7 @@ These hold across every subsystem:
   guards, deterministic/contested/opaque resolution, unconditional effects, and
   executable-oracle obligations. *(Built: structural registration checks, shared
   grounding/gate/guard execution, resolution enforcement, result validation, and
-  post-commit typed narration, plus reusable post-commit effect verification used
+  post-commit typed narration, plus result-aware gauge and locus verification used
   by every reference affordance.)*
 - [gauges.md](gauges.md): the split between stored components and derived gauges,
   raw normalized readings, registered qualitative regions, strict directional
@@ -263,6 +263,7 @@ Required and worthwhile work:
 
 Deferred with consumer or measurement triggers:
 
+- Destruction-cascade planning with a consumer that needs structural requirements.
 - Fresh-result plans with a producer/consumer goal; unbound symbol enumeration with
   a symbolic planning input. Actor interleaving needs a scheduling consumer;
   persisted pursuit continuity is a separate decision. See [agency](agency/README.md).

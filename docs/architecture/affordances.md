@@ -185,18 +185,24 @@ containment. Surface `entity.at_locus(locus)`, `entity.has_no_locus()`, and
 `SetLocus` and `ClearLocus` are planner-visible guarantees made by movement; they
 do not materialize or maintain `LocatedIn` edges.
 
-Locus assignments have subtree semantics. `SetLocus(root, locus)` assigns that
-derived locus to `root` and every entity transitively contained by it in the
-resulting structural state. `ClearLocus(root)` assigns `None` to the same closure.
-The planner expands this closure through finite containment witnesses composed of
-ordinary source-functional `ContainedBy` constraints, including constraints that
-earlier plan steps can establish. The current live subtree is evidence, not the
-only possible closure.
+`SetLocus(root, locus)` guarantees that enclosing locus for the root and its
+contents through ordinary containers. Include a nested locus's shell, then stop
+below it. A marked root shields its contents while its own enclosing locus changes.
+`ClearLocus(root)` guarantees `None` over the same boundary-respecting area. Use
+resulting containment and marker state.
 
-An affordance that changes containment across locus boundaries advertises both the
-`SetRelation` assignment and the resulting `SetLocus` projection when both matter.
-Neither effect is inferred from the other: the oracle verifies each declared slot,
-and same-locus reparenting need not claim a locus change.
+Planner-eligible handlers declare every resulting containment and `Locus` marker
+change. Effects describe final state, not intermediate mutation order. Reference
+`Go` advertises both `SetRelation(Actor, Containment, destination)` and
+`SetLocus(Actor, destination)`. A locus guarantee does not identify an immediate
+parent: an ordinary container inside the destination also satisfies it.
+
+Regression proves resulting locus conditions through explicit containment paths,
+marker presence at the first boundary, and marker absence before it. Every
+retained locus goal and advertised root guarantee must survive the complete step's
+structural assignments. Earlier steps must establish or preserve the remaining
+proof conditions. `StateRegistry::new` and `Default` include the engine-owned
+containment and locus-marker readers; app readers remain explicit registrations.
 
 `Create` binds a fresh entity result and establishes its existence. Result-aware
 regression and cross-step result substitution are deferred, but the canonical

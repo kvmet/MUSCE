@@ -222,3 +222,230 @@ fn unknown_vocabulary_is_an_error_not_false() {
         Err(EvaluationError::UnknownComponent(_))
     ));
 }
+
+#[test]
+fn both_constructors_supply_builtin_structural_readers() {
+    for mut state in [StateRegistry::new(), StateRegistry::default()] {
+        let mut world = World::new();
+        let room = entity(&mut world);
+        let item = entity(&mut world);
+        world.insert(room, Locus).unwrap();
+        world.move_entity(item, room).unwrap();
+        let containment = RelationId::new(Containment::TARGET_TAG).unwrap();
+        let locus = ComponentId::new(Locus::TAG).unwrap();
+        assert!(state.has_relation(&containment));
+        assert!(state.has_component(&locus));
+        state.validate_world(&world).unwrap();
+        let schema = schema(Vec::new());
+        let action = GroundAction::new(schema.id().clone(), item, Vec::new());
+        let formula = Formula::all(vec![
+            Condition::RelationTarget {
+                source: Term::Actor,
+                relation: containment.clone(),
+                target: OptionalEntity::Is(Term::Constant(Value::Entity(room))),
+            },
+            Condition::ComponentPresent {
+                entity: Term::Constant(Value::Entity(room)),
+                component: locus.clone(),
+                present: true,
+            },
+            Condition::ComponentPresent {
+                entity: Term::Actor,
+                component: locus.clone(),
+                present: false,
+            },
+        ]);
+        assert!(
+            state
+                .evaluate(&formula, &schema, &action, None, &world)
+                .unwrap()
+        );
+        assert_eq!(
+            state.register_relation::<Containment>().unwrap(),
+            containment
+        );
+        assert_eq!(state.register_component::<Locus>().unwrap(), locus);
+        assert!(
+            state
+                .evaluate(&formula, &schema, &action, None, &world)
+                .unwrap()
+        );
+        world.clear_target::<Containment>(item);
+        assert!(
+            !state
+                .evaluate(&formula, &schema, &action, None, &world)
+                .unwrap()
+        );
+    }
+}
+
+struct ContainmentCollision;
+impl Relation for ContainmentCollision {
+    const ACYCLIC: bool = false;
+    const ON_TARGET_DESPAWN: Cascade = Cascade::Detach;
+    const TARGET_TAG: &'static str = Containment::TARGET_TAG;
+}
+
+struct LocusCollision;
+impl Relation for LocusCollision {
+    const ACYCLIC: bool = false;
+    const ON_TARGET_DESPAWN: Cascade = Cascade::Detach;
+    const TARGET_TAG: &'static str = Locus::TAG;
+}
+
+#[test]
+fn builtin_readers_reject_other_types_with_the_same_ids() {
+    for mut state in [StateRegistry::new(), StateRegistry::default()] {
+        assert!(matches!(
+            state.register_relation::<ContainmentCollision>(),
+            Err(StateRegistrationError::IdCollision {
+                kind: "relation",
+                ..
+            })
+        ));
+        assert!(matches!(
+            state.register_component::<musce_core::RelTarget<LocusCollision>>(),
+            Err(StateRegistrationError::IdCollision {
+                kind: "component",
+                ..
+            })
+        ));
+        assert!(state.register_relation::<Containment>().is_ok());
+        assert!(state.register_component::<Locus>().is_ok());
+    }
+}
+
+#[test]
+fn builtin_readers_do_not_register_unknown_app_vocabulary() {
+    for state in [StateRegistry::new(), StateRegistry::default()] {
+        let world = World::new();
+        let schema = schema(Vec::new());
+        let action = GroundAction::new(schema.id().clone(), EntityId(1), Vec::new());
+        let relation = RelationId::new("app_relation").unwrap();
+        let component = ComponentId::new("app_component").unwrap();
+        assert!(!state.has_relation(&relation));
+        assert!(!state.has_component(&component));
+        assert_eq!(
+            state.evaluate(
+                &Formula::all(vec![Condition::RelationTarget {
+                    source: Term::Actor,
+                    relation: relation.clone(),
+                    target: OptionalEntity::IsUnset,
+                }]),
+                &schema,
+                &action,
+                None,
+                &world
+            ),
+            Err(EvaluationError::UnknownRelation(relation))
+        );
+        assert_eq!(
+            state.evaluate(
+                &Formula::all(vec![Condition::ComponentPresent {
+                    entity: Term::Actor,
+                    component: component.clone(),
+                    present: false,
+                }]),
+                &schema,
+                &action,
+                None,
+                &world
+            ),
+            Err(EvaluationError::UnknownComponent(component))
+        );
+    }
+}
+
+#[test]
+fn oracle_propagates_gauge_evaluation_errors_in_both_phases() {
+    use crate::schema::Effect;
+    use crate::{AffordanceRegistryBuilder, EffectContractError, EffectOracle, HandlerOutcome};
+
+    for result_subject in [false, true] {
+        for fail_before in [false, true] {
+            let mut world = World::new();
+            let actor = entity(&mut world);
+            if !fail_before {
+                world.insert(actor, Description(String::new())).unwrap();
+            }
+            let gauge = GaugeId::new("health");
+            let mut state = StateRegistry::new();
+            state
+                .register_gauge(
+                    gauge.clone(),
+                    vec![GaugeRegion::new(
+                        GaugeRegionId::new("all").unwrap(),
+                        GaugeTarget::at_least(GaugeLevel::MIN),
+                    )],
+                    |world, entity| {
+                        Some(if world.has::<Description>(entity) {
+                            GaugeLevel::MIN
+                        } else {
+                            GaugeLevel::MAX
+                        })
+                    },
+                )
+                .unwrap();
+            // A broken region table exercises errors that valid registration excludes.
+            state.gauges.get_mut(&gauge).unwrap().regions[0] =
+                GaugeRegion::new(GaugeRegionId::new("all").unwrap(), GaugeTarget::MIN);
+            let result = ParameterId::new("selected").unwrap();
+            let parameters = if result_subject {
+                vec![
+                    Parameter::new(
+                        result.clone(),
+                        "selected",
+                        ValueSort::Entity,
+                        ParameterMode::Result,
+                        0,
+                    )
+                    .unwrap(),
+                ]
+            } else {
+                Vec::new()
+            };
+            let mut builder = AffordanceRegistryBuilder::new(state);
+            let schema = AffordanceSchema::new(
+                AffordanceId::new("test").unwrap(),
+                "test",
+                parameters,
+                Vec::new(),
+                vec![Effect::ShiftGauge {
+                    entity: if result_subject {
+                        Term::Result(result)
+                    } else {
+                        Term::Actor
+                    },
+                    gauge: gauge.clone(),
+                    direction: crate::GaugeDirection::Up,
+                }],
+                Gate::Open,
+                Resolution::Deterministic,
+            );
+            builder
+                .register(schema, |_ctx, _action| {
+                    HandlerOutcome::committed(ActionOutcome::empty())
+                })
+                .unwrap();
+            let registry = builder.build(&world).unwrap();
+            let action = GroundAction::new(AffordanceId::new("test").unwrap(), actor, Vec::new());
+            let actual = EffectOracle::capture(&registry, &world, &action).and_then(|oracle| {
+                world.remove::<Description>(actor).unwrap();
+                oracle.verify(
+                    &registry,
+                    &world,
+                    &ActionOutcome::new(vec![Value::Entity(actor)]),
+                )
+            });
+            assert_eq!(
+                actual,
+                Err(EffectContractError::Evaluation(
+                    EvaluationError::GaugeLevelOutsideRegions {
+                        gauge,
+                        level: GaugeLevel::MAX,
+                    }
+                ))
+            );
+        }
+    }
+}

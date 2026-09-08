@@ -5,9 +5,10 @@
 //! outcome. The oracle is deliberately separate from the performer: discovering
 //! a contract violation after mutation cannot make that mutation atomic again.
 
+use std::collections::{HashMap, hash_map::Entry};
 use std::fmt;
 
-use musce_core::{Containment, EntityId, Walk, World};
+use musce_core::{Containment, EntityId, Id, Locus, Walk, World};
 
 use crate::perform::AffordanceRegistry;
 use crate::schema::{
@@ -15,6 +16,11 @@ use crate::schema::{
 };
 use crate::state::EvaluationError;
 use crate::{GaugeDirection, GaugeId};
+
+#[cfg(test)]
+mod gauge_tests;
+#[cfg(test)]
+mod locus_tests;
 
 /// A committed handler failed to establish one of its advertised effects.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,8 +117,6 @@ impl From<EvaluationError> for EffectContractError {
 struct GaugeBefore {
     index: usize,
     entity: EntityId,
-    gauge: GaugeId,
-    direction: GaugeDirection,
     ordinal: usize,
 }
 
@@ -123,6 +127,7 @@ pub struct EffectOracle {
     action: GroundAction,
     effects: Box<[Effect]>,
     gauges: Box<[GaugeBefore]>,
+    result_gauges: HashMap<GaugeId, HashMap<EntityId, usize>>,
     identity_frontier: EntityId,
 }
 
@@ -136,15 +141,23 @@ impl EffectOracle {
             .schema(action.affordance())
             .ok_or_else(|| EffectContractError::UnknownAffordance(action.affordance().clone()))?;
         let mut gauges = Vec::new();
+        let mut result_gauges = HashMap::new();
         for (index, effect) in schema.effects().iter().enumerate() {
-            let Effect::ShiftGauge {
-                entity,
-                gauge,
-                direction,
-            } = effect
-            else {
+            let Effect::ShiftGauge { entity, gauge, .. } = effect else {
                 continue;
             };
+            if matches!(entity, Term::Result(_)) {
+                if let Entry::Vacant(entry) = result_gauges.entry(gauge.clone()) {
+                    let mut readings = HashMap::new();
+                    for id in world.query::<&Id>().iter() {
+                        if let Some(reading) = registry.state().read_gauge(gauge, world, id.0)? {
+                            readings.insert(id.0, reading.ordinal());
+                        }
+                    }
+                    entry.insert(readings);
+                }
+                continue;
+            }
             let value = registry
                 .state()
                 .resolve_ground_term(entity, schema, action, None)?;
@@ -163,8 +176,6 @@ impl EffectOracle {
             gauges.push(GaugeBefore {
                 index,
                 entity,
-                gauge: gauge.clone(),
-                direction: *direction,
                 ordinal: reading.ordinal(),
             });
         }
@@ -172,6 +183,7 @@ impl EffectOracle {
             action: action.clone(),
             effects: schema.effects().into(),
             gauges: gauges.into_boxed_slice(),
+            result_gauges,
             identity_frontier: EntityId(world.next_id()),
         })
     }
@@ -202,7 +214,7 @@ impl EffectOracle {
                         });
                     }
                 }
-                Effect::ShiftGauge { .. } => self.verify_gauge(registry, world, index)?,
+                Effect::ShiftGauge { .. } => self.verify_gauge(registry, world, outcome, index)?,
                 Effect::SetLocus { entity, locus } => {
                     let expected = entity_value(registry, schema, &self.action, outcome, locus)?;
                     self.verify_condition(
@@ -273,36 +285,63 @@ impl EffectOracle {
         &self,
         registry: &AffordanceRegistry,
         world: &World,
+        outcome: &ActionOutcome,
         index: usize,
     ) -> Result<(), EffectContractError> {
-        let before = self
-            .gauges
-            .iter()
-            .find(|snapshot| snapshot.index == index)
-            .expect("capture snapshots every gauge effect");
+        let Effect::ShiftGauge {
+            entity,
+            gauge,
+            direction,
+        } = &self.effects[index]
+        else {
+            unreachable!("only gauge effects need before readings")
+        };
+        let (entity, before) = if matches!(entity, Term::Result(_)) {
+            let schema = registry
+                .schema(self.action.affordance())
+                .expect("verify established the schema");
+            let entity = entity_value(registry, schema, &self.action, outcome, entity)?;
+            let ordinal = self.result_gauges[gauge]
+                .get(&entity)
+                .copied()
+                .ok_or_else(|| EffectContractError::GaugeUnreadable {
+                    index,
+                    entity,
+                    gauge: gauge.clone(),
+                    phase: "before execution",
+                })?;
+            (entity, ordinal)
+        } else {
+            let snapshot = self
+                .gauges
+                .iter()
+                .find(|snapshot| snapshot.index == index)
+                .expect("capture snapshots every direct gauge effect");
+            (snapshot.entity, snapshot.ordinal)
+        };
         let after = registry
             .state()
-            .read_gauge(&before.gauge, world, before.entity)?
+            .read_gauge(gauge, world, entity)?
             .ok_or_else(|| EffectContractError::GaugeUnreadable {
                 index,
-                entity: before.entity,
-                gauge: before.gauge.clone(),
+                entity,
+                gauge: gauge.clone(),
                 phase: "after execution",
             })?
             .ordinal();
-        let satisfied = match before.direction {
-            GaugeDirection::Up => after > before.ordinal,
-            GaugeDirection::Down => after < before.ordinal,
+        let satisfied = match direction {
+            GaugeDirection::Up => after > before,
+            GaugeDirection::Down => after < before,
         };
         if satisfied {
             Ok(())
         } else {
             Err(EffectContractError::GaugeDirectionNotSatisfied {
                 index,
-                entity: before.entity,
-                gauge: before.gauge.clone(),
-                direction: before.direction,
-                before: before.ordinal,
+                entity,
+                gauge: gauge.clone(),
+                direction: *direction,
+                before,
                 after,
             })
         }
@@ -315,14 +354,19 @@ impl EffectOracle {
         root: EntityId,
         expected: Option<EntityId>,
     ) -> Result<(), EffectContractError> {
+        if world.has::<Locus>(root) {
+            return Ok(());
+        }
         let mut mismatch = None;
         world.walk_descendants::<Containment>(root, |descendant| {
             let actual = world.enclosing_locus(descendant);
-            if actual == expected {
-                Walk::Descend
-            } else {
+            if actual != expected {
                 mismatch = Some((descendant, actual));
                 Walk::Stop
+            } else if world.has::<Locus>(descendant) {
+                Walk::Prune
+            } else {
+                Walk::Descend
             }
         });
         match mismatch {

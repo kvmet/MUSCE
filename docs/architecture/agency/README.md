@@ -3,7 +3,7 @@
 > Status: **canonical planner, arbiter, and pursuit driver built.** The planner
 > regresses typed relation, component, locus, existence, and qualitative gauge
 > state, including functional inequalities, side-effect interference, and
-> descendant-aware locus witnesses. It grounds multiple entity inputs from
+> boundary-aware locus proofs. It grounds multiple entity inputs from
 > app-supplied knowledge, emits canonical `GroundAction`s, and excludes refused
 > groundings during pursuit. Fresh-result dependencies remain deferred.
 
@@ -123,7 +123,9 @@ deleting a specific picture requires control of that picture.
 
 Remaining entity inputs are solved from their conditions. Every input in the
 current planner is ground before its step executes. Cross-step references to a
-fresh result remain the deferred extension described below.
+fresh result remain the deferred extension described below. Locus proofs include
+containment edges and marker states that earlier steps must preserve. Destruction
+steps with structural requirements are declined until cascade regression exists.
 
 Execution calls the same app implementation as a player command or pointing
 action. It first revalidates that every entity input is live, then rechecks the
@@ -189,7 +191,7 @@ not a second semantic model.
 - [planner.md](planner.md): backward search, reverse indexing, binding, and
   termination.
 - [regression.md](regression.md): assignment interference, QSIM handling, and
-  descendant-aware locus regression.
+  boundary-aware locus regression.
 - [arbiter.md](arbiter.md): goal selection and commitment.
 - [execution.md](execution.md): result-aware execution and contested replanning.
 - [drives.md](drives.md): urgency-producing app policy.
@@ -204,6 +206,8 @@ not a second semantic model.
 
 - Fresh-result regression, interference checks, and result references with the
   first producer/consumer plan that uses a created result.
+- Destruction-cascade regression when a planning consumer combines destruction
+  with locus or containment/marker requirements.
 - Unbound finite-symbol input enumeration with the first planned affordance that
   requires it.
 - Multi-room knowledge with content that needs it; belief separate from truth with

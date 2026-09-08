@@ -112,15 +112,14 @@ impl Dispatch {
     /// Run the app's systems for one tick, in registration order. Each system
     /// mutates the world and emits semantic output into its own buffer; that
     /// output is then audience-resolved to connections through `emit`, exactly as
-    /// `dispatch_command` does for a verb. The audience index is built once
-    /// (owned, so it does not borrow the world the systems mutate).
+    /// `dispatch_command` does for a verb. Each nonempty buffer uses the sessions'
+    /// current embodiment after that system returns.
     pub fn run_systems(&self, world: &mut World, ctx: &TickCtx, emit: &mut impl FnMut(Outgoing)) {
-        let actors = self.floor.audience_index(world);
         run_systems(
             world,
             &self.affordances,
             &self.app.systems,
-            &actors,
+            |world| self.floor.audience_index(world),
             ctx.tick,
             ctx.now,
             emit,
@@ -392,6 +391,7 @@ fn dispatch_through_actor(
 #[cfg(test)]
 mod tests {
     mod authentication;
+    mod systems;
 
     use super::*;
     use crate::accounts::Authorization;

@@ -270,9 +270,18 @@ apply to that entity; an unknown gauge or region is an evaluation error.
   budgets.
 - A grounded step rechecks any gauge guard before committing.
 - After execution, an oracle verifies that the registered region moved strictly in
-  the advertised direction.
+  the advertised direction for the selected entity, requiring both readings.
 - Staying in the same region or moving oppositely is metadata drift and fails the
   oracle.
+
+`EffectOracle` snapshots actor, input, and constant subjects directly. For result
+subjects it reads all live entities once per distinct result gauge, storing only
+applicable readings by identity. After commit it resolves each result slot and
+compares that identity's before and after regions. Unrelated absent gauges are
+normal; evaluator errors propagate. Missing selected readings fail with the effect
+index and phase. A newly created result has no before reading and cannot promise a
+shift. These scans belong only to the test oracle; direct-only capture keeps its
+existing cost and the optional point-reader API is unchanged.
 
 ## Relation to the other docs
 

@@ -1,6 +1,6 @@
 # Action review burndown
 
-> Status: in progress. 8 of 11 findings resolved.
+> Status: complete. All 11 findings resolved and independently validated.
 
 Review baseline: `6a2cc69`. Covers `musce_action`, macro authoring, and direct
 consumers in the reference app and host. All findings were independently
@@ -58,30 +58,32 @@ match, and an independent validator confirms the repair.
   must stay unchanged. Three must produce the room and reciprocal exits.
   Source: `musce_ref/src/admin/mod.rs`.
 
-## Next: settled behavior, implementation needs closer review
+## Result verification and system delivery
 
-- [ ] **9. Verify gauge effects on result-bound existing entities.** Medium.
-  Capture the necessary pre-execution gauge readings and resolve the result after
-  execution. Test a handler that returns an existing entity and shifts its gauge.
-  Preserve errors for unreadable before or after values. Inspect snapshot cost
-  before choosing the representation. Fresh-result planning is outside this fix.
+- [x] **9. Verify gauge effects on result-bound existing entities.** Medium.
+  The oracle snapshots live readings once per distinct result gauge, then compares
+  the returned identity's actual before/after regions. Direct subjects retain
+  narrow snapshots. Tests cover aliases, scan counts, missing values, fresh
+  results, incorrect direction, and indexed errors.
   Source: `musce_action/src/contract.rs`.
 
-- [ ] **10. Resolve system audiences from current embodiment.** Medium.
-  Establish the mutation and output boundary at which derived bindings refresh.
-  Test a focused body's destruction followed by narration to the surviving
-  character in the same tick. Preserve one shared fact batch per tick and direct
-  connection delivery. This may require changing the host/action API boundary.
+- [x] **10. Resolve system audiences from current embodiment.** Medium.
+  A provider refreshes bindings once per nonempty system output buffer, after the
+  system returns. Tests cover focus changes, destruction fallback, exclusions,
+  shared avatars, direct delivery, ordering, and one shared initial fact batch.
   Sources: `musce_host/src/dispatch.rs`, `musce_action/src/ctx.rs`.
 
-## Decision required before implementation
+## Movement contracts and planning
 
-- [ ] **11. Align movement effects with nested loci.** Medium.
-  `Go` can commit while violating the advertised whole-subtree `SetLocus` effect.
-  Choose whether movement must reject states that violate that guarantee, or
-  locus effects should respect nested perception boundaries. The latter requires
-  coordinated changes to effect verification, agency regression, and docs.
-  Decide before hardening agency. Tests must distinguish ordinary containers,
-  empty nested loci, occupied nested loci, and a locus-marked moving actor.
+- [x] **11. Align movement effects with nested loci.** Medium.
+  Locus guarantees include boundary shells and stop below marked containers.
+  Regression proves resulting loci through containment and marker conditions,
+  including complete-step preservation and compatibility between root guarantees.
+  Planner-eligible handlers declare all resulting structural changes; `Go`
+  advertises its containment assignment. Built-in readers require no app wiring.
+  Executed-plan tests cover nested boundaries, earlier and compound mutations,
+  inequality/unset goals, grounded aliases, knowledge limits, and bounded search.
+  Destruction with structural requirements is declined pending cascade regression.
+  Movement facts remain limited to directly moved entities.
   Sources: `musce_ref/src/affordances.rs`, `musce_action/src/contract.rs`,
-  `docs/architecture/affordances.md`, `musce_agency/`.
+  `musce_action/src/state.rs`, `musce_agency/src/planner/`.

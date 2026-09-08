@@ -183,7 +183,10 @@ affordance! {
             not(exit.has_component(Locked)) => "It's locked.";
             destination.has_component(Locus) => "You can't go that way.";
         }
-        effects { Actor.set_locus(destination); }
+        effects {
+            Actor.set_relation(Containment, destination);
+            Actor.set_locus(destination);
+        }
         gate Open;
         resolution Contested;
         observe GoObservations via observe_go;

@@ -349,21 +349,19 @@ impl<'a> SystemCtx<'a> {
 ///
 /// Drains the tick's structural facts once up front, so every system sees the same
 /// batch and a fact a system emits buffers for the next tick rather than being seen
-/// within this pass (making system order cosmetic). Each system mutates the world
-/// and emits into its own buffer, which is then resolved to connections through
-/// `emit` against `actors`, exactly as [`dispatch_command`] resolves a verb's
-/// output.
+/// within this pass. Each system mutates the world and emits into its own buffer.
+/// After it returns, a nonempty buffer calls `audience_index` once with the current
+/// world. All events and exclusions resolve against that mapping and world through
+/// `emit`, before the next system runs. Empty buffers do not build an index.
 ///
 /// This is the single system-loop implementation: the runtime's per-tick step
 /// (`Dispatch::run_systems`) and the `tick_work` benchmark both call it, so neither
 /// can drift from the other.
-///
-/// [`dispatch_command`]: crate::dispatch_command
 pub fn run_systems(
     world: &mut World,
     affordances: &AffordanceRegistry,
     systems: &[System],
-    actors: &Actors,
+    mut audience_index: impl FnMut(&World) -> Actors,
     tick: u64,
     now: SystemTime,
     emit: &mut impl FnMut(Outgoing),
@@ -375,14 +373,19 @@ pub fn run_systems(
             let mut sctx = SystemCtx::new(world, affordances, tick, now, &facts, &mut out);
             system(&mut sctx);
         }
-        for ob in out {
-            resolve(world, actors, ob, emit);
+        if !out.is_empty() {
+            let actors = audience_index(world);
+            for ob in out {
+                resolve(world, &actors, ob, emit);
+            }
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    mod systems;
+
     use super::*;
     use crate::CapRegistry;
 

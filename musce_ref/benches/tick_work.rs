@@ -39,7 +39,6 @@ fn setup() -> (World, AffordanceRegistry, Vec<System>) {
 fn tick_work(c: &mut Criterion) {
     // No connections: audience resolution is exercised but drops every event,
     // isolating the systems' world work from delivery.
-    let actors = Actors::default();
     let mut group = c.benchmark_group("tick_work");
     group.throughput(Throughput::Elements(TICKS));
     group.bench_function("seed_world", |b| {
@@ -51,7 +50,7 @@ fn tick_work(c: &mut Criterion) {
                         world,
                         affordances,
                         systems,
-                        &actors,
+                        |_| Actors::default(),
                         t,
                         SystemTime::UNIX_EPOCH,
                         &mut |o| {

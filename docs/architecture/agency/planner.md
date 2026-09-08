@@ -2,7 +2,7 @@
 
 > Status: **canonical bounded planner built.** It regresses relation, component,
 > locus, existence, and qualitative gauge state; handles functional equality and
-> inequality, side-effect interference, and descendant locus witnesses; and emits
+> inequality, side-effect interference, and boundary-aware locus proofs; and emits
 > grounded canonical actions. Multiple entity-input binding, existential entity
 > goals, cost ordering, and exact-step exclusions are built. Fresh-result
 > references and finite-symbol input enumeration remain deferred.
@@ -54,7 +54,9 @@ The current planner conservatively rejects a predecessor schema if any of its
 effects cannot be grounded without result bindings. It therefore makes no claim
 yet about assignment interference involving fresh results. The execution schema
 and post-commit effect oracle retain those effects; planning support waits for
-proper fresh symbols rather than approximating them as live entities.
+proper fresh symbols rather than approximating them as live entities. Destruction
+predecessors with structural requirements also wait for cascade regression; see
+[regression.md](regression.md#movement-and-derived-location).
 
 For example, the goal:
 
@@ -172,7 +174,7 @@ variable; identity is a constant.
 
 ## Regression semantics
 
-Functional assignment, interference, QSIM, and descendant-aware locus regression
+Functional assignment, interference, QSIM, and boundary-aware locus regression
 are specified in [regression.md](regression.md). Those rules apply after
 effect-goal unification and use only the closed state algebra.
 
@@ -197,10 +199,11 @@ The search is total:
 - a visited set keys nodes by a normalized formula plus substitution;
 - a depth bound caps plan length;
 - a settled-node budget caps pathological branching;
+- locus witnesses bound path expansion and incremental branch products;
 - gauge regression has a repetition bound;
 - candidate enumeration is finite and knowledge-scoped.
 
-It returns a plan or `None`, never an unbounded search. Hitting either configured
+It returns a plan or `None`, never an unbounded search. Hitting a configured
 bound emits a warning so `None` from search exhaustion is operationally distinct
 from an ordinary unreachable goal.
 

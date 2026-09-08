@@ -344,10 +344,17 @@ fn descendant_locus_regression_can_take_then_move_the_carrier() {
             .unwrap(),
         ],
         Vec::new(),
-        vec![Effect::SetLocus {
-            entity: Term::Actor,
-            locus: Term::Input(destination_input),
-        }],
+        vec![
+            Effect::SetRelation {
+                source: Term::Actor,
+                relation: RelationId::new(Containment::TARGET_TAG).unwrap(),
+                target: Term::Input(destination_input.clone()),
+            },
+            Effect::SetLocus {
+                entity: Term::Actor,
+                locus: Term::Input(destination_input),
+            },
+        ],
         Gate::Open,
         Resolution::Deterministic,
     );
@@ -356,7 +363,13 @@ fn descendant_locus_regression_can_take_then_move_the_carrier() {
     let mut builder = AffordanceRegistryBuilder::new(state);
     for schema in [take, go] {
         builder
-            .register(schema, |_, _| {
+            .register(schema, |ctx, action| {
+                let target = action.inputs()[0].as_entity().unwrap();
+                if action.affordance().as_str() == "take" {
+                    ctx.world.move_entity(target, ctx.actor()).unwrap();
+                } else {
+                    ctx.world.move_entity(ctx.actor(), target).unwrap();
+                }
                 HandlerOutcome::committed(ActionOutcome::empty())
             })
             .unwrap();
@@ -376,6 +389,25 @@ fn descendant_locus_regression_can_take_then_move_the_carrier() {
             .collect::<Vec<_>>(),
         ["take", "go"]
     );
+    for action in plan {
+        let oracle = musce_action::EffectOracle::capture(&registry, &world, &action).unwrap();
+        let mut out = Vec::new();
+        let outcome = musce_action::SystemCtx::new(
+            &mut world,
+            &registry,
+            1,
+            std::time::SystemTime::UNIX_EPOCH,
+            &[],
+            &mut out,
+        )
+        .perform(&musce_action::Verdict::guest(), &action)
+        .unwrap();
+        let musce_action::PerformOutcome::Committed(outcome) = outcome else {
+            panic!("planned step refused");
+        };
+        oracle.verify(&registry, &world, &outcome).unwrap();
+    }
+    assert_eq!(world.enclosing_locus(item), Some(destination));
 }
 
 #[test]
