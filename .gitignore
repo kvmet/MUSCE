@@ -37,3 +37,6 @@ target
 #bb
 .clj-kondo/
 .lsp/
+
+# Agent stuff
+.fleet-review/
