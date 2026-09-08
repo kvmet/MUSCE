@@ -2,7 +2,9 @@
 
 A thin, pointing client graybox: a containment tree, an offers panel driven by
 app-defined canonical partial groundings, typed missing-input picks, and a command
-bar, all in semantic DOM. By default it connects to the server's
+bar, all in semantic DOM. Its account panel sends typed login and password-change
+requests from private password inputs; credential values never enter the command
+log. By default it connects to the server's
 WebSocket (`ws://<host>:4001`, overridable with `VITE_WS_URL`) and drives the same
 command stream as the text MUD.
 
@@ -44,6 +46,8 @@ npx vite            # dev server; open the printed URL
 - Click the chest → `give` is greyed with the canonical recipient-guard reason.
 - The command bar (`look`) shares the same log, proving the text path coexists
   with clicking. That coexistence is the accessibility guarantee.
+- The account panel authenticates and changes passwords through the typed secret
+  protocol. Inline credential commands are refused in the browser command bar.
 
 ## Next
 

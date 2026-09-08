@@ -14,11 +14,11 @@ use musce_action::{CapRegistry, CapSet};
 use musce_auth::{Account, AccountId, AccountStatus};
 use musce_core::Value;
 use musce_persistence::{AccountStore, WorldStore};
-use musce_proto::ConnectionId;
-use tokio::sync::mpsc::UnboundedReceiver;
+use musce_proto::{ConnectionId, CredentialKind};
+use tokio::sync::mpsc::Receiver;
 
 /// The username of the account seeded when the store holds no superuser. `@operator`
-/// authenticates as it (loopback-only) so a fresh world is administrable.
+/// authenticates as it from local raw TCP so a fresh world is administrable.
 pub(crate) const OPERATOR_USERNAME: &str = "operator";
 
 /// A restricted view of an account handed to the app's login veto: identity and the
@@ -47,6 +47,7 @@ pub(crate) enum AccountOp {
         conn: ConnectionId,
         username: String,
         password: Option<String>,
+        response: AccountResponse,
     },
     /// Create a new account with the given password (hashed off-thread here).
     Create {
@@ -68,7 +69,55 @@ pub(crate) enum AccountOp {
         account: AccountId,
         old: String,
         new: String,
+        response: AccountResponse,
     },
+    /// Set the first password on the authenticated bootstrap operator account.
+    SetFirstPassword {
+        conn: ConnectionId,
+        account: AccountId,
+        new: String,
+        response: AccountResponse,
+    },
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum AccountResponse {
+    Event,
+    Credential(CredentialKind),
+}
+
+impl AccountOp {
+    fn response(&self) -> AccountResponse {
+        match self {
+            Self::Authenticate { response, .. }
+            | Self::SetPassword { response, .. }
+            | Self::SetFirstPassword { response, .. } => *response,
+            Self::Create { .. } | Self::Grant { .. } => AccountResponse::Event,
+        }
+    }
+
+    pub(crate) fn refused(self, line: impl Into<String>) -> AccountOutcome {
+        let response = self.response();
+        let conn = match &self {
+            Self::Authenticate { conn, .. }
+            | Self::Create { conn, .. }
+            | Self::Grant { conn, .. }
+            | Self::SetPassword { conn, .. }
+            | Self::SetFirstPassword { conn, .. } => *conn,
+        };
+        let effect = match self {
+            Self::Authenticate { .. } => AccountEffect::Authentication(None),
+            Self::SetPassword { .. } | Self::SetFirstPassword { .. } => AccountEffect::ClearPending,
+            Self::Create { .. } | Self::Grant { .. } => AccountEffect::Feedback,
+        };
+        AccountOutcome {
+            conn,
+            line: line.into(),
+            effect,
+            response,
+            accepted: false,
+        }
+    }
 }
 
 /// The resolved authorization to cache in a session: an account's id, its resolved
@@ -82,6 +131,7 @@ pub(crate) struct Authorization {
 /// The session change produced by an account operation.
 pub(crate) enum AccountEffect {
     Feedback,
+    ClearPending,
     Authentication(Option<Authorization>),
     Refresh(Authorization),
 }
@@ -91,6 +141,8 @@ pub(crate) struct AccountOutcome {
     pub conn: ConnectionId,
     pub line: String,
     pub effect: AccountEffect,
+    pub response: AccountResponse,
+    pub accepted: bool,
 }
 
 impl AccountOutcome {
@@ -99,6 +151,18 @@ impl AccountOutcome {
             conn,
             line: line.into(),
             effect: AccountEffect::Feedback,
+            response: AccountResponse::Event,
+            accepted: true,
+        }
+    }
+
+    fn rejected(conn: ConnectionId, line: impl Into<String>) -> Self {
+        Self {
+            conn,
+            line: line.into(),
+            effect: AccountEffect::ClearPending,
+            response: AccountResponse::Event,
+            accepted: false,
         }
     }
 
@@ -107,6 +171,8 @@ impl AccountOutcome {
             conn,
             line: line.into(),
             effect: AccountEffect::Authentication(None),
+            response: AccountResponse::Event,
+            accepted: false,
         }
     }
 }
@@ -118,15 +184,17 @@ pub(crate) async fn account_task(
     store: WorldStore,
     caps: Arc<CapRegistry>,
     veto: LoginVeto,
-    mut ops: UnboundedReceiver<AccountOp>,
+    mut ops: Receiver<AccountOp>,
     outcomes: crossbeam_channel::Sender<AccountOutcome>,
 ) {
     while let Some(op) = ops.recv().await {
-        let outcome = match op {
+        let response = op.response();
+        let mut outcome = match op {
             AccountOp::Authenticate {
                 conn,
                 username,
                 password,
+                ..
             } => authenticate(&store, &caps, veto, conn, username, password).await,
             AccountOp::Create {
                 conn,
@@ -144,8 +212,13 @@ pub(crate) async fn account_task(
                 account,
                 old,
                 new,
+                ..
             } => set_password(&store, conn, account, old, new).await,
+            AccountOp::SetFirstPassword {
+                conn, account, new, ..
+            } => set_first_password(&store, conn, account, new).await,
         };
+        outcome.response = response;
         // Accepted mutations must finish even after the sim drops its receiver.
         let _ = outcomes.send(outcome);
     }
@@ -240,6 +313,8 @@ async fn authenticate(
         conn,
         line: format!("You are now logged in as {username}."),
         effect: AccountEffect::Authentication(Some(authz)),
+        response: AccountResponse::Event,
+        accepted: true,
     }
 }
 
@@ -297,33 +372,30 @@ async fn set_password(
         // state, never an ordinary path. Log and refuse rather than expose it.
         Ok(None) => {
             tracing::error!(%account_id, "password change for an account that no longer exists");
-            return AccountOutcome::line(conn, "Could not change your password.");
+            return AccountOutcome::rejected(conn, "Could not change your password.");
         }
         Err(e) => {
             tracing::error!(error = %e, %account_id, "account lookup failed");
-            return AccountOutcome::line(conn, "Could not change your password.");
+            return AccountOutcome::rejected(conn, "Could not change your password.");
         }
     };
 
-    // Self-service *changes* an existing password. Setting a first password on a
-    // passwordless account (the operator, future external-auth accounts) is a
-    // different, out-of-scope operation.
     let Some(hash) = account.credential().map(str::to_owned) else {
-        return AccountOutcome::line(conn, "This account has no password to change.");
+        return AccountOutcome::rejected(conn, "This account has no password to change.");
     };
 
     // Verify the current password off-thread, exactly as login does; a corrupt stored
     // hash is a fault, never a wrong password.
     match tokio::task::spawn_blocking(move || musce_auth::verify_password(&old, &hash)).await {
         Ok(Ok(true)) => {}
-        Ok(Ok(false)) => return AccountOutcome::line(conn, "Incorrect password."),
+        Ok(Ok(false)) => return AccountOutcome::rejected(conn, "Incorrect password."),
         Ok(Err(e)) => {
             tracing::error!(error = %e, %account_id, "stored credential is malformed");
-            return AccountOutcome::line(conn, "Could not change your password.");
+            return AccountOutcome::rejected(conn, "Could not change your password.");
         }
         Err(e) => {
             tracing::error!(error = %e, %account_id, "verify task failed");
-            return AccountOutcome::line(conn, "Could not change your password.");
+            return AccountOutcome::rejected(conn, "Could not change your password.");
         }
     }
 
@@ -334,19 +406,78 @@ async fn set_password(
         Ok(Ok(h)) => h,
         Ok(Err(e)) => {
             tracing::error!(error = %e, %account_id, "password hashing failed");
-            return AccountOutcome::line(conn, "Could not change your password.");
+            return AccountOutcome::rejected(conn, "Could not change your password.");
         }
         Err(e) => {
             tracing::error!(error = %e, %account_id, "hash task failed");
-            return AccountOutcome::line(conn, "Could not change your password.");
+            return AccountOutcome::rejected(conn, "Could not change your password.");
         }
     };
     account.set_credential(Some(new_hash));
     if let Err(e) = store.account_upsert(&account).await {
         tracing::error!(error = %e, %account_id, "password change failed");
-        return AccountOutcome::line(conn, "Could not change your password.");
+        return AccountOutcome::rejected(conn, "Could not change your password.");
     }
-    AccountOutcome::line(conn, "Password changed.")
+    AccountOutcome {
+        conn,
+        line: "Password changed.".to_string(),
+        effect: AccountEffect::ClearPending,
+        response: AccountResponse::Event,
+        accepted: true,
+    }
+}
+
+async fn set_first_password(
+    store: &WorldStore,
+    conn: ConnectionId,
+    account_id: AccountId,
+    new: String,
+) -> AccountOutcome {
+    let mut account = match store.account_by_id(&account_id).await {
+        Ok(Some(account)) => account,
+        Ok(None) => {
+            tracing::error!(%account_id, "first password for an account that no longer exists");
+            return AccountOutcome::rejected(conn, "Could not set your password.");
+        }
+        Err(error) => {
+            tracing::error!(%account_id, %error, "account lookup failed");
+            return AccountOutcome::rejected(conn, "Could not set your password.");
+        }
+    };
+    if account.username() != OPERATOR_USERNAME
+        || !account.is_su()
+        || account.status() != AccountStatus::Active
+        || account.credential().is_some()
+    {
+        return AccountOutcome::rejected(
+            conn,
+            "A first password is available only to the bootstrap operator.",
+        );
+    }
+
+    let hash = match tokio::task::spawn_blocking(move || musce_auth::hash_password(&new)).await {
+        Ok(Ok(hash)) => hash,
+        Ok(Err(error)) => {
+            tracing::error!(%account_id, %error, "password hashing failed");
+            return AccountOutcome::rejected(conn, "Could not set your password.");
+        }
+        Err(error) => {
+            tracing::error!(%account_id, %error, "hash task failed");
+            return AccountOutcome::rejected(conn, "Could not set your password.");
+        }
+    };
+    account.set_credential(Some(hash));
+    if let Err(error) = store.account_upsert(&account).await {
+        tracing::error!(%account_id, %error, "first password save failed");
+        return AccountOutcome::rejected(conn, "Could not set your password.");
+    }
+    AccountOutcome {
+        conn,
+        line: "Password set. Use @login on future connections.".to_string(),
+        effect: AccountEffect::ClearPending,
+        response: AccountResponse::Event,
+        accepted: true,
+    }
 }
 
 async fn mutate(
@@ -400,6 +531,8 @@ async fn mutate(
             caps: resolve_caps(caps, &account),
             su: account.is_su(),
         }),
+        response: AccountResponse::Event,
+        accepted: true,
     }
 }
 
@@ -427,7 +560,7 @@ mod tests {
     #[tokio::test]
     async fn drains_accepted_mutations_after_outcomes_close() {
         let store = store().await;
-        let (op_tx, op_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (op_tx, op_rx) = tokio::sync::mpsc::channel(8);
         let (outcome_tx, outcome_rx) = crossbeam_channel::unbounded();
         for username in ["first", "second", "third"] {
             store.account_upsert(&Account::new(username)).await.unwrap();
@@ -438,6 +571,7 @@ mod tests {
                     cap: "build".into(),
                     add: true,
                 })
+                .await
                 .unwrap();
         }
         drop(op_tx);
@@ -447,6 +581,64 @@ mod tests {
             let account = store.account_by_username(username).await.unwrap().unwrap();
             assert_eq!(account.caps(), ["build"], "{username} was not updated");
         }
+    }
+
+    #[test]
+    fn saturated_typed_auth_returns_a_typed_refusal_and_clears_pending() {
+        let outcome = AccountOp::Authenticate {
+            conn: ConnectionId(7),
+            username: "builder".into(),
+            password: Some("secret".into()),
+            response: AccountResponse::Credential(CredentialKind::Login),
+        }
+        .refused("Authentication service is busy.");
+        assert!(!outcome.accepted);
+        assert!(matches!(
+            outcome.effect,
+            AccountEffect::Authentication(None)
+        ));
+        assert!(matches!(
+            outcome.response,
+            AccountResponse::Credential(CredentialKind::Login)
+        ));
+    }
+
+    #[tokio::test]
+    async fn bootstrap_operator_can_set_its_first_password_once() {
+        let store = store().await;
+        let mut operator = Account::new(OPERATOR_USERNAME);
+        operator.set_su(true);
+        let id = operator.id();
+        store.account_upsert(&operator).await.unwrap();
+
+        let outcome = set_first_password(&store, ConnectionId(1), id, "  two words  ".into()).await;
+        assert!(outcome.accepted);
+        let stored = store.account_by_id(&id).await.unwrap().unwrap();
+        assert!(
+            musce_auth::verify_password("  two words  ", stored.credential().unwrap()).unwrap()
+        );
+
+        let repeated = set_first_password(&store, ConnectionId(1), id, "other".into()).await;
+        assert!(!repeated.accepted);
+    }
+
+    #[tokio::test]
+    async fn first_password_refuses_other_credentialless_accounts() {
+        let store = store().await;
+        let account = Account::new("external");
+        let id = account.id();
+        store.account_upsert(&account).await.unwrap();
+        let outcome = set_first_password(&store, ConnectionId(1), id, "secret".into()).await;
+        assert!(!outcome.accepted);
+        assert!(
+            store
+                .account_by_id(&id)
+                .await
+                .unwrap()
+                .unwrap()
+                .credential()
+                .is_none()
+        );
     }
 
     #[tokio::test]

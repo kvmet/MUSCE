@@ -12,6 +12,8 @@
 //!
 //! See `docs/architecture/networking-and-sessions.md`.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{EventKind, Input};
@@ -26,7 +28,7 @@ use crate::{EventKind, Input};
 /// A message from the web client. The transport parses it and hands the sim a
 /// typed [`Input`]. Lifecycle (`Connected`/`Disconnected`) is transport-generated,
 /// never sent by a client, so it is absent here.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Clone, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "t", rename_all = "lowercase")]
 pub enum ClientMsg {
@@ -36,6 +38,19 @@ pub enum ClientMsg {
     Query(Query),
     /// Perform an app-defined affordance with typed, named input bindings.
     Perform(Perform),
+    /// Submit credentials through a private typed input path.
+    Credentials(CredentialRequest),
+}
+
+impl fmt::Debug for ClientMsg {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Line { .. } => f.debug_struct("Line").field("line", &"[TEXT]").finish(),
+            Self::Query(query) => f.debug_tuple("Query").field(query).finish(),
+            Self::Perform(perform) => f.debug_tuple("Perform").field(perform).finish(),
+            Self::Credentials(request) => f.debug_tuple("Credentials").field(request).finish(),
+        }
+    }
 }
 
 impl ClientMsg {
@@ -45,8 +60,71 @@ impl ClientMsg {
             ClientMsg::Line { line } => Input::Line(line),
             ClientMsg::Query(query) => Input::Query(query),
             ClientMsg::Perform(perform) => Input::Perform(perform),
+            ClientMsg::Credentials(request) => Input::Credentials(request),
         }
     }
+}
+
+/// A secret carried by a typed credential request. Its diagnostic form never
+/// reveals the value.
+#[derive(Clone, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, type = "string"))]
+pub struct Secret(String);
+
+impl Secret {
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+
+    pub fn expose(self) -> String {
+        self.0
+    }
+
+    pub fn len_bytes(&self) -> usize {
+        self.0.len()
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("[REDACTED]")
+    }
+}
+
+/// A credential operation initiated through a typed private input path.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(tag = "operation", rename_all = "snake_case")]
+pub enum CredentialRequest {
+    Login {
+        username: String,
+        password: Secret,
+    },
+    ChangePassword {
+        current_password: Secret,
+        new_password: Secret,
+    },
+    SetFirstPassword {
+        new_password: Secret,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum CredentialKind {
+    Login,
+    ChangePassword,
+    SetFirstPassword,
+}
+
+/// The typed result of one credential operation. It carries no reusable secret.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct CredentialReply {
+    pub operation: CredentialKind,
+    pub accepted: bool,
+    pub message: String,
 }
 
 /// A complete canonical act request. Bindings name app-defined input parameters;
@@ -87,6 +165,8 @@ pub enum ServerMsg {
     Offers { clicked: String, offers: Vec<Offer> },
     /// Typed results from a successfully committed [`Perform`] request.
     Performed(Performed),
+    /// Result of a private typed credential request.
+    Credentials(CredentialReply),
 }
 
 /// One node of the containment tree: a projection of the world's containment
@@ -227,6 +307,10 @@ mod tests {
         assert!(client.contains(r#""t": "line""#), "{client}");
         assert!(client.contains(r#""t": "query" } & Query"#), "{client}");
         assert!(client.contains(r#""t": "perform" } & Perform"#), "{client}");
+        assert!(
+            client.contains(r#""t": "credentials" } & CredentialRequest"#),
+            "{client}"
+        );
 
         let server = ServerMsg::decl(&cfg);
         assert!(server.contains(r#""t": "event""#), "{server}");
@@ -236,6 +320,10 @@ mod tests {
         );
         assert!(server.contains(r#""t": "offers""#), "{server}");
         assert!(server.contains(r#""t": "performed""#), "{server}");
+        assert!(
+            server.contains(r#""t": "credentials" } & CredentialReply"#),
+            "{server}"
+        );
 
         let status = OfferStatus::decl(&cfg);
         assert!(status.contains(r#""kind": "available""#), "{status}");
@@ -271,6 +359,23 @@ mod tests {
 
         let line: ClientMsg = serde_json::from_str(r#"{"t":"line","line":"look"}"#).unwrap();
         assert!(matches!(line.into_input(), Input::Line(l) if l == "look"));
+    }
+
+    #[test]
+    fn typed_credentials_preserve_spaces_and_redact_debug() {
+        let message: ClientMsg = serde_json::from_str(
+            r#"{"t":"credentials","operation":"login","username":" operator ","password":"  two words  "}"#,
+        )
+        .unwrap();
+        let debug = format!("{message:?}");
+        assert!(!debug.contains("two words"), "{debug}");
+        let Input::Credentials(CredentialRequest::Login { username, password }) =
+            message.into_input()
+        else {
+            panic!("expected typed login");
+        };
+        assert_eq!(username, " operator ");
+        assert_eq!(password.expose(), "  two words  ");
     }
 
     /// A perform request carries stable parameter ids and typed values, with no

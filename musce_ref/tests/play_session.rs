@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use musce::store::WorldStore;
-use musce::{Config, run};
+use musce::{Config, TcpListenerConfig, run};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
@@ -20,6 +20,14 @@ use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 async fn free_port() -> std::net::SocketAddr {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     l.local_addr().unwrap()
+}
+
+fn test_config(addr: std::net::SocketAddr, tick_interval: Duration) -> Config {
+    let mut config = Config::headless();
+    config.tick_interval = tick_interval;
+    config.save_every = 10_000;
+    config.network.tcp = Some(TcpListenerConfig::new(addr));
+    config
 }
 
 /// Connect to the sim's listener, retrying briefly to absorb the gap between the
@@ -97,12 +105,7 @@ async fn connect_play_look_go_take() {
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
 
     let shutdown = Arc::new(AtomicBool::new(false));
-    let config = Config {
-        tick_interval: Duration::from_millis(10),
-        save_every: 10_000, // keep saves out of the way for this test
-        listen_addr: Some(addr),
-        ws_listen_addr: None,
-    };
+    let config = test_config(addr, Duration::from_millis(10));
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -166,12 +169,7 @@ async fn inscribe_then_read_a_book_round_trips_cold_storage() {
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
 
     let shutdown = Arc::new(AtomicBool::new(false));
-    let config = Config {
-        tick_interval: Duration::from_millis(10),
-        save_every: 10_000,
-        listen_addr: Some(addr),
-        ws_listen_addr: None,
-    };
+    let config = test_config(addr, Duration::from_millis(10));
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -227,12 +225,7 @@ async fn pilot_redirects_bare_commands_then_release_returns() {
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
 
     let shutdown = Arc::new(AtomicBool::new(false));
-    let config = Config {
-        tick_interval: Duration::from_millis(10),
-        save_every: 10_000,
-        listen_addr: Some(addr),
-        ws_listen_addr: None,
-    };
+    let config = test_config(addr, Duration::from_millis(10));
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -298,12 +291,7 @@ async fn possess_then_pilot_drives_a_created_thing() {
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
 
     let shutdown = Arc::new(AtomicBool::new(false));
-    let config = Config {
-        tick_interval: Duration::from_millis(10),
-        save_every: 10_000,
-        listen_addr: Some(addr),
-        ws_listen_addr: None,
-    };
+    let config = test_config(addr, Duration::from_millis(10));
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -362,12 +350,7 @@ async fn a_wandering_creature_moves_with_no_input() {
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
 
     let shutdown = Arc::new(AtomicBool::new(false));
-    let config = Config {
-        tick_interval: Duration::from_millis(100),
-        save_every: 10_000,
-        listen_addr: Some(addr),
-        ws_listen_addr: None,
-    };
+    let config = test_config(addr, Duration::from_millis(100));
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -415,12 +398,7 @@ async fn a_hungry_creature_finds_and_eats_food_with_no_input() {
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
 
     let shutdown = Arc::new(AtomicBool::new(false));
-    let config = Config {
-        tick_interval: Duration::from_millis(10),
-        save_every: 10_000,
-        listen_addr: Some(addr),
-        ws_listen_addr: None,
-    };
+    let config = test_config(addr, Duration::from_millis(10));
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -473,12 +451,7 @@ async fn destroying_a_thing_cries_out_in_the_room() {
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
 
     let shutdown = Arc::new(AtomicBool::new(false));
-    let config = Config {
-        tick_interval: Duration::from_millis(10),
-        save_every: 10_000,
-        listen_addr: Some(addr),
-        ws_listen_addr: None,
-    };
+    let config = test_config(addr, Duration::from_millis(10));
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -524,12 +497,7 @@ async fn admin_verbs_build_the_world() {
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
 
     let shutdown = Arc::new(AtomicBool::new(false));
-    let config = Config {
-        tick_interval: Duration::from_millis(10),
-        save_every: 10_000,
-        listen_addr: Some(addr),
-        ws_listen_addr: None,
-    };
+    let config = test_config(addr, Duration::from_millis(10));
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -599,12 +567,7 @@ async fn a_patrolling_sentry_moves_with_no_input() {
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
 
     let shutdown = Arc::new(AtomicBool::new(false));
-    let config = Config {
-        tick_interval: Duration::from_millis(10),
-        save_every: 10_000,
-        listen_addr: Some(addr),
-        ws_listen_addr: None,
-    };
+    let config = test_config(addr, Duration::from_millis(10));
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -647,12 +610,7 @@ async fn a_torch_burns_out_and_cries_in_the_room() {
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
 
     let shutdown = Arc::new(AtomicBool::new(false));
-    let config = Config {
-        tick_interval: Duration::from_millis(10),
-        save_every: 10_000,
-        listen_addr: Some(addr),
-        ws_listen_addr: None,
-    };
+    let config = test_config(addr, Duration::from_millis(10));
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -691,12 +649,7 @@ async fn attack_wears_a_foe_down_then_kills_it() {
     let addr = free_port().await;
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
     let shutdown = Arc::new(AtomicBool::new(false));
-    let config = Config {
-        tick_interval: Duration::from_millis(10),
-        save_every: 10_000,
-        listen_addr: Some(addr),
-        ws_listen_addr: None,
-    };
+    let config = test_config(addr, Duration::from_millis(10));
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -752,12 +705,7 @@ async fn put_a_coin_in_the_chest_then_see_it_inside() {
     let addr = free_port().await;
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
     let shutdown = Arc::new(AtomicBool::new(false));
-    let config = Config {
-        tick_interval: Duration::from_millis(10),
-        save_every: 10_000,
-        listen_addr: Some(addr),
-        ws_listen_addr: None,
-    };
+    let config = test_config(addr, Duration::from_millis(10));
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -812,12 +760,7 @@ async fn give_a_coin_to_the_drone() {
     let addr = free_port().await;
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
     let shutdown = Arc::new(AtomicBool::new(false));
-    let config = Config {
-        tick_interval: Duration::from_millis(10),
-        save_every: 10_000,
-        listen_addr: Some(addr),
-        ws_listen_addr: None,
-    };
+    let config = test_config(addr, Duration::from_millis(10));
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -867,12 +810,7 @@ async fn a_granted_builder_creates_until_quelled() {
     let addr = free_port().await;
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
     let shutdown = Arc::new(AtomicBool::new(false));
-    let config = Config {
-        tick_interval: Duration::from_millis(10),
-        save_every: 10_000,
-        listen_addr: Some(addr),
-        ws_listen_addr: None,
-    };
+    let config = test_config(addr, Duration::from_millis(10));
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -956,12 +894,7 @@ async fn accounts_survive_a_restart() {
     // Accounts live in the world store, so one shared store spans both sims; the
     // shared pool keeps the in-memory database alive between them.
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
-    let config = |addr| Config {
-        tick_interval: Duration::from_millis(10),
-        save_every: 10_000,
-        listen_addr: Some(addr),
-        ws_listen_addr: None,
-    };
+    let config = |addr| test_config(addr, Duration::from_millis(10));
 
     // Sim 1: mint the builder and grant it build.
     let addr = free_port().await;
@@ -1029,12 +962,7 @@ async fn login_rejects_a_wrong_password() {
     let addr = free_port().await;
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
     let shutdown = Arc::new(AtomicBool::new(false));
-    let config = Config {
-        tick_interval: Duration::from_millis(10),
-        save_every: 10_000,
-        listen_addr: Some(addr),
-        ws_listen_addr: None,
-    };
+    let config = test_config(addr, Duration::from_millis(10));
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -1083,12 +1011,7 @@ async fn password_change_takes_effect_for_the_next_login() {
     let addr = free_port().await;
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
     let shutdown = Arc::new(AtomicBool::new(false));
-    let config = Config {
-        tick_interval: Duration::from_millis(10),
-        save_every: 10_000,
-        listen_addr: Some(addr),
-        ws_listen_addr: None,
-    };
+    let config = test_config(addr, Duration::from_millis(10));
     let handle = tokio::spawn(run(
         store.clone(),
         config,

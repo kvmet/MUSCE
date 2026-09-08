@@ -52,6 +52,15 @@ export class MockWorld {
           { t: "performed", affordance: msg.affordance, results: [] },
         ];
       }
+      case "credentials":
+        return [
+          {
+            t: "credentials",
+            operation: msg.operation,
+            accepted: true,
+            message: msg.operation === "login" ? `You are now logged in as ${msg.username}.` : "Password changed.",
+          },
+        ];
     }
   }
 

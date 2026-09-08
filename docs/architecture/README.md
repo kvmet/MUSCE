@@ -65,9 +65,10 @@ These hold across every subsystem:
 - [authorization.md](authorization.md): authentication vs authorization, the
   account record and its columnar store, capabilities and the verdict (with the
   quell rule), and the async auth flow. *(Built: the account model and store, the
-  interner and verdict, the off-thread account task, the host wiring, and real
-  password login and self-service `@password` change, argon2 verify/hash off-thread.
-  Operator-set passwords and OpenID Connect deferred.)*
+  interner and verdict, the bounded off-thread account task, typed browser
+  credentials, local password login and self-service password change, and
+  first-password bootstrap retirement. Protected remote login, operator recovery,
+  resumption, and OpenID Connect are conditional.)*
 - [engine-and-app.md](engine-and-app.md): the boundary between the engine
   substrate and an app built on it, the `App` the runtime is parameterized over,
   and the in-repo reference app `musce_ref`. *(Built.)*
@@ -112,11 +113,12 @@ These hold across every subsystem:
   built; fresh-result dependencies deferred.)*
 - [networking-and-sessions.md](networking-and-sessions.md): transports behind one
   `Connection`, input modes, and the session/control model (embodiment vs modal
-  overlay, the account floor, staff multi-puppet). *(Built: raw TCP/WebSocket, session
-  floor, and durable `Controls`/`Focus` embodiment; the rest conditional.)*
-- [production-hardening.md](production-hardening.md): built ordered-save failure handling,
-  worthwhile local hardening, and conditional remote auth, resumption, recovery,
-  and crash-durability contracts.
+  overlay, the account floor, staff multi-puppet). *(Built: bounded raw TCP and
+  WebSocket, Origin policy, acceptor security facts, session floor, and durable
+  `Controls`/`Focus` embodiment; the rest conditional.)*
+- [production-hardening.md](production-hardening.md): built local transport,
+  credential, and ordered-save hardening, plus conditional remote auth, resumption,
+  recovery, and crash-durability contracts.
 - [sharding.md](sharding.md): the deferred sharding plan and the seams kept now
   to make it possible.
 - [benchmarks.md](benchmarks.md): the criterion benchmark set, where micro vs
@@ -172,14 +174,15 @@ Built:
   the sim thread). Holds no storage (that lives in `musce_persistence`) and no
   capability vocabulary or verdict (that lives in `musce_action`). See
   authorization.md.
-- `musce_net`: raw TCP line-mode transport behind a transport-agnostic
-  `Connection`, plus the commands-in/events-out pipe and event router. An owned
-  `Network` provides atomic listener startup and bounded shutdown. The
-  authenticated session floor lives above it in `musce_host`; password-bearing
-  commands are loopback-only until encrypted transport is available.
+- `musce_net`: bounded raw TCP and WebSocket transports behind one `Connection`,
+  plus the commands-in/events-out pipe and event router. An owned `Network`
+  provides atomic listener startup, acceptor-owned security facts, Origin policy,
+  connection and framing limits, bounded output mailboxes, and bounded shutdown.
+  The authenticated session floor lives above it in `musce_host`.
 - `musce_proto`: the wire vocabulary (`Command`/`Input`, `Outgoing` with its
-  connection-bound `Delivery`, `EventKind`, `ConnectionId`, `Capabilities`), a
-  dependency-free leaf shared by net and host. The world-addressed authoring form
+  connection-bound `Delivery`, `EventKind`, `ConnectionId`, `Capabilities`,
+  connection security facts, and typed credential messages), a dependency-free
+  leaf shared by net and host. The world-addressed authoring form
   (`Event`/`Audience`) lives in `musce_action`, since it never crosses to net.
 - `musce_action`: the engine's action layer, free of app content. The
   structural executor (the full `Action` set:
@@ -250,14 +253,8 @@ Built:
   the `xyz_cell`/`xyz_level` indexes, `near` range queries, and the
   `@setpos`/`@pos`/`@nearby` verbs. See indexes.md.
 
-Required and worthwhile work:
+Current independent work:
 
-- Choose the crash window and benchmark the built delta-save path before
-  considering a journal. Ordered-save failure reporting is built and tested. See
-  [world durability](production-hardening-durability.md).
-- Typed private browser credentials, secret/log inventory, listener
-  exposure policy, resource bounds, Origin policy, and credential byte limits. See
-  [production hardening](production-hardening.md).
 - Field-level `@set` for existing structured components and builder `@find`.
   Whole-component reflection is built. See [admin verbs](admin-verbs.md).
 
@@ -271,9 +268,13 @@ Deferred with consumer or measurement triggers:
   bounded-repeat effect; branching and state waits with a concrete script. Seeded
   world RNG comes with the first stochastic system. See [sequences](sequences.md).
 - Protected remote login and verifier abuse controls with the first authenticated
-  non-loopback deployment. Resumption needs a reconnect client, recovery needs
+  nonloopback deployment. Choose native TLS or a trusted proxy from that deployment.
+  Resumption needs a reconnect client, recovery needs
   operated accounts, and SSH/OpenID Connect need a client or identity requirement.
   See [production hardening](production-hardening.md).
+- Crash-window measurement needs a concrete loss objective, backend, and workload.
+  A journal remains conditional on those results. See
+  [world durability](production-hardening-durability.md).
 - Gameplay possession, multi-puppet slots, and modal input with the corresponding
   gameplay/client consumer. See [networking and sessions](networking-and-sessions.md).
 - Shared `Portal`/`Through` state with a two-sided door; richer locks with actual

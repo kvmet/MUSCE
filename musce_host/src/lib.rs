@@ -1,7 +1,7 @@
 //! The runtime: a single sim thread that owns the `World` and ticks at a fixed
-//! cadence, with persistence on a tokio task. Commands in / events out (no-op
-//! until networking lands). The world is loaded before the first tick and saved
-//! synchronously on shutdown.
+//! cadence, with networking, account work, cold content, and persistence on tokio
+//! tasks. The world is loaded before the first tick and saved synchronously on
+//! shutdown.
 
 mod accounts;
 mod dispatch;
@@ -12,7 +12,6 @@ pub use accounts::{AccountView, LoginVeto};
 pub use interaction::{InteractionCtx, InteractionPolicy};
 pub use musce_auth::AccountId;
 
-use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
@@ -23,11 +22,13 @@ use musce_auth::Account;
 use musce_core::{EntityBlob, EntityId, Snapshot, World};
 use musce_persistence::{AccountStore, KvStore, Loaded, Persistence, SCHEMA_VERSION, WorldStore};
 use musce_proto::{Command, Delivery, EventKind, Outgoing};
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
+use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
 
 use crate::accounts::{AccountOp, AccountOutcome, OPERATOR_USERNAME, account_task};
 use crate::dispatch::{Dispatch, HostOp};
+
+pub use musce_net::{NetworkConfig, NetworkLimits, TcpListenerConfig, WebSocketListenerConfig};
 
 /// Base tick period. 100ms = 10 Hz. Change here to retune the heartbeat.
 pub const TICK_INTERVAL: Duration = Duration::from_millis(100);
@@ -39,15 +40,35 @@ pub const LISTEN_ADDR: &str = "127.0.0.1:4000";
 /// Default listen address for the WebSocket transport (the web client).
 pub const WS_LISTEN_ADDR: &str = "127.0.0.1:4001";
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
+pub struct RuntimeLimits {
+    pub command_capacity: usize,
+    pub event_capacity: usize,
+    pub account_capacity: usize,
+    pub max_commands_per_tick: usize,
+    pub max_username_bytes: usize,
+    pub max_password_bytes: usize,
+}
+
+impl Default for RuntimeLimits {
+    fn default() -> Self {
+        Self {
+            command_capacity: 1024,
+            event_capacity: 1024,
+            account_capacity: 64,
+            max_commands_per_tick: 128,
+            max_username_bytes: 64,
+            max_password_bytes: 1024,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct Config {
     pub tick_interval: Duration,
     pub save_every: u32,
-    /// Where the TCP transport binds. `None` disables it (`None` on both
-    /// addresses runs headless, which is what the tests use).
-    pub listen_addr: Option<SocketAddr>,
-    /// Where the WebSocket transport binds. `None` disables it.
-    pub ws_listen_addr: Option<SocketAddr>,
+    pub network: NetworkConfig,
+    pub limits: RuntimeLimits,
 }
 
 impl Default for Config {
@@ -55,13 +76,42 @@ impl Default for Config {
         Self {
             tick_interval: TICK_INTERVAL,
             save_every: SAVE_EVERY,
-            listen_addr: Some(LISTEN_ADDR.parse().expect("valid default listen addr")),
-            ws_listen_addr: Some(
-                WS_LISTEN_ADDR
-                    .parse()
-                    .expect("valid default ws listen addr"),
-            ),
+            network: NetworkConfig {
+                tcp: Some(TcpListenerConfig {
+                    addr: LISTEN_ADDR.parse().expect("valid default listen addr"),
+                    max_line_bytes: 16 * 1024,
+                }),
+                websocket: Some(WebSocketListenerConfig {
+                    addr: WS_LISTEN_ADDR
+                        .parse()
+                        .expect("valid default ws listen addr"),
+                    allowed_origins: vec![
+                        "http://localhost:5173".to_string(),
+                        "http://127.0.0.1:5173".to_string(),
+                    ],
+                    allow_missing_origin: true,
+                    max_message_bytes: 1024 * 1024,
+                    max_frame_bytes: 256 * 1024,
+                }),
+                limits: NetworkLimits {
+                    max_connections: 1024,
+                    max_pending_handshakes: 64,
+                    outbound_capacity: 256,
+                    handshake_timeout: Duration::from_secs(10),
+                    write_timeout: Duration::from_secs(10),
+                },
+            },
+            limits: RuntimeLimits::default(),
         }
+    }
+}
+
+impl Config {
+    pub fn headless() -> Self {
+        let mut config = Self::default();
+        config.network.tcp = None;
+        config.network.websocket = None;
+        config
     }
 }
 
@@ -177,15 +227,16 @@ pub async fn run(
     shutdown: Arc<AtomicBool>,
     app: App,
 ) -> Result<RunReport, Box<dyn std::error::Error + Send + Sync>> {
+    validate_config(&config)?;
     store.init().await?;
     store.kv_init().await?; // the cold content table shares the world's store
     store.accounts_init().await?; // accounts share the world's store, own table
     let loaded = store.load().await?; // boot load, before any tick
 
     // Bootstrap: a store with no superuser gets one seeded operator, so a fresh
-    // world is administrable at all. Passwordless and reachable only via the
-    // loopback `@operator` stub. Checked after a successful load, so a store that
-    // merely failed to read never mints an operator over accounts it could not see.
+    // world is administrable. Passwordless access requires local raw TCP and stops
+    // working once the operator has a credential. Checked after a successful load,
+    // so a store that failed to read never mints an operator over unread accounts.
     if !store.any_superuser().await? {
         let mut operator = Account::new(OPERATOR_USERNAME);
         operator.set_su(true);
@@ -197,10 +248,9 @@ pub async fn run(
     let (ack_tx, ack_rx) = crossbeam_channel::unbounded::<Ack>();
     let (done_tx, done_rx) = oneshot::channel::<Result<RunReport, String>>();
 
-    // The net <-> sim boundary: commands in (crossbeam, drained by the sim
-    // thread), events out (tokio mpsc, drained by the net router).
-    let (cmd_tx, cmd_rx) = crossbeam_channel::unbounded::<Command>();
-    let (event_tx, event_rx) = tokio::sync::mpsc::unbounded_channel::<Outgoing>();
+    // The net <-> sim boundary: bounded commands in, bounded events out.
+    let (cmd_tx, cmd_rx) = mpsc::channel::<Command>(config.limits.command_capacity);
+    let (event_tx, event_rx) = mpsc::channel::<Outgoing>(config.limits.event_capacity);
 
     // The cold-store boundary: cold requests out (tokio mpsc, drained by the cold
     // task, which holds the store the sim never does). Its results ride the same
@@ -213,13 +263,12 @@ pub async fn run(
     // The account boundary: ops out to the off-thread account task, outcomes back to
     // the *sim* (unlike cold results, which go straight to the reader) because they
     // mutate sim-owned session state. Copied out before `app` moves into the sim.
-    let (account_op_tx, account_op_rx) = tokio::sync::mpsc::unbounded_channel::<AccountOp>();
+    let (account_op_tx, account_op_rx) = mpsc::channel::<AccountOp>(config.limits.account_capacity);
     let (account_result_tx, account_result_rx) = crossbeam_channel::unbounded::<AccountOutcome>();
     let account_caps = app.caps.clone();
     let login_veto = app.login_veto;
 
-    let network =
-        musce_net::start(config.listen_addr, config.ws_listen_addr, cmd_tx, event_rx).await?;
+    let network = musce_net::start(config.network.clone(), cmd_tx, event_rx).await?;
     tracing::info!(bound = ?network.bound(), "networking started");
 
     let persist = tokio::spawn(persistence_task(store.clone(), snap_rx, ack_tx));
@@ -274,6 +323,25 @@ pub async fn run(
     report?.map_err(Box::<dyn std::error::Error + Send + Sync>::from)
 }
 
+fn validate_config(config: &Config) -> Result<(), std::io::Error> {
+    let limits = &config.limits;
+    if config.save_every == 0
+        || config.tick_interval.is_zero()
+        || limits.command_capacity == 0
+        || limits.event_capacity == 0
+        || limits.account_capacity == 0
+        || limits.max_commands_per_tick == 0
+        || limits.max_username_bytes == 0
+        || limits.max_password_bytes == 0
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "host intervals and limits must be greater than zero",
+        ));
+    }
+    Ok(())
+}
+
 /// Saves in order and stops on the first error, before any dependent delta writes.
 async fn persistence_task(
     store: WorldStore,
@@ -303,8 +371,8 @@ async fn persistence_task(
 /// the store on the async side. A `Read` fetches the key, hands the bytes to the
 /// app's `decode` (the engine interprets nothing), and delivers the result to the
 /// reader's connection through the shared event outbox; a `Write` overwrites the
-/// key and acks. Both send is best-effort: a closed connection just drops the line.
-/// The task ends when the sim drops the request sender.
+/// key and acks. Output waits for bounded outbox capacity. The task ends when the
+/// sim drops the request sender.
 ///
 /// Ordering invariant: cold ops for the same key are applied in issue order, so a
 /// read observes a preceding write (read-your-writes) and two writes cannot reorder
@@ -318,7 +386,7 @@ async fn persistence_task(
 async fn cold_task(
     store: WorldStore,
     mut cold_rx: UnboundedReceiver<ColdOp>,
-    event_tx: UnboundedSender<Outgoing>,
+    event_tx: mpsc::Sender<Outgoing>,
     decode: fn(&[u8]) -> Result<String, String>,
 ) {
     while let Some(op) = cold_rx.recv().await {
@@ -356,7 +424,7 @@ async fn cold_task(
                 Delivery::new(conn, EventKind::Feedback, line)
             }
         };
-        let _ = event_tx.send(Outgoing::Event(delivery));
+        let _ = event_tx.send(Outgoing::Event(delivery)).await;
     }
 }
 
@@ -365,10 +433,10 @@ fn sim_loop(
     loaded: Loaded,
     snap_tx: UnboundedSender<Snapshot>,
     ack_rx: Receiver<Ack>,
-    cmd_rx: Receiver<Command>,
-    event_tx: UnboundedSender<Outgoing>,
+    mut cmd_rx: mpsc::Receiver<Command>,
+    event_tx: mpsc::Sender<Outgoing>,
     cold_tx: UnboundedSender<ColdOp>,
-    account_op_tx: UnboundedSender<AccountOp>,
+    account_op_tx: mpsc::Sender<AccountOp>,
     account_result_rx: Receiver<AccountOutcome>,
     shutdown: Arc<AtomicBool>,
     config: Config,
@@ -418,7 +486,11 @@ fn sim_loop(
         tracing::info!("seeded starter world");
     }
 
-    let mut dispatch = match Dispatch::new(app, &world) {
+    let credential_limits = session::CredentialLimits {
+        username_bytes: config.limits.max_username_bytes,
+        password_bytes: config.limits.max_password_bytes,
+    };
+    let mut dispatch = match Dispatch::with_credential_limits(app, &world, credential_limits) {
         Ok(dispatch) => dispatch,
         Err(e) => {
             let msg = format!("failed to build affordance registry: {e}; refusing to boot");
@@ -466,9 +538,17 @@ fn sim_loop(
 
         // One emit sink for the whole tick, shared by command dispatch and the
         // system pipeline: both route semantic output to the same outbox.
+        let mut output_error = None;
         let mut emit = |out| {
-            if event_tx.send(out).is_err() {
-                tracing::error!("event outbox closed; dropping output");
+            if let Err(error) = event_tx.try_send(out) {
+                let reason = match error {
+                    mpsc::error::TrySendError::Full(_) => "event outbox reached its limit",
+                    mpsc::error::TrySendError::Closed(_) => "event outbox closed",
+                };
+                if output_error.is_none() {
+                    tracing::error!(%reason, "cannot deliver output; stopping sim");
+                    output_error = Some(reason.to_string());
+                }
             }
         };
 
@@ -484,7 +564,10 @@ fn sim_loop(
         // and routes the host ops that come back: a cold read/write to the cold
         // task, an account op to the account task, exactly as snapshots flow to the
         // persistence task.
-        while let Ok(cmd) = cmd_rx.try_recv() {
+        for _ in 0..config.limits.max_commands_per_tick {
+            let Ok(cmd) = cmd_rx.try_recv() else {
+                break;
+            };
             for op in dispatch.handle(cmd, &mut world, &mut emit) {
                 match op {
                     HostOp::Cold(c) => {
@@ -493,8 +576,16 @@ fn sim_loop(
                         }
                     }
                     HostOp::Account(a) => {
-                        if account_op_tx.send(a).is_err() {
-                            tracing::error!("account op channel closed; dropping op");
+                        if let Err(error) = account_op_tx.try_send(a) {
+                            let outcome = match error {
+                                mpsc::error::TrySendError::Full(op) => {
+                                    op.refused("Authentication service is busy.")
+                                }
+                                mpsc::error::TrySendError::Closed(op) => {
+                                    op.refused("Authentication service is unavailable.")
+                                }
+                            };
+                            dispatch.apply_account_outcome(outcome, &mut emit);
                         }
                     }
                 }
@@ -502,6 +593,9 @@ fn sim_loop(
         }
 
         dispatch.run_systems(&mut world, &ctx, &mut emit);
+        if let Some(error) = output_error {
+            break Err(error);
+        }
 
         since_save += 1;
         if since_save >= config.save_every {
@@ -601,6 +695,12 @@ mod tests {
     use musce_core::hecs::EntityBuilder;
     use musce_core::{Description, Locus, World};
 
+    static SYSTEM_RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    fn count_system(_: &mut musce_action::SystemCtx<'_>) {
+        SYSTEM_RUNS.fetch_add(1, Ordering::Relaxed);
+    }
+
     /// An engine-only `App`: no verbs, a no-op seed, a `choose_actor` that picks
     /// nothing, no systems, and a no-op `register`. The runtime, not app content,
     /// is what this crate tests, so the lifecycle test needs only a `App`-shaped
@@ -620,6 +720,136 @@ mod tests {
             snapshot: |_, _| musce_proto::SnapshotData::default(),
             interactions: InteractionPolicy::none(),
         }
+    }
+
+    fn headless_config(tick_interval: Duration, save_every: u32) -> Config {
+        let mut config = Config::headless();
+        config.tick_interval = tick_interval;
+        config.save_every = save_every;
+        config
+    }
+
+    #[tokio::test]
+    async fn continuous_input_cannot_starve_tick_systems() {
+        SYSTEM_RUNS.store(0, Ordering::Relaxed);
+        let (snap_tx, mut snap_rx) = tokio::sync::mpsc::unbounded_channel::<Snapshot>();
+        let (ack_tx, ack_rx) = crossbeam_channel::unbounded();
+        let (cmd_tx, cmd_rx) = tokio::sync::mpsc::channel(8);
+        let (event_tx, _event_rx) = tokio::sync::mpsc::channel(32);
+        let (cold_tx, _cold_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (account_tx, _account_rx) = tokio::sync::mpsc::channel(8);
+        let (_result_tx, result_rx) = crossbeam_channel::unbounded();
+        let (done_tx, done_rx) = oneshot::channel();
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let mut app = test_app();
+        app.systems = vec![count_system];
+        let mut config = headless_config(Duration::from_millis(1), 10_000);
+        config.limits.max_commands_per_tick = 1;
+        let persistence = tokio::spawn(async move {
+            while let Some(snapshot) = snap_rx.recv().await {
+                if ack_tx.send(Ack::Saved(snapshot.deletes)).is_err() {
+                    break;
+                }
+            }
+        });
+
+        let producer = tokio::spawn(async move {
+            while cmd_tx
+                .send(Command {
+                    connection: musce_proto::ConnectionId(1),
+                    input: musce_proto::Input::Disconnected,
+                })
+                .await
+                .is_ok()
+            {}
+        });
+        let sim_shutdown = shutdown.clone();
+        let sim = tokio::task::spawn_blocking(move || {
+            sim_loop(
+                Loaded {
+                    entities: Vec::new(),
+                    next_id: 1,
+                    schema_version: SCHEMA_VERSION,
+                },
+                snap_tx,
+                ack_rx,
+                cmd_rx,
+                event_tx,
+                cold_tx,
+                account_tx,
+                result_rx,
+                sim_shutdown,
+                config,
+                app,
+                done_tx,
+            );
+        });
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        shutdown.store(true, Ordering::Relaxed);
+        let _ = done_rx.await;
+        sim.await.unwrap();
+        producer.await.unwrap();
+        persistence.await.unwrap();
+        assert!(SYSTEM_RUNS.load(Ordering::Relaxed) >= 2);
+    }
+
+    #[tokio::test]
+    async fn output_overflow_stops_the_sim_instead_of_hiding_loss() {
+        let (snap_tx, _snap_rx) = tokio::sync::mpsc::unbounded_channel::<Snapshot>();
+        let (_ack_tx, ack_rx) = crossbeam_channel::unbounded();
+        let (cmd_tx, cmd_rx) = tokio::sync::mpsc::channel(8);
+        let (event_tx, _event_rx) = tokio::sync::mpsc::channel(1);
+        let (cold_tx, _cold_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (account_tx, _account_rx) = tokio::sync::mpsc::channel(8);
+        let (_result_tx, result_rx) = crossbeam_channel::unbounded();
+        let (done_tx, done_rx) = oneshot::channel();
+        for connection in [1, 2] {
+            cmd_tx
+                .send(Command {
+                    connection: musce_proto::ConnectionId(connection),
+                    input: musce_proto::Input::Connected {
+                        caps: musce_proto::Capabilities {
+                            color: false,
+                            line_mode_only: true,
+                            size: None,
+                        },
+                        security: musce_proto::ConnectionSecurity::plaintext(
+                            Some("127.0.0.1:4000".parse().unwrap()),
+                            musce_proto::TransportKind::RawTcp,
+                        ),
+                    },
+                })
+                .await
+                .unwrap();
+        }
+        drop(cmd_tx);
+        let sim = tokio::task::spawn_blocking(move || {
+            sim_loop(
+                Loaded {
+                    entities: Vec::new(),
+                    next_id: 1,
+                    schema_version: SCHEMA_VERSION,
+                },
+                snap_tx,
+                ack_rx,
+                cmd_rx,
+                event_tx,
+                cold_tx,
+                account_tx,
+                result_rx,
+                Arc::new(AtomicBool::new(false)),
+                headless_config(Duration::from_millis(1), 10_000),
+                test_app(),
+                done_tx,
+            );
+        });
+
+        let result = tokio::time::timeout(Duration::from_secs(2), done_rx)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(result.unwrap_err(), "event outbox reached its limit");
+        sim.await.unwrap();
     }
 
     /// The delta is drained at snapshot time, so a failed save must re-dirty it or
@@ -696,12 +926,7 @@ mod tests {
             b.add(Description("unsaved entity".into()));
             world.spawn(b).unwrap();
         };
-        let config = Config {
-            tick_interval: Duration::from_millis(1),
-            save_every: 1,
-            listen_addr: None,
-            ws_listen_addr: None,
-        };
+        let config = headless_config(Duration::from_millis(1), 1);
         let shutdown = Arc::new(AtomicBool::new(shutdown_requested));
         let mut running = Box::pin(run(readonly, config, shutdown.clone(), app));
         let result = tokio::time::timeout(Duration::from_secs(5), running.as_mut()).await;
@@ -848,12 +1073,7 @@ mod tests {
             });
         }
 
-        let config = Config {
-            tick_interval: Duration::from_millis(10),
-            save_every: 2,
-            listen_addr: None, // headless: no real socket in the lifecycle test
-            ws_listen_addr: None,
-        };
+        let config = headless_config(Duration::from_millis(10), 2);
         let report = run(store.clone(), config, shutdown, test_app())
             .await
             .unwrap();
@@ -897,12 +1117,7 @@ mod tests {
         store.save(&snap).await.unwrap();
 
         let shutdown = Arc::new(AtomicBool::new(false));
-        let config = Config {
-            tick_interval: Duration::from_millis(10),
-            save_every: 1000,
-            listen_addr: None,
-            ws_listen_addr: None,
-        };
+        let config = headless_config(Duration::from_millis(10), 1000);
         let result = run(store.clone(), config, shutdown, test_app()).await;
         assert!(
             result.is_err(),

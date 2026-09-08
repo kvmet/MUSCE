@@ -1,20 +1,14 @@
 # Authorization
 
-> Status: built. Password login is real: `@login <username> <password>` verifies
-> against a stored argon2 credential off-thread, `@account new <username> <password>`
-> hashes on creation, `@password <old> <new>` (alias `@pw`) changes an account's own
-> password, and `@operator` remains the passwordless loopback bootstrap. The
-> primitives, the off-thread account task, the async auth round-trip with
-> pending-auth rejection, the app login veto, operator bootstrap, and the host
-> command wiring are all implemented and tested. Command authority is enforced
-> by `CommandTable` gates and canonical affordance authority by the shared
-> performer before app code runs. Still deferred: operator-set passwords for
-> another account, non-password auth (OpenID Connect), encrypted remote
-> authentication, verifier abuse controls, and revocable session resumption. Their
-> dependency order and completion contracts are in
+> Status: built for local use. Typed browser login and password change, redacted
+> secrets, credential byte limits, bounded account admission, and first-password
+> bootstrap retirement are implemented. Local raw TCP retains inline credential
+> commands; local WebSocket accepts only typed secret operations and cannot invoke
+> passwordless operator bootstrap. Command authority is enforced by `CommandTable`
+> gates and canonical affordance authority by the shared performer before app code
+> runs. Protected remote login, hostile-load verifier controls, operator recovery,
+> OpenID Connect, and revocable session resumption remain conditional. See
 > [production-hardening.md](production-hardening.md).
-> Until a transport can prove encryption, password-bearing commands are
-> loopback-only rather than sending credentials in cleartext.
 
 Two things are kept apart. **Authentication** proves which account a connection is:
 a credential check that yields an `AccountId`. **Authorization** decides what that
@@ -65,9 +59,9 @@ app-agnostic. Its fields, and why each is shaped the way it is:
   therefore free to change: rename is a non-event precisely because the username is
   not load-bearing. Uniqueness is a store-level `UNIQUE` constraint plus a
   creation-time check; the record cannot enforce it alone.
-- **`credential`** — a nullable PHC hash. `None` is a real state: the bootstrap
-  operator (reachable via the loopback stub) and future external-auth accounts have
-  no password.
+- **`credential`** — a nullable PHC hash. `None` is a real state: a fresh bootstrap
+  operator and future external-auth accounts have no password. Passwordless
+  bootstrap works only while the seeded operator remains credentialless.
 - **`caps`** — capability *names*, as a JSON array. Names, not ids: the record is a
   leaf that knows nothing of any app's interned vocabulary. Stored as names because
   a `CapId` is a runtime handle, not a stable key (see below). Revocation removes
@@ -176,10 +170,11 @@ written per row on mutation.
 the shared store opens (world tables, kv, and `accounts` in one database). Bootstrap:
 if `any_superuser` is false, seed one su operator so the world can be administered.
 
-**Authenticate** (an async round-trip, the `ColdOp` analogue). A login line reaches
-the sim, which issues an auth op to an off-thread auth task and marks the connection
-*pending-auth*; further lines from a pending connection are **rejected**, not queued,
-so one connection cannot spam parallel argon2 work. The auth task looks the account
+**Authenticate** (an async round-trip, the `ColdOp` analogue). A typed request or
+local raw TCP login reaches the sim, which issues an auth op to the bounded
+off-thread account task and marks the connection *pending-auth*. Further input from
+a pending connection is **rejected**, not queued, so one connection cannot request
+parallel argon2 work. The auth task looks the account
 up by username, applies the **engine hard gate** (`Disabled` is refused,
 unconditionally), verifies the password against the stored argon2 hash on a blocking
 pool (a `None` password is the passwordless `@operator` bootstrap, valid only against
@@ -190,9 +185,9 @@ workflows, region locks). The veto can only *further restrict*; it cannot lift
 `{ conn, AccountId, CapSet, su }`, and the sim caches the resolved caps and su in the
 connection's session. Changing account identity clears the character attachment;
 reauthenticating the same account preserves it. Account outcomes distinguish
-authentication completion (success or refusal), feedback, and authorization refresh.
-Only authentication completion clears the pending flag, so a reply to an earlier
-password change or grant cannot admit commands during a pending login.
+authentication completion, credential-operation completion, feedback, and
+authorization refresh. Each credential operation clears only its connection's
+pending flag. A grant or unrelated feedback cannot complete a pending login.
 
 **Authorized command.** The gate builds the `Verdict` from the session's cached
 `{ CapSet, su, quelled }`, no store touch on the hot path.
@@ -201,15 +196,23 @@ password change or grant cannot admit commands during a pending login.
 username, mutate, and upsert per-row; if the target is online, its cached caps are
 refreshed too.
 
-**Self-service password change.** `@password <old> <new>` (alias `@pw`) is not
-su-gated: an account changes its own password. It loads the account by the session's
-authenticated `AccountId` (never a typed username, so one connection cannot aim the
-change at another account), verifies `old` against the stored hash on the blocking
-pool, hashes `new` there too, and upserts. It changes only a credential, not
-authorization, so it refreshes no session: live sessions keep running under their
-cached caps. A passwordless account (the operator, a future external-auth account)
-has no password to change and is refused; setting a *first* password is a separate,
-still-deferred operation.
+**Self-service password change.** A typed request, or local raw TCP
+`@password <old> <new>` with alias `@pw`, changes the authenticated account's own
+password. It loads by the session's `AccountId`, verifies the current password on
+the blocking pool, hashes the new one there, and upserts. It changes no authority,
+so live sessions retain their cached caps.
+
+**Bootstrap retirement.** After passwordless `@operator` authentication on local
+raw TCP, `@bootstrap-password <new>` sets the first credential only if the
+authenticated account is the active, credentialless, seeded superuser named
+`operator`. Once the write succeeds, later `@operator` attempts fail because
+passwordless authentication
+cannot match an account with a credential. Normal typed login is then required.
+This narrow first-password operation is not operator recovery for other accounts.
+
+Typed passwords preserve their full UTF-8 byte sequence, including spaces. Local
+raw TCP compatibility commands split on whitespace and therefore cannot represent
+every password the typed path can. They remain migration forms, not the remote API.
 
 ## Sessions and resumption
 
@@ -242,28 +245,27 @@ Built and tested:
 - The `accounts` table and `AccountStore` (including `account_by_id`) on SQLite and
   Postgres.
 - The `CapRegistry` interner and `Verdict::resolved` (the quell rule).
-- The off-thread account task and its ops (authenticate, create, grant/revoke), the
-  async round-trip with pending-auth rejection, the app login veto, operator
-  bootstrap seeding, and the host command wiring, with session-cached authorization.
-- Real credential verification: `@account new <username> <password>` hashes on
-  creation and `@login <username> <password>` verifies against the stored argon2
-  hash, both off-thread; `@operator` stays the passwordless loopback bootstrap.
-- Self-service password change: `@password <old> <new>` (alias `@pw`) verifies the
-  old password and stores a new hash, keyed off the session's `AccountId` via
-  `account_by_id`, both hashing steps off-thread.
-
-Worthwhile now: typed/redacted browser secret input and private controls, bounded
-queued auth work, and username/password byte limits. Active verifier concurrency
-is already bounded to one by the serial account task; malformed hashes already
-log operational faults and return a generic refusal.
+- The bounded off-thread account task and its ops (authenticate, create,
+  grant/revoke, self-service password change, and bootstrap first password), the
+  async round-trip with pending rejection, the app login veto, operator bootstrap
+  seeding, and session-cached authorization.
+- Typed WebSocket credential requests and replies, redacted secret diagnostics,
+  private browser controls, and username/password byte limits.
+- Real credential verification: local raw TCP and typed local WebSocket login
+  verify the stored Argon2 hash off-thread. `@operator` is available only on local
+  raw TCP while the seeded operator has no credential.
+- First-password retirement: the authenticated bootstrap operator can set its
+  initial password once, after which passwordless bootstrap no longer matches.
+- Self-service password change keyed by the session's `AccountId`, with both
+  hashing steps off-thread.
 
 Deferred with triggers:
 
-- Operator reset and first-password administration with operated accounts; pair
-  live authorization, session invalidation, and redacted durable audit. Revoke
-  resumable tokens when present, without making tokens a prerequisite.
+- Operator reset for other accounts; pair live authorization, session invalidation,
+  and redacted durable audit. Revoke resumable tokens when present, without making
+  tokens a prerequisite.
 - Protected remote passwords and cross-connection abuse controls with the first
-  authenticated non-loopback deployment. Current remote refusal remains in force.
+  authenticated nonloopback deployment. Current remote refusal remains in force.
 - Resumable tokens with a reconnect client and its storage/lifecycle policy.
 - OpenID Connect with an identity-provider requirement, resolving the same
   `AccountId` and current authorization.

@@ -118,10 +118,10 @@ async fn tick_loop_stops_on_failed_or_disconnected_ack() {
                 .unwrap();
         }
         drop(ack_tx);
-        let (_cmd_tx, cmd_rx) = crossbeam_channel::unbounded();
-        let (event_tx, _event_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (_cmd_tx, cmd_rx) = tokio::sync::mpsc::channel(8);
+        let (event_tx, _event_rx) = tokio::sync::mpsc::channel(8);
         let (cold_tx, _cold_rx) = tokio::sync::mpsc::unbounded_channel();
-        let (account_tx, _account_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (account_tx, _account_rx) = tokio::sync::mpsc::channel(8);
         let (_result_tx, result_rx) = crossbeam_channel::unbounded();
         let (done_tx, done_rx) = oneshot::channel();
         let mut app = test_app();
@@ -141,11 +141,7 @@ async fn tick_loop_stops_on_failed_or_disconnected_ack() {
                 account_tx,
                 result_rx,
                 Arc::new(AtomicBool::new(false)),
-                Config {
-                    listen_addr: None,
-                    ws_listen_addr: None,
-                    ..Config::default()
-                },
+                Config::headless(),
                 app,
                 done_tx,
             );
@@ -214,7 +210,7 @@ async fn cold_task_drains_writes_after_events_close() {
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
     store.kv_init().await.unwrap();
     let (cold_tx, cold_rx) = tokio::sync::mpsc::unbounded_channel();
-    let (event_tx, event_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (event_tx, event_rx) = tokio::sync::mpsc::channel(8);
     for (key, value) in [("first", "one"), ("second", "two"), ("first", "three")] {
         cold_tx
             .send(ColdOp::Write {

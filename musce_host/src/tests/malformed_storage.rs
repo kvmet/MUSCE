@@ -40,7 +40,7 @@ async fn account_lookup_failure_refuses_and_worker_serves_next_op() {
         "UPDATE accounts SET caps = X'00' WHERE username = 'malformed'",
     );
     assert!(store.account_by_username("malformed").await.is_err());
-    let (op_tx, op_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (op_tx, op_rx) = tokio::sync::mpsc::channel(8);
     let (outcome_tx, outcome_rx) = crossbeam_channel::unbounded();
     for username in ["malformed", "valid"] {
         op_tx
@@ -48,7 +48,9 @@ async fn account_lookup_failure_refuses_and_worker_serves_next_op() {
                 conn: ConnectionId(1),
                 username: username.into(),
                 password: None,
+                response: crate::accounts::AccountResponse::Event,
             })
+            .await
             .unwrap();
     }
     drop(op_tx);
@@ -85,7 +87,7 @@ async fn cold_read_failure_reports_feedback_and_worker_serves_next_op() {
     );
     assert!(store.kv_get("malformed").await.is_err());
     let (cold_tx, cold_rx) = tokio::sync::mpsc::unbounded_channel();
-    let (event_tx, mut event_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (event_tx, mut event_rx) = tokio::sync::mpsc::channel(8);
     cold_tx
         .send(ColdOp::Read {
             key: "malformed".into(),
@@ -146,11 +148,7 @@ async fn bootstrap_refuses_invalid_authority_alongside_valid_superuser() {
     app.seed = |_| panic!("invalid authority must refuse boot before sim starts");
     let error = run(
         store.clone(),
-        Config {
-            listen_addr: None,
-            ws_listen_addr: None,
-            ..Config::default()
-        },
+        Config::headless(),
         Arc::new(AtomicBool::new(true)),
         app,
     )

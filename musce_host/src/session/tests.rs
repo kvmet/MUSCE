@@ -1,0 +1,571 @@
+use super::*;
+use musce_core::hecs::EntityBuilder;
+use musce_core::{Controls, Description, EntityId, Id};
+
+struct Avatar;
+
+fn loopback() -> ConnectionSecurity {
+    ConnectionSecurity::plaintext(
+        Some("127.0.0.1:9000".parse().unwrap()),
+        TransportKind::RawTcp,
+    )
+}
+
+fn untrusted() -> ConnectionSecurity {
+    ConnectionSecurity::plaintext(None, TransportKind::RawTcp)
+}
+
+fn websocket_loopback() -> ConnectionSecurity {
+    ConnectionSecurity::plaintext(
+        Some("127.0.0.1:9000".parse().unwrap()),
+        TransportKind::WebSocket,
+    )
+}
+
+fn first_player_choose(world: &World, _account: Option<AccountId>) -> Option<EntityId> {
+    world
+        .query::<(&Id, &Avatar)>()
+        .iter()
+        .next()
+        .map(|(id, _)| id.0)
+}
+
+fn authenticated_player_choose(world: &World, account: Option<AccountId>) -> Option<EntityId> {
+    account.and_then(|account| first_player_choose(world, Some(account)))
+}
+
+fn spawn_avatar(world: &mut World) -> EntityId {
+    let mut b = EntityBuilder::new();
+    b.add(Avatar);
+    b.add(Description("a tester".into()));
+    world.spawn(b).unwrap()
+}
+
+/// Drive one account command, returning both the connection output and the ops
+/// it raised.
+fn cmd(
+    s: &mut Sessions,
+    world: &World,
+    id: ConnectionId,
+    rest: &str,
+) -> (Vec<Outgoing>, Vec<AccountOp>) {
+    let mut out = Vec::new();
+    let mut ops = Vec::new();
+    s.account_command(id, rest, world, first_player_choose, &mut ops, &mut |o| {
+        out.push(o)
+    });
+    (out, ops)
+}
+
+fn su_authz() -> Authorization {
+    Authorization {
+        account: AccountId::generate(),
+        caps: CapSet::new(),
+        su: true,
+    }
+}
+
+#[test]
+fn connect_greets() {
+    let mut s = Sessions::default();
+    let id = ConnectionId(1);
+    let mut out = Vec::new();
+    s.connect(id, untrusted(), &mut |o| out.push(o));
+    assert!(matches!(
+        out.as_slice(),
+        [Outgoing::Event(Delivery { kind: EventKind::System, to: c, .. })] if *c == id
+    ));
+    assert!(s.is_live(id));
+}
+
+#[test]
+fn quit_emits_close() {
+    let mut s = Sessions::default();
+    let world = World::new();
+    let id = ConnectionId(7);
+    s.connect(id, untrusted(), &mut |_| {});
+    let (out, _) = cmd(&mut s, &world, id, "quit");
+    assert!(matches!(
+        out[0],
+        Outgoing::Event(Delivery {
+            kind: EventKind::Feedback,
+            ..
+        })
+    ));
+    assert!(matches!(out[1], Outgoing::Close(c) if c == id));
+}
+
+#[test]
+fn play_attaches_through_the_injected_policy() {
+    let mut s = Sessions::default();
+    let mut world = World::new();
+    let avatar = spawn_avatar(&mut world);
+    let id = ConnectionId(3);
+    s.connect(id, untrusted(), &mut |_| {});
+    cmd(&mut s, &world, id, "play");
+    assert_eq!(s.character_of(id), Some(avatar));
+    assert!(s.audience_index(&world).conns_for(avatar).any(|c| c == id));
+}
+
+#[test]
+fn play_passes_the_authenticated_account_to_app_policy() {
+    let mut sessions = Sessions::default();
+    let mut world = World::new();
+    let avatar = spawn_avatar(&mut world);
+    let conn = ConnectionId(4);
+    sessions.connect(conn, loopback(), &mut |_| {});
+
+    let mut out = Vec::new();
+    let mut ops = Vec::new();
+    sessions.account_command(
+        conn,
+        "play",
+        &world,
+        authenticated_player_choose,
+        &mut ops,
+        &mut |event| out.push(event),
+    );
+    assert_eq!(sessions.character_of(conn), None, "guest has no character");
+
+    sessions.bind(conn, su_authz());
+    sessions.account_command(
+        conn,
+        "play",
+        &world,
+        authenticated_player_choose,
+        &mut ops,
+        &mut |event| out.push(event),
+    );
+    assert_eq!(sessions.character_of(conn), Some(avatar));
+}
+
+#[test]
+fn unknown_at_command_is_unhandled_and_silent() {
+    let mut s = Sessions::default();
+    let world = World::new();
+    let id = ConnectionId(2);
+    s.connect(id, untrusted(), &mut |_| {});
+    let mut out = Vec::new();
+    let mut ops = Vec::new();
+    let handled = s.account_command(
+        id,
+        "bogus",
+        &world,
+        first_player_choose,
+        &mut ops,
+        &mut |o| out.push(o),
+    );
+    assert!(!handled);
+    assert!(out.is_empty() && ops.is_empty());
+}
+
+#[test]
+fn operator_raises_an_auth_op_only_from_raw_tcp_loopback() {
+    let mut s = Sessions::default();
+    let world = World::new();
+
+    // Loopback: raises an authenticate op for the operator account and marks
+    // the connection pending.
+    let local = ConnectionId(1);
+    s.connect(local, loopback(), &mut |_| {});
+    let (_, ops) = cmd(&mut s, &world, local, "operator");
+    assert!(matches!(
+        ops.as_slice(),
+        [AccountOp::Authenticate { conn, username, password: None, .. }]
+            if *conn == local && username == OPERATOR_USERNAME
+    ));
+    assert!(s.is_pending(local));
+
+    let browser = ConnectionId(2);
+    s.connect(browser, websocket_loopback(), &mut |_| {});
+    let (out, ops) = cmd(&mut s, &world, browser, "operator");
+    assert!(ops.is_empty() && !s.is_pending(browser));
+    assert!(conn_texts(&out).iter().any(|text| text.contains("raw TCP")));
+
+    // Peerless: refused, no op, not pending.
+    let remote = ConnectionId(3);
+    s.connect(remote, untrusted(), &mut |_| {});
+    let (out, ops) = cmd(&mut s, &world, remote, "operator");
+    assert!(ops.is_empty() && !s.is_pending(remote));
+    assert!(conn_texts(&out).iter().any(|t| t.contains("raw TCP")));
+}
+
+#[test]
+fn login_raises_an_auth_op_with_username_and_password() {
+    let mut s = Sessions::default();
+    let world = World::new();
+    let id = ConnectionId(1);
+    s.connect(id, loopback(), &mut |_| {});
+    let (_, ops) = cmd(&mut s, &world, id, "login builder secret");
+    assert!(matches!(
+        ops.as_slice(),
+        [AccountOp::Authenticate { username, password: Some(pw), .. }]
+            if username == "builder" && pw == "secret"
+    ));
+    assert!(s.is_pending(id));
+}
+
+#[test]
+fn typed_login_preserves_password_spaces_and_trims_username() {
+    let mut sessions = Sessions::default();
+    let id = ConnectionId(1);
+    sessions.connect(id, websocket_loopback(), &mut |_| {});
+    let mut ops = Vec::new();
+    sessions.credentials(
+        id,
+        CredentialRequest::Login {
+            username: " builder ".into(),
+            password: musce_proto::Secret::new("  two words  "),
+        },
+        &mut ops,
+        &mut |_| {},
+    );
+    assert!(matches!(
+        ops.as_slice(),
+        [AccountOp::Authenticate {
+            username,
+            password: Some(password),
+            response: AccountResponse::Credential(CredentialKind::Login),
+            ..
+        }] if username == "builder" && password == "  two words  "
+    ));
+    assert!(sessions.is_pending(id));
+}
+
+#[test]
+fn typed_login_rejects_oversized_credentials_before_queueing() {
+    let mut sessions = Sessions::with_credential_limits(CredentialLimits {
+        username_bytes: 3,
+        password_bytes: 8,
+    });
+    let id = ConnectionId(1);
+    sessions.connect(id, websocket_loopback(), &mut |_| {});
+    let mut ops = Vec::new();
+    let mut out = Vec::new();
+    sessions.credentials(
+        id,
+        CredentialRequest::Login {
+            username: "long".into(),
+            password: musce_proto::Secret::new("secret"),
+        },
+        &mut ops,
+        &mut |message| out.push(message),
+    );
+    assert!(ops.is_empty());
+    assert!(!sessions.is_pending(id));
+    assert!(matches!(
+        out.as_slice(),
+        [Outgoing::Reply(
+            target,
+            ServerMsg::Credentials(CredentialReply { accepted: false, .. })
+        )] if *target == id
+    ));
+
+    out.clear();
+    sessions.credentials(
+        id,
+        CredentialRequest::Login {
+            username: "ok".into(),
+            password: musce_proto::Secret::new("123456789"),
+        },
+        &mut ops,
+        &mut |message| out.push(message),
+    );
+    assert!(ops.is_empty());
+    assert!(!sessions.is_pending(id));
+    assert!(matches!(
+        out.as_slice(),
+        [Outgoing::Reply(
+            target,
+            ServerMsg::Credentials(CredentialReply { accepted: false, .. })
+        )] if *target == id
+    ));
+}
+
+#[test]
+fn bootstrap_operator_can_raise_a_first_password_op() {
+    let mut sessions = Sessions::default();
+    let world = World::new();
+    let id = ConnectionId(1);
+    sessions.connect(id, loopback(), &mut |_| {});
+    let account = AccountId::generate();
+    sessions.bind(
+        id,
+        Authorization {
+            account,
+            caps: CapSet::new(),
+            su: true,
+        },
+    );
+    let (_, ops) = cmd(&mut sessions, &world, id, "bootstrap-password secret");
+    assert!(matches!(
+        ops.as_slice(),
+        [AccountOp::SetFirstPassword { account: target, new, .. }]
+            if *target == account && new == "secret"
+    ));
+    assert!(sessions.is_pending(id));
+}
+
+#[test]
+fn login_requires_a_password_and_a_local_connection() {
+    let mut s = Sessions::default();
+    let world = World::new();
+
+    // No password: refused with usage, no op, regardless of peer.
+    let bare = ConnectionId(1);
+    s.connect(bare, loopback(), &mut |_| {});
+    let (out, ops) = cmd(&mut s, &world, bare, "login builder");
+    assert!(ops.is_empty() && !s.is_pending(bare));
+    assert!(
+        conn_texts(&out)
+            .iter()
+            .any(|t| t.contains("@login <username> <password>"))
+    );
+
+    // Inline credentials are refused outside local raw TCP.
+    let remote = ConnectionId(2);
+    s.connect(remote, untrusted(), &mut |_| {});
+    let (out, ops) = cmd(&mut s, &world, remote, "login builder secret");
+    assert!(ops.is_empty());
+    assert!(!s.is_pending(remote));
+    assert!(
+        conn_texts(&out)
+            .iter()
+            .any(|text| text.contains("private credential form"))
+    );
+}
+
+#[test]
+fn account_admin_and_grant_require_the_operator() {
+    let mut s = Sessions::default();
+    let world = World::new();
+    let id = ConnectionId(1);
+    s.connect(id, loopback(), &mut |_| {});
+
+    // A guest (never bound to su) raises no op.
+    let (_, ops) = cmd(&mut s, &world, id, "account new builder pw");
+    assert!(ops.is_empty(), "a guest cannot create accounts");
+    let (_, ops) = cmd(&mut s, &world, id, "grant builder build");
+    assert!(ops.is_empty(), "a guest cannot grant");
+
+    // Bound to su, the ops flow.
+    s.bind(id, su_authz());
+    let (_, ops) = cmd(&mut s, &world, id, "account new builder pw");
+    assert!(matches!(
+        ops.as_slice(),
+        [AccountOp::Create { username, password, .. }] if username == "builder" && password == "pw"
+    ));
+    let (_, ops) = cmd(&mut s, &world, id, "grant builder build");
+    assert!(matches!(
+        ops.as_slice(),
+        [AccountOp::Grant { target, cap, add: true, .. }] if target == "builder" && cap == "build"
+    ));
+}
+
+#[test]
+fn password_change_raises_a_set_password_op_for_the_bound_account() {
+    let mut s = Sessions::default();
+    let world = World::new();
+    let id = ConnectionId(1);
+    s.connect(id, loopback(), &mut |_| {});
+
+    // Unauthenticated: refused, no op.
+    let (out, ops) = cmd(&mut s, &world, id, "password old new");
+    assert!(ops.is_empty() && !out.is_empty());
+    assert!(conn_texts(&out).iter().any(|t| t.contains("Log in")));
+
+    // Bound to an account: the op carries that account and both passwords.
+    let authz = su_authz();
+    let account = authz.account;
+    s.bind(id, authz);
+    let (_, ops) = cmd(&mut s, &world, id, "password set new");
+    assert!(matches!(
+        ops.as_slice(),
+        [AccountOp::SetPassword { account: a, old, new, .. }]
+            if *a == account && old == "set" && new == "new"
+    ));
+
+    // `@pw` is the same handler.
+    let (_, ops) = cmd(&mut s, &world, id, "pw old new");
+    assert!(matches!(ops.as_slice(), [AccountOp::SetPassword { .. }]));
+}
+
+#[test]
+fn password_change_without_both_arguments_shows_usage() {
+    let mut s = Sessions::default();
+    let world = World::new();
+    let id = ConnectionId(1);
+    s.connect(id, loopback(), &mut |_| {});
+    s.bind(id, su_authz());
+
+    let (out, ops) = cmd(&mut s, &world, id, "password only-old");
+    assert!(ops.is_empty(), "a missing new password raises no op");
+    assert!(
+        conn_texts(&out)
+            .iter()
+            .any(|t| t.contains("@password <old> <new>"))
+    );
+}
+
+#[test]
+fn bind_caches_authorization_and_clears_pending() {
+    let mut s = Sessions::default();
+    let id = ConnectionId(1);
+    s.connect(id, loopback(), &mut |_| {});
+    // Simulate an in-flight auth, then a completed one.
+    s.map.get_mut(&id).unwrap().pending_auth = true;
+    s.bind(id, su_authz());
+    assert!(!s.is_pending(id));
+    assert!(
+        s.verdict_of(id).is_su(),
+        "the cached authorization is in force"
+    );
+}
+
+#[test]
+fn refresh_updates_every_session_on_that_account() {
+    let mut s = Sessions::default();
+    let a = ConnectionId(1);
+    let b = ConnectionId(2);
+    s.connect(a, loopback(), &mut |_| {});
+    s.connect(b, loopback(), &mut |_| {});
+    let authz = su_authz();
+    let account = authz.account;
+    s.bind(a, authz);
+    // b binds to the same account.
+    s.bind(
+        b,
+        Authorization {
+            account,
+            caps: CapSet::new(),
+            su: false,
+        },
+    );
+
+    // Refresh that account to su: both sessions on it update.
+    s.refresh(Authorization {
+        account,
+        caps: CapSet::new(),
+        su: true,
+    });
+    assert!(s.verdict_of(a).is_su());
+    assert!(s.verdict_of(b).is_su());
+}
+
+#[test]
+fn quell_toggles_suppression() {
+    // Observed through the verdict: an su session quelled drops to guest, and
+    // un-quelling restores su.
+    let mut s = Sessions::default();
+    let world = World::new();
+    let id = ConnectionId(1);
+    s.connect(id, loopback(), &mut |_| {});
+    s.bind(id, su_authz());
+    assert!(s.verdict_of(id).is_su());
+    cmd(&mut s, &world, id, "quell");
+    assert!(!s.verdict_of(id).is_su(), "quelled su is not in force");
+    cmd(&mut s, &world, id, "quell");
+    assert!(s.verdict_of(id).is_su(), "un-quelled, su is back");
+}
+
+#[test]
+fn resolve_actor_without_focus_is_the_character() {
+    let mut world = World::new();
+    let character = spawn_avatar(&mut world);
+    assert_eq!(resolve_actor(&world, character), character);
+}
+
+#[test]
+fn resolve_actor_follows_live_focus() {
+    let mut world = World::new();
+    let character = spawn_avatar(&mut world);
+    let robot = spawn_avatar(&mut world);
+    world.relate::<Controls>(robot, character).unwrap();
+    world.set_focus(character, robot).unwrap();
+    assert_eq!(resolve_actor(&world, character), robot);
+}
+
+#[test]
+fn load_rejects_dangling_focus_before_actor_resolution() {
+    use musce_core::{EntityBlob, LoadError, Map, Value};
+
+    let character = EntityId(1);
+    let ghost = EntityId(9999);
+    let mut data = Map::new();
+    data.insert("id".into(), Value::from(1u64));
+    data.insert("description".into(), Value::from("a pilot"));
+    data.insert("focus".into(), Value::from(9999u64));
+
+    let mut world = World::new();
+    let error = world
+        .load(
+            &[EntityBlob {
+                id: character,
+                zone: None,
+                data: Value::Object(data),
+            }],
+            10_000,
+        )
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        LoadError::DanglingRelation {
+            kind,
+            source,
+            target,
+        } if kind == "focus" && source == character && target == ghost
+    ));
+    assert!(world.index().is_empty());
+}
+
+fn conn_texts(out: &[Outgoing]) -> Vec<String> {
+    out.iter()
+        .filter_map(|o| match o {
+            Outgoing::Event(Delivery { text, .. }) => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn same_account_reauthentication_preserves_attachment_and_quell() {
+    let mut sessions = Sessions::default();
+    let id = ConnectionId(1);
+    let account = AccountId::generate();
+    let mut world = World::new();
+    let actor = spawn_avatar(&mut world);
+    sessions.connect(id, loopback(), &mut |_| {});
+    sessions.bind(
+        id,
+        Authorization {
+            account,
+            caps: CapSet::new(),
+            su: true,
+        },
+    );
+    sessions.attach(id, actor);
+    cmd(&mut sessions, &world, id, "quell");
+    sessions.bind(
+        id,
+        Authorization {
+            account,
+            caps: CapSet::new(),
+            su: true,
+        },
+    );
+    assert_eq!(sessions.character_of(id), Some(actor));
+    assert!(!sessions.verdict_of(id).is_su());
+}
+
+#[test]
+fn guest_attachment_is_cleared_on_authentication() {
+    let mut sessions = Sessions::default();
+    let id = ConnectionId(1);
+    let mut world = World::new();
+    let actor = spawn_avatar(&mut world);
+    sessions.connect(id, loopback(), &mut |_| {});
+    sessions.attach(id, actor);
+    sessions.bind(id, su_authz());
+    assert_eq!(sessions.character_of(id), None);
+}

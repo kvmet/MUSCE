@@ -1,50 +1,12 @@
 # Networking and Sessions
 
-> Status: **transports, account/session attachment, durable embodiment, WebSocket
-> reads, and parameter-aware canonical pointing actions built.** The raw TCP
-> line-mode transport, the transport-agnostic `Connection`
-> abstraction, the commands-in/events-out pipe (`musce_net`/`musce_proto`), and the
-> authenticated session floor are implemented and wired into the tick loop. The
-> **WebSocket transport is built** as a second `Connection` behind the same
-> accept/serve path (both transports share one id counter and registry so ids never
-> collide). It carries the text line pipe *and* a **structured JSON envelope**
-> (`musce_proto::web`): the transport parses a `ClientMsg` into a typed `Input` and
-> serializes a `ServerMsg`, so the sim sees typed messages while a telnet client
-> still speaks bare text. Entity ids cross this envelope as **strings**, not JSON
-> numbers (a browser's `JSON.parse` yields IEEE doubles, so a full-width or later
-> sharded/URI id would lose precision as a number); the app formats an id out and
-> parses it back at the dispatch boundary. The envelope's types **generate the
-> client's TypeScript** via `ts-rs` behind a feature-gated derive, so the wire
-> shapes cannot drift and no ts-rs enters a normal engine build.
->
-> On that envelope the **read pair is built**: a `Query` (snapshot / offers)
-> round-trips the sim thread as a pure read (no verb dispatch, no mutation, no
-> audience) and returns an `Outgoing::Reply`, projected by the app's
-> `snapshot` and `InteractionPolicy::offers` seams (see
-> [engine-and-app.md](engine-and-app.md)). `Offer` carries the canonical signature,
-> partial named bindings, app-selected candidates, and an
-> `Available`/`Needs`/`Vetoed` classification. `Perform` carries an affordance id
-> and complete typed input bindings; `Performed` acknowledges a committed action
-> with typed results. The app gates supplied entity ids through the
-> actor's perceivable set (the locus subtree plus that locus's exits, the scope the
-> reads project), and a physical manipulation may additionally require
-> reachability, possession, or control. The host independently validates the app's
-> interaction policy, then routes the grounding through the shared canonical
-> performer. The acting entity is resolved from the authenticated
-> session's live embodiment and never appears as a client-controlled binding.
->
-> The dispatcher routes bare commands through the connection's **session
-> attachment**. `@play` records which character the connection drives, and the
-> driven actor resolves live from that character's `Focus`; the audience resolver
-> consumes the same derived connection-to-actor mapping. Persisted `Controls` and
-> `Focus` make embodiment durable, and dynamic `@possess`/`@unpossess` is built.
-> The **web pointing client** (`webclient/`) is built on the generic envelope: it
-> bootstraps by embodying a guest, reads snapshots and offers, performs clicked or
-> typed acts, and refreshes after each act. SSH, char/raw input-mode switching,
-> encrypted remote authentication, and modal overlays remain proposed; password
-> operations fail closed for non-loopback connections until a transport can attest
-> encryption. Independent hardening work and conditional remote features are in
-> [production-hardening.md](production-hardening.md).
+> Status: built for raw TCP and WebSocket transport, the authenticated session
+> floor, durable embodiment, structured reads, canonical pointing actions, typed
+> local browser credentials, Origin enforcement, resource limits, and command
+> fairness. Acceptor-owned security facts keep passwordless operator bootstrap on
+> local raw TCP and reject secrets on plain remote connections. SSH, input-mode
+> switching, protected remote authentication, resumable sessions, multi-puppet
+> slots, and modal overlays remain conditional.
 
 ## Three layers, and the thread boundary
 
@@ -54,11 +16,20 @@ Keep three concerns from bleeding together:
 - **Session**: an authenticated connection (account identity, capabilities, input mode).
 - **Control**: what your input actually drives (embodiment) and what's overlaid on it (modal UI).
 
-The thread split from [concurrency.md](concurrency.md) holds: **net is a mostly-dumb pipe**, the sim owns the logic. Net turns a transport into `Command { connection_id, input }` for the sim and renders `Event`s back. The interesting routing happens sim-side where the state lives. The one thing net holds locally is **per-connection presentation state** (input mode, color/size capabilities), because it controls framing; the sim updates that via outbound events.
+The thread split from [concurrency.md](concurrency.md) holds: **net is a
+mostly-dumb pipe**, and the sim owns the logic. Net turns a transport into
+`Command { connection_id, input }` for the sim and renders output back. Net also
+attests immutable connection facts that only its acceptor can know: peer address,
+transport kind, and protection. These are separate from client presentation
+capabilities. The session floor uses them for secret-channel and bootstrap policy;
+gameplay dispatch remains transport-neutral.
 
 ## Transports: one `Connection`, many backends
 
-Every transport reduces to a bidirectional stream plus capability flags (line- vs char-capable, color, terminal size and resize events). Each transport implements a common `Connection`; the sim never knows which one a player is on, so adding transports is additive.
+Every transport reduces to a bidirectional stream, presentation capabilities, and
+acceptor-owned security facts. Each transport implements a common `Connection`.
+The session floor can enforce transport security policy, while app commands and
+affordances never branch on transport.
 
 - **Raw TCP line-mode** — the dumb dev transport, built first to make the loop interactive. A plain client talks to it in line mode.
 - **WebSocket** — **built.** First-class, for the web client. A second
@@ -72,15 +43,22 @@ Every transport reduces to a bidirectional stream plus capability flags (line- v
   ids are strings and its types generate the client's TypeScript via `ts-rs` (see
   the status blockquote). Sim dispatch grounds those bindings against the app's
   immutable schema registry, applies app exposure policy and canonical checks, and
-  returns typed result bindings after commitment.
+  returns typed result bindings after commitment. It also carries typed login and
+  password-change requests whose secret fields redact in diagnostics.
 - **SSH** — first-class for terminal clients, preferred over telnet for the control it gives: a real PTY with raw mode, terminal size, resize events, and auth/encryption for free. Enables TUIs, in-app VI, WASD movement. (`russh` for an in-process server.)
 - **Telnet** — the classic, but the cruftiest (IAC option negotiation). Optional/later behind the same abstraction.
 
-Neither built transport proves encryption. They therefore remain useful for local
-development and non-secret commands, but the session floor refuses `@login`,
-`@password`/`@pw`, and password-bearing account creation from non-loopback peers.
-Remote password authentication remains unavailable until an encrypted transport
-can attest that property to the session.
+Neither built transport proves encryption. They remain useful for local development
+and non-secret commands. Local raw TCP may carry inline credential commands and is
+the only path to passwordless `@operator`. Local WebSocket accepts typed secret
+requests and rejects inline credential commands. Plain nonloopback connections
+cannot carry secrets. Remote password authentication remains unavailable until a
+protected acceptor and hostile-load verifier controls ship together.
+
+WebSocket handshakes enforce a configured exact Origin allowlist. A browser request
+from any other Origin is rejected before `Input::Connected`. Missing Origin can be
+allowed for nonbrowser local clients, but never grants protection or bootstrap
+authority.
 
 Output renders `Event`s to the connection's format (ANSI text first). Keep events semantic where reasonable so a web client can render richly later.
 
@@ -93,7 +71,7 @@ Line vs char/raw is a **switchable property of the connection, driven by the act
 
 So "real-time echo-back" is just the active controller asking for keystrokes. VI, WASD, menus, a fullscreen map all fall out of one mechanism. SSH/PTY and WebSocket support it natively; telnet via negotiation; a line-only client simply can't enter those modes (graceful degradation).
 
-Network ownership, shutdown, and cancellation-safe framing are defined in
+Network ownership, limits, shutdown, and cancellation-safe framing are defined in
 [concurrency.md](concurrency.md#network-lifetime-and-framing). Connection IDs use
 a shared counter that returns `None` on exhaustion; net refuses the connection.
 `u64::MAX` is the exhausted counter, never an allocated connection ID.
@@ -229,10 +207,12 @@ Connect needs an identity-provider integration. None is a mandatory next step.
    snapshot/offers read pair, and canonical perform requests with typed named
    bindings. Complete groundings reach `dispatch_perform`, then route through the
    shared narrating performer.
-3. **Account/session floor and password authentication built.** Account creation,
-   login, self-service password changes, capability resolution, and `@play` are
-   wired. Password-bearing commands are loopback-only until encrypted transport is
-   available.
+3. **Account/session floor and local password authentication built.** Account
+   creation, typed browser login and self-service password changes, raw TCP
+   compatibility commands, first-password bootstrap retirement, capability
+   resolution, and `@play` are wired. Plain remote connections cannot carry
+   secrets. Local WebSocket cannot use inline credentials or passwordless operator
+   bootstrap.
 4. **Embodiment**, in sub-steps (the model is spelled out under "Sessions and
    control" above):
    - **Built.** The session attachment: `@play` records which actor a connection

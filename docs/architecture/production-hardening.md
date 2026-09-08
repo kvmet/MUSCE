@@ -1,139 +1,136 @@
 # Security, Transport, and Operational Hardening
 
-> Status: current guarantees are built. The work and conditional designs below
-> remain unbuilt unless explicitly identified as baseline.
+> Status: the local transport and credential hardening tranche is built. Protected
+> remote access, hostile-load verifier controls, resumable sessions, operator
+> recovery, additional identity methods, and stronger crash durability remain
+> conditional work.
 
-These concerns cross crate boundaries, but they do not form one mandatory program.
-Local browser improvements and durability work can proceed independently of remote
-login, reconnect support, and operator recovery. Subsystem documents define the
-current contracts.
+These concerns cross crate boundaries, but they do not form one mandatory
+program. Local safety, remote deployment, session continuity, account recovery,
+and world durability have separate completion gates.
 
-## Current baseline
+## Built baseline
 
-- Raw TCP and WebSocket implement one `Connection` interface and default to
-  loopback. Peer address and presentation capabilities reach the sim.
-- Password-bearing commands reject non-loopback peers. Passwordless
-  `@operator`
-  requires an actual loopback peer. Neither transport attests encryption.
-- Argon2id hashing and verification run off the sim thread. The serial account
-  task already limits active password jobs to one; its queue remains unbounded.
-  Each connection permits one in-flight authentication operation.
-- Malformed stored password hashes produce operational errors and a generic
-  public
-  refusal. Password policy has no composition rules.
-- Tungstenite already bounds frames and messages. Explicit application
-  budgets,
-  raw TCP line bounds, and queue/backpressure policy remain work.
-- Listener startup is atomic. The host propagates bind failures and owns network
-  shutdown, including pending handshakes and live connections.
-- Sessions end on disconnect. Durable `Controls`/`Focus` survives; account
-  login
+- Raw TCP and WebSocket use one `Connection` interface. Both listeners default to
+  loopback and have explicit configuration.
+- The acceptor attaches immutable peer, transport, and protection facts to each
+  connection. Presentation `Capabilities` remain separate and cannot assert
+  security properties.
+- Passwordless `@operator` works only from actual loopback raw TCP. It authenticates
+  only the credentialless bootstrap operator. Setting that account's first password
+  retires passwordless bootstrap permanently for the stored account.
+- Browser password operations use typed requests, redacted secret wrappers, typed
+  replies, and private password inputs. Generic line diagnostics redact the full
+  input because local raw TCP still supports migration forms with inline secrets.
+- Plain remote connections cannot carry secret operations. Local WebSocket can use
+  typed credentials, but cannot invoke passwordless operator bootstrap or submit
+  inline password commands.
+- WebSocket handshakes enforce a configured exact Origin allowlist for browser
+  requests. Missing Origin can be allowed explicitly for nonbrowser local clients;
+  it does not grant operator bootstrap.
+- Limits cover TCP lines, WebSocket frames and messages, pending handshakes, live
+  connections, handshake time, write time, per-connection output, net-to-sim input,
+  sim-to-net output, queued account work, credential byte length, and commands per
+  tick.
+- A full or stalled connection mailbox closes that slow consumer. A full shared
+  output queue stops the sim because silently losing committed narration or replies
+  would violate delivery semantics. A per-tick command budget keeps systems and
+  persistence scheduling live under continuous input.
+- Argon2id hashing and verification run off the sim thread. The bounded serial
+  account task permits one active password job and rejects excess queued work
+  without leaving a session pending.
+- Malformed stored password hashes produce operational errors and a generic public
+  refusal.
+- Listener startup is atomic. Shutdown stops admission, cancels pending
+  handshakes, drains queued output, bounds close writes, and releases listeners.
+- Sessions end on disconnect. Durable `Controls` and `Focus` survive; account login
   and the `@play` attachment must be established again.
-- Transactional delta snapshots capture persisted world mutations. Failed
-  saves stop the writer and sim before any later queued delta can commit.
-  Shutdown settles successful pending saves before its final snapshot and returns
-  an error on any save failure or persistence channel closure.
+- Transactional delta snapshots capture persisted world mutations. Failed saves
+  stop the writer and sim before a later dependent delta can commit. Shutdown
+  settles successful pending saves before its final snapshot.
 
-## Work justified now
+The concrete transport defaults are 16 KiB TCP lines, 1 MiB WebSocket messages,
+256 KiB WebSocket frames, 64 pending handshakes, 1024 live connections, 256
+outbound messages per connection, 1024 inbound commands, 1024 shared outbound
+messages, 128 commands per tick, 64 account operations, 64-byte usernames,
+1024-byte passwords, and 10-second handshake and write deadlines. Applications may
+configure them, but zero values fail startup.
 
-1. Inventory secret inputs and logs. Add one typed browser credential slice with
-   redacted requests, typed replies, and private input controls.
-2. Choose explicit listener exposure and resource budgets. Bound raw TCP lines,
-   handshakes, outbound mailboxes,
-   authentication admission, and net-to-sim admission. Define slow-consumer and
-   tick-fairness behavior while preserving lifecycle delivery. Add browser Origin
-   policy and username/password byte limits.
-3. Choose a crash-loss window and success promise, then benchmark existing delta
-   saves at the required cadence before deciding whether a journal earns its cost.
+## Next decision: protected remote access
 
-See [transport and authentication](production-hardening-transport-and-auth.md) and
-[world durability](production-hardening-durability.md) for scope and verification.
+Do not select a TLS dependency or proxy trust model without a deployment. The
+first authenticated nonloopback deployment must choose one of these ingress
+contracts:
 
-## Conditional features and their triggers
+1. Native TLS terminates in `musce_net`, so the WebSocket acceptor can attest
+   protection directly.
+2. A trusted proxy terminates TLS, and a dedicated adapter promotes connections
+   only from configured proxy peers using a reviewed forwarding contract.
 
-- **Native WSS and transport security metadata.** First authenticated non-
-  loopback deployment; metadata must be attested by the acceptor before remote
-  secrets are allowed.
-- **Remote verifier defenses.** Ship with that remote login path: throttling,
-  generic pre-proof failures, dummy verification, and deployment password
-  policy.
-- **Trusted proxy adapter.** An actual deployment terminates TLS at a trusted
-  proxy.
-- **First-message timeout.** A chosen policy forbids idle clients after
-  handshake.
-- **Resumable sessions.** A reconnect client needs continuity; token lifecycle
-  and storage ship together.
-- **Browser-restart persistence.** An HTTPS/cookie host can protect persistent
-  credentials.
-- **Native persistent resumption.** A client has an OS credential store.
-- **Operator recovery.** Operated accounts need recovery; typed secret
-  handling, live authorization, invalidation, and audit ship together. Revoke
-  resumable tokens when present.
-- **SSH, Telnet, or OpenID Connect.** A named client or identity-provider
-  requirement; each uses the shared account result and applicable admission
-  policy.
-- **World-delta journal.** Delta-save measurements fail the selected crash-
-  window or throughput requirement.
+Ordinary headers, including `Origin` and `X-Forwarded-Proto`, never promote a
+connection to `Protected`. The choice must fail startup on unsafe listener or trust
+configuration. See
+[transport and authentication](production-hardening-transport-and-auth.md).
 
-Recovery does not depend on first implementing resumable tokens. Additional
-identity methods do not require every other transport. The session and identity
-contracts are in [sessions and identity](production-hardening-sessions-and-identity.md).
+Ship hostile-load verifier controls with protected remote password login, not
+before and not afterward. That tranche includes bounded account and source state,
+failure backoff, generic pre-proof failures, dummy verification for unknown
+accounts, explicit password policy and Argon2 parameters, and rehash on successful
+login when policy changes. The current local path stays usable while remote
+password authentication remains denied.
 
-## Remote trust contract
+## Independent conditional work
 
-When protected remote login is needed, keep security facts separate from
-presentation `Capabilities`. The configured acceptor creates immutable connection
-metadata after its handshake. Carry peer address, protection state, and presentation
-capabilities through the connect path to the session floor.
+- **Crash durability:** choose a crash-loss window and success promise, then
+  benchmark the current delta saves at that cadence. Build a journal only if those
+  measurements fail the requirement.
+- **Resumable sessions:** add token lifecycle and storage when a reconnect client
+  needs identity continuity.
+- **Browser restart continuity:** requires a same-origin HTTPS cookie host or an
+  equally reviewed host adapter. Page-memory reconnect is a smaller separate
+  feature.
+- **Operator recovery:** add operated-account recovery with live session
+  invalidation and redacted durable audit. First-password bootstrap retirement is
+  already built and is not the recovery feature.
+- **SSH, Telnet, or OpenID Connect:** require a named client or deployment. Each
+  converges on the existing `AccountId` and current authorization.
+- **First-message timeout:** add only if deployment policy forbids idle established
+  clients.
 
-Secret operations require an authenticated protected channel or an actual loopback
-peer. Passwordless operator bootstrap remains actual-loopback-only even on an
-encrypted connection. `Protected` must mean confidentiality, integrity, and
-server authentication established by the acceptor; client headers such as `Origin`
-or `X-Forwarded-Proto` cannot assert it.
+Recovery does not require resumable tokens. Additional identity methods do not
+require every other transport. See
+[sessions and identity](production-hardening-sessions-and-identity.md) and
+[world durability](production-hardening-durability.md).
 
-## Ownership of proposed extensions
+## Ownership
 
-- `musce_net`: handshakes, protection attestation, framing, Origin policy, and
+- `musce_net`: handshakes, trusted protection facts, framing, Origin policy, and
   socket backpressure.
-- `musce_proto`: typed net/host requests and replies, redacted secret fields,
-  and
-  generated web bindings.
-- `musce_host`: admission, authentication orchestration, live sessions, and
-  any
-  resumption or recovery policy. Every method resolves the same current account
-  authorization and app login veto.
-- `musce_auth`: password and token domain primitives, without sockets or
-  storage.
-- `musce_persistence`: any required token, audit, or journal storage, with
-  equivalent
-  SQLite and Postgres contracts behind the shared store.
+- `musce_proto`: typed net and host requests and replies, redacted secret fields,
+  and generated web bindings.
+- `musce_host`: admission, authentication orchestration, live sessions, and any
+  resumption or recovery policy. Every identity method resolves current account
+  authorization and the app login veto.
+- `musce_auth`: password and token domain primitives, without sockets or storage.
+- `musce_persistence`: token, audit, or journal storage when selected, with
+  equivalent SQLite and Postgres contracts behind the shared store.
 - The app: character selection and gameplay policy. Accounts, connections,
   resumption credentials, and world embodiment retain distinct lifetimes.
 
-Choose certificate operation, exact budgets, password parameters, token lifetimes,
-audit retention, and the durable success promise with their respective feature.
-They are decisions to resolve before implementation, not silently chosen defaults.
-
 ## Standards inputs
 
-These documents inform the security constraints; they do not replace MUSCE's own
-threat model and tests:
+These documents inform the constraints; they do not replace MUSCE's threat model
+and tests:
 
-- [RFC 6455](https://www.rfc-editor.org/rfc/rfc6455.html), especially
-  WebSocket
-  TLS (`wss`) and `Origin` handling.
-- [NIST SP 800-63B](https://pages.nist.gov/800-63-4/sp800-63b.html), for
-  protected
+- [RFC 6455](https://www.rfc-editor.org/rfc/rfc6455.html), especially WebSocket
+  TLS and Origin handling.
+- [NIST SP 800-63B](https://pages.nist.gov/800-63-4/sp800-63b.html), for protected
   password submission, verifier throttling, session secrets, expiration, logout,
   and browser-cookie handling.
-- [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106.html), for Argon2id
-  parameter
-  selection inputs.
-- [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-
-  core-1_0.html)
+- [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106.html), for Argon2id parameter
+  selection.
+- [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html)
   and [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html), for future external
-  authentication and current OAuth security practice.
-- [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252.html), if a native client
-  later
-  initiates external authentication.
+  authentication.
+- [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252.html), if a native client later
+  starts external authentication.

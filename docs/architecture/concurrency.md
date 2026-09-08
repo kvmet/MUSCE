@@ -25,11 +25,18 @@ A fixed-order pipeline of phases:
 
 ```
 loop {
-    drain command inbox        // the only entry point for external mutation
+    drain at most N commands   // the only entry point for external mutation
     run systems in fixed order // App.systems, flush each system's output to outbox
     every N ticks: snapshot    // hand to the persistence thread
 }
 ```
+
+The net-to-sim command channel is bounded. Each tick processes at most the configured
+command budget before systems run, so continuous clients cannot starve simulation
+or snapshot scheduling. The sim-to-net output channel is also bounded. Its overflow
+stops the sim because dropping a reply or narration after mutation would hide a
+delivery failure. Per-connection output uses a separate bounded mailbox; a full
+mailbox or timed-out write closes only that slow consumer.
 
 Fixed order means deterministic ticks: reproducible bugs and sane resolution
 order. The app injects its systems as `App.systems` (a `fn(&mut SystemCtx)`
@@ -118,6 +125,10 @@ failure releases earlier listeners and prevents the host from starting the sim.
 The returned `Network` owns listeners, pending WebSocket handshakes, routing, and
 connection tasks; `bound()` exposes the actual addresses.
 
+Configuration caps live connections and concurrent WebSocket handshakes. Each
+handshake has a deadline. Raw TCP and WebSocket input have explicit framing limits;
+WebSocket also applies its Origin policy before a connection is registered.
+
 The host retains this handle through simulation and background account/cold
 writes, then awaits `shutdown()`. Closing the event outbox also starts shutdown.
 Shutdown stops accepts, cancels unfinished handshakes, drains queued output, and
@@ -126,7 +137,9 @@ tasks are aborted and shutdown returns an error. Dropping the handle instead
 aborts its tasks, including when a shutdown future is cancelled.
 
 `InputReader::next_input` must preserve partial input when cancelled by outbound
-work. TCP uses Tokio's persistent `Lines` reader so an event cannot discard a
-partially received command. `Connection::close` implements transport closure:
-TCP shuts down its write half; WebSocket sends or flushes Close and waits for the
-peer's acknowledgement. Individual close handshakes have a five-second deadline.
+work. The TCP reader owns its partial byte buffer across calls, so an event cannot
+discard a partially received command. It rejects a line before the buffered content
+exceeds the configured byte limit. `Connection::close` implements transport
+closure: TCP shuts down its write half; WebSocket sends or flushes Close and waits
+for the peer's acknowledgement. Individual close handshakes have a five-second
+deadline.

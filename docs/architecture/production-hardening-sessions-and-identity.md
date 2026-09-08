@@ -35,6 +35,11 @@ account. Account disablement prevents resume and invalidates tokens. Every resum
 reloads the account and resolves current grants; no cached authorization is
 embedded in the token.
 
+A credential or status mutation, required token revocations, and its durable audit
+record commit atomically in the shared store or through a transactional outbox.
+Success is reported only after that commit. Live-session invalidation follows the
+durable commit and fails closed if it cannot complete.
+
 ### Browser storage decision
 
 The engine must not call JavaScript `localStorage` a secure long-lived token store.
@@ -74,9 +79,10 @@ revocation should use the same administration service rather than accumulating
 command-specific store code.
 
 Recovery does not require a token store when resumption is absent. Choose audit
-retention and its durable sink with this feature. Setting a first password on a
-passwordless account is a separate authorized operation from changing an existing
-password with proof of the old one.
+retention and its durable sink with this feature. The narrow first-password
+operation for the seeded bootstrap operator is already built. Resetting another
+account remains a separate authorized recovery operation from both bootstrap and
+self-service password change.
 
 The operator supplies the replacement password through a protected/no-echo client
 surface. The server does not generate a password and print it into event history.
@@ -97,8 +103,9 @@ Each method uses the shared authentication result and the admission, secret, liv
 session, and audit contracts applicable to its deployment. Resumable tokens are
 not a prerequisite.
 
-**SSH.** Add one `Connection` implementation with server host-key verification,
-PTY size/resize, line/raw mode, and no-echo secret prompting. Decide during its
+**SSH.** Add one `Connection` implementation that loads a persistent server host
+key from configured storage and defines rotation; clients verify that host key.
+Add PTY size/resize, line/raw mode, and no-echo secret prompting. Decide during its
 design whether SSH public keys map directly to accounts or SSH supplies only a
 protected channel for engine password auth. Either route converges on the same
 `AccountId` binding and verdict. If public keys map to accounts, store normalized

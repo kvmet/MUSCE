@@ -14,23 +14,40 @@
 //! and `docs/architecture/authorization.md`.
 
 use std::collections::HashMap;
-use std::net::SocketAddr;
 
 use musce_action::{Actors, CapSet, Verdict};
 use musce_auth::AccountId;
 use musce_core::{EntityId, World};
-use musce_proto::{ConnectionId, Delivery, EventKind, Outgoing};
+use musce_proto::{
+    ConnectionId, ConnectionSecurity, CredentialKind, CredentialReply, CredentialRequest, Delivery,
+    EventKind, Outgoing, ServerMsg, TransportKind, TransportProtection,
+};
 
 use crate::ChooseActor;
-use crate::accounts::{AccountOp, Authorization, OPERATOR_USERNAME};
+use crate::accounts::{AccountOp, AccountResponse, Authorization, OPERATOR_USERNAME};
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CredentialLimits {
+    pub username_bytes: usize,
+    pub password_bytes: usize,
+}
+
+impl Default for CredentialLimits {
+    fn default() -> Self {
+        Self {
+            username_bytes: 64,
+            password_bytes: 1024,
+        }
+    }
+}
 
 /// One live session: the per-connection state the floor owns. The character it
 /// drives (set by `@play`), the account it is authenticated as plus that account's
 /// cached authorization (resolved caps and su, filled by the account task on login),
-/// whether superuser is suppressed for this connection (`@quell`), whether its peer
-/// is loopback (gates the operator/login stubs), and whether an authentication is in
-/// flight (a pending connection runs nothing else). All session state, since
-/// connections are ephemeral and cannot live in the world.
+/// whether superuser is suppressed for this connection (`@quell`), immutable
+/// acceptor-owned transport security facts, and whether a credential operation is
+/// in flight. All session state, since connections are ephemeral and cannot live in
+/// the world.
 #[derive(Default)]
 struct Session {
     character: Option<EntityId>,
@@ -38,7 +55,7 @@ struct Session {
     caps: CapSet,
     su: bool,
     quelled: bool,
-    loopback: bool,
+    security: Option<ConnectionSecurity>,
     pending_auth: bool,
 }
 
@@ -70,23 +87,28 @@ pub(crate) fn resolve_actor(world: &World, character: EntityId) -> EntityId {
 #[derive(Default)]
 pub struct Sessions {
     map: HashMap<ConnectionId, Session>,
+    credential_limits: CredentialLimits,
 }
 
 impl Sessions {
-    /// Allocate a session for a freshly connected client and greet it. `peer` is the
-    /// remote address (`None` for an in-process connection); a loopback peer gates
-    /// the operator/login stubs, so it is recorded now.
+    pub fn with_credential_limits(credential_limits: CredentialLimits) -> Self {
+        Self {
+            map: HashMap::new(),
+            credential_limits,
+        }
+    }
+
+    /// Allocate a session for a freshly connected client and greet it.
     pub fn connect(
         &mut self,
         id: ConnectionId,
-        peer: Option<SocketAddr>,
+        security: ConnectionSecurity,
         emit: &mut impl FnMut(Outgoing),
     ) {
-        let loopback = peer.is_some_and(|p| p.ip().is_loopback());
         self.map.insert(
             id,
             Session {
-                loopback,
+                security: Some(security),
                 ..Default::default()
             },
         );
@@ -119,6 +141,30 @@ impl Sessions {
     /// Whether an authentication is in flight for this connection.
     pub fn is_pending(&self, id: ConnectionId) -> bool {
         self.map.get(&id).is_some_and(|s| s.pending_auth)
+    }
+
+    fn may_bootstrap_operator(&self, id: ConnectionId) -> bool {
+        self.map.get(&id).is_some_and(|session| {
+            session.security.is_some_and(|security| {
+                security.is_loopback() && security.transport == TransportKind::RawTcp
+            })
+        })
+    }
+
+    fn may_carry_secrets(&self, id: ConnectionId) -> bool {
+        self.map.get(&id).is_some_and(|session| {
+            session.security.is_some_and(|security| {
+                security.is_loopback() || security.protection == TransportProtection::Protected
+            })
+        })
+    }
+
+    fn may_carry_inline_secrets(&self, id: ConnectionId) -> bool {
+        self.map.get(&id).is_some_and(|session| {
+            session.security.is_some_and(|security| {
+                security.is_loopback() && security.transport == TransportKind::RawTcp
+            })
+        })
     }
 
     /// Clear the pending-auth flag, whatever the authentication outcome. A refused
@@ -184,6 +230,132 @@ impl Sessions {
         actors
     }
 
+    pub fn credentials(
+        &mut self,
+        id: ConnectionId,
+        request: CredentialRequest,
+        ops: &mut Vec<AccountOp>,
+        emit: &mut impl FnMut(Outgoing),
+    ) {
+        let limits = self.credential_limits;
+        let kind = match &request {
+            CredentialRequest::Login { .. } => CredentialKind::Login,
+            CredentialRequest::ChangePassword { .. } => CredentialKind::ChangePassword,
+            CredentialRequest::SetFirstPassword { .. } => CredentialKind::SetFirstPassword,
+        };
+        if !self.is_live(id) {
+            return;
+        }
+        if self.is_pending(id) {
+            credential_reply(
+                id,
+                kind,
+                false,
+                "A credential operation is already pending.",
+                emit,
+            );
+            return;
+        }
+        if !self.may_carry_secrets(id) {
+            credential_reply(
+                id,
+                kind,
+                false,
+                "This connection cannot carry secrets.",
+                emit,
+            );
+            return;
+        }
+
+        match request {
+            CredentialRequest::Login { username, password } => {
+                let username = username.trim();
+                if username.is_empty()
+                    || !valid_username(username, limits)
+                    || password.len_bytes() > limits.password_bytes
+                {
+                    credential_reply(
+                        id,
+                        kind,
+                        false,
+                        "Username or password exceeds the configured limit.",
+                        emit,
+                    );
+                    return;
+                }
+                self.begin_auth(
+                    id,
+                    username.to_string(),
+                    Some(password.expose()),
+                    AccountResponse::Credential(kind),
+                    ops,
+                );
+            }
+            CredentialRequest::ChangePassword {
+                current_password,
+                new_password,
+            } => {
+                if current_password.len_bytes() > limits.password_bytes
+                    || new_password.len_bytes() > limits.password_bytes
+                {
+                    credential_reply(
+                        id,
+                        kind,
+                        false,
+                        "Password exceeds the configured limit.",
+                        emit,
+                    );
+                    return;
+                }
+                let Some(account) = self.map.get(&id).and_then(|session| session.account) else {
+                    credential_reply(
+                        id,
+                        kind,
+                        false,
+                        "Log in before changing your password.",
+                        emit,
+                    );
+                    return;
+                };
+                if let Some(session) = self.map.get_mut(&id) {
+                    session.pending_auth = true;
+                }
+                ops.push(AccountOp::SetPassword {
+                    conn: id,
+                    account,
+                    old: current_password.expose(),
+                    new: new_password.expose(),
+                    response: AccountResponse::Credential(kind),
+                });
+            }
+            CredentialRequest::SetFirstPassword { new_password } => {
+                if new_password.len_bytes() > limits.password_bytes {
+                    credential_reply(
+                        id,
+                        kind,
+                        false,
+                        "Password exceeds the configured limit.",
+                        emit,
+                    );
+                    return;
+                }
+                let Some(account) = self.map.get(&id).and_then(|session| session.account) else {
+                    credential_reply(id, kind, false, "Log in before setting a password.", emit);
+                    return;
+                };
+                if let Some(session) = self.map.get_mut(&id) {
+                    session.pending_auth = true;
+                }
+                ops.push(AccountOp::SetFirstPassword {
+                    conn: id,
+                    account,
+                    new: new_password.expose(),
+                    response: AccountResponse::Credential(kind),
+                });
+            }
+        }
+    }
+
     /// Handle one `@`-namespaced account command (the leading `@` already stripped).
     /// Sync verbs (`@quit`/`@who`/`@help`/`@play`/`@quell`) act inline; the async
     /// account verbs push an [`AccountOp`] into `ops` for the account task and their
@@ -198,6 +370,7 @@ impl Sessions {
         ops: &mut Vec<AccountOp>,
         emit: &mut impl FnMut(Outgoing),
     ) -> bool {
+        let limits = self.credential_limits;
         let mut parts = rest.split_whitespace();
         let verb = parts.next().unwrap_or("");
         match verb {
@@ -215,8 +388,8 @@ impl Sessions {
             "help" => {
                 feedback(
                     id,
-                    "Commands: @play, @operator, @login, @password, @account, @grant, \
-                     @revoke, @quell, @quit, @who, @help.",
+                    "Commands: @play, @operator, @login, @password, @bootstrap-password, \
+                     @account, @grant, @revoke, @quell, @quit, @who, @help.",
                     emit,
                 );
             }
@@ -225,13 +398,14 @@ impl Sessions {
             "login" => {
                 let username = parts.next().unwrap_or("");
                 let password = parts.next();
-                self.login(id, username, password, ops, emit);
+                self.login(id, username, password, limits, ops, emit);
             }
             "password" | "pw" => {
                 let old = parts.next();
                 let new = parts.next();
-                self.change_password(id, old, new, ops, emit);
+                self.change_password(id, old, new, limits, ops, emit);
             }
+            "bootstrap-password" => self.set_first_password(id, parts.next(), limits, ops, emit),
             "account" => {
                 let sub = parts.next().unwrap_or("");
                 let username = parts.next().unwrap_or("");
@@ -261,6 +435,7 @@ impl Sessions {
         id: ConnectionId,
         username: String,
         password: Option<String>,
+        response: AccountResponse,
         ops: &mut Vec<AccountOp>,
     ) {
         if let Some(s) = self.map.get_mut(&id) {
@@ -270,34 +445,39 @@ impl Sessions {
             conn: id,
             username,
             password,
+            response,
         });
     }
 
-    /// `@operator`: loopback-only elevation to the bootstrap superuser. Raises a
-    /// passwordless authenticate op for the seeded `operator` account; a remote or
-    /// in-process connection is refused, so unauthenticated god-mode is never
-    /// reachable over a bound port.
+    /// `@operator`: raw-TCP loopback elevation to the bootstrap superuser.
     fn operator(
         &mut self,
         id: ConnectionId,
         ops: &mut Vec<AccountOp>,
         emit: &mut impl FnMut(Outgoing),
     ) {
-        if !self.map.get(&id).is_some_and(|s| s.loopback) {
-            feedback(id, "Operator elevation is only available locally.", emit);
+        if !self.may_bootstrap_operator(id) {
+            feedback(id, "Operator elevation requires local raw TCP.", emit);
             return;
         }
-        self.begin_auth(id, OPERATOR_USERNAME.to_string(), None, ops);
+        self.begin_auth(
+            id,
+            OPERATOR_USERNAME.to_string(),
+            None,
+            AccountResponse::Event,
+            ops,
+        );
     }
 
     /// `@login <username> <password>`: authenticate as `username`, verified against
-    /// the stored credential by the account task. Password-bearing commands are
-    /// loopback-only until an encrypted transport can mark a remote session secure.
+    /// the stored credential by the account task. This inline compatibility form
+    /// is available only on local raw TCP.
     fn login(
         &mut self,
         id: ConnectionId,
         username: &str,
         password: Option<&str>,
+        limits: CredentialLimits,
         ops: &mut Vec<AccountOp>,
         emit: &mut impl FnMut(Outgoing),
     ) {
@@ -305,15 +485,26 @@ impl Sessions {
             feedback(id, "Log in: @login <username> <password>.", emit);
             return;
         }
-        if !self.map.get(&id).is_some_and(|session| session.loopback) {
+        if !self.may_carry_inline_secrets(id) {
+            feedback(id, "Use a private credential form for browser login.", emit);
+            return;
+        }
+        let password = password.expect("checked above");
+        if !valid_username(username, limits) || !valid_password(password, limits) {
             feedback(
                 id,
-                "Password authentication requires a local connection until encrypted transport is available.",
+                "Username or password exceeds the configured limit.",
                 emit,
             );
             return;
         }
-        self.begin_auth(id, username.to_string(), password.map(str::to_string), ops);
+        self.begin_auth(
+            id,
+            username.to_string(),
+            Some(password.to_string()),
+            AccountResponse::Event,
+            ops,
+        );
     }
 
     /// `@password <old> <new>` (alias `@pw`): change the password on this connection's
@@ -321,10 +512,11 @@ impl Sessions {
     /// `old` against the stored credential before hashing and storing `new`. Not
     /// operator-gated: an account changes its own password.
     fn change_password(
-        &self,
+        &mut self,
         id: ConnectionId,
         old: Option<&str>,
         new: Option<&str>,
+        limits: CredentialLimits,
         ops: &mut Vec<AccountOp>,
         emit: &mut impl FnMut(Outgoing),
     ) {
@@ -332,23 +524,74 @@ impl Sessions {
             feedback(id, "Change your password: @password <old> <new>.", emit);
             return;
         };
-        if !self.map.get(&id).is_some_and(|session| session.loopback) {
+        if !self.may_carry_inline_secrets(id) {
             feedback(
                 id,
-                "Password changes require a local connection until encrypted transport is available.",
+                "Use a private credential form for browser password changes.",
                 emit,
             );
+            return;
+        }
+        if !valid_password(old, limits) || !valid_password(new, limits) {
+            feedback(id, "Password exceeds the configured limit.", emit);
             return;
         }
         let Some(account) = self.map.get(&id).and_then(|s| s.account) else {
             feedback(id, "Log in before changing your password.", emit);
             return;
         };
+        if let Some(session) = self.map.get_mut(&id) {
+            session.pending_auth = true;
+        }
         ops.push(AccountOp::SetPassword {
             conn: id,
             account,
             old: old.to_string(),
             new: new.to_string(),
+            response: AccountResponse::Event,
+        });
+    }
+
+    fn set_first_password(
+        &mut self,
+        id: ConnectionId,
+        new: Option<&str>,
+        limits: CredentialLimits,
+        ops: &mut Vec<AccountOp>,
+        emit: &mut impl FnMut(Outgoing),
+    ) {
+        let Some(new) = new else {
+            feedback(
+                id,
+                "Set the first password: @bootstrap-password <new>.",
+                emit,
+            );
+            return;
+        };
+        if !self.may_carry_inline_secrets(id) {
+            feedback(
+                id,
+                "Use a private credential form for password changes.",
+                emit,
+            );
+            return;
+        }
+        if !valid_password(new, limits) {
+            feedback(id, "Password exceeds the configured limit.", emit);
+            return;
+        }
+        let Some(account) = self.map.get(&id).and_then(|session| session.account) else {
+            feedback(id, "Log in before setting a password.", emit);
+            return;
+        };
+        if let Some(session) = self.map.get_mut(&id) {
+            session.pending_auth = true;
+        }
+        ops.push(AccountOp::SetFirstPassword {
+            conn: id,
+            account,
+            new: new.to_string(),
+            response: AccountResponse::Event,
         });
     }
 
@@ -363,6 +606,7 @@ impl Sessions {
         ops: &mut Vec<AccountOp>,
         emit: &mut impl FnMut(Outgoing),
     ) {
+        let limits = self.credential_limits;
         if !self.is_operator(id) {
             feedback(id, "Only the operator may administer accounts.", emit);
             return;
@@ -371,10 +615,19 @@ impl Sessions {
             feedback(id, "Usage: @account new <username> <password>.", emit);
             return;
         }
-        if !self.map.get(&id).is_some_and(|session| session.loopback) {
+        if !self.may_carry_inline_secrets(id) {
             feedback(
                 id,
-                "Account passwords require a local connection until encrypted transport is available.",
+                "Account creation with a password requires local raw TCP.",
+                emit,
+            );
+            return;
+        }
+        let password = password.expect("checked above");
+        if !valid_username(username, limits) || !valid_password(password, limits) {
+            feedback(
+                id,
+                "Username or password exceeds the configured limit.",
                 emit,
             );
             return;
@@ -382,7 +635,7 @@ impl Sessions {
         ops.push(AccountOp::Create {
             conn: id,
             username: username.to_string(),
-            password: password.unwrap().to_string(),
+            password: password.to_string(),
         });
     }
 
@@ -464,6 +717,31 @@ impl Sessions {
     }
 }
 
+fn valid_username(username: &str, limits: CredentialLimits) -> bool {
+    !username.is_empty() && username.len() <= limits.username_bytes
+}
+
+fn valid_password(password: &str, limits: CredentialLimits) -> bool {
+    password.len() <= limits.password_bytes
+}
+
+fn credential_reply(
+    id: ConnectionId,
+    operation: CredentialKind,
+    accepted: bool,
+    message: &str,
+    emit: &mut impl FnMut(Outgoing),
+) {
+    emit(Outgoing::Reply(
+        id,
+        ServerMsg::Credentials(CredentialReply {
+            operation,
+            accepted,
+            message: message.to_string(),
+        }),
+    ));
+}
+
 fn feedback(id: ConnectionId, text: &str, emit: &mut impl FnMut(Outgoing)) {
     emit(Outgoing::Event(Delivery::new(
         id,
@@ -473,460 +751,4 @@ fn feedback(id: ConnectionId, text: &str, emit: &mut impl FnMut(Outgoing)) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use musce_core::hecs::EntityBuilder;
-    use musce_core::{Controls, Description, EntityId, Id};
-
-    struct Avatar;
-
-    fn loopback() -> Option<std::net::SocketAddr> {
-        Some("127.0.0.1:9000".parse().unwrap())
-    }
-
-    fn first_player_choose(world: &World, _account: Option<AccountId>) -> Option<EntityId> {
-        world
-            .query::<(&Id, &Avatar)>()
-            .iter()
-            .next()
-            .map(|(id, _)| id.0)
-    }
-
-    fn authenticated_player_choose(world: &World, account: Option<AccountId>) -> Option<EntityId> {
-        account.and_then(|account| first_player_choose(world, Some(account)))
-    }
-
-    fn spawn_avatar(world: &mut World) -> EntityId {
-        let mut b = EntityBuilder::new();
-        b.add(Avatar);
-        b.add(Description("a tester".into()));
-        world.spawn(b).unwrap()
-    }
-
-    /// Drive one account command, returning both the connection output and the ops
-    /// it raised.
-    fn cmd(
-        s: &mut Sessions,
-        world: &World,
-        id: ConnectionId,
-        rest: &str,
-    ) -> (Vec<Outgoing>, Vec<AccountOp>) {
-        let mut out = Vec::new();
-        let mut ops = Vec::new();
-        s.account_command(id, rest, world, first_player_choose, &mut ops, &mut |o| {
-            out.push(o)
-        });
-        (out, ops)
-    }
-
-    fn su_authz() -> Authorization {
-        Authorization {
-            account: AccountId::generate(),
-            caps: CapSet::new(),
-            su: true,
-        }
-    }
-
-    #[test]
-    fn connect_greets() {
-        let mut s = Sessions::default();
-        let id = ConnectionId(1);
-        let mut out = Vec::new();
-        s.connect(id, None, &mut |o| out.push(o));
-        assert!(matches!(
-            out.as_slice(),
-            [Outgoing::Event(Delivery { kind: EventKind::System, to: c, .. })] if *c == id
-        ));
-        assert!(s.is_live(id));
-    }
-
-    #[test]
-    fn quit_emits_close() {
-        let mut s = Sessions::default();
-        let world = World::new();
-        let id = ConnectionId(7);
-        s.connect(id, None, &mut |_| {});
-        let (out, _) = cmd(&mut s, &world, id, "quit");
-        assert!(matches!(
-            out[0],
-            Outgoing::Event(Delivery {
-                kind: EventKind::Feedback,
-                ..
-            })
-        ));
-        assert!(matches!(out[1], Outgoing::Close(c) if c == id));
-    }
-
-    #[test]
-    fn play_attaches_through_the_injected_policy() {
-        let mut s = Sessions::default();
-        let mut world = World::new();
-        let avatar = spawn_avatar(&mut world);
-        let id = ConnectionId(3);
-        s.connect(id, None, &mut |_| {});
-        cmd(&mut s, &world, id, "play");
-        assert_eq!(s.character_of(id), Some(avatar));
-        assert!(s.audience_index(&world).conns_for(avatar).any(|c| c == id));
-    }
-
-    #[test]
-    fn play_passes_the_authenticated_account_to_app_policy() {
-        let mut sessions = Sessions::default();
-        let mut world = World::new();
-        let avatar = spawn_avatar(&mut world);
-        let conn = ConnectionId(4);
-        sessions.connect(conn, loopback(), &mut |_| {});
-
-        let mut out = Vec::new();
-        let mut ops = Vec::new();
-        sessions.account_command(
-            conn,
-            "play",
-            &world,
-            authenticated_player_choose,
-            &mut ops,
-            &mut |event| out.push(event),
-        );
-        assert_eq!(sessions.character_of(conn), None, "guest has no character");
-
-        sessions.bind(conn, su_authz());
-        sessions.account_command(
-            conn,
-            "play",
-            &world,
-            authenticated_player_choose,
-            &mut ops,
-            &mut |event| out.push(event),
-        );
-        assert_eq!(sessions.character_of(conn), Some(avatar));
-    }
-
-    #[test]
-    fn unknown_at_command_is_unhandled_and_silent() {
-        let mut s = Sessions::default();
-        let world = World::new();
-        let id = ConnectionId(2);
-        s.connect(id, None, &mut |_| {});
-        let mut out = Vec::new();
-        let mut ops = Vec::new();
-        let handled = s.account_command(
-            id,
-            "bogus",
-            &world,
-            first_player_choose,
-            &mut ops,
-            &mut |o| out.push(o),
-        );
-        assert!(!handled);
-        assert!(out.is_empty() && ops.is_empty());
-    }
-
-    #[test]
-    fn operator_raises_an_auth_op_only_from_loopback() {
-        let mut s = Sessions::default();
-        let world = World::new();
-
-        // Loopback: raises an authenticate op for the operator account and marks
-        // the connection pending.
-        let local = ConnectionId(1);
-        s.connect(local, loopback(), &mut |_| {});
-        let (_, ops) = cmd(&mut s, &world, local, "operator");
-        assert!(matches!(
-            ops.as_slice(),
-            [AccountOp::Authenticate { conn, username, password: None }]
-                if *conn == local && username == OPERATOR_USERNAME
-        ));
-        assert!(s.is_pending(local));
-
-        // Peerless: refused, no op, not pending.
-        let remote = ConnectionId(2);
-        s.connect(remote, None, &mut |_| {});
-        let (out, ops) = cmd(&mut s, &world, remote, "operator");
-        assert!(ops.is_empty() && !s.is_pending(remote));
-        assert!(
-            conn_texts(&out)
-                .iter()
-                .any(|t| t.contains("only available locally"))
-        );
-    }
-
-    #[test]
-    fn login_raises_an_auth_op_with_username_and_password() {
-        let mut s = Sessions::default();
-        let world = World::new();
-        let id = ConnectionId(1);
-        s.connect(id, loopback(), &mut |_| {});
-        let (_, ops) = cmd(&mut s, &world, id, "login builder secret");
-        assert!(matches!(
-            ops.as_slice(),
-            [AccountOp::Authenticate { username, password: Some(pw), .. }]
-                if username == "builder" && pw == "secret"
-        ));
-        assert!(s.is_pending(id));
-    }
-
-    #[test]
-    fn login_requires_a_password_and_a_local_connection() {
-        let mut s = Sessions::default();
-        let world = World::new();
-
-        // No password: refused with usage, no op, regardless of peer.
-        let bare = ConnectionId(1);
-        s.connect(bare, loopback(), &mut |_| {});
-        let (out, ops) = cmd(&mut s, &world, bare, "login builder");
-        assert!(ops.is_empty() && !s.is_pending(bare));
-        assert!(
-            conn_texts(&out)
-                .iter()
-                .any(|t| t.contains("@login <username> <password>"))
-        );
-
-        // With a password, a peerless (non-loopback) connection is refused until
-        // the transport can prove encryption.
-        let remote = ConnectionId(2);
-        s.connect(remote, None, &mut |_| {});
-        let (out, ops) = cmd(&mut s, &world, remote, "login builder secret");
-        assert!(ops.is_empty());
-        assert!(!s.is_pending(remote));
-        assert!(
-            conn_texts(&out)
-                .iter()
-                .any(|text| text.contains("local connection"))
-        );
-    }
-
-    #[test]
-    fn account_admin_and_grant_require_the_operator() {
-        let mut s = Sessions::default();
-        let world = World::new();
-        let id = ConnectionId(1);
-        s.connect(id, loopback(), &mut |_| {});
-
-        // A guest (never bound to su) raises no op.
-        let (_, ops) = cmd(&mut s, &world, id, "account new builder pw");
-        assert!(ops.is_empty(), "a guest cannot create accounts");
-        let (_, ops) = cmd(&mut s, &world, id, "grant builder build");
-        assert!(ops.is_empty(), "a guest cannot grant");
-
-        // Bound to su, the ops flow.
-        s.bind(id, su_authz());
-        let (_, ops) = cmd(&mut s, &world, id, "account new builder pw");
-        assert!(matches!(
-            ops.as_slice(),
-            [AccountOp::Create { username, password, .. }] if username == "builder" && password == "pw"
-        ));
-        let (_, ops) = cmd(&mut s, &world, id, "grant builder build");
-        assert!(matches!(
-            ops.as_slice(),
-            [AccountOp::Grant { target, cap, add: true, .. }] if target == "builder" && cap == "build"
-        ));
-    }
-
-    #[test]
-    fn password_change_raises_a_set_password_op_for_the_bound_account() {
-        let mut s = Sessions::default();
-        let world = World::new();
-        let id = ConnectionId(1);
-        s.connect(id, loopback(), &mut |_| {});
-
-        // Unauthenticated: refused, no op.
-        let (out, ops) = cmd(&mut s, &world, id, "password old new");
-        assert!(ops.is_empty() && !out.is_empty());
-        assert!(conn_texts(&out).iter().any(|t| t.contains("Log in")));
-
-        // Bound to an account: the op carries that account and both passwords.
-        let authz = su_authz();
-        let account = authz.account;
-        s.bind(id, authz);
-        let (_, ops) = cmd(&mut s, &world, id, "password old new");
-        assert!(matches!(
-            ops.as_slice(),
-            [AccountOp::SetPassword { account: a, old, new, .. }]
-                if *a == account && old == "old" && new == "new"
-        ));
-
-        // `@pw` is the same handler.
-        let (_, ops) = cmd(&mut s, &world, id, "pw old new");
-        assert!(matches!(ops.as_slice(), [AccountOp::SetPassword { .. }]));
-    }
-
-    #[test]
-    fn password_change_without_both_arguments_shows_usage() {
-        let mut s = Sessions::default();
-        let world = World::new();
-        let id = ConnectionId(1);
-        s.connect(id, loopback(), &mut |_| {});
-        s.bind(id, su_authz());
-
-        let (out, ops) = cmd(&mut s, &world, id, "password only-old");
-        assert!(ops.is_empty(), "a missing new password raises no op");
-        assert!(
-            conn_texts(&out)
-                .iter()
-                .any(|t| t.contains("@password <old> <new>"))
-        );
-    }
-
-    #[test]
-    fn bind_caches_authorization_and_clears_pending() {
-        let mut s = Sessions::default();
-        let id = ConnectionId(1);
-        s.connect(id, loopback(), &mut |_| {});
-        // Simulate an in-flight auth, then a completed one.
-        s.map.get_mut(&id).unwrap().pending_auth = true;
-        s.bind(id, su_authz());
-        assert!(!s.is_pending(id));
-        assert!(
-            s.verdict_of(id).is_su(),
-            "the cached authorization is in force"
-        );
-    }
-
-    #[test]
-    fn refresh_updates_every_session_on_that_account() {
-        let mut s = Sessions::default();
-        let a = ConnectionId(1);
-        let b = ConnectionId(2);
-        s.connect(a, loopback(), &mut |_| {});
-        s.connect(b, loopback(), &mut |_| {});
-        let authz = su_authz();
-        let account = authz.account;
-        s.bind(a, authz);
-        // b binds to the same account.
-        s.bind(
-            b,
-            Authorization {
-                account,
-                caps: CapSet::new(),
-                su: false,
-            },
-        );
-
-        // Refresh that account to su: both sessions on it update.
-        s.refresh(Authorization {
-            account,
-            caps: CapSet::new(),
-            su: true,
-        });
-        assert!(s.verdict_of(a).is_su());
-        assert!(s.verdict_of(b).is_su());
-    }
-
-    #[test]
-    fn quell_toggles_suppression() {
-        // Observed through the verdict: an su session quelled drops to guest, and
-        // un-quelling restores su.
-        let mut s = Sessions::default();
-        let world = World::new();
-        let id = ConnectionId(1);
-        s.connect(id, loopback(), &mut |_| {});
-        s.bind(id, su_authz());
-        assert!(s.verdict_of(id).is_su());
-        cmd(&mut s, &world, id, "quell");
-        assert!(!s.verdict_of(id).is_su(), "quelled su is not in force");
-        cmd(&mut s, &world, id, "quell");
-        assert!(s.verdict_of(id).is_su(), "un-quelled, su is back");
-    }
-
-    #[test]
-    fn resolve_actor_without_focus_is_the_character() {
-        let mut world = World::new();
-        let character = spawn_avatar(&mut world);
-        assert_eq!(resolve_actor(&world, character), character);
-    }
-
-    #[test]
-    fn resolve_actor_follows_live_focus() {
-        let mut world = World::new();
-        let character = spawn_avatar(&mut world);
-        let robot = spawn_avatar(&mut world);
-        world.relate::<Controls>(robot, character).unwrap();
-        world.set_focus(character, robot).unwrap();
-        assert_eq!(resolve_actor(&world, character), robot);
-    }
-
-    #[test]
-    fn load_rejects_dangling_focus_before_actor_resolution() {
-        use musce_core::{EntityBlob, LoadError, Map, Value};
-
-        let character = EntityId(1);
-        let ghost = EntityId(9999);
-        let mut data = Map::new();
-        data.insert("id".into(), Value::from(1u64));
-        data.insert("description".into(), Value::from("a pilot"));
-        data.insert("focus".into(), Value::from(9999u64));
-
-        let mut world = World::new();
-        let error = world
-            .load(
-                &[EntityBlob {
-                    id: character,
-                    zone: None,
-                    data: Value::Object(data),
-                }],
-                10_000,
-            )
-            .unwrap_err();
-
-        assert!(matches!(
-            error,
-            LoadError::DanglingRelation {
-                kind,
-                source,
-                target,
-            } if kind == "focus" && source == character && target == ghost
-        ));
-        assert!(world.index().is_empty());
-    }
-
-    fn conn_texts(out: &[Outgoing]) -> Vec<String> {
-        out.iter()
-            .filter_map(|o| match o {
-                Outgoing::Event(Delivery { text, .. }) => Some(text.clone()),
-                _ => None,
-            })
-            .collect()
-    }
-
-    #[test]
-    fn same_account_reauthentication_preserves_attachment_and_quell() {
-        let mut sessions = Sessions::default();
-        let id = ConnectionId(1);
-        let account = AccountId::generate();
-        let mut world = World::new();
-        let actor = spawn_avatar(&mut world);
-        sessions.connect(id, loopback(), &mut |_| {});
-        sessions.bind(
-            id,
-            Authorization {
-                account,
-                caps: CapSet::new(),
-                su: true,
-            },
-        );
-        sessions.attach(id, actor);
-        cmd(&mut sessions, &world, id, "quell");
-        sessions.bind(
-            id,
-            Authorization {
-                account,
-                caps: CapSet::new(),
-                su: true,
-            },
-        );
-        assert_eq!(sessions.character_of(id), Some(actor));
-        assert!(!sessions.verdict_of(id).is_su());
-    }
-
-    #[test]
-    fn guest_attachment_is_cleared_on_authentication() {
-        let mut sessions = Sessions::default();
-        let id = ConnectionId(1);
-        let mut world = World::new();
-        let actor = spawn_avatar(&mut world);
-        sessions.connect(id, loopback(), &mut |_| {});
-        sessions.attach(id, actor);
-        sessions.bind(id, su_authz());
-        assert_eq!(sessions.character_of(id), None);
-    }
-}
+mod tests;

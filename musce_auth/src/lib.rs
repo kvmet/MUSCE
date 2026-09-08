@@ -2,8 +2,7 @@
 //!
 //! Currently: the [`Account`] record (identity, credential, capability names,
 //! engine-owned status, opaque app data) and password hashing (see [`password`]).
-//! How accounts are stored is a separate, still-being-designed concern and
-//! deliberately not decided here.
+//! Storage is a separate concern implemented by `musce_persistence`.
 
 mod account;
 mod password;

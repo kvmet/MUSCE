@@ -2,8 +2,10 @@
 
 use std::time::Duration;
 
-use musce_net::start;
-use musce_proto::{Command, Delivery, EventKind, Input, Outgoing};
+use musce_net::{NetworkConfig, TcpListenerConfig, start};
+use musce_proto::{
+    Command, Delivery, EventKind, Input, Outgoing, TransportKind, TransportProtection,
+};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 
@@ -11,12 +13,14 @@ use tokio::net::TcpStream;
 /// addressed to that connection is rendered back to the same client.
 #[tokio::test]
 async fn line_in_event_out() {
-    let (inbox_tx, inbox_rx) = crossbeam_channel::unbounded::<Command>();
-    let (outbox_tx, outbox_rx) = tokio::sync::mpsc::unbounded_channel::<Outgoing>();
+    let (inbox_tx, mut inbox_rx) = tokio::sync::mpsc::channel::<Command>(32);
+    let (outbox_tx, outbox_rx) = tokio::sync::mpsc::channel::<Outgoing>(32);
 
     let network = start(
-        Some("127.0.0.1:0".parse().unwrap()),
-        None,
+        NetworkConfig::new(
+            Some(TcpListenerConfig::new("127.0.0.1:0".parse().unwrap())),
+            None,
+        ),
         inbox_tx,
         outbox_rx,
     )
@@ -27,19 +31,22 @@ async fn line_in_event_out() {
     let mut client = TcpStream::connect(addr).await.unwrap();
     client.write_all(b"hello\n").await.unwrap();
 
-    // crossbeam recv is blocking; bounce it off a blocking task so the runtime
-    // stays free.
-    let recv = |rx: crossbeam_channel::Receiver<Command>| async move {
-        tokio::task::spawn_blocking(move || (rx.recv_timeout(Duration::from_secs(2)).unwrap(), rx))
-            .await
-            .unwrap()
+    let first = tokio::time::timeout(Duration::from_secs(2), inbox_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let Input::Connected { security, .. } = first.input else {
+        panic!("expected connected input");
     };
-
-    let (first, inbox_rx) = recv(inbox_rx).await;
-    assert!(matches!(first.input, Input::Connected { .. }));
+    assert_eq!(security.transport, TransportKind::RawTcp);
+    assert_eq!(security.protection, TransportProtection::Plaintext);
+    assert!(security.is_loopback());
     let id = first.connection;
 
-    let (second, _inbox_rx) = recv(inbox_rx).await;
+    let second = tokio::time::timeout(Duration::from_secs(2), inbox_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(second.connection, id);
     assert!(matches!(second.input, Input::Line(ref s) if s == "hello"));
 
@@ -50,6 +57,7 @@ async fn line_in_event_out() {
             EventKind::Feedback,
             "hi there",
         )))
+        .await
         .unwrap();
 
     let mut reader = BufReader::new(client);
@@ -65,12 +73,14 @@ async fn line_in_event_out() {
 /// `Disconnected`.
 #[tokio::test]
 async fn close_drops_connection() {
-    let (inbox_tx, inbox_rx) = crossbeam_channel::unbounded::<Command>();
-    let (outbox_tx, outbox_rx) = tokio::sync::mpsc::unbounded_channel::<Outgoing>();
+    let (inbox_tx, mut inbox_rx) = tokio::sync::mpsc::channel::<Command>(32);
+    let (outbox_tx, outbox_rx) = tokio::sync::mpsc::channel::<Outgoing>(32);
 
     let network = start(
-        Some("127.0.0.1:0".parse().unwrap()),
-        None,
+        NetworkConfig::new(
+            Some(TcpListenerConfig::new("127.0.0.1:0".parse().unwrap())),
+            None,
+        ),
         inbox_tx,
         outbox_rx,
     )
@@ -80,16 +90,13 @@ async fn close_drops_connection() {
 
     let client = TcpStream::connect(addr).await.unwrap();
 
-    let recv = |rx: crossbeam_channel::Receiver<Command>| async move {
-        tokio::task::spawn_blocking(move || (rx.recv_timeout(Duration::from_secs(2)).unwrap(), rx))
-            .await
-            .unwrap()
-    };
-
-    let (connected, inbox_rx) = recv(inbox_rx).await;
+    let connected = tokio::time::timeout(Duration::from_secs(2), inbox_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
     let id = connected.connection;
 
-    outbox_tx.send(Outgoing::Close(id)).unwrap();
+    outbox_tx.send(Outgoing::Close(id)).await.unwrap();
 
     // Client hits EOF.
     let mut reader = BufReader::new(client);
@@ -100,7 +107,60 @@ async fn close_drops_connection() {
         .unwrap();
     assert_eq!(n, 0);
 
-    let (disc, _inbox_rx) = recv(inbox_rx).await;
+    let disc = tokio::time::timeout(Duration::from_secs(2), inbox_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(disc.connection, id);
     assert!(matches!(disc.input, Input::Disconnected));
+}
+
+#[tokio::test]
+async fn oversized_tcp_line_closes_the_connection() {
+    let (inbox_tx, mut inbox_rx) = tokio::sync::mpsc::channel::<Command>(8);
+    let (_outbox_tx, outbox_rx) = tokio::sync::mpsc::channel::<Outgoing>(8);
+    let mut tcp = TcpListenerConfig::new("127.0.0.1:0".parse().unwrap());
+    tcp.max_line_bytes = 4;
+    let network = start(NetworkConfig::new(Some(tcp), None), inbox_tx, outbox_rx)
+        .await
+        .unwrap();
+    let mut client = TcpStream::connect(network.bound().tcp.unwrap())
+        .await
+        .unwrap();
+    let connected = tokio::time::timeout(Duration::from_secs(2), inbox_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    client.write_all(b"12345\n").await.unwrap();
+    let disconnected = tokio::time::timeout(Duration::from_secs(2), inbox_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(disconnected.connection, connected.connection);
+    assert!(matches!(disconnected.input, Input::Disconnected));
+}
+
+#[tokio::test]
+async fn tcp_line_limit_counts_content_not_crlf() {
+    let (inbox_tx, mut inbox_rx) = tokio::sync::mpsc::channel::<Command>(8);
+    let (_outbox_tx, outbox_rx) = tokio::sync::mpsc::channel::<Outgoing>(8);
+    let mut tcp = TcpListenerConfig::new("127.0.0.1:0".parse().unwrap());
+    tcp.max_line_bytes = 4;
+    let network = start(NetworkConfig::new(Some(tcp), None), inbox_tx, outbox_rx)
+        .await
+        .unwrap();
+    let mut client = TcpStream::connect(network.bound().tcp.unwrap())
+        .await
+        .unwrap();
+    let connected = tokio::time::timeout(Duration::from_secs(2), inbox_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    client.write_all(b"1234\r\n").await.unwrap();
+    let line = tokio::time::timeout(Duration::from_secs(2), inbox_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(line.connection, connected.connection);
+    assert!(matches!(line.input, Input::Line(value) if value == "1234"));
 }

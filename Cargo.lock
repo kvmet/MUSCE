@@ -1029,7 +1029,6 @@ dependencies = [
 name = "musce_net"
 version = "0.1.0"
 dependencies = [
- "crossbeam-channel",
  "futures-util",
  "musce_proto",
  "serde_json",

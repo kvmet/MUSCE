@@ -155,6 +155,8 @@ fn apply_outcome_binds_the_connection() {
                 caps: CapSet::new(),
                 su: true,
             })),
+            response: AccountResponse::Event,
+            accepted: true,
         },
         &mut |o| out.push(o),
     );
@@ -184,6 +186,8 @@ fn refused_auth_outcome_clears_pending() {
             conn: id,
             line: "Incorrect password.".into(),
             effect: AccountEffect::Authentication(None),
+            response: AccountResponse::Event,
+            accepted: false,
         },
         &mut |_| {},
     );
@@ -214,7 +218,6 @@ fn prior_account_reply_does_not_finish_login() {
             su: false,
         },
     );
-    assert_eq!(ops(&mut d, &mut world, id, "@password old new").len(), 1);
     assert_eq!(
         ops(&mut d, &mut world, id, "@login builder secret").len(),
         1
@@ -225,6 +228,8 @@ fn prior_account_reply_does_not_finish_login() {
             conn: id,
             line: "Password changed.".into(),
             effect: AccountEffect::Feedback,
+            response: AccountResponse::Event,
+            accepted: true,
         },
         &mut |_| {},
     );
@@ -242,6 +247,8 @@ fn prior_account_reply_does_not_finish_login() {
                 caps: CapSet::default(),
                 su: true,
             }),
+            response: AccountResponse::Event,
+            accepted: true,
         },
         &mut |_| {},
     );
@@ -288,6 +295,8 @@ fn account_switch_drops_previous_character() {
                 caps: CapSet::default(),
                 su: false,
             })),
+            response: AccountResponse::Event,
+            accepted: true,
         },
         &mut |_| {},
     );
@@ -333,6 +342,8 @@ fn refused_reauthentication_preserves_account_attachment_and_quell() {
             conn: id,
             line: "Incorrect password.".into(),
             effect: AccountEffect::Authentication(None),
+            response: AccountResponse::Event,
+            accepted: false,
         },
         &mut |_| {},
     );
@@ -342,6 +353,16 @@ fn refused_reauthentication_preserves_account_attachment_and_quell() {
     let raised = ops(&mut d, &mut world, id, "@password old new");
     assert!(
         matches!(raised.as_slice(), [HostOp::Account(AccountOp::SetPassword { account: bound, .. })] if *bound == account)
+    );
+    d.apply_account_outcome(
+        AccountOutcome {
+            conn: id,
+            line: "Password changed.".into(),
+            effect: AccountEffect::ClearPending,
+            response: AccountResponse::Event,
+            accepted: true,
+        },
+        &mut |_| {},
     );
     line(&mut d, &mut world, id, "@quell");
     assert!(d.floor.verdict_of(id).is_su());

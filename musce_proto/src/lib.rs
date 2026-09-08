@@ -18,6 +18,7 @@
 //! See `docs/architecture/networking-and-sessions.md` and
 //! `docs/architecture/actions.md`.
 
+use std::fmt;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -25,9 +26,9 @@ use serde::Serialize;
 
 mod web;
 pub use web::{
-    AffordanceValue, ClientMsg, Entity, InputCandidates, Offer, OfferStatus, ParameterBinding,
-    ParameterDecl, ParameterMode, ParameterSort, Perform, Performed, Query, ServerMsg,
-    SnapshotData,
+    AffordanceValue, ClientMsg, CredentialKind, CredentialReply, CredentialRequest, Entity,
+    InputCandidates, Offer, OfferStatus, ParameterBinding, ParameterDecl, ParameterMode,
+    ParameterSort, Perform, Performed, Query, Secret, ServerMsg, SnapshotData,
 };
 
 /// Net-local identity for one live connection. Monotonic and never reused, so a
@@ -66,6 +67,44 @@ pub struct Capabilities {
     pub size: Option<TerminalSize>,
 }
 
+/// The transport that established a connection. This is an acceptor-owned
+/// security fact, separate from client-advertised presentation capabilities.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransportKind {
+    RawTcp,
+    WebSocket,
+}
+
+/// Protection established by the configured acceptor. Client input cannot
+/// promote a connection to `Protected`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransportProtection {
+    Plaintext,
+    Protected,
+}
+
+/// Immutable connection facts established before the sim sees a connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConnectionSecurity {
+    pub peer: Option<SocketAddr>,
+    pub transport: TransportKind,
+    pub protection: TransportProtection,
+}
+
+impl ConnectionSecurity {
+    pub fn plaintext(peer: Option<SocketAddr>, transport: TransportKind) -> Self {
+        Self {
+            peer,
+            transport,
+            protection: TransportProtection::Plaintext,
+        }
+    }
+
+    pub fn is_loopback(self) -> bool {
+        self.peer.is_some_and(|peer| peer.ip().is_loopback())
+    }
+}
+
 /// A request from a connection to the sim. Lifecycle (`Connected`/`Disconnected`)
 /// rides the same channel as input so the sim has a single entry point for
 /// allocating, driving, and tearing down a session.
@@ -75,12 +114,12 @@ pub struct Command {
     pub input: Input,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub enum Input {
     /// Net opened a connection; carries the advertised capabilities.
     Connected {
         caps: Capabilities,
-        peer: Option<SocketAddr>,
+        security: ConnectionSecurity,
     },
     /// One line of input (the trailing newline already stripped).
     Line(String),
@@ -88,12 +127,31 @@ pub enum Input {
     /// JSON envelope by the transport). Answered by an `Outgoing::Reply`; the sim
     /// runs it as a pure read, never through the verb/action path.
     Query(Query),
+    /// A credential operation from a transport with a private typed input path.
+    Credentials(CredentialRequest),
     /// A canonical act from a structured client: app-defined affordance id plus
     /// complete typed, named inputs. Enters the action path (it mutates and
     /// narrates), unlike a `Query`.
     Perform(Perform),
     /// Net lost the connection (client closed, or net closed it after `Close`).
     Disconnected,
+}
+
+impl fmt::Debug for Input {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Connected { caps, security } => f
+                .debug_struct("Connected")
+                .field("caps", caps)
+                .field("security", security)
+                .finish(),
+            Self::Line(_) => f.debug_tuple("Line").field(&"[TEXT]").finish(),
+            Self::Query(query) => f.debug_tuple("Query").field(query).finish(),
+            Self::Credentials(request) => f.debug_tuple("Credentials").field(request).finish(),
+            Self::Perform(perform) => f.debug_tuple("Perform").field(perform).finish(),
+            Self::Disconnected => f.write_str("Disconnected"),
+        }
+    }
 }
 
 /// What the sim sends toward connections: content to render, or a presentation
@@ -160,5 +218,13 @@ mod tests {
             assert_eq!(ConnectionId::next(&counter), None);
             assert_eq!(counter.load(Ordering::Relaxed), u64::MAX);
         }
+    }
+
+    #[test]
+    fn line_input_debug_never_exposes_inline_credentials() {
+        let input = Input::Line("@login builder reusable-secret".to_string());
+        let debug = format!("{input:?}");
+        assert!(!debug.contains("builder"), "{debug}");
+        assert!(!debug.contains("reusable-secret"), "{debug}");
     }
 }

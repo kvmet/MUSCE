@@ -9,6 +9,7 @@
   import Offers from "./components/Offers.svelte";
   import Log from "./components/Log.svelte";
   import CommandBar from "./components/CommandBar.svelte";
+  import CredentialControls from "./components/CredentialControls.svelte";
 
   // `?mock` runs the in-browser stand-in; otherwise connect to the server's WebSocket
   // (its default bind, overridable at build time). The UI is identical either way.
@@ -31,6 +32,7 @@
   } | null>(null);
   let textInput = $state("");
   let lines = $state<string[]>(["Pointing client. Click a thing to see what you can do to it."]);
+  let authenticated = $state(false);
 
   // Offers reflect the current selection only: a reply for a since-changed selection
   // is stale and dropped.
@@ -58,6 +60,14 @@
       case "performed":
         refresh();
         break;
+      case "credentials":
+        lines = [...lines, msg.message];
+        if (msg.operation === "login" && msg.accepted) {
+          authenticated = true;
+          conn.send({ t: "line", line: "@play" });
+          refresh();
+        }
+        break;
     }
   });
   conn.onOpen(() => {
@@ -66,6 +76,7 @@
     conn.send({ t: "query", q: "snapshot" });
   });
   conn.onClose(() => {
+    authenticated = false;
     lines = [...lines, "(disconnected)"];
   });
 
@@ -128,10 +139,27 @@
   }
 
   function say(line: string) {
+    if (/^@(login|password|pw)(?:\s|$)|^@account\s+new(?:\s|$)/i.test(line)) {
+      lines = [...lines, "Use the private account controls for credentials."];
+      return;
+    }
     conn.send({ t: "line", line });
     // A typed command can move the actor or change the world, and the server pushes
     // no state deltas, so re-read exactly as a clicked act does.
     refresh();
+  }
+
+  function login(username: string, password: string) {
+    conn.send({ t: "credentials", operation: "login", username, password });
+  }
+
+  function changePassword(currentPassword: string, newPassword: string) {
+    conn.send({
+      t: "credentials",
+      operation: "change_password",
+      current_password: currentPassword,
+      new_password: newPassword,
+    });
   }
 </script>
 
@@ -196,6 +224,7 @@
 
     <div class="stream">
       <Log {lines} />
+      <CredentialControls {authenticated} onLogin={login} onChangePassword={changePassword} />
       <CommandBar onSubmit={say} />
     </div>
   </div>

@@ -1,6 +1,5 @@
-//! WebSocket transport: the first-class transport for the web client. Each
-//! WebSocket text frame is one "line", so this maps cleanly onto the
-//! transport-agnostic `Connection` line pipe; the client chooses framing. The
+//! WebSocket transport for the web client. Each text frame is one typed JSON
+//! envelope, so the client chooses framing and the sim receives `Input`. The
 //! accept loop runs the HTTP upgrade handshake per connection, then hands the
 //! upgraded socket to the same `spawn_serve`/`serve_connection` path every
 //! transport shares.
@@ -12,7 +11,9 @@ use tokio::net::TcpStream;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 
-use musce_proto::{Capabilities, ClientMsg, Delivery, Input, ServerMsg};
+use musce_proto::{
+    Capabilities, ClientMsg, Delivery, Input, ServerMsg, TransportKind, TransportProtection,
+};
 
 use crate::connection::{Connection, EventWriter, InputReader};
 
@@ -89,6 +90,14 @@ impl Connection for WsConnection {
             line_mode_only: false,
             size: None,
         }
+    }
+
+    fn transport_kind(&self) -> TransportKind {
+        TransportKind::WebSocket
+    }
+
+    fn protection(&self) -> TransportProtection {
+        TransportProtection::Plaintext
     }
 
     fn split(self) -> (Self::Reader, Self::Writer) {

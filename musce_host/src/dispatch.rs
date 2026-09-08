@@ -15,11 +15,11 @@ use musce_proto::{
     Command, ConnectionId, Delivery, EventKind, Input, Outgoing, Perform, Query, ServerMsg,
 };
 
-use crate::accounts::{AccountEffect, AccountOp, AccountOutcome};
+use crate::accounts::{AccountEffect, AccountOp, AccountOutcome, AccountResponse};
 use crate::interaction::{
     classified_to_wire, grounding_from_wire, parse_wire_id, performed_to_wire, refusal_text,
 };
-use crate::session::{Sessions, resolve_actor};
+use crate::session::{CredentialLimits, Sessions, resolve_actor};
 use crate::{App, InteractionCtx, TickCtx};
 
 /// A host-level async op a command produced, routed by the sim loop to the task
@@ -46,10 +46,26 @@ pub struct Dispatch {
 }
 
 impl Dispatch {
+    #[cfg(test)]
     pub fn new(app: App, world: &World) -> Result<Self, RegistryError> {
+        Self::with_credential_limits(
+            app,
+            world,
+            CredentialLimits {
+                username_bytes: 64,
+                password_bytes: 1024,
+            },
+        )
+    }
+
+    pub fn with_credential_limits(
+        app: App,
+        world: &World,
+        credential_limits: CredentialLimits,
+    ) -> Result<Self, RegistryError> {
         let affordances = (app.affordances)(world, &app.caps)?;
         Ok(Self {
-            floor: Sessions::default(),
+            floor: Sessions::with_credential_limits(credential_limits),
             app,
             affordances,
         })
@@ -67,8 +83,8 @@ impl Dispatch {
     ) -> Vec<HostOp> {
         let id = cmd.connection;
         match cmd.input {
-            Input::Connected { peer, .. } => {
-                self.floor.connect(id, peer, emit);
+            Input::Connected { security, .. } => {
+                self.floor.connect(id, security, emit);
                 Vec::new()
             }
             Input::Disconnected => {
@@ -79,6 +95,11 @@ impl Dispatch {
             Input::Query(query) => {
                 self.handle_query(id, query, world, emit);
                 Vec::new()
+            }
+            Input::Credentials(request) => {
+                let mut ops = Vec::new();
+                self.floor.credentials(id, request, &mut ops, emit);
+                ops.into_iter().map(HostOp::Account).collect()
             }
             Input::Perform(perform) => self.handle_perform(id, perform, world, emit),
         }
@@ -92,13 +113,24 @@ impl Dispatch {
         outcome: AccountOutcome,
         emit: &mut impl FnMut(Outgoing),
     ) {
-        emit(Outgoing::Event(Delivery::new(
-            outcome.conn,
-            EventKind::Feedback,
-            outcome.line,
-        )));
+        match outcome.response {
+            AccountResponse::Event => emit(Outgoing::Event(Delivery::new(
+                outcome.conn,
+                EventKind::Feedback,
+                outcome.line,
+            ))),
+            AccountResponse::Credential(operation) => emit(Outgoing::Reply(
+                outcome.conn,
+                ServerMsg::Credentials(musce_proto::CredentialReply {
+                    operation,
+                    accepted: outcome.accepted,
+                    message: outcome.line,
+                }),
+            )),
+        }
         match outcome.effect {
             AccountEffect::Feedback => {}
+            AccountEffect::ClearPending => self.floor.clear_pending(outcome.conn),
             AccountEffect::Authentication(authz) => {
                 self.floor.clear_pending(outcome.conn);
                 if let Some(authz) = authz {
@@ -554,7 +586,10 @@ mod tests {
                 connection: id,
                 input: Input::Connected {
                     caps: client_caps(),
-                    peer,
+                    security: musce_proto::ConnectionSecurity::plaintext(
+                        peer,
+                        musce_proto::TransportKind::RawTcp,
+                    ),
                 },
             },
             world,
