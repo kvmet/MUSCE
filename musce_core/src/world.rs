@@ -1018,7 +1018,18 @@ fn despawn_relation<R: Relation>(world: &mut World, id: EntityId) {
             }
         }
         Cascade::Reparent => {
-            let up = world.target_of::<R>(id);
+            let mut up = world.target_of::<R>(id);
+            // A path through active removals must exit or repeat within this bound.
+            for _ in 0..world.destroying.len() {
+                let Some(target) = up else { break };
+                if !world.destroying.contains(&target) {
+                    break;
+                }
+                up = world.target_of::<R>(target);
+            }
+            if up.is_some_and(|target| world.destroying.contains(&target)) {
+                up = None;
+            }
             for s in sources {
                 match up {
                     Some(u) => {

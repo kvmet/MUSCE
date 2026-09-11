@@ -161,7 +161,10 @@ exists food:
 
 Candidate binding grounds the local against known entities, retaining the cheapest
 successful plan across groundings. Static conditions filter candidates; achievable
-conditions are left for regression.
+conditions are left for regression. Each entity local also contributes a live
+existence requirement, including unused locals. Goal truth therefore quantifies
+over live known entities, and regression retains these liveness conditions.
+Constants retain their ordinary identity semantics and may refer to dead entities.
 
 Identity-specific goals use constants:
 

@@ -111,6 +111,11 @@ through another relation kind cannot destroy the same entity twice. Each removal
 emits one `Destroyed` fact with the first request's cause and captures its name and
 locus before running its cascade handlers.
 
+Reparenting skips ancestors whose destruction is in progress. It uses the first
+ancestor outside that set, or clears the relation when the path ends or cycles
+within the removals. This keeps targets live after a cascade, including for
+relation kinds that permit cycles.
+
 ### Important: relations are ergonomics, not speed
 
 The forward link compiles down to the same component you would hand-roll, and the

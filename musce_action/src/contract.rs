@@ -5,7 +5,7 @@
 //! outcome. The oracle is deliberately separate from the performer: discovering
 //! a contract violation after mutation cannot make that mutation atomic again.
 
-use std::collections::{HashMap, hash_map::Entry};
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 use std::fmt;
 
 use musce_core::{Containment, EntityId, Id, Locus, Walk, World};
@@ -197,6 +197,7 @@ impl EffectOracle {
         let schema = registry.schema(self.action.affordance()).ok_or_else(|| {
             EffectContractError::UnknownAffordance(self.action.affordance().clone())
         })?;
+        let mut created = HashSet::new();
         for (index, effect) in self.effects.iter().enumerate() {
             match effect {
                 Effect::Create { result } => {
@@ -207,7 +208,10 @@ impl EffectOracle {
                         outcome,
                         &Term::Result(result.clone()),
                     )?;
-                    if !world.contains(entity) || entity < self.identity_frontier {
+                    if !world.contains(entity)
+                        || entity < self.identity_frontier
+                        || !created.insert(entity)
+                    {
                         return Err(EffectContractError::EffectNotSatisfied {
                             index,
                             effect: effect.clone(),
@@ -540,5 +544,72 @@ mod tests {
             verify_create_effect(CreateResult::FreshDestroyed),
             unsatisfied_create()
         );
+    }
+
+    #[test]
+    fn create_results_must_be_pairwise_distinct() {
+        for alias in [false, true] {
+            let mut world = World::new();
+            let actor = world.spawn(EntityBuilder::new()).unwrap();
+            let affordance = AffordanceId::new("make_pair").unwrap();
+            let results: Vec<_> = ["first", "second"]
+                .into_iter()
+                .map(|name| ParameterId::new(name).unwrap())
+                .collect();
+            let effects: Vec<_> = results
+                .iter()
+                .map(|result| Effect::Create {
+                    result: result.clone(),
+                })
+                .collect();
+            let parameters = results
+                .iter()
+                .enumerate()
+                .map(|(slot, result)| {
+                    Parameter::new(
+                        result.clone(),
+                        result.as_str(),
+                        ValueSort::Entity,
+                        ParameterMode::Result,
+                        slot as u16,
+                    )
+                    .unwrap()
+                })
+                .collect::<Vec<_>>();
+            let mut builder = AffordanceRegistryBuilder::new(StateRegistry::new());
+            builder
+                .register(
+                    AffordanceSchema::new(
+                        affordance.clone(),
+                        "make pair",
+                        parameters,
+                        Vec::new(),
+                        effects.clone(),
+                        Gate::Open,
+                        Resolution::Deterministic,
+                    ),
+                    |_ctx, _action| HandlerOutcome::committed(ActionOutcome::empty()),
+                )
+                .unwrap();
+            let registry = builder.build(&world).unwrap();
+            let action = GroundAction::new(affordance, actor, Vec::new());
+            let oracle = EffectOracle::capture(&registry, &world, &action).unwrap();
+            let first = world.spawn(EntityBuilder::new()).unwrap();
+            let second = if alias {
+                first
+            } else {
+                world.spawn(EntityBuilder::new()).unwrap()
+            };
+            let outcome = ActionOutcome::new(vec![Value::Entity(first), Value::Entity(second)]);
+            let expected = if alias {
+                Err(EffectContractError::EffectNotSatisfied {
+                    index: 1,
+                    effect: effects[1].clone(),
+                })
+            } else {
+                Ok(())
+            };
+            assert_eq!(oracle.verify(&registry, &world, &outcome), expected);
+        }
     }
 }

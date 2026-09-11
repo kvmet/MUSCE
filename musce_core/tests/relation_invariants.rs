@@ -22,6 +22,13 @@ impl Relation for Requires {
     const TARGET_TAG: &'static str = "requires";
 }
 
+struct CyclicReparent;
+impl Relation for CyclicReparent {
+    const ACYCLIC: bool = false;
+    const ON_TARGET_DESPAWN: Cascade = Cascade::Reparent;
+    const TARGET_TAG: &'static str = "cyclic_reparent";
+}
+
 #[test]
 fn spawn_rejects_relation_links_before_changing_world() {
     fn check<R: Relation>(world: &mut World) {
@@ -206,4 +213,88 @@ fn mixed_cascade_destroys_each_entity_once_with_original_cause_and_name() {
     assert_eq!(deletes, [a, b]);
     world.despawn(a);
     assert!(world.take_facts().is_empty());
+}
+
+#[test]
+fn reparenting_past_a_destroyed_self_parent_clears_the_target() {
+    let mut world = World::new();
+    world.register_relation::<CyclicReparent>();
+    let parent = spawn(&mut world);
+    let child = spawn(&mut world);
+    world.relate::<CyclicReparent>(parent, parent).unwrap();
+    world.relate::<CyclicReparent>(child, parent).unwrap();
+
+    world.despawn(parent);
+
+    assert!(!world.contains(parent));
+    assert!(world.contains(child));
+    assert_eq!(world.target_of::<CyclicReparent>(child), None);
+    assert!(world.sources_of::<CyclicReparent>(parent).is_empty());
+    let snapshot = world.snapshot();
+    let mut restored = World::new();
+    restored.register_relation::<CyclicReparent>();
+    restored.load(&snapshot.entities, snapshot.next_id).unwrap();
+    assert!(restored.contains(child));
+}
+
+#[test]
+fn reparenting_preserves_a_surviving_cycle_until_its_target_dies() {
+    let mut world = World::new();
+    world.register_relation::<CyclicReparent>();
+    let first = spawn(&mut world);
+    let second = spawn(&mut world);
+    let child = spawn(&mut world);
+    world.relate::<CyclicReparent>(first, second).unwrap();
+    world.relate::<CyclicReparent>(second, first).unwrap();
+    world.relate::<CyclicReparent>(child, second).unwrap();
+
+    world.despawn(first);
+    assert_eq!(world.target_of::<CyclicReparent>(second), Some(second));
+    assert_eq!(world.target_of::<CyclicReparent>(child), Some(second));
+
+    world.despawn(second);
+    assert!(world.contains(child));
+    assert_eq!(world.target_of::<CyclicReparent>(child), None);
+    assert!(world.sources_of::<CyclicReparent>(second).is_empty());
+}
+
+#[test]
+fn reparenting_escapes_a_cycle_removed_by_another_cascade() {
+    for reparent_first in [false, true] {
+        let mut world = World::new();
+        if reparent_first {
+            world.register_relation::<CyclicReparent>();
+            world.register_relation::<Owns>();
+        } else {
+            world.register_relation::<Owns>();
+            world.register_relation::<CyclicReparent>();
+        }
+        let first = spawn(&mut world);
+        let second = spawn(&mut world);
+        let child = spawn(&mut world);
+        world.relate::<CyclicReparent>(first, second).unwrap();
+        world.relate::<CyclicReparent>(second, first).unwrap();
+        world.relate::<CyclicReparent>(child, second).unwrap();
+        world.relate::<Owns>(second, first).unwrap();
+
+        world.despawn(first);
+
+        assert!(!world.contains(first));
+        assert!(!world.contains(second));
+        assert!(world.contains(child));
+        assert_eq!(world.target_of::<CyclicReparent>(child), None);
+        assert!(world.sources_of::<CyclicReparent>(first).is_empty());
+        assert!(world.sources_of::<CyclicReparent>(second).is_empty());
+        let destroyed: Vec<_> = world
+            .take_facts()
+            .into_iter()
+            .filter_map(|fact| match fact {
+                Fact::Destroyed { entity, cause, .. } => Some((entity, cause)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(destroyed.len(), 2);
+        assert!(destroyed.contains(&(first, DestroyCause::Direct)));
+        assert!(destroyed.contains(&(second, DestroyCause::Cascade)));
+    }
 }

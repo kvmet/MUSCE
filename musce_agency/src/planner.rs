@@ -258,7 +258,14 @@ fn ground_goals(goal: &Formula, known: &[EntityId]) -> Vec<Vec<Condition>> {
                 .iter()
                 .map(|condition| substitute_locals(condition, bindings))
                 .collect::<Option<Vec<_>>>();
-            if let Some(conditions) = conditions {
+            if let Some(mut conditions) = conditions {
+                // Existential witnesses must remain live in the goal state.
+                for local in goal.locals() {
+                    conditions.push(Condition::Exists {
+                        entity: Term::Constant(bindings[local.id()].clone()),
+                        exists: true,
+                    });
+                }
                 out.push(conditions);
             }
             return;

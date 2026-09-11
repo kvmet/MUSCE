@@ -1,12 +1,121 @@
 use super::*;
 use crate::UnitCost;
 use musce_action::schema::{
-    ActionOutcome, ComponentId, Guard, Parameter, ParameterMode, RelationId,
+    ActionOutcome, ComponentId, Guard, Local, Parameter, ParameterMode, RelationId,
 };
 use musce_action::state::{GaugeRegion, StateRegistry};
 use musce_action::{AffordanceRegistryBuilder, GaugeId, GaugeLevel, GaugeTarget, HandlerOutcome};
 use musce_core::hecs::EntityBuilder;
 use musce_core::{Containment, Locus, NamedComponent, Relation};
+
+#[test]
+fn dead_entities_cannot_witness_existential_goals() {
+    let mut world = World::new();
+    let actor = world.spawn(EntityBuilder::new()).unwrap();
+    let dead = world.spawn(EntityBuilder::new()).unwrap();
+    world.despawn(dead);
+    let registry = AffordanceRegistry::empty(&world).unwrap();
+    let local = LocalId::new("witness").unwrap();
+    let goal = Formula::new(
+        vec![Local::new(local.clone(), ValueSort::Entity)],
+        vec![Condition::Exists {
+            entity: Term::Local(local),
+            exists: false,
+        }],
+    );
+    let planner = Planner::new(&UnitCost);
+    let known = [actor, dead];
+
+    assert!(!planner.goal_holds(&registry, actor, &goal, &known, &world));
+    assert!(
+        planner
+            .plan(&registry, actor, &goal, &known, &world)
+            .is_none()
+    );
+    let mut driver = crate::Driver::new(actor, goal);
+    assert_eq!(
+        driver.next(&planner, &registry, &known, &world),
+        crate::Next::Complete(crate::Progress::Abandoned)
+    );
+}
+
+#[test]
+fn an_unused_entity_local_still_requires_a_live_known_witness() {
+    let mut world = World::new();
+    let actor = world.spawn(EntityBuilder::new()).unwrap();
+    let dead = world.spawn(EntityBuilder::new()).unwrap();
+    world.despawn(dead);
+    let registry = AffordanceRegistry::empty(&world).unwrap();
+    let goal = Formula::new(
+        vec![Local::new(
+            LocalId::new("witness").unwrap(),
+            ValueSort::Entity,
+        )],
+        Vec::new(),
+    );
+    let planner = Planner::new(&UnitCost);
+
+    for known in [&[][..], &[dead][..]] {
+        assert!(!planner.goal_holds(&registry, actor, &goal, known, &world));
+        assert!(
+            planner
+                .plan(&registry, actor, &goal, known, &world)
+                .is_none()
+        );
+    }
+    assert!(planner.goal_holds(&registry, actor, &goal, &[dead, actor], &world));
+    assert_eq!(
+        planner.plan(&registry, actor, &goal, &[dead, actor], &world),
+        Some(Vec::new())
+    );
+    let dead_constant = Formula::all(vec![Condition::Exists {
+        entity: Term::Constant(Value::Entity(dead)),
+        exists: false,
+    }]);
+    assert!(planner.goal_holds(&registry, actor, &dead_constant, &[], &world));
+}
+
+#[test]
+fn destruction_cannot_satisfy_an_existential_witness_goal() {
+    let mut world = World::new();
+    let actor = world.spawn(EntityBuilder::new()).unwrap();
+    let witness = world.spawn(EntityBuilder::new()).unwrap();
+    let mut builder = AffordanceRegistryBuilder::new(StateRegistry::new());
+    builder
+        .register(
+            AffordanceSchema::new(
+                AffordanceId::new("destroy").unwrap(),
+                "destroy",
+                Vec::new(),
+                Vec::new(),
+                vec![Effect::Destroy {
+                    entity: Term::Constant(Value::Entity(witness)),
+                }],
+                Gate::Open,
+                Resolution::Deterministic,
+            ),
+            move |ctx, _| {
+                ctx.world.despawn(witness);
+                HandlerOutcome::committed(ActionOutcome::empty())
+            },
+        )
+        .unwrap();
+    let registry = builder.build(&world).unwrap();
+    let local = LocalId::new("witness").unwrap();
+    let goal = Formula::new(
+        vec![Local::new(local.clone(), ValueSort::Entity)],
+        vec![Condition::Exists {
+            entity: Term::Local(local),
+            exists: false,
+        }],
+    );
+    let planner = Planner::new(&UnitCost);
+    assert!(
+        planner
+            .plan(&registry, actor, &goal, &[actor, witness], &world)
+            .is_none()
+    );
+}
 
 struct Fixture {
     world: World,

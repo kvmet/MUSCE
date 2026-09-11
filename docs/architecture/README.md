@@ -33,6 +33,9 @@ These hold across every subsystem:
 
 ## Documents
 
+- [Affordance planning proof](../proofs/affordance-planning/README.md): the intended
+  predicate, planning, and execution specification, with section proofs and open
+  obligations. *(Under construction; production correctness is not established.)*
 - [ecs-and-relations.md](ecs-and-relations.md): the ECS, identity, the generic
   relation layer, containment, and relation invariants.
 - [world-queries-and-mutation.md](world-queries-and-mutation.md): the sealed public
