@@ -5,17 +5,17 @@
 
 ## Register
 
-| ID | Obligation | Owner | State |
+| ID | Obligation | Owner | Proof state and remaining work |
 | --- | --- | --- | --- |
-| L0 | The language represents the required engine functionality, beyond covering its own constructors, including whether any atom must read a Symbol or Text value out of state (T1.4) | Section 6 coverage audit | Open |
+| L0 | The language represents the required engine functionality, beyond covering its own constructors | Intended-API decision; Sections 1 through 6 | Open; [audit](language-coverage-audit.md) reviewed, with typed state matching, Text equality, and Boolean alternatives requiring a scope decision |
 | L1 | Typed terms resolve uniquely; substitution preserves interpretation | Section 1 | Reviewed, T1.1 and T1.2 |
 | L2 | Formula evaluation agrees with existential conjunction for all formula sizes | Section 1 | Reviewed, T1.3 and T1.4; T1.4 also has a bounded check |
-| L3 | Whole-input validation precedes truth-dependent short circuiting | Public API implementation | Specified; current goal entry has a gap |
-| L4 | Text-local coverage is explicit; current rejection cannot stand in for a domain proof | Sections 1 and 3 | T1.4: Text locals add no expressive power; public syntax decision open |
-| O1 | Native reads and gauge observations are coherent and stable during evaluation | World and app reader contracts | Assumed by Section 1; implementation correspondence open |
+| L3 | Whole-input validation precedes truth-dependent short circuiting; evaluation errors remain errors | Public API implementation | Open correspondence; D1.6/D4.1 specify the contract; production validation and error propagation violate it |
+| L4 | Text-local coverage is explicit; current rejection cannot stand in for a domain proof | Sections 1 and 3 | Open public syntax decision; elimination reviewed in T1.4 |
+| O1 | Native reads and gauge observations are coherent and stable during evaluation | World and app reader contracts | Open correspondence; Section 1 assumes this contract |
 | O2 | The observation used for continuation distinguishes every fact its proof uses | Sections 2 and 5 | Open |
 | S1 | Joint final effects, frame, native aliases, cascades, Focus, and locus have compatible semantics | Section 2 | Reviewed, D2.1 to D2.11 and T2.1 to T2.3 |
-| S2 | Gauge appearance, disappearance, correlated readers, and dead subjects obey the modeled frame | Section 2 and app conformance tests | Nominal relation reviewed, T2.4; app conformance remains separate |
+| S2 | Gauge appearance, disappearance, correlated readers, and dead subjects obey the modeled frame | Section 2 and app conformance tests | Reviewed nominal relation, T2.4; app conformance remains separate |
 | R1 | PlanArgument typing, producer scope, binding, liveness, and freshness compose | Section 3 | Reviewed, D3.1 to D3.5 and T3.1 to T3.3; execution checks remain E1 |
 | R2 | Finite result/state representation preserves identity, Text and Symbol equality of unresolved results (T1.4 obligation), costs, and exclusions | Section 3 | Reviewed, T3.4 and T3.5, under D3.8's app-owned weight contract |
 | R3 | Allocation and ordinary result domains cover the intended API without silent restrictions | Section 3 | Reviewed for the single-writer high-water contract, D3.3 to D3.5; source conformance remains separate |
@@ -25,7 +25,15 @@
 | E1 | Each executed step has resolved valid arguments and current authority and guards | Section 5 | Open |
 | E2 | Mismatches invalidate unsupported continuations; errors remain distinguishable | Section 5 | Open |
 | C1 | Section theorems compose without strengthening modeled success into actual success | Section 6 | Open |
-| C2 | Repeated Up/Down reaches the endpoint under explicit progress and applicability assumptions | Section 6 | Local rank lemma T2.5 reviewed; pursuit theorem open |
+| C2 | Repeated Up/Down reaches the endpoint under explicit progress and applicability assumptions | Section 6 | Open pursuit theorem; local rank lemma T2.5 reviewed |
+
+O2 is required by E2 and C1. Section 5 must specify coherent actual result and
+state observations at the committed boundary, including allocation information
+and raw gauge readings used by its continuation proof. A smaller observation is
+valid only if equal observations justify the same continuation decisions. Current
+input liveness, authority, and guards remain separate dispatch obligations (E1).
+This concerns modeled facts; it does not promise detection of every hidden handler
+side effect. O1 supplies coherent reads, not their sufficiency for continuation.
 
 ## Restrictions requiring justification
 
@@ -113,7 +121,9 @@ uses live Entity locals, registered Symbol locals, tagged values, and optional
 entity comparisons. It rejects Text locals. The current planner additionally
 omits Symbol-local grounding and lacks whole-goal validation. Its concrete Step
 type does not yet implement PlanArgument. Planner evaluation errors also collapse
-to false. Raw evaluation does not validate Symbol membership in every supplied
+to false, a production correctness defect: reader errors can be treated as an
+unsatisfied goal or an inapplicable branch instead of an explicit failure.
+Raw evaluation does not validate Symbol membership in every supplied
 binding; performer input/result validation supplies that check on its path.
 These are correspondence gaps, not premises that remove cases from the model.
 

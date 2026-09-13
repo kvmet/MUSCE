@@ -115,10 +115,15 @@ For old identities, the construction permits only these structural changes:
 | Ordinary component presence | Explicit normalized assignment or subject death |
 | Relation target | Explicit normalized assignment, subject death, target cascade repair, or invalid Focus cleanup |
 | Id or relation-component presence | Change of its underlying native slot |
-| Locus | Change of final containment, markers, or liveness |
+| Locus | Change of a primitive read used by the original ancestor lookup |
 
 All other old structural slots retain their values. Birth opens the new subject's
 properties as specified in D2.2. The gauge frame is separate, D2.5.
+
+The locus lookup reads subject liveness, containment targets along the traversed
+path, and marker presence at each visited strict ancestor, stopping at the first
+marker. Preserving those reads preserves locus. A changed read permits only the
+locus derived by D2.10, never an independent locus assignment.
 
 ## Source correspondence
 

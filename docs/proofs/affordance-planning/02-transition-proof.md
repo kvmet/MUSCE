@@ -77,6 +77,9 @@ For the frame, the initial copy retains every old slot. The patch changes only
 declared normalized slots. Subsequent changes are exactly death, target repair,
 and invalid Focus cleanup. Derived reads change only with their defining
 primitives. These exhaust the construction's write sites and D2.11's exceptions.
+For locus, unchanged reads along the original lookup give the same next ancestor
+and marker decision at each step, hence the same result. Thus a locus change
+requires at least one of those reads to change.
 
 **Implementation obligation.** Derived aliases cannot be independent search
 variables. Native metadata and consequence rules need correspondence with World;
@@ -171,9 +174,11 @@ Locus and Area are compared with an independent ancestor-closure definition.
 The frame check finds 53,448 cases that preserve the primitive reads used by the
 original locus lookup and verifies that their locus is unchanged.
 
-Four mutations of the candidate functions are rejected by the same differential
-checks used for the unmodified functions: non-strict Up, a missing gauge frame,
+Four mutations of the candidate functions each fail a targeted case through the
+same differential assertion helpers: non-strict Up, a missing gauge frame,
 one-hop Reparent, and a nontransitive cascade. A separate four-identity fixture
-distinguishes final Focus preservation from intermediate cleanup. These checks
+distinguishes final Focus preservation from intermediate cleanup. A two-identity
+fixture repairs a cyclic patched Focus to a valid acyclic graph; the three-policy
+enumeration above does not cover Focus cleanup. These checks
 exercise the indicated local rules, not freshness, component normalization,
 full successor enumeration, or the Rust implementation.

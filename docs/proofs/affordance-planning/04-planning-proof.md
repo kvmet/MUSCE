@@ -101,7 +101,8 @@ invariant, including ties and zero weights.
 
 By T4.3, completion has considered every first-goal prefix. T4.2 preserves the
 existence and minimum cost of all represented successful routes. T4.1 transfers
-these properties to the concrete-value nominal model. Therefore a returned
+these properties to the concrete-value nominal model, using T3.5's exhaustive
+successor correspondence for every label in the query scope. Therefore a returned
 Optimal has the claimed minimum, while a returned NoRoute proves the specified
 bounded absence. No statement about larger horizons or actual handler success
 follows from either result.
@@ -148,6 +149,9 @@ It compares result status and minimum cost. The executed checks passed:
 | Exhaustive route comparison | Two states, two actions, all 256 successor maps, all four goal sets, both starts, horizons 0 through 3, both action weights independently in {0,1,3} | 73,728 comparisons |
 | Boundary fixtures | Goal/horizon order, cheaper later routes, overflowing sums of valid u32 step weights, prefix-sensitive costs, existential outcomes, empty Post, validation/read/weight errors, and work cutoffs | 11 groups |
 | Complete work threshold | One rejected and one accepted successor | Budgets 0 through 17 exhausted; 18 completed |
+
+An `accepted=False` candidate stands for a D3.9 assignment rejected by its
+constraints; it consumes enumeration work without producing a search edge.
 
 An instrumented iterator verifies charging before advancement. Another fixture
 observes an expensive goal, then starts pricing a later cheap branch: a cutoff

@@ -153,8 +153,9 @@ well as Text-sensitive costs and exclusions.
 
 This result holds for the grammar in D1.4, where every atom other than Distinct
 takes only Entity terms. An atom that reads a Symbol or Text value out of state
-would void Corollary A for that sort, and Corollary B for Text. The Section 6
-coverage audit must say whether the engine needs such an atom.
+would void Corollary A for that sort, and Corollary B for Text. The
+[L0 audit](language-coverage-audit.md) establishes the expressiveness limits;
+the intended-functionality decisions remain open.
 
 ## T1.5 Domain restriction and scope
 

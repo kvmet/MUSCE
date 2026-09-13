@@ -21,6 +21,12 @@ attempts preserve state, or that repeated attempts eventually achieve the goal.
 The proof must cover arbitrary finite declarations and their valid compositions,
 not just affordances or formulas present in the reference application.
 
+Execution and the combined theorem remain blocked on observation sufficiency
+(O2): retained observations must distinguish every fact used to justify a
+continuation. The [functionality audit (L0)](language-coverage-audit.md) identifies
+limits that require an intended-API decision. These are open proof obligations,
+not guarantees supplied by Sections 1 through 4.
+
 ## Agreed contract
 
 - Categorical predicates retain typed terms, existential joins, aliasing,
@@ -92,9 +98,14 @@ Implementation status is recorded separately.
 ## Resume point
 
 Construct Section 5: actual result binding, commit-boundary observation,
-applicability, continuation validation, and replanning. Section 4 proves bounded
-nominal route completeness and minimum supplied cost, with explicit exhaustion
-and errors. Execution must resolve actual Values and justify continuation from
+applicability, continuation validation, and replanning. Before fixing its concrete
+observation surface, resolve the [L0 audit's scope decisions](language-coverage-audit.md#l05-consequences-and-decisions):
+typed state matching, Text equality/content guarantees, and Boolean alternatives.
+The audit proves expressiveness limits; it does not approve a language extension
+or close functionality adequacy. The combined theorem remains in Section 6.
+
+Section 4 proves bounded nominal route completeness and minimum supplied cost,
+with explicit exhaustion and errors. Execution must resolve actual Values and justify continuation from
 observed results and state; a modeled route does not guarantee its chosen outcome.
 
 Production implementation and further minimization follow review of the complete

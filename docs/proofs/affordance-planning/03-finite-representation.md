@@ -127,6 +127,11 @@ comes from `{None,0,...,255}`. Existing gauge readings on future birth identitie
 are retained for before/after comparisons. Resolve effect aliases before applying
 these choices. Extend the result store with the whole accepted result tuple.
 
+An empty result tuple has one assignment at every frontier choice. With no
+Create, every `F' >= F` still occurs: all allocated identities are temporary.
+D3.5 excludes their intermediate properties from the final-state construction;
+only the declared Create identities receive new-subject properties.
+
 This is a specification of exhaustive enumeration, not an efficient search
 algorithm. Errors propagate. Every enumeration and observation consumes work;
 stopping before completion reports exhaustion. A partial list is not the complete
@@ -154,6 +159,13 @@ The set is effectively enumerable: numeric identities and finite tables have
 finite loops, and D1.3 supplies total initial reads. Nothing here supplies a
 useful runtime bound. A reader invocation may itself take arbitrarily long;
 counting invocations does not impose a wall-clock limit on app code.
+
+The frontier cannot generally be bounded by `F + H*R`. For example, let `F=2`,
+`H=1`, and `R=1`, with actor 1 live and goal `Exists(Entity(4), true)`. An
+applicable action with one Create can allocate 2, 3, and 4, remove 2 and 3, and
+retain 4, giving `F'=5`. Restricting the frontier to 3 removes this nominal route.
+Concrete identity constants prevent replacing 4 by an earlier birth. Any future
+reduction must preserve such observations as well as labels and costs.
 
 ## Correspondence obligations
 

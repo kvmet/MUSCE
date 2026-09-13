@@ -213,16 +213,21 @@ def check_focus_boundary():
             cursor = controls[cursor]
         return False
 
+    def repair(controls, focus):
+        return tuple(t if valid(s, t, controls) else None for s, t in enumerate(focus))
+
+    assert repair((None, 0), (1, 0)) == (1, None)
+
     # A=0, B=1, x=2, y=3. Both Focus edges are valid before and after the patch.
     controls = [None, 0, 1, 2]
     focus = [2, 3, None, None]
     final_controls = [1, None, 3, 0]
     assert all(valid(s, t, controls) for s, t in enumerate(focus) if t is not None)
-    nominal = tuple(t if valid(s, t, final_controls) else None for s, t in enumerate(focus))
+    nominal = repair(final_controls, focus)
     assert nominal == tuple(focus)
     for source, target in ((1, None), (0, 1), (3, 0), (2, 3)):
         controls[source] = target
-        focus = [t if valid(s, t, controls) else None for s, t in enumerate(focus)]
+        focus = repair(controls, focus)
     assert controls == final_controls
     assert tuple(focus) == (None, 3, None, None)
     assert tuple(focus) != nominal
@@ -356,7 +361,7 @@ if __name__ == "__main__":
     print(f"native closure/repair: {native} exhaustive comparisons passed")
     print(f"four-identity single relation: {native_four} exhaustive comparisons passed")
     print(f"deliberate mutants detected: {mutants}")
-    print("nominal versus intermediate Focus cleanup: distinguishing fixture passed")
+    print("Focus cleanup: cyclic patch and intermediate cleanup fixtures passed")
     print(f"derived locus and Area: {loci} exhaustive subject cases passed")
     print(f"locus effect clauses: {locus_clauses} exhaustive comparisons passed")
     print(f"locus frame: {frame_pairs} state/subject pairs checked; {framed} preserve dependencies")

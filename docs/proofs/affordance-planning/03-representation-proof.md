@@ -170,6 +170,9 @@ root. The [check](checks/arguments.py) passed these bounded cases:
 | Allocation certificates against sequential traces | `M=5`, every `F` in `1..5`, 0 through 3 Create slots, all advances and ordered bindings | 20 set comparisons passed; 74 certificates include temporaries and 60 alias the future constant `F` |
 | Abstract Text extensions against concrete tuples | 0 through 3 results, two pins, concrete pools with `n+2` anonymous strings | 51 abstract observations agree with 385 concrete tuples |
 
+Allocation assertions include a frontier advance without Create and D3.10's
+counterexample to bounding the frontier by `F + H*R`.
+
 Text observations include equality classes, exclusions for both pinned strings,
 and provenance-specific weights for Known and returned values, including aliases.
 Four mutations are rejected by the same differential checks: omitting the initial

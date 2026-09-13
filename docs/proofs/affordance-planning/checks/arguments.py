@@ -216,6 +216,9 @@ def check_allocations(candidate=certificate_cases, limit=5, max_slots=3):
     assert temporary_cases and future_aliases
     assert not candidate(limit, limit, 1)
     assert candidate(2, limit, 0) >= {(3, (), frozenset({2}))}
+    certificates = candidate(2, 5, 1)
+    assert (5, (4,), frozenset({2, 3})) in certificates
+    assert not any(4 in created for successor, created, _ in certificates if successor <= 3)
     return comparisons, temporary_cases, future_aliases
 
 
