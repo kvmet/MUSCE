@@ -146,12 +146,13 @@ job beyond execution payload.
 Coherent uses, restated:
 
 - Health, hunger, affinity: measure. Velocity, one-sided goals, pursuit.
-- Color, mode, lukewarm, "green enough": state attribute with a set-to
-  producer. Paint passes; color-mixing dye has no set-to it can advertise,
-  so its outcome stays outside the plan. A read-only classification with no
-  producer is a sensor over candidates, which is what an `AcceptableColor`
-  filter always was; the `gauges.md` rejection of named qualitative
-  predicates targets the effect side, so sensors stay legal.
+- Color, mode, lukewarm, "green enough": state attribute. A set-to effect
+  can establish the classification; an existing classification can be found
+  and preserved without a producer. A yellow-shirt delivery goal can therefore
+  use an already-yellow shirt even when no action changes color. Paint or
+  mixing may advertise a particular state only when its modeled successful
+  transition commits to that state. A read-only classification remains usable
+  in both guards and goals through a conforming reader.
 - Runtime-chosen categories: still neither. State names are vocabulary, not
   values; matching a requested category remains category-as-entity or per-
   member action variants.
@@ -185,21 +186,23 @@ Intent can then take three forms, with different proof shapes:
   state above it. If the pin is already top, the goal is not producible,
   which is a correct result, not a limitation to patch.
 - A comparison against another entity ("bring something greener than
-  this"). Plannable by *finding*: the witness filter (candidate-domain
+  this"). An existing match can be found: the witness filter (candidate-domain
   policy, D1.5's `L intersect K`) enforces the comparison at selection,
   and as a guard atom it rechecks at execution. Its frame rule is clean:
   preserved unless an action advertises a state effect on either subject.
 
-The limit worth recording: a bare direction can never *produce* a
-comparative goal through regression. "x increases, unspecified" and
-"x at or below ref" do not entail "x above ref". Only set-to and endpoint
-effects commit enough to decide a comparison in the post-state (exact
-landing state, ref preserved by frame). That is the price of the
-no-magnitude promise, and the trade is right: exact state assignment is
-the language's only magnitude commitment, and it is qualitative.
-Regression must not be given comparison-establishing power through
-direction steps it has not earned; execution recheck and the oracle
-remain the backstop, not the proof.
+Direction can also establish a comparison under sufficient preconditions. For
+readable `x` and `ref` on the same ordered chain, suppose `x = ref`, `x` is
+below Max, and the reference is preserved. A strict Up gives
+`x' > x = ref = ref'`, establishing `x' > ref'` without a magnitude promise.
+
+Starting below the reference does not give that one-step guarantee: on
+`0 < 1 < 2`, `x=0`, `ref=2`, and `x'=1` satisfy Up but not `x' > ref'`.
+Repeated Up may establish the comparison when the reference stays below Max
+and unchanged, with continued applicability and strict progress; that pursuit
+needs the finite-chain argument. Regression must justify the comparison from
+the preconditions, effects, and frame. Execution rechecks remain the backstop,
+not a replacement for that argument.
 
 ## Where analog thresholds land
 
@@ -249,9 +252,10 @@ effect alignment and is not obviously cheaper.
    from engine-facing vocabulary; keep it app-internal where a reader wants
    numeric normalization. Validate: velocity only on ordered chains, no
    ordering demanded without an advertised mover.
-3. Add the producer test to registration duties, refined by use: goal use
-   needs an advertised velocity, endpoint, or set-to effect; sensor use needs
-   a conforming reader only.
+3. Require conforming readers for condition use. A goal may use an existing
+   state preserved by the frame without any producer for that state. Establishing
+   a missing condition requires a justified transition in the route; registration
+   must not require a producer for every predicate appearing in a goal.
 4. Keep Text and Symbol in the execution layer only; one value sort in the
    logic. Symbol's registered-domain idea survives as the state attribute's
    named value set, which is vocabulary, not a carried value.

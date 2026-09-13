@@ -1,13 +1,12 @@
 # 1. Evaluation proof (Layer 0)
 
-> Status: rewritten as the core language's evaluation theorems C-T1.1 through
-> C-T1.5; the prior Sol/Terra review covered the old T1 set, not yet this one.
-> Two results from that set are retired (see Retired machinery). Production
+> Status: written; critical review of C-T1.1 through C-T1.5 is recorded in the
+> [rework register](obligations.md#layer-0-rework-register). Production
 > correspondence remains open. These proofs are not machine checked.
 
 These theorems use the [language and domains](01-language-and-domains.md).
 
-## C-T1.1 Unique typed resolution
+## C-T1.1 Unique resolution
 
 **Statement.** Every term admitted by C-D1.6 resolves, under a matching
 environment and local assignment, to exactly one Entity value.
@@ -109,8 +108,8 @@ true.
 
 **Implementation obligation.** Observation reduction for search may merge
 entities that are indistinguishable given the free-term values, but pinning
-one extra identity makes the observation strictly stronger, an extension no
-theorem in this package prices.
+one extra identity makes the observation strictly stronger, a strengthening no
+theorem in this package covers.
 
 ## C-T1.5 Domain restriction and scope
 
@@ -133,12 +132,3 @@ be live but outside knowledge.
 domains. Destroying a witness can falsify a formula; creating one can make it
 true. Two guards may choose different witnesses even if their local labels
 match.
-
-## Retired machinery
-
-Sort factoring and Text-local elimination (old T1.4) are lemmas about
-multi-sorted locals; a single-sorted language has no room for them. The
-bounded check `checks/sort_split.py` and the Text/Symbol branches of the old
-evidence are deleted, not ported. Gauge atoms and effects were not weakened:
-they are deferred whole to Extension 1 with conservativity and cross-layer
-obligations (see the [rework register](obligations.md#layer-0-rework-register)).

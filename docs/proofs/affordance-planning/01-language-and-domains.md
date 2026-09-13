@@ -1,25 +1,18 @@
 # 1. Language and domains (Layer 0)
 
-> Status: rewritten for the Entity-only core agreed in
-> [layered-language-opinion.md](layered-language-opinion.md); the old D1 set
-> is preserved in git at `37d20f3`. Section 2 through 4 still cite the old
-> numbering until their own rework steps (see the
-> [rework register](obligations.md#layer-0-rework-register)). Production
+> Status: written; review and interim-citation status are in the
+> [rework register](obligations.md#layer-0-rework-register). Production
 > correspondence and the complete planning theorem remain open.
 
 Layer 0 is the planning logic with one value sort. It plans over entities,
-relations, components, containment, and existence. It does not plan over
-gauges, Symbol values, or Text content; gauge reasoning returns as Extension 1
-(measure chains and state attributes) with its own conservativity and
-cross-layer obligations. The theorems range over every finite formula and
-vocabulary, without a fixed limit on their size, and make no claim about
-unrestricted first-order logic.
+relations, components, containment, and existence. The theorems range over
+every finite formula and vocabulary, without a fixed limit on their size, and
+make no claim about unrestricted first-order logic.
 
-Text and Symbol survive only as execution-layer values. An affordance
-signature and the wire may carry them, no formula term reads them, and no
-candidate domain generates them. An affordance with a required non-Entity
-input therefore has no planner grounding: `say(text)` executes, it does not
-plan.
+An affordance signature and the wire may carry non-Entity values, such as
+narration text for execution and presentation. No formula term reads them and
+no candidate domain generates them, so an affordance with a required non-Entity
+input has no planner grounding: `say(text)` executes, it does not plan.
 
 ## C-D1.1 Values and vocabulary
 
@@ -89,8 +82,8 @@ An observation `O` supplies the following reads. `Option(X)` means a value in
 is an error, not a false formula. Native component aliases and locus are
 derived reads. The proofs assume all needed reads terminate and remain stable
 during evaluation; the World owns native coherence (O1). An invalid world does
-not meet these assumptions, and Section 2 owes how modeled states satisfy
-them.
+not meet these assumptions, and Section 2 owes an account of how modeled
+states satisfy them.
 
 ## C-D1.4 Atomic predicates
 
@@ -170,8 +163,8 @@ proven only after successful validation and under C-D1.3's read assumptions.
 An affordance has a typed input/result signature, ordered guards with refusal
 reasons, a finite effect list, an authority gate, and a resolution mode in
 `{Deterministic, Contested, Opaque}`. Costs are supplied separately by the
-app. The execution-layer parameter rule of this section's preamble applies to
-the signature.
+app. The non-Entity input rule in the preamble of this document governs the
+signature.
 
 ```text
 Effect ::= SetRelation(e,r,t) | ClearRelation(e,r)
@@ -182,13 +175,12 @@ Effect ::= SetRelation(e,r,t) | ClearRelation(e,r)
 
 Here `e` and `t` are Entity terms in effect scope, `r` and `c` are registered
 identifiers, and `p` declares an Entity result. There is no explicit Stay
-clause: preservation is part of the transition relation. Ordinal effects
-(direction and set-to) enter only with Extension 1.
+clause: preservation is part of the transition relation.
 
 Effect typing follows C-D1.2 and the positions above; it does not prove that
 effects hold jointly, since different terms may alias after grounding.
-Section 2 must define and validate their joint transition meaning, including
-native consequences, result freshness, and preservation.
+Section 2 owes the definition and validation of their joint transition
+meaning, including native consequences, result freshness, and preservation.
 
 The [evaluation proof](01-evaluation-proof.md) establishes C-T1.1 through
 C-T1.5. Effect and affordance behavior are later proof obligations.

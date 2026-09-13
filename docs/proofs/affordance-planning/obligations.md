@@ -18,7 +18,7 @@ through 4 keep citing old numbering until their own steps.
 
 | Step | Scope | State |
 | --- | --- | --- |
-| 1 | Section 1: language and evaluation as the core; retire Text elimination and its sort_split check; add C-T1.4 renaming | Rewritten; adversarial review complete, fixes applied; user approval pending |
+| 1 | Section 1: language and evaluation as the core; retire Text elimination and its sort_split check; add C-T1.4 renaming | Rewritten; two adversarial review rounds recorded, fixes applied; user approval pending |
 | 2 | Section 2: core effect list; move gauge clauses (old S2/T2.4) to the Extension 1 register, including the gauge-reader permissions the 02 files cite under old D1.3; those claims live in Extension 1 text, not in bare C-D1.3 citations | Pending |
 | 3 | Section 3: representation over Entity identity and allocation, including the observation reduction owed by C-T1.4 (merge only entities indistinguishable given free-term values); retire Text/Symbol equality machinery | Pending |
 | 4 | Section 4: bounded nominal route over the core | Pending |
@@ -30,16 +30,18 @@ truth and core-atom transitions; evaluation, frame, and effect-alignment for
 one-sided thresholds and equality atoms; the mixed case of set-to alongside
 direction on one chain; correlated readers and reader stability (O1);
 appearance, disappearance, and dead subjects under Destroy (old S2); the
-comparative atom's frame rule; and the producer-use classification (goal use
-needs an advertised effect, sensor use a conforming reader).
+comparative atom's frame and establishment rules, including sufficient
+preconditions for direction effects; and goal satisfaction through either
+preserved existing state or a justified establishing transition. Every condition
+use needs a conforming reader; goal use does not require a producer at registration.
 
 ## Register
 
 | ID | Obligation | Owner | Proof state and remaining work |
 | --- | --- | --- | --- |
 | L0 | The language represents the required engine functionality, beyond covering its own constructors | Intended-API decision; Sections 1 through 6 | Open; [audit](language-coverage-audit.md) reviewed, with typed state matching, Text equality, and Boolean alternatives requiring a scope decision |
-| L1 | Typed terms resolve uniquely; substitution preserves interpretation | Section 1 | Reviewed pre-rewrite (T1.1, T1.2); C-T1.1/C-T1.2 review pending, step 1 |
-| L2 | Formula evaluation agrees with existential conjunction for all formula sizes | Section 1 | Reviewed pre-rewrite (T1.3, T1.4); T1.4 and its bounded check retired by the rewrite; C-T1.3 through C-T1.5 review pending, step 1 |
+| L1 | Typed terms resolve uniquely; substitution preserves interpretation | Section 1 | Pre-rewrite T1.1/T1.2 reviewed; C-T1.1/C-T1.2 adversarial review recorded, approval pending (step 1) |
+| L2 | Formula evaluation agrees with existential conjunction for all formula sizes | Section 1 | Pre-rewrite T1.3/T1.4 reviewed; T1.4 and its bounded check retired by the rewrite; C-T1.3 through C-T1.5 adversarial review recorded, approval pending (step 1) |
 | L3 | Whole-input validation precedes truth-dependent short circuiting; evaluation errors remain errors | Public API implementation | Open correspondence; C-D1.6 and D4.1 specify the contract; production validation and error propagation violate it |
 | L4 | Text-local coverage is explicit; current rejection cannot stand in for a domain proof | Sections 1 and 3 | Closed by the Layer 0 boundary: Text is outside the logic (see [layered-language-opinion.md](layered-language-opinion.md)); the elimination proof and public-syntax decision retired with the sort |
 | O1 | Native reads and gauge observations are coherent and stable during evaluation | World and app reader contracts | Open correspondence; Section 1 assumes this contract |
@@ -47,7 +49,7 @@ needs an advertised effect, sensor use a conforming reader).
 | S1 | Joint final effects, frame, native aliases, cascades, Focus, and locus have compatible semantics | Section 2 | Reviewed, D2.1 to D2.11 and T2.1 to T2.3 |
 | S2 | Gauge appearance, disappearance, correlated readers, and dead subjects obey the modeled frame | Section 2 and app conformance tests | Reviewed nominal relation, T2.4; app conformance remains separate |
 | R1 | PlanArgument typing, producer scope, binding, liveness, and freshness compose | Section 3 | Reviewed, D3.1 to D3.5 and T3.1 to T3.3; execution checks remain E1 |
-| R2 | Finite result/state representation preserves identity, Text and Symbol equality of unresolved results (T1.4 obligation), costs, and exclusions | Section 3 | Reviewed, T3.4 and T3.5, under D3.8's app-owned weight contract |
+| R2 | Finite result/state representation preserves identity, Text and Symbol equality of unresolved results (T1.4 obligation), costs, and exclusions | Section 3 | Reviewed, T3.4 and T3.5, under D3.8's app-owned weight contract; pre-rewrite scope, rescoped at step 3 |
 | R3 | Allocation and ordinary result domains cover the intended API without silent restrictions | Section 3 | Reviewed for the single-writer high-water contract, D3.3 to D3.5; source conformance remains separate |
 | P1 | Search enumerates every modeled candidate and successor within the query domain | Section 4 | Reviewed, T3.5 and T4.1 to T4.3; first-goal truncation preserves the objective |
 | P2 | Bounded search is sound, complete, terminating, and optimal for supplied costs | Section 4 | Reviewed, T4.3 and T4.4, under exact arithmetic and terminating dependencies |
@@ -112,7 +114,7 @@ T1.5 under their assumptions. T1.4 received a later pass of its own, which
 checked empty Entity domains, unused locals, ground Text atoms, and the
 elimination rewrite, and which added the dependency recorded in L0; its bounded
 model check was retired with it (git `37d20f3`). The Layer 0 rewrite (C-D1,
-C-T1) received an adversarial review pass with these fixes applied; user
+C-T1) received two adversarial review passes with these fixes applied; user
 approval is pending (step 1). No production correspondence test is claimed.
 
 Section 2 received a Sol merits review and an independent Terra validation of
