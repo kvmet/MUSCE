@@ -97,10 +97,11 @@ realizable by an app's concrete backing state.
 
 ## D1.4 Atomic predicates
 
-Let `e`, `t`, `u`, and `v` below denote resolved term values. All state arguments
-are Entity. `b` is a Boolean. `k` is Min or Max with value 0 or 255 respectively.
-The names in this table are specification notation, not prescribed Rust variants.
-In state arguments, write the tagged value `Entity(i)` as `i`.
+Let `e`, `t`, `u`, and `v` below denote resolved term values. Every term in an
+atom other than Distinct has sort Entity. `b` is a Boolean. `k` is Min or Max with
+value 0 or 255 respectively. The names in this table are specification notation,
+not prescribed Rust variants. In an Entity position, write the tagged value
+`Entity(i)` as `i`.
 
 | Atom | Truth condition |
 | --- | --- |
@@ -153,9 +154,10 @@ D(Text, O)     = Text
 ```
 
 The Text case defines the semantic envelope, including a case rejected by current
-validation. T1.4 supplies a finite evaluation argument for it. Exposing Text
-locals in the public authoring API remains a separate decision; their current
-rejection is not used to bound this semantic analysis.
+validation. T1.4 shows that Text locals can be eliminated, so they add no
+expressive power to this grammar. Exposing them in the public authoring API
+remains a separate decision; their current rejection is not used to bound this
+semantic analysis.
 
 An explicit witness-domain policy can substitute `L intersect K` for a formula's
 Entity local domain, where `K` is a supplied knowledge set. All other

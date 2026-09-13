@@ -1,7 +1,7 @@
 # Affordance planning specification and proof
 
-> Status: specification under construction. Section 1 has a reviewed proof;
-> the combined theorem and production implementation are not proved.
+> Status: Sections 1 through 4 have reviewed proofs under stated assumptions.
+> The combined theorem and production implementation are not proved.
 
 This package defines the intended predicate, planning, and execution contract for
 `musce_action` and `musce_agency`. It is the implementation target. Architecture
@@ -10,8 +10,8 @@ documents describe the shipped system; differences are recorded explicitly here.
 ## Objective
 
 For every valid query in the defined API, exhaustive search must find a modeled
-successful route within the specified horizon if and only if one exists, and
-return a route of minimum supplied cost. Execution must resolve actual arguments
+successful route within the query's declared domains and horizon if and only if
+one exists there, and return a route of minimum supplied cost. Execution must resolve actual arguments
 and check current applicability before each step. Continuation must be justified
 against observed state.
 
@@ -35,8 +35,9 @@ not just affordances or formulas present in the reference application.
   occurrences through `PlanArgument`. Execution resolves these into the shared
   concrete action interface. Only Create establishes freshness.
 - The app supplies costs and owns effort estimates, success measurements,
-  learning, and adjustments. Costs are fixed for one query. Definitions contain
-  no runtime success percentages.
+  learning, defaults, and adjustments. Its cost callback receives concrete Known
+  values or unresolved ResultRef inputs. Costs are fixed for one query. Macros
+  and schemas carry no weight hints or runtime success percentages.
 - Actual state is authoritative after every attempt. Failed predictions require
   observation and replanning. Arbitrary failures need no exhaustive effect list.
   Validation and programming errors remain explicit errors.
@@ -52,9 +53,9 @@ specifies algorithms independently of their eventual Rust implementation.
 | Section | Deliverable | State |
 | --- | --- | --- |
 | 1 | [Language and domains](01-language-and-domains.md), with [evaluation proof](01-evaluation-proof.md) | Reviewed under stated assumptions |
-| 2 | State and transitions: final effects, frame, structural closure, derived state, and gauges | Planned |
-| 3 | Planning arguments: producer identity, result bindings, freshness, finite representations, and substitution | Planned |
-| 4 | Planning: exhaustive bounded procedure, soundness, completeness, costs, termination, and budgets | Planned |
+| 2 | [Transitions](02-transitions.md), [native construction](02-native-closure.md), and [proof](02-transition-proof.md) | Reviewed under stated assumptions; finite checks passed |
+| 3 | [Arguments and allocation](03-arguments-and-allocation.md), [finite representation](03-finite-representation.md), and [proof](03-representation-proof.md) | Reviewed under stated assumptions; finite checks passed |
+| 4 | [Bounded planning](04-bounded-planning.md) and [proof](04-planning-proof.md): soundness, completeness, costs, termination, and budgets | Reviewed under stated assumptions; finite checks passed |
 | 5 | Execution: applicability, outcomes, observation, continuation, replanning, and error boundaries | Planned |
 | 6 | Composition: combined theorem, endpoint pursuit, implementation correspondence, and coverage audit | Planned |
 
@@ -90,10 +91,11 @@ Implementation status is recorded separately.
 
 ## Resume point
 
-Construct Section 2. Resolve structural closure and the preservation rule
-together. Do not adopt restrictions on temporary
-allocations, future numeric identities, or handler mutation order merely to make
-a finite search proof easier. Their necessity remains to be established.
+Construct Section 5: actual result binding, commit-boundary observation,
+applicability, continuation validation, and replanning. Section 4 proves bounded
+nominal route completeness and minimum supplied cost, with explicit exhaustion
+and errors. Execution must resolve actual Values and justify continuation from
+observed results and state; a modeled route does not guarantee its chosen outcome.
 
 Production implementation and further minimization follow review of the complete
 package. No package manager changes are part of this proof work.

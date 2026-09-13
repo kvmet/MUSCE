@@ -7,25 +7,25 @@
 
 | ID | Obligation | Owner | State |
 | --- | --- | --- | --- |
-| L0 | The language represents the required engine functionality, beyond covering its own constructors | Section 6 coverage audit | Open |
+| L0 | The language represents the required engine functionality, beyond covering its own constructors, including whether any atom must read a Symbol or Text value out of state (T1.4) | Section 6 coverage audit | Open |
 | L1 | Typed terms resolve uniquely; substitution preserves interpretation | Section 1 | Reviewed, T1.1 and T1.2 |
-| L2 | Formula evaluation agrees with existential conjunction for all formula sizes | Section 1 | Reviewed, T1.3 and T1.4 |
+| L2 | Formula evaluation agrees with existential conjunction for all formula sizes | Section 1 | Reviewed, T1.3 and T1.4; T1.4 also has a bounded check |
 | L3 | Whole-input validation precedes truth-dependent short circuiting | Public API implementation | Specified; current goal entry has a gap |
-| L4 | Text-local coverage is explicit; current rejection cannot stand in for a domain proof | Sections 1 and 3 | Semantic extension covered by T1.4; public syntax decision open |
+| L4 | Text-local coverage is explicit; current rejection cannot stand in for a domain proof | Sections 1 and 3 | T1.4: Text locals add no expressive power; public syntax decision open |
 | O1 | Native reads and gauge observations are coherent and stable during evaluation | World and app reader contracts | Assumed by Section 1; implementation correspondence open |
 | O2 | The observation used for continuation distinguishes every fact its proof uses | Sections 2 and 5 | Open |
-| S1 | Joint final effects, frame, native aliases, cascades, Focus, and locus have compatible semantics | Section 2 | Open |
-| S2 | Gauge appearance, disappearance, correlated readers, and dead subjects obey the modeled frame | Section 2 and app conformance tests | Open |
-| R1 | PlanArgument typing, producer scope, binding, liveness, and freshness compose | Section 3 | Open; shape agreed |
-| R2 | Finite result/state representation preserves identity, Text equality, costs, and exclusions | Section 3 | Open |
-| R3 | Allocation and ordinary result domains cover the intended API without silent restrictions | Section 3 | Open |
-| P1 | Search enumerates every modeled candidate and successor within the query domain | Section 4 | Open |
-| P2 | Bounded search is sound, complete, terminating, and optimal for supplied costs | Section 4 | Open |
-| P3 | Enumeration consumes budget; exhaustion and negative results remain distinct | Section 4 | Open |
+| S1 | Joint final effects, frame, native aliases, cascades, Focus, and locus have compatible semantics | Section 2 | Reviewed, D2.1 to D2.11 and T2.1 to T2.3 |
+| S2 | Gauge appearance, disappearance, correlated readers, and dead subjects obey the modeled frame | Section 2 and app conformance tests | Nominal relation reviewed, T2.4; app conformance remains separate |
+| R1 | PlanArgument typing, producer scope, binding, liveness, and freshness compose | Section 3 | Reviewed, D3.1 to D3.5 and T3.1 to T3.3; execution checks remain E1 |
+| R2 | Finite result/state representation preserves identity, Text and Symbol equality of unresolved results (T1.4 obligation), costs, and exclusions | Section 3 | Reviewed, T3.4 and T3.5, under D3.8's app-owned weight contract |
+| R3 | Allocation and ordinary result domains cover the intended API without silent restrictions | Section 3 | Reviewed for the single-writer high-water contract, D3.3 to D3.5; source conformance remains separate |
+| P1 | Search enumerates every modeled candidate and successor within the query domain | Section 4 | Reviewed, T3.5 and T4.1 to T4.3; first-goal truncation preserves the objective |
+| P2 | Bounded search is sound, complete, terminating, and optimal for supplied costs | Section 4 | Reviewed, T4.3 and T4.4, under exact arithmetic and terminating dependencies |
+| P3 | Enumeration consumes budget; exhaustion and negative results remain distinct | Section 4 | Reviewed, D4.4 to D4.6 and T4.5; production result and meter interfaces remain open |
 | E1 | Each executed step has resolved valid arguments and current authority and guards | Section 5 | Open |
 | E2 | Mismatches invalidate unsupported continuations; errors remain distinguishable | Section 5 | Open |
 | C1 | Section theorems compose without strengthening modeled success into actual success | Section 6 | Open |
-| C2 | Repeated Up/Down reaches the endpoint under explicit progress and applicability assumptions | Section 6 | Open |
+| C2 | Repeated Up/Down reaches the endpoint under explicit progress and applicability assumptions | Section 6 | Local rank lemma T2.5 reviewed; pursuit theorem open |
 
 ## Restrictions requiring justification
 
@@ -33,8 +33,8 @@ The agreed endpoint-only gauge vocabulary is the selected language. Further
 restrictions are not granted by this document. In particular:
 
 - Current rejection of Text locals is an implementation fact. Section 1 supplies
-  semantics and a finite evaluation argument separately from choosing to expose
-  those locals in the public API.
+  semantics and shows the locals can be eliminated (T1.4), separately from
+  choosing to expose them in the public API.
 - Future results must not be discarded because current planner inputs are
   concrete. Result provenance and value equality are separate concepts.
 - Naming future objects through result references does not by itself prove that
@@ -48,6 +48,16 @@ restrictions are not granted by this document. In particular:
 Resolve technical details within the approved contract. Ask for a decision when
 resolution would change the intended functionality or an app-facing obligation.
 
+S2 conformance is observational: app readers own gauge behavior after death or
+component removal. An undeclared change to an old gauge pair lies outside Nominal,
+including after generic destruction, and triggers observation and replanning.
+No universal absent reading or gauge-dependency metadata is assumed.
+
+D3.8 defines the agreed weight interface on Known values and producer references
+in a fixed query context. The app owns the assignment method and defaults;
+affordance macros and schemas carry no weight hints. Production must extend the
+current concrete GroundAction cost interface to accept planned arguments.
+
 ## Evidence discipline
 
 Keep executable checks reproducible within this package when introduced. Record
@@ -60,8 +70,27 @@ source inspection, executed tests, and mathematical proof. A proof of the model
 does not certify the current backward planner, handler callbacks, or app learning.
 
 Section 1 received a Sol source-coverage review and a Terra proof review. The
-reviews checked constructor coverage and T1.1 through T1.5 under their assumptions.
-No executable proof check or production correspondence test is claimed here.
+reviews checked constructor coverage and T1.1 through T1.5 under their
+assumptions. T1.4 received a later pass of its own, which checked empty Entity
+domains, unused locals, ground Text atoms, and the elimination rewrite, and
+which added the dependency recorded in L0. T1.4 also has a bounded model check,
+recorded with the theorem. No production correspondence test is claimed here.
+
+Section 2 received a Sol merits review and an independent Terra validation of
+its final definitions, arguments, and finite checks. The review covers the
+nominal construction under its stated assumptions; Section 3 supplies complete
+enumeration, while production correspondence remains open. Executed Python checks and their exact
+coverage appear in [Section 2](02-transition-proof.md).
+
+Section 3 received Sol source mapping and differential checks, followed by Terra
+review of definitions, representation, and T3.1 through T3.5. Weighted
+correspondence uses D3.8's agreed app-owned interface. Its exact
+checked domains appear in [Section 3](03-representation-proof.md).
+
+Section 4 received Sol source mapping and differential checks, followed by Terra
+review of D4.1 through D4.6 and T4.1 through T4.5. The review covers bounded
+nominal route search, exact supplied cost, first-goal truncation, and metered
+errors and exhaustion. Its checked domains appear in [Section 4](04-planning-proof.md).
 
 ## Section 1 source coverage
 
@@ -70,9 +99,9 @@ No executable proof check or production correspondence test is claimed here.
 | ValueSort, Value, Parameter, Term, OptionalEntity, Formula | D1.1 through D1.6 |
 | RelationTarget, ComponentPresent, LocusOf, Exists, Distinct | D1.4 |
 | GaugeAtLeast and GaugeAtMost over registered regions | Current implementation; replaced in the target by endpoint and availability tests |
-| SetRelation, ClearRelation, SetComponent, RemoveComponent | Grammar in D1.7; transition meanings owed by Section 2 |
-| SetLocus, ClearLocus, ShiftGauge, Create, Destroy | Grammar in D1.7; derived, directional, and lifecycle meanings owed by Section 2 |
-| Min/Max and availability postconditions | Target gauge semantics owed by Section 2 |
+| SetRelation, ClearRelation, SetComponent, RemoveComponent | D1.7 syntax; D2.3 clauses and D2.7 to D2.11 construction |
+| SetLocus, ClearLocus, ShiftGauge, Create, Destroy | D2.3 clauses; fresh-allocation certification remains R3 |
+| Min/Max and availability postconditions | D2.3 and D2.5; T2.4 gauge relation |
 | PartialGrounding, GroundAction, ActionOutcome, PlanArgument | Concrete values and scope here; binding and execution proofs owed by Sections 3 and 5 |
 | Gate and Deterministic, Contested, Opaque resolution | Applicability and outcome contracts owed by Sections 4 and 5 |
 
@@ -88,6 +117,6 @@ to false. Raw evaluation does not validate Symbol membership in every supplied
 binding; performer input/result validation supplies that check on its path.
 These are correspondence gaps, not premises that remove cases from the model.
 
-The written proofs cover the mathematical evaluator. They are not a proof of
-the Rust implementation. Native transition closure, finite planning domains,
-and end-to-end execution remain open in the register above.
+The reviewed proofs cover evaluation, nominal transitions, finite representation,
+and bounded search under their stated contracts. Production correspondence,
+end-to-end execution, and the full functionality audit remain open above.

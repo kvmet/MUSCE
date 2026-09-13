@@ -1,7 +1,8 @@
 # 1. Evaluation proof
 
-> Status: T1.1 through T1.5 reviewed under their stated assumptions. Production
-> correspondence remains open. These proofs are not machine checked.
+> Status: T1.1 through T1.5 reviewed under their stated assumptions, and T1.4
+> also has a bounded model check. Production correspondence remains open. These
+> proofs are not machine checked.
 
 These theorems use the [language and domains](01-language-and-domains.md).
 
@@ -74,32 +75,86 @@ the call tree is finite. Total atomic reads complete the termination argument.
 branch. Validate before short circuiting; propagate any operational read error.
 Planning must meter enumeration rather than treating this finite tree as cheap.
 
-## T1.4 Finite evaluation of Text locals
+## T1.4 Sort factoring and Text elimination
 
-**Statement.** For a fixed formula and environment, Text locals can be evaluated
-using a finite representative domain without changing truth.
+**Statement.** Group a formula's locals and atoms by sort; the proof below shows
+that the terms of each atom share one sort. The formula is true exactly when
+every group's own existential formula is true. Two corollaries follow:
 
-**Assumptions.** Text appears only in same-sort Distinct atoms. Let `B` be the
-finite set of Text values in constants and available free bindings. Let `n` be
-the number of Text locals. Choose `n` distinct strings outside `B`, a set `F`.
-Use `B union F` for each Text local, with other domains unchanged.
-Construct `F` by enumerating strings in length order, then byte order, and taking
-the first `n` values outside `B`.
+- **A.** A Symbol or Text group reads no observation. Its truth depends only on
+  `eta`, constants, and the registered members `S(d)`, not on `O` or on a
+  knowledge set `K`.
+- **B.** The Text group is true exactly when its atoms without locals are true
+  and it contains no atom `Distinct(z,z)` for a Text local `z`.
 
-**Proof.** Every representative assignment is an actual Text assignment, so
-restricted truth implies full truth. Conversely, take a satisfying full
-assignment. Keep every value in `B` unchanged. Partition the other Text-local
-values by equality. There are at most `n` such classes, so assign a distinct
-member of `F` to each class. This preserves equality and inequality between all
-Text terms and leaves other atoms unchanged. The resulting representative
-assignment satisfies the same formula. Finite UTF-8 strings form an infinite
-set, so the finite choice of `F` exists. T1.3 now supplies a terminating evaluator.
+Every formula is therefore equivalent to one without Text locals, which T1.3
+evaluates.
 
-**Implementation obligation.** These representatives witness formula truth. They
-are not invented action inputs or predictions of a handler's output. This lemma
-does not cover Text-sensitive costs, exclusions, result binding, or arbitrary
-predicates on string content. Section 3 must prove any planning quotient apart
-from this local evaluation result.
+**Assumptions.** D1.6 has validated the formula. Domains are selected as in
+D1.5, including any knowledge policy on Entity domains. Text is the infinite set
+of finite UTF-8 strings.
+
+**Proof.** D1.4 gives every term of every atom other than Distinct sort Entity,
+and D1.6 checks it. D1.6 also checks that Distinct compares two terms of equal
+sorts. So the terms of each atom share one sort, and each atom mentions only
+locals of that sort. Put each atom in the group of that sort.
+
+D1.5 draws `rho` from a product of domains, and each local's domain depends only
+on its sort, `O`, and `K`, never on another local's value. Regroup that product
+by sort. Each atom's truth depends on `rho` only through its own group's part,
+so `rho` satisfies every atom exactly when each part satisfies its group's atoms.
+A product therefore contains a satisfying assignment exactly when every factor
+contains one. If at least one Entity local is declared and its domain is empty,
+the Entity assignment factor is empty, so the product has no satisfying
+assignment. With no Entity locals, that factor contains the empty assignment;
+any ground Entity atoms still determine whether that assignment satisfies the
+Entity group.
+
+For A: a Symbol or Text group contains only Distinct atoms, which compare
+resolved tagged values. D1.5 fixes the domains `S(d)` and Text independently of
+`O` and `K`. No atom or domain in the group reads `O`.
+
+For B: an atom `Distinct(z,z)` is false under every assignment, and an atom
+without locals does not depend on `rho`. For the converse, assume neither
+obstacle is present. Let `B` be the finite set of Text values of the constants
+and free bindings in the group. Assign the Text locals pairwise distinct strings
+outside `B`. Such strings exist because Text is infinite. Every remaining atom
+has a local on at least one side. If both sides are locals, they are different
+locals, so their values differ. Otherwise the other side's value is in `B` and
+the local's value is not. Every atom holds.
+
+To eliminate the Text locals, remove them and every atom that mentions one. If a
+removed atom had the form `Distinct(z,z)`, add `Distinct(Actor, Actor)`, which is
+false. The result is in the grammar, has only finite domains, and by the
+factoring and B has the same truth. This rewrite is syntactic: it reads neither
+`O` nor `eta`, so one rewrite serves every observation and binding.
+
+**Checked domain.** From the repository root:
+`python3 docs/proofs/affordance-planning/checks/sort_split.py 200000 SEED` for
+SEED 1, 2, and 3 found no counterexample in 600,000 random trials. Each trial
+draws a formula, an observation, a binding, and a knowledge set. The check models
+D1.3 through D1.5 directly; it does not exercise the Rust code. It covers
+5 identities, 2 relations, 2 components, one gauge with readings in
+`{None, 0, 1, 128, 254, 255}`, symbol domains of sizes 1, 2, and 3, 2 Text
+constants, 0 to 4 locals, 0 to 5 atoms, and both canonical and knowledge-scoped
+Entity domains. Its reference truth ranges Text locals over `B` plus `n` fresh
+strings and over `B` plus `n + 3` fresh strings, where `n` is the number of Text
+locals. Both agree with the factored truth and with the rewritten formula that
+has no Text locals. The check does not evaluate over infinite Text. Three mutants
+each break one proof step: the check detects each one in every seed. A finite
+check supports the proof; it does not replace it.
+
+**Implementation obligation.** Fresh strings outside `B` witness formula truth
+only. They are not action inputs or predictions of a handler's output. The
+result assumes resolved bindings. A PlanArgument ResultRef of Symbol or Text
+sort has no value until execution. No transition can change a Distinct atom on
+it, but its truth is still unknown at plan time. Section 3 owns that case, as
+well as Text-sensitive costs and exclusions.
+
+This result holds for the grammar in D1.4, where every atom other than Distinct
+takes only Entity terms. An atom that reads a Symbol or Text value out of state
+would void Corollary A for that sort, and Corollary B for Text. The Section 6
+coverage audit must say whether the engine needs such an atom.
 
 ## T1.5 Domain restriction and scope
 
