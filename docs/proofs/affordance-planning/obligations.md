@@ -1,17 +1,47 @@
 # Proof obligations
 
-> Status: open obligations block the combined theorem. Production correspondence
-> is not established by a written specification lemma.
+> Status: the package is mid-rewrite to the Entity-only core. The
+> [rework register](#layer-0-rework-register) tracks what is rewritten, under
+> review, or approved. Open obligations block the combined theorem. Production
+> correspondence is not established by a written specification lemma.
+
+## Layer 0 rework register
+
+The package is being rewritten to the Entity-only core proposed in
+[layered-language-opinion.md](layered-language-opinion.md). The opinion doc's
+recommended decisions are the working premises of the rewrite; each Section's
+review is that step's approval gate. Old numbering (D1.x, T1.x, Sections
+1 through 4) is preserved in git at `37d20f3`. New core theorems use C-
+prefixes (C-D1.1, C-T1.1); Extension 1 will use X1- prefixes, so old-numbered
+citations in the audit and opinion docs never read ambiguously. Sections 2
+through 4 keep citing old numbering until their own steps.
+
+| Step | Scope | State |
+| --- | --- | --- |
+| 1 | Section 1: language and evaluation as the core; retire Text elimination and its sort_split check; add C-T1.4 renaming | Rewritten; adversarial review complete, fixes applied; user approval pending |
+| 2 | Section 2: core effect list; move gauge clauses (old S2/T2.4) to the Extension 1 register, including the gauge-reader permissions the 02 files cite under old D1.3; those claims live in Extension 1 text, not in bare C-D1.3 citations | Pending |
+| 3 | Section 3: representation over Entity identity and allocation, including the observation reduction owed by C-T1.4 (merge only entities indistinguishable given free-term values); retire Text/Symbol equality machinery | Pending |
+| 4 | Section 4: bounded nominal route over the core | Pending |
+| 5 | README and this file: ratified decision list, Extension 1 obligations, audit re-scope; the audit's L0.2/L0.3 arguments rest on the old T1.4 and must cite it as historical (git `37d20f3`) | Pending |
+
+Extension 1 (ordinal state: measure chains with direction effects, state
+attributes with set-to effects) owes, at minimum: conservativity over core
+truth and core-atom transitions; evaluation, frame, and effect-alignment for
+one-sided thresholds and equality atoms; the mixed case of set-to alongside
+direction on one chain; correlated readers and reader stability (O1);
+appearance, disappearance, and dead subjects under Destroy (old S2); the
+comparative atom's frame rule; and the producer-use classification (goal use
+needs an advertised effect, sensor use a conforming reader).
 
 ## Register
 
 | ID | Obligation | Owner | Proof state and remaining work |
 | --- | --- | --- | --- |
 | L0 | The language represents the required engine functionality, beyond covering its own constructors | Intended-API decision; Sections 1 through 6 | Open; [audit](language-coverage-audit.md) reviewed, with typed state matching, Text equality, and Boolean alternatives requiring a scope decision |
-| L1 | Typed terms resolve uniquely; substitution preserves interpretation | Section 1 | Reviewed, T1.1 and T1.2 |
-| L2 | Formula evaluation agrees with existential conjunction for all formula sizes | Section 1 | Reviewed, T1.3 and T1.4; T1.4 also has a bounded check |
-| L3 | Whole-input validation precedes truth-dependent short circuiting; evaluation errors remain errors | Public API implementation | Open correspondence; D1.6/D4.1 specify the contract; production validation and error propagation violate it |
-| L4 | Text-local coverage is explicit; current rejection cannot stand in for a domain proof | Sections 1 and 3 | Open public syntax decision; elimination reviewed in T1.4 |
+| L1 | Typed terms resolve uniquely; substitution preserves interpretation | Section 1 | Reviewed pre-rewrite (T1.1, T1.2); C-T1.1/C-T1.2 review pending, step 1 |
+| L2 | Formula evaluation agrees with existential conjunction for all formula sizes | Section 1 | Reviewed pre-rewrite (T1.3, T1.4); T1.4 and its bounded check retired by the rewrite; C-T1.3 through C-T1.5 review pending, step 1 |
+| L3 | Whole-input validation precedes truth-dependent short circuiting; evaluation errors remain errors | Public API implementation | Open correspondence; C-D1.6 and D4.1 specify the contract; production validation and error propagation violate it |
+| L4 | Text-local coverage is explicit; current rejection cannot stand in for a domain proof | Sections 1 and 3 | Closed by the Layer 0 boundary: Text is outside the logic (see [layered-language-opinion.md](layered-language-opinion.md)); the elimination proof and public-syntax decision retired with the sort |
 | O1 | Native reads and gauge observations are coherent and stable during evaluation | World and app reader contracts | Open correspondence; Section 1 assumes this contract |
 | O2 | The observation used for continuation distinguishes every fact its proof uses | Sections 2 and 5 | Open |
 | S1 | Joint final effects, frame, native aliases, cascades, Focus, and locus have compatible semantics | Section 2 | Reviewed, D2.1 to D2.11 and T2.1 to T2.3 |
@@ -37,12 +67,11 @@ side effect. O1 supplies coherent reads, not their sufficiency for continuation.
 
 ## Restrictions requiring justification
 
-The agreed endpoint-only gauge vocabulary is the selected language. Further
-restrictions are not granted by this document. In particular:
+The agreed endpoint-only gauge vocabulary (pre-rewrite; Extension 1 revises it
+into measure chains and state attributes, see the rework register) is the
+selected language. Further restrictions are not granted by this document. In
+particular:
 
-- Current rejection of Text locals is an implementation fact. Section 1 supplies
-  semantics and shows the locals can be eliminated (T1.4), separately from
-  choosing to expose them in the public API.
 - Future results must not be discarded because current planner inputs are
   concrete. Result provenance and value equality are separate concepts.
 - Naming future objects through result references does not by itself prove that
@@ -77,12 +106,14 @@ For implementation correspondence, cite repository symbols and tests. Separate
 source inspection, executed tests, and mathematical proof. A proof of the model
 does not certify the current backward planner, handler callbacks, or app learning.
 
-Section 1 received a Sol source-coverage review and a Terra proof review. The
-reviews checked constructor coverage and T1.1 through T1.5 under their
-assumptions. T1.4 received a later pass of its own, which checked empty Entity
-domains, unused locals, ground Text atoms, and the elimination rewrite, and
-which added the dependency recorded in L0. T1.4 also has a bounded model check,
-recorded with the theorem. No production correspondence test is claimed here.
+Section 1 (pre-rewrite D1/T1 set) received a Sol source-coverage review and a
+Terra proof review. The reviews checked constructor coverage and T1.1 through
+T1.5 under their assumptions. T1.4 received a later pass of its own, which
+checked empty Entity domains, unused locals, ground Text atoms, and the
+elimination rewrite, and which added the dependency recorded in L0; its bounded
+model check was retired with it (git `37d20f3`). The Layer 0 rewrite (C-D1,
+C-T1) received an adversarial review pass with these fixes applied; user
+approval is pending (step 1). No production correspondence test is claimed.
 
 Section 2 received a Sol merits review and an independent Terra validation of
 its final definitions, arguments, and finite checks. The review covers the
@@ -104,13 +135,13 @@ errors and exhaustion. Its checked domains appear in [Section 4](04-planning-pro
 
 | Source surface | Section 1 treatment |
 | --- | --- |
-| ValueSort, Value, Parameter, Term, OptionalEntity, Formula | D1.1 through D1.6 |
-| RelationTarget, ComponentPresent, LocusOf, Exists, Distinct | D1.4 |
-| GaugeAtLeast and GaugeAtMost over registered regions | Current implementation; replaced in the target by endpoint and availability tests |
-| SetRelation, ClearRelation, SetComponent, RemoveComponent | D1.7 syntax; D2.3 clauses and D2.7 to D2.11 construction |
-| SetLocus, ClearLocus, ShiftGauge, Create, Destroy | D2.3 clauses; fresh-allocation certification remains R3 |
-| Min/Max and availability postconditions | D2.3 and D2.5; T2.4 gauge relation |
-| PartialGrounding, GroundAction, ActionOutcome, PlanArgument | Concrete values and scope here; binding and execution proofs owed by Sections 3 and 5 |
+| ValueSort, Value, Parameter, Term, OptionalEntity, Formula | C-D1.1 through C-D1.6 (Entity-only core; Text/Symbol are execution-layer sorts, deferred outside the logic) |
+| RelationTarget, ComponentPresent, LocusOf, Exists, Distinct | C-D1.4 |
+| GaugeAtLeast and GaugeAtMost over registered regions | Out of Layer 0; Extension 1 target (measure chains, state attributes) |
+| SetRelation, ClearRelation, SetComponent, RemoveComponent | C-D1.7 syntax; D2.3 clauses and D2.7 to D2.11 construction |
+| SetLocus, ClearLocus, ShiftGauge, Create, Destroy | C-D1.7 core effects (Create, Destroy, SetLocus, ClearLocus); ShiftGauge is Extension 1; fresh-allocation certification remains R3 |
+| Min/Max and availability postconditions | Extension 1 (measure endpoints); old D2.3/D2.5 and T2.4 are pre-rewrite |
+| PartialGrounding, GroundAction, ActionOutcome, PlanArgument | Concrete Entity values and scope here; binding and execution proofs owed by Sections 3 and 5 |
 | Gate and Deterministic, Contested, Opaque resolution | Applicability and outcome contracts owed by Sections 4 and 5 |
 
 Repository anchors are [schema.rs](../../../musce_action/src/schema.rs),

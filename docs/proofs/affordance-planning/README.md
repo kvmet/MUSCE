@@ -1,7 +1,10 @@
 # Affordance planning specification and proof
 
-> Status: Sections 1 through 4 have reviewed proofs under stated assumptions.
-> The combined theorem and production implementation are not proved.
+> Status: mid-rewrite to the Entity-only core (Layer 0); track progress in the
+> [rework register](obligations.md#layer-0-rework-register). Section 1 is
+> rewritten and pending approval; Sections 2 through 4 hold reviewed proofs for
+> the pre-rewrite language. The combined theorem and production implementation
+> are not proved.
 
 This package defines the intended predicate, planning, and execution contract for
 `musce_action` and `musce_agency`. It is the implementation target. Architecture
@@ -31,13 +34,11 @@ not guarantees supplied by Sections 1 through 4.
 
 - Categorical predicates retain typed terms, existential joins, aliasing,
   component presence, functional relations, derived locus, and existence.
-- Gauges have optional ordinal readings in `0..255`. The authored vocabulary
-  uses Min, Max, Up, Down, and availability. Unmentioned state is preserved in
-  the predicted successful transition. No interior landmarks or explicit Stay
-  list is required.
-- Repeated successful Up can reach Max; Down can reach Min. The proof must state
-  the applicability, resource, and progress assumptions for that conclusion.
-- Plans may refer to concrete values or typed results of earlier action
+- Layer 0 carries no gauge atoms or effects. Ordinal state returns with
+  Extension 1: measure chains (direction effects, one-sided goals) and state
+  attributes (named states, set-to effects), each with its own obligations in
+  the rework register.
+- Plans refer to concrete Entity values or results of earlier action
   occurrences through `PlanArgument`. Execution resolves these into the shared
   concrete action interface. Only Create establishes freshness.
 - The app supplies costs and owns effort estimates, success measurements,
@@ -58,7 +59,7 @@ specifies algorithms independently of their eventual Rust implementation.
 
 | Section | Deliverable | State |
 | --- | --- | --- |
-| 1 | [Language and domains](01-language-and-domains.md), with [evaluation proof](01-evaluation-proof.md) | Reviewed under stated assumptions |
+| 1 | [Language and domains](01-language-and-domains.md), with [evaluation proof](01-evaluation-proof.md) | Rewritten as the Entity-only core; reviewed with fixes, approval pending |
 | 2 | [Transitions](02-transitions.md), [native construction](02-native-closure.md), and [proof](02-transition-proof.md) | Reviewed under stated assumptions; finite checks passed |
 | 3 | [Arguments and allocation](03-arguments-and-allocation.md), [finite representation](03-finite-representation.md), and [proof](03-representation-proof.md) | Reviewed under stated assumptions; finite checks passed |
 | 4 | [Bounded planning](04-bounded-planning.md) and [proof](04-planning-proof.md): soundness, completeness, costs, termination, and budgets | Reviewed under stated assumptions; finite checks passed |
@@ -98,11 +99,14 @@ Implementation status is recorded separately.
 ## Resume point
 
 Construct Section 5: actual result binding, commit-boundary observation,
-applicability, continuation validation, and replanning. Before fixing its concrete
-observation surface, resolve the [L0 audit's scope decisions](language-coverage-audit.md#l05-consequences-and-decisions):
-typed state matching, Text equality/content guarantees, and Boolean alternatives.
-The audit proves expressiveness limits; it does not approve a language extension
-or close functionality adequacy. The combined theorem remains in Section 6.
+applicability, continuation validation, and replanning. The Layer 0 rework
+(see the [rework register](obligations.md#layer-0-rework-register)) must be
+approved and Sections 2 through 4 reworked to the Entity-only core before the
+combined theorem. The [functionality audit (L0)](language-coverage-audit.md)
+typed-state-matching question is answered by the Entity-only boundary; its
+Boolean-alternative boundary (L0.4) remains, discharged per intended condition
+by sensor, planner search, or app-side splitting. The combined theorem remains
+in Section 6.
 
 Section 4 proves bounded nominal route completeness and minimum supplied cost,
 with explicit exhaustion and errors. Execution must resolve actual Values and justify continuation from
