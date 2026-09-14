@@ -67,7 +67,7 @@ PlanArgument ::= Known(Entity) | ResultRef(producer: StepId, result: ParameterId
 The reference names a result of an earlier occurrence and resolves before
 concrete execution; Section 3 owes the proof and the binding store.
 Repeated references preserve identity; different references may resolve to
-equal values. `Create` is the constructor specifying freshness; Section 2 owes
+equal values. `Create` is the constructor specifying freshness; C-D2.2 gives
 its transition rule.
 
 ## C-D1.3 Observed state
@@ -92,7 +92,7 @@ among the `R_r` reads and the locus marker a component among the `C_c` reads;
 derived reads computed from the primitive reads, not independent slots. The
 proofs assume all needed reads terminate and remain stable during evaluation;
 the World owns native coherence (O1), including containment acyclicity. An
-invalid world does not meet these assumptions, and Section 2 owes an account
+invalid world does not meet these assumptions; C-D2.5 discharges the account
 of how modeled states satisfy them.
 
 ## C-D1.4 Atomic predicates
@@ -193,8 +193,8 @@ effect vocabulary: adding an effect constructor, as in C-D1.4, requires
 extending both its meaning and its transition proof.
 
 Effect typing follows C-D1.2 and the positions above; it does not prove that
-effects hold jointly, since different terms may alias after grounding.
-Section 2 owes the definition and validation of their joint transition
+effects hold jointly, since different terms may alias after grounding. The
+[transition relation](02-transitions.md) defines their joint transition
 meaning, including native consequences, result freshness, and preservation.
 
 The [evaluation proof](01-evaluation-proof.md) establishes C-T1.1 through

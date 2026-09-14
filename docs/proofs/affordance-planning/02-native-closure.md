@@ -1,12 +1,13 @@
-# 2. Native structural construction
+# 2. Native structural construction (Layer 0)
 
-> Status: reviewed nominal construction; proof in 02-transition-proof.md.
-> Correspondence with production mutation traces remains unproved.
+> Status: rewritten to the Entity-only core; review status is in the
+> [rework register](obligations.md#layer-0-rework-register). Correspondence
+> with production mutation traces remains unproved.
 
-This defines the structural part of [D2.6](02-transitions.md). It operates on
-finite maps, not on an executing handler. Let `U = O.L union B` as in D2.2.
+This defines the structural part of [C-D2.5](02-transitions.md). It operates on
+finite maps, not on an executing handler. Let `U = O.L union B` as in C-D2.2.
 
-## D2.7 Candidate patch
+## C-D2.6 Candidate patch
 
 For each old live subject, start with its relation targets and ordinary component
 presence in `O`. For each new subject in `B`, choose these properties freely.
@@ -22,9 +23,9 @@ any positive relation assignment whose source or target is outside `U`.
 The candidate need not satisfy final native invariants before destruction.
 Final validation occurs after closure. Effects that differ only by aliases still
 constrain the same slot. An ordinary component here excludes Id and registered
-relation forward-components; those are normalized by D2.4.
+relation forward-components; those are normalized by C-D2.4.
 
-## D2.8 Death closure
+## C-D2.7 Death closure
 
 Let `D0` be the identities in `U` named by Destroy or RemoveComponent(Id). Define:
 
@@ -55,16 +56,16 @@ have the same result.
 
 A sequential handler can realize that rescue by detaching the source before
 despawning its target. Despawning first can destroy the source. This is a trace
-choice for that case, not a universal handler order; D2.1 governs mismatches.
+choice for that case, not a universal handler order; C-D2.1 governs mismatches.
 
-## D2.9 Relation repair
+## C-D2.8 Relation repair
 
 Remove every outgoing relation and ordinary component of subjects in `D`. For
 each survivor `s` and relation `r`, repair the target from the fixed map `P*`:
 
 - Retain None or a target in `L'`.
 - For Detach with a target in `D`, use None.
-- For DespawnSources, a survivor cannot point into `D` by D2.8.
+- For DespawnSources, a survivor cannot point into `D` by C-D2.7.
 - For Reparent with a target in `D`, follow that relation through dead targets to
   the first survivor. Return None if the path ends or repeats a dead identity.
 
@@ -82,9 +83,11 @@ reparent(target, P*, D):
 Each repair reads `P*`; it does not read another repair's partly updated graph.
 For relation kinds that permit cycles, the first survivor can be `s` itself.
 Validate acyclicity on the repaired graph for every acyclic kind except Focus;
-Focus receives its additional repair next. Invalid candidates are rejected.
+Containment and Controls are registered acyclic kinds and receive this
+validation. Focus receives its additional repair next. Invalid candidates are
+rejected.
 
-## D2.10 Focus and derived reads
+## C-D2.9 Focus and derived reads
 
 In the repaired Controls graph, a Focus edge `s -> t` is valid exactly when `t`
 is a proper Controls descendant of `s`. Retain each valid Focus edge and clear
@@ -101,11 +104,11 @@ to name that effect.
 For surviving old subjects, ordinary components take their values from `C*`.
 New subjects take their selected values. All nonlive subjects have no components.
 Derive Id presence from `L'` and relation-component presence from repaired targets.
-Compute locus using final containment and final Locus markers, as in D1.3.
-Recheck every final structural clause in D2.3, including the boundary-aware locus
+Compute locus using final containment and final Locus markers, as in C-D1.3.
+Recheck every final structural clause in C-D2.3, including the boundary-aware locus
 clauses. Any disagreement rejects the candidate.
 
-## D2.11 Exact structural frame
+## C-D2.10 Exact structural frame
 
 For old identities, the construction permits only these structural changes:
 
@@ -118,12 +121,12 @@ For old identities, the construction permits only these structural changes:
 | Locus | Change of a primitive read used by the original ancestor lookup |
 
 All other old structural slots retain their values. Birth opens the new subject's
-properties as specified in D2.2. The gauge frame is separate, D2.5.
+properties as specified in C-D2.2.
 
 The locus lookup reads subject liveness, containment targets along the traversed
 path, and marker presence at each visited strict ancestor, stopping at the first
 marker. Preserving those reads preserves locus. A changed read permits only the
-locus derived by D2.10, never an independent locus assignment.
+locus derived by C-D2.9, never an independent locus assignment.
 
 ## Source correspondence
 

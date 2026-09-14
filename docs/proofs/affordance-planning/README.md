@@ -2,9 +2,9 @@
 
 > Status: mid-rewrite to the Entity-only core (Layer 0); track progress in the
 > [rework register](obligations.md#layer-0-rework-register). Section 1 is
-> rewritten and pending approval; Sections 2 through 4 hold reviewed proofs for
-> the pre-rewrite language. The combined theorem and production implementation
-> are not proved.
+> approved; Section 2 is rewritten to the core with review recorded and approval
+> pending; Sections 3 and 4 hold reviewed proofs for the pre-rewrite language.
+> The combined theorem and production implementation are not proved.
 
 This package defines the intended predicate, planning, and execution contract for
 `musce_action` and `musce_agency`. It is the implementation target. Architecture
@@ -59,8 +59,8 @@ specifies algorithms independently of their eventual Rust implementation.
 
 | Section | Deliverable | State |
 | --- | --- | --- |
-| 1 | [Language and domains](01-language-and-domains.md), with [evaluation proof](01-evaluation-proof.md) | Rewritten as the Entity-only core; reviewed with fixes, approval pending |
-| 2 | [Transitions](02-transitions.md), [native construction](02-native-closure.md), and [proof](02-transition-proof.md) | Reviewed under stated assumptions; finite checks passed |
+| 1 | [Language and domains](01-language-and-domains.md), with [evaluation proof](01-evaluation-proof.md) | Entity-only core; approved (register step 1) |
+| 2 | [Transitions](02-transitions.md), [native construction](02-native-closure.md), and [proof](02-transition-proof.md) | Entity-only core; adversarial review recorded, approval pending (register step 2) |
 | 3 | [Arguments and allocation](03-arguments-and-allocation.md), [finite representation](03-finite-representation.md), and [proof](03-representation-proof.md) | Reviewed under stated assumptions; finite checks passed |
 | 4 | [Bounded planning](04-bounded-planning.md) and [proof](04-planning-proof.md): soundness, completeness, costs, termination, and budgets | Reviewed under stated assumptions; finite checks passed |
 | 5 | Execution: applicability, outcomes, observation, continuation, replanning, and error boundaries | Planned |
@@ -98,15 +98,17 @@ Implementation status is recorded separately.
 
 ## Resume point
 
-Construct Section 5: actual result binding, commit-boundary observation,
-applicability, continuation validation, and replanning. The Layer 0 rework
-(see the [rework register](obligations.md#layer-0-rework-register)) must be
-approved and Sections 2 through 4 reworked to the Entity-only core before the
-combined theorem. The [functionality audit (L0)](language-coverage-audit.md)
-typed-state-matching question is answered by the Entity-only boundary; its
-Boolean-alternative boundary (L0.4) remains, discharged per intended condition
-by sensor, planner search, or app-side splitting. The combined theorem remains
-in Section 6.
+Next: register step 3, Section 3 representation over Entity identity and
+allocation, including the multiplicity-preserving observation reduction lemma
+(C-T1.4 licenses relabeling only) and which domains each query uses. Then
+register step 4, Section 4 bounded nominal route over the core. Section 5
+follows: actual result binding, commit-boundary observation, applicability,
+continuation validation, and replanning. The Layer 0 rework must be approved
+and Sections 3 and 4 reworked before the combined theorem. The
+[functionality audit (L0)](language-coverage-audit.md) typed-state-matching
+question is answered by the Entity-only boundary; its Boolean-alternative
+boundary (L0.4) remains, discharged per intended condition by sensor, planner
+search, or app-side splitting. The combined theorem remains in Section 6.
 
 Section 4 proves bounded nominal route completeness and minimum supplied cost,
 with explicit exhaustion and errors. Execution must resolve actual Values and justify continuation from

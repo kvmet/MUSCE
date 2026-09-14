@@ -12,14 +12,15 @@ The package is being rewritten to the Entity-only core proposed in
 recommended decisions are the working premises of the rewrite; each Section's
 review is that step's approval gate. Old numbering (D1.x, T1.x, Sections
 1 through 4) is preserved in git at `ebce627`. New core theorems use C-
-prefixes (C-D1.1, C-T1.1); Extension 1 will use X1- prefixes, so old-numbered
-citations in the audit and opinion docs never read ambiguously. Sections 2
-through 4 keep citing old numbering until their own steps.
+prefixes (C-D1.1, C-T1.1, C-D2.1, C-T2.1); Extension 1 will use X1- prefixes,
+so old-numbered citations in the audit and opinion docs never read
+ambiguously. Section 2 is renumbered to C-D2/C-T2; Sections 3 and 4 keep
+citing old numbering until their own steps.
 
 | Step | Scope | State |
 | --- | --- | --- |
-| 1 | Section 1: language and evaluation as the core; retire Text elimination and its sort_split check; add C-T1.4 renaming | Rewritten; three adversarial review rounds, fixes applied; reduction limits of C-T1.4 checked (checks/reduction.py); user approval pending |
-| 2 | Section 2: core effect list; move gauge clauses (old S2/T2.4) to the Extension 1 register, including the gauge-reader permissions the 02 files cite under old D1.3; those claims live in Extension 1 text, not in bare C-D1.3 citations | Pending |
+| 1 | Section 1: language and evaluation as the core; retire Text elimination and its sort_split check; add C-T1.4 renaming | Rewritten; three adversarial review rounds, fixes applied; reduction limits of C-T1.4 checked (checks/reduction.py); approved |
+| 2 | Section 2: core effect list; move gauge clauses (old S2/T2.4) to the Extension 1 register, including the gauge-reader permissions the 02 files cite under old D1.3; those claims live in Extension 1 text, not in bare C-D1.3 citations | Rewritten as C-D2/C-T2; adversarial review recorded, fixes applied; user approval pending |
 | 3 | Section 3: representation over Entity identity and allocation, including the multiplicity-preserving observation reduction lemma (C-T1.4 licenses relabeling only; checks/reduction.py refutes merging indistinguishable twins); retire Text/Symbol equality machinery | Pending |
 | 4 | Section 4: bounded nominal route over the core | Pending |
 | 5 | README and this file: ratified decision list, Extension 1 obligations, audit re-scope; the audit's L0.2/L0.3 arguments rest on the old T1.4 and must cite it as historical (git `ebce627`) | Pending |
@@ -35,19 +36,35 @@ preconditions for direction effects; and goal satisfaction through either
 preserved existing state or a justified establishing transition. Every condition
 use needs a conforming reader; goal use does not require a producer at registration.
 
+The pre-rewrite gauge vocabulary leaves Layer 0 with Section 2's rework: the
+gauge rows of old D2.3, the gauge relation and frame of old D2.5 together with
+the old D2.2 reader permissions and Create-time availability claims, the
+compatibility theorem of old T2.4, and the ordinal-progress rank lemma of old
+T2.5. The C2 endpoint pursuit depends on that rank lemma. Like old D2.5, the
+extension concerns finite ordinal action transitions; Kuipers's
+[QSIM theorem](https://web.eecs.umich.edu/~kuipers/research/pubs/Kuipers-aij-86.html)
+concerns abstractions of differential equations and supplies no proof of them.
+The pre-rewrite gauge
+checks are preserved and still executable in
+[checks/extension1_gauges.py](checks/extension1_gauges.py): 32,896 clause-set
+comparisons and 65,280 strict ordered-pair rank steps exhaust the old
+endpoint-value semantics over readings `{None, 0..255}`, and 2 deliberate
+mutants are detected; Extension 1's measure chains must re-derive them under X1
+numbering or replace them.
+
 ## Register
 
 | ID | Obligation | Owner | Proof state and remaining work |
 | --- | --- | --- | --- |
 | L0 | The language represents the required engine functionality, beyond covering its own constructors | Intended-API decision; Sections 1 through 6 | Open; [audit](language-coverage-audit.md) reviewed, with typed state matching, Text equality, and Boolean alternatives requiring a scope decision |
-| L1 | Typed terms resolve uniquely; substitution preserves interpretation | Section 1 | Pre-rewrite T1.1/T1.2 reviewed; C-T1.1/C-T1.2 adversarial review recorded, approval pending (step 1) |
-| L2 | Formula evaluation agrees with existential conjunction for all formula sizes | Section 1 | Pre-rewrite T1.3/T1.4 reviewed; T1.4 and its bounded check retired by the rewrite; C-T1.3 through C-T1.5 adversarial review recorded, approval pending (step 1) |
+| L1 | Typed terms resolve uniquely; substitution preserves interpretation | Section 1 | C-T1.1/C-T1.2 reviewed and approved (step 1); pre-rewrite T1.1/T1.2 historical |
+| L2 | Formula evaluation agrees with existential conjunction for all formula sizes | Section 1 | C-T1.3 through C-T1.5 reviewed and approved (step 1); pre-rewrite T1.3/T1.4 historical, T1.4's bounded check retired |
 | L3 | Whole-input validation precedes truth-dependent short circuiting; evaluation errors remain errors | Public API implementation | Open correspondence; C-D1.6 and D4.1 specify the contract; production validation and error propagation violate it |
 | L4 | Text-local coverage is explicit; current rejection cannot stand in for a domain proof | Sections 1 and 3 | Closed by the Layer 0 boundary: Text is outside the logic (see [layered-language-opinion.md](layered-language-opinion.md)); the elimination proof and public-syntax decision retired with the sort |
 | O1 | Native reads and gauge observations are coherent and stable during evaluation | World and app reader contracts | Open correspondence; Section 1 assumes this contract |
 | O2 | The observation used for continuation distinguishes every fact its proof uses | Sections 2 and 5 | Open |
-| S1 | Joint final effects, frame, native aliases, cascades, Focus, and locus have compatible semantics | Section 2 | Reviewed, D2.1 to D2.11 and T2.1 to T2.3 |
-| S2 | Gauge appearance, disappearance, correlated readers, and dead subjects obey the modeled frame | Section 2 and app conformance tests | Reviewed nominal relation, T2.4; app conformance remains separate |
+| S1 | Joint final effects, frame, native aliases, cascades, Focus, and locus have compatible semantics | Section 2 | Rewritten as C-D2.1 to C-D2.10 and C-T2.1 to C-T2.4; adversarial review recorded, approval pending (step 2) |
+| S2 | Gauge appearance, disappearance, correlated readers, and dead subjects obey the modeled frame | Extension 1 and app conformance tests | Deferred to Extension 1; pre-rewrite nominal relation T2.4 reviewed at old numbering, app conformance remains separate |
 | R1 | PlanArgument typing, producer scope, binding, liveness, and freshness compose | Section 3 | Reviewed, D3.1 to D3.5 and T3.1 to T3.3; execution checks remain E1 |
 | R2 | Finite result/state representation preserves identity, Text and Symbol equality of unresolved results (T1.4 obligation), costs, and exclusions | Section 3 | Reviewed, T3.4 and T3.5, under D3.8's app-owned weight contract; pre-rewrite scope, rescoped at step 3 |
 | R3 | Allocation and ordinary result domains cover the intended API without silent restrictions | Section 3 | Reviewed for the single-writer high-water contract, D3.3 to D3.5; source conformance remains separate |
@@ -57,7 +74,7 @@ use needs a conforming reader; goal use does not require a producer at registrat
 | E1 | Each executed step has resolved valid arguments and current authority and guards | Section 5 | Open |
 | E2 | Mismatches invalidate unsupported continuations; errors remain distinguishable | Section 5 | Open |
 | C1 | Section theorems compose without strengthening modeled success into actual success | Section 6 | Open |
-| C2 | Repeated Up/Down reaches the endpoint under explicit progress and applicability assumptions | Section 6 | Open pursuit theorem; local rank lemma T2.5 reviewed |
+| C2 | Repeated Up/Down reaches the endpoint under explicit progress and applicability assumptions | Section 6; effects are Extension 1 | Open pursuit theorem; local rank lemma was pre-rewrite T2.5, reviewed at old numbering and preserved in checks/extension1_gauges.py |
 
 O2 is required by E2 and C1. Section 5 must specify coherent actual result and
 state observations at the committed boundary, including allocation information
@@ -125,14 +142,19 @@ three conjuncts, one relation and one locus read, two components, canonical
 domain only); per-local domain wording standardized to one domain per formula;
 containment and its locus marker identified as the native reads that `Loc`
 derives from; a required enumeration for knowledge-scoped domains; and a
-definition of term availability. User approval is pending (step 1). No
+definition of term availability. Approved (step 1). No
 production correspondence test is claimed.
 
-Section 2 received a Sol merits review and an independent Terra validation of
-its final definitions, arguments, and finite checks. The review covers the
-nominal construction under its stated assumptions; Section 3 supplies complete
-enumeration, while production correspondence remains open. Executed Python checks and their exact
-coverage appear in [Section 2](02-transition-proof.md).
+The pre-rewrite Section 2 received a Sol merits review and an independent
+Terra validation of its final definitions, arguments, and finite checks; that
+construction is preserved in git at `ebce627`. The Layer 0 rewrite (C-D2, C-T2)
+removed the gauge clauses, the gauge relation and frame, and the ordinal
+progress theorem, and received two adversarial reviews (diff-fidelity against
+the preserved construction, and an independent audit) with fixes applied and
+re-verified.
+Executed Python checks and their exact coverage appear in
+[Section 2](02-transition-proof.md); the preserved gauge checks appear in
+`checks/extension1_gauges.py`. Production correspondence remains open.
 
 Section 3 received Sol source mapping and differential checks, followed by Terra
 review of definitions, representation, and T3.1 through T3.5. Weighted
@@ -151,7 +173,7 @@ errors and exhaustion. Its checked domains appear in [Section 4](04-planning-pro
 | ValueSort, Value, Parameter, Term, OptionalEntity, Formula | C-D1.1 through C-D1.6 (Entity-only core; Text/Symbol are execution-layer sorts, deferred outside the logic) |
 | RelationTarget, ComponentPresent, LocusOf, Exists, Distinct | C-D1.4 |
 | GaugeAtLeast and GaugeAtMost over registered regions | Out of Layer 0; Extension 1 target (measure chains, state attributes) |
-| SetRelation, ClearRelation, SetComponent, RemoveComponent | C-D1.7 syntax; D2.3 clauses and D2.7 to D2.11 construction |
+| SetRelation, ClearRelation, SetComponent, RemoveComponent | C-D1.7 syntax; C-D2.3 clauses and C-D2.6 to C-D2.10 construction |
 | SetLocus, ClearLocus, ShiftGauge, Create, Destroy | C-D1.7 core effects (Create, Destroy, SetLocus, ClearLocus); ShiftGauge is Extension 1; fresh-allocation certification remains R3 |
 | Min/Max and availability postconditions | Extension 1 (measure endpoints); old D2.3/D2.5 and T2.4 are pre-rewrite |
 | PartialGrounding, GroundAction, ActionOutcome, PlanArgument | Concrete Entity values and scope here; binding and execution proofs owed by Sections 3 and 5 |
