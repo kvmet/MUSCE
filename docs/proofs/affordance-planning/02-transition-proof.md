@@ -108,9 +108,9 @@ closure and repairs; component assignment and derived reads then give its
 structural projection. Its final clauses pass validation. Exhaustive choices must
 therefore include this witness.
 
-**Implementation obligation.** Exhaustiveness and a finite representation of all
-choices are Section 3 obligations. This conditional theorem does not discharge
-them or prove a concrete handler realizes every nominal successor.
+**Implementation obligation.** C-D3.9 and C-T3.5 supply exhaustiveness and a
+finite representation of all choices. This conditional theorem does not itself
+prove a concrete handler realizes every nominal successor.
 
 ## Evidence
 

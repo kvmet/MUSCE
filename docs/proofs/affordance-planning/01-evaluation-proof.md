@@ -110,11 +110,14 @@ observations that differ only by such a relabeling.
 merging. Merging even perfectly indistinguishable live identities is not
 truth-preserving: in an observation whose only live entities are twins `a` and
 `b`, `exists x, y . Distinct(x, y)` is true, and it is false once they are
-merged into one witness ([checks/reduction.py](checks/reduction.py)). Section 3
-owes a separate reduction lemma preserving enough distinct witnesses for the
-query's formulas, per query domain. Pinning one extra identity makes the
-observation strictly stronger, a strengthening no theorem in this package
-covers.
+merged into one witness ([checks/reduction.py](checks/reduction.py)). C-T3.4
+supplies the separate relabeling lemma and the required conditions on any
+sound merge: fix `N union B union E`, keep every participating atom's truth,
+and leave each formula domain the witnesses its formulas demand (bounded
+uniformly by `min(|D|, W)` across formula sets, not per query). Whether a
+precise criterion exists that suffices is open (C-D3.7). Pinning one extra
+identity makes the observation
+strictly stronger, a strengthening no theorem in this package covers.
 
 ## C-T1.5 Domain restriction and scope
 

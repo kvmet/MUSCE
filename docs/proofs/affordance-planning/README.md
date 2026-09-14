@@ -1,10 +1,10 @@
 # Affordance planning specification and proof
 
 > Status: mid-rewrite to the Entity-only core (Layer 0); track progress in the
-> [rework register](obligations.md#layer-0-rework-register). Section 1 is
-> approved; Section 2 is rewritten to the core with review recorded and approval
-> pending; Sections 3 and 4 hold reviewed proofs for the pre-rewrite language.
-> The combined theorem and production implementation are not proved.
+> [rework register](obligations.md#layer-0-rework-register). Sections 1 and 2
+> approved; Section 3 is rewritten to the core and approved; Section 4 holds
+> reviewed proofs for the pre-rewrite
+> language. The combined theorem and production implementation are not proved.
 
 This package defines the intended predicate, planning, and execution contract for
 `musce_action` and `musce_agency`. It is the implementation target. Architecture
@@ -60,8 +60,8 @@ specifies algorithms independently of their eventual Rust implementation.
 | Section | Deliverable | State |
 | --- | --- | --- |
 | 1 | [Language and domains](01-language-and-domains.md), with [evaluation proof](01-evaluation-proof.md) | Entity-only core; approved (register step 1) |
-| 2 | [Transitions](02-transitions.md), [native construction](02-native-closure.md), and [proof](02-transition-proof.md) | Entity-only core; adversarial review recorded, approval pending (register step 2) |
-| 3 | [Arguments and allocation](03-arguments-and-allocation.md), [finite representation](03-finite-representation.md), and [proof](03-representation-proof.md) | Reviewed under stated assumptions; finite checks passed |
+| 2 | [Transitions](02-transitions.md), [native construction](02-native-closure.md), and [proof](02-transition-proof.md) | Entity-only core; approved (register step 2) |
+| 3 | [Arguments and allocation](03-arguments-and-allocation.md), [finite representation](03-finite-representation.md), and [proof](03-representation-proof.md) | Entity-only core; C-T3.4 relabeling lemma (over completed traces; pins `N union B union E`, exclusions, weights, frontier; prefix canonicalization and merge both open for Section 4), C-T3.5 on the exact unreduced representation, Text/Symbol equality retired; checks passed; four review rounds applied; approved (register step 3) |
 | 4 | [Bounded planning](04-bounded-planning.md) and [proof](04-planning-proof.md): soundness, completeness, costs, termination, and budgets | Reviewed under stated assumptions; finite checks passed |
 | 5 | Execution: applicability, outcomes, observation, continuation, replanning, and error boundaries | Planned |
 | 6 | Composition: combined theorem, endpoint pursuit, implementation correspondence, and coverage audit | Planned |
@@ -98,17 +98,21 @@ Implementation status is recorded separately.
 
 ## Resume point
 
-Next: register step 3, Section 3 representation over Entity identity and
-allocation, including the multiplicity-preserving observation reduction lemma
-(C-T1.4 licenses relabeling only) and which domains each query uses. Then
-register step 4, Section 4 bounded nominal route over the core. Section 5
-follows: actual result binding, commit-boundary observation, applicability,
-continuation validation, and replanning. The Layer 0 rework must be approved
-and Sections 3 and 4 reworked before the combined theorem. The
-[functionality audit (L0)](language-coverage-audit.md) typed-state-matching
-question is answered by the Entity-only boundary; its Boolean-alternative
-boundary (L0.4) remains, discharged per intended condition by sensor, planner
-search, or app-side splitting. The combined theorem remains in Section 6.
+Next: register step 4, Section 4 bounded nominal route over the core. That step
+resolves the pre-rewrite D3/T3 citations in the `04-*.md` files to C-numbering
+and drops the Text-specific ones (the `04` files still cite old D3.7/D3.8/D3.9
+and T3.x). There is no straight renumber there: the register retires old D3.7
+(Text equality classes) and old T3.4 (Text representation), and C-D3.7
+(identity canonicalization) and C-T3.4 (the relabeling lemma) are new results
+under those numbers; T3.5 becomes C-T3.5. Section 5 follows: actual result
+binding, commit-boundary
+observation, applicability, continuation validation, and replanning. The
+Layer 0 rework must be approved and Section 4 reworked before the combined
+theorem. The [functionality audit (L0)](language-coverage-audit.md)
+typed-state-matching question is answered by the Entity-only boundary; its
+Boolean-alternative boundary (L0.4) remains, discharged per intended condition
+by sensor, planner search, or app-side splitting. The combined theorem remains
+in Section 6.
 
 Section 4 proves bounded nominal route completeness and minimum supplied cost,
 with explicit exhaustion and errors. Execution must resolve actual Values and justify continuation from

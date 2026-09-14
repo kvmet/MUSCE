@@ -65,8 +65,8 @@ PlanArgument ::= Known(Entity) | ResultRef(producer: StepId, result: ParameterId
 ```
 
 The reference names a result of an earlier occurrence and resolves before
-concrete execution; Section 3 owes the proof and the binding store.
-Repeated references preserve identity; different references may resolve to
+concrete execution; C-D3.1 and C-D3.2 supply the binding store and C-T3.1 the
+proof. Repeated references preserve identity; different references may resolve to
 equal values. `Create` is the constructor specifying freshness; C-D2.2 gives
 its transition rule.
 
@@ -138,8 +138,8 @@ exactly `L intersect K`, which decidable membership in `K` provides since `L`
 is finite. The domain is one value per formula, shared by all of its locals.
 All other meanings remain the same. Knowledge used to choose action inputs is
 a separate policy; it does not restrict observation or every guard's domain.
-This is a parameter of interpretation, not a syntax constructor. Section 3
-owes which domains each query uses and how candidates evolve.
+This is a parameter of interpretation, not a syntax constructor. C-D3.3 owns
+which domains each query uses and how candidates evolve.
 
 ```text
 O, eta |= exists x1, ..., xn . (a1 and ... and am)

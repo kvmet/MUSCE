@@ -12,16 +12,20 @@ The package is being rewritten to the Entity-only core proposed in
 recommended decisions are the working premises of the rewrite; each Section's
 review is that step's approval gate. Old numbering (D1.x, T1.x, Sections
 1 through 4) is preserved in git at `ebce627`. New core theorems use C-
-prefixes (C-D1.1, C-T1.1, C-D2.1, C-T2.1); Extension 1 will use X1- prefixes,
-so old-numbered citations in the audit and opinion docs never read
-ambiguously. Section 2 is renumbered to C-D2/C-T2; Sections 3 and 4 keep
-citing old numbering until their own steps.
+prefixes (C-D1.1, C-T1.1, C-D3.1, C-T3.1); Extension 1 will use X1- prefixes,
+so old-numbered citations in the audit and opinion docs never read ambiguously.
+Sections 1 through 3 are renumbered to C-D/C-T; Section 4 keeps citing the
+pre-rewrite numbering (including its Section 3 references) until step 4, where
+they resolve to C-numbering or drop with the sort. Section 3 kept old numbers
+for surviving definitions and retired old D3.7 (Text equality classes): C-D3.7
+is now identity canonicalization and the witness floor, not Text; C-D3.8,
+C-D3.9, and C-D3.10 are the pre-rewrite D3.8, D3.9, and D3.10 de-textured.
 
 | Step | Scope | State |
 | --- | --- | --- |
 | 1 | Section 1: language and evaluation as the core; retire Text elimination and its sort_split check; add C-T1.4 renaming | Rewritten; three adversarial review rounds, fixes applied; reduction limits of C-T1.4 checked (checks/reduction.py); approved |
-| 2 | Section 2: core effect list; move gauge clauses (old S2/T2.4) to the Extension 1 register, including the gauge-reader permissions the 02 files cite under old D1.3; those claims live in Extension 1 text, not in bare C-D1.3 citations | Rewritten as C-D2/C-T2; adversarial review recorded, fixes applied; user approval pending |
-| 3 | Section 3: representation over Entity identity and allocation, including the multiplicity-preserving observation reduction lemma (C-T1.4 licenses relabeling only; checks/reduction.py refutes merging indistinguishable twins); retire Text/Symbol equality machinery | Pending |
+| 2 | Section 2: core effect list; move gauge clauses (old S2/T2.4) to the Extension 1 register, including the gauge-reader permissions the 02 files cite under old D1.3; those claims live in Extension 1 text, not in bare C-D1.3 citations | Rewritten as C-D2/C-T2; two adversarial reviews recorded, fixes applied and re-verified; approved |
+| 3 | Section 3: representation over Entity identity and allocation, including the identity relabeling lemma and witness floor (C-T1.4 licenses relabeling; merging needs the open C-D3.7 criterion; checks/reduction.py and multiplicity.py refute over-broad merging); retire Text/Symbol equality machinery | Rewritten as C-D3/C-T3; Text/Symbol equality retired with the sorts (execution layer, not Extension 1); C-T3.4 proves relabeling preserves the full planning contract over completed traces (it pins `N union B union E`, exclusions, weights, and the frontier), prefix canonicalization awaits a continuation-preservation proof, the merge criterion is open, and C-T3.5 stays on the exact unreduced representation; arguments.py trimmed to Entity-only and multiplicity.py added; four review rounds (two adversarial, two user; exclusions/frontier/floor-necessity/checker-claims/prefix-license) applied and re-verified; approved |
 | 4 | Section 4: bounded nominal route over the core | Pending |
 | 5 | README and this file: ratified decision list, Extension 1 obligations, audit re-scope; the audit's L0.2/L0.3 arguments rest on the old T1.4 and must cite it as historical (git `ebce627`) | Pending |
 
@@ -52,6 +56,15 @@ endpoint-value semantics over readings `{None, 0..255}`, and 2 deliberate
 mutants are detected; Extension 1's measure chains must re-derive them under X1
 numbering or replace them.
 
+Text and Symbol result machinery is not an Extension 1 obligation: the opinion
+keeps them execution-layer wire and handler types the logic never sees, so the
+pre-rewrite Text equality classes (old D3.7), their checks, and the Symbol result
+domains retired with the sorts and are preserved in git. Within the core,
+identity canonicalization (C-D3.7) and the C-T3.4 relabeling lemma with witness
+floor replace the Text representation. A future Symbol state slot (audit
+L0.5) would be its own extension and owes a fresh representation and transition
+proof; nothing in Layer 0 anticipates it.
+
 ## Register
 
 | ID | Obligation | Owner | Proof state and remaining work |
@@ -63,12 +76,12 @@ numbering or replace them.
 | L4 | Text-local coverage is explicit; current rejection cannot stand in for a domain proof | Sections 1 and 3 | Closed by the Layer 0 boundary: Text is outside the logic (see [layered-language-opinion.md](layered-language-opinion.md)); the elimination proof and public-syntax decision retired with the sort |
 | O1 | Native reads and gauge observations are coherent and stable during evaluation | World and app reader contracts | Open correspondence; Section 1 assumes this contract |
 | O2 | The observation used for continuation distinguishes every fact its proof uses | Sections 2 and 5 | Open |
-| S1 | Joint final effects, frame, native aliases, cascades, Focus, and locus have compatible semantics | Section 2 | Rewritten as C-D2.1 to C-D2.10 and C-T2.1 to C-T2.4; adversarial review recorded, approval pending (step 2) |
+| S1 | Joint final effects, frame, native aliases, cascades, Focus, and locus have compatible semantics | Section 2 | Rewritten as C-D2.1 to C-D2.10 and C-T2.1 to C-T2.4; reviewed and approved (step 2) |
 | S2 | Gauge appearance, disappearance, correlated readers, and dead subjects obey the modeled frame | Extension 1 and app conformance tests | Deferred to Extension 1; pre-rewrite nominal relation T2.4 reviewed at old numbering, app conformance remains separate |
-| R1 | PlanArgument typing, producer scope, binding, liveness, and freshness compose | Section 3 | Reviewed, D3.1 to D3.5 and T3.1 to T3.3; execution checks remain E1 |
-| R2 | Finite result/state representation preserves identity, Text and Symbol equality of unresolved results (T1.4 obligation), costs, and exclusions | Section 3 | Reviewed, T3.4 and T3.5, under D3.8's app-owned weight contract; pre-rewrite scope, rescoped at step 3 |
-| R3 | Allocation and ordinary result domains cover the intended API without silent restrictions | Section 3 | Reviewed for the single-writer high-water contract, D3.3 to D3.5; source conformance remains separate |
-| P1 | Search enumerates every modeled candidate and successor within the query domain | Section 4 | Reviewed, T3.5 and T4.1 to T4.3; first-goal truncation preserves the objective |
+| R1 | PlanArgument typing, producer scope, binding, liveness, and freshness compose | Section 3 | Rewritten as C-D3.1 to C-D3.5 and C-T3.1 to C-T3.3; reviewed and approved (step 3); execution checks remain E1 |
+| R2 | Finite state representation preserves Entity identity multiplicities, costs, and exclusions (Text and Symbol equality retired with the sorts) | Section 3 | Rewritten as C-T3.4 (relabeling preserves the full planning contract; the sufficient merge criterion is an open Section 4 obligation) and C-T3.5 (enumeration over the exact unreduced representation) under C-D3.8's app-owned weight contract; three step-3 review rounds applied; user approval pending |
+| R3 | Allocation and ordinary result domains cover the intended API without silent restrictions | Section 3 | Rewritten as C-D3.3 to C-D3.5 and C-T3.3 for the single-writer high-water contract; step-3 reviews recorded, fixes applied; user approval pending; source conformance remains separate |
+| P1 | Search enumerates every modeled candidate and successor within the query domain | Section 4 | C-T3.5 (Section 3, step 3) supplies exhaustive successor enumeration; pre-rewrite T4.1 to T4.3 await step 4; first-goal truncation preserves the objective |
 | P2 | Bounded search is sound, complete, terminating, and optimal for supplied costs | Section 4 | Reviewed, T4.3 and T4.4, under exact arithmetic and terminating dependencies |
 | P3 | Enumeration consumes budget; exhaustion and negative results remain distinct | Section 4 | Reviewed, D4.4 to D4.6 and T4.5; production result and meter interfaces remain open |
 | E1 | Each executed step has resolved valid arguments and current authority and guards | Section 5 | Open |
@@ -109,7 +122,7 @@ component removal. An undeclared change to an old gauge pair lies outside Nomina
 including after generic destruction, and triggers observation and replanning.
 No universal absent reading or gauge-dependency metadata is assumed.
 
-D3.8 defines the agreed weight interface on Known values and producer references
+C-D3.8 defines the agreed weight interface on Known values and producer references
 in a fixed query context. The app owns the assignment method and defaults;
 affordance macros and schemas carry no weight hints. Production must extend the
 current concrete GroundAction cost interface to accept planned arguments.
@@ -156,10 +169,19 @@ Executed Python checks and their exact coverage appear in
 [Section 2](02-transition-proof.md); the preserved gauge checks appear in
 `checks/extension1_gauges.py`. Production correspondence remains open.
 
-Section 3 received Sol source mapping and differential checks, followed by Terra
-review of definitions, representation, and T3.1 through T3.5. Weighted
-correspondence uses D3.8's agreed app-owned interface. Its exact
-checked domains appear in [Section 3](03-representation-proof.md).
+The pre-rewrite Section 3 (D3/T1/T3, including the Text equality classes of old
+D3.7) is preserved in git at `ebce627`. The Layer 0 rewrite (C-D3, C-T3) removed
+the Text equality classes and Symbol result domains, replaced the Text
+representation with identity canonicalization (C-D3.7) and the C-T3.4 relabeling
+lemma with witness floor, kept the allocation certificate theorem
+(sort-free) as C-T3.3, and re-anchored the successor-enumeration theorem as
+C-T3.5. Executable checks: `checks/arguments.py` was trimmed to Entity-only
+resolution and allocation, and `checks/multiplicity.py` was added to falsify
+C-T3.4's relabeling soundness, witness floor, and structure condition, and to
+show that C-D3.7's merge conditions 1 and 3 alone admit truth-flipping merges.
+Weighted
+correspondence uses C-D3.8's agreed app-owned interface. Its exact checked
+domains appear in [Section 3](03-representation-proof.md).
 
 Section 4 received Sol source mapping and differential checks, followed by Terra
 review of D4.1 through D4.6 and T4.1 through T4.5. The review covers bounded

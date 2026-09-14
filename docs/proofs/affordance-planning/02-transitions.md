@@ -38,17 +38,16 @@ are derived from these primitives.
 
 Let `B` be the identities bound to distinct Create result parameters. They must
 be pairwise distinct, fresh allocations of this occurrence, and live in `O'`.
-Fresh means not previously allocated, not merely absent from `O.L`. Section 3
-must provide the allocation model and result enumeration; this section conditions
-its construction on a finite, certified fresh `B`. Concrete entity constants
-remain unrestricted by an allocation-frontier rule.
+Fresh means not previously allocated, not merely absent from `O.L`. C-D3.4 and
+C-D3.5 supply the allocation model and C-D3.9 the result enumeration; this
+section conditions its construction on a finite, certified fresh `B`. Concrete
+entity constants remain unrestricted by an allocation-frontier rule.
 
 Set `U = O.L union B`. New live identities in the predicted final state must be
 in `B`. New identities' ordinary properties are unconstrained except by declared
 effects and native invariants. Create does not specify their component bundle or
 relation targets. Allocations removed before observation are not constrained by
-this live-state rule; their effect on allocator state remains Section 3's
-obligation.
+this live-state rule; C-D3.4 and C-D3.5 fix their effect on allocator state.
 
 ## C-D2.3 Final effect clauses
 
@@ -107,6 +106,6 @@ empty-successor result. Every `O'` related by Nominal satisfies C-D1.3's read
 assumptions: the construction validates the native invariants and computes every
 derived read from validated primitives (C-T2.3), so a rejected candidate yields
 no successor rather than an incoherent one. This discharges the account C-D1.3
-owes. Complete successor enumeration remains Section 3's obligation. The
+owes. C-T3.5 supplies complete successor enumeration. The
 [transition proof](02-transition-proof.md) establishes properties of this
 relation.
