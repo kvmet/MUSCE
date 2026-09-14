@@ -37,7 +37,7 @@ unchanged. For every local assignment all conjuncts therefore agree, and
 quantifying over the same assignments preserves agreement.
 
 **Implementation obligation.** Replacing a local with a candidate constant is
-a different operation: it must also retain membership in that local's domain.
+a different operation: it must also retain membership in the formula's domain.
 A dead constant cannot witness an existential merely because its negative
 component or relation tests hold.
 
@@ -60,8 +60,8 @@ evaluate_validated(O, eta, formula, domain):
 ```
 
 **Assumptions.** Validation has completed independently of this procedure. The
-domain is `L` or `L intersect K`, so it is finite and supplied with a
-terminating enumeration of exactly its members. Atomic reads satisfy C-D1.3.
+domain is the formula's domain under C-D1.5, so it is finite with a terminating
+enumeration of exactly its members. Atomic reads satisfy C-D1.3.
 
 **Proof.** Induct on the number of unbound locals. With none left, C-T1.1
 resolves every term and C-D1.4 supplies each atom's truth; induction on the
@@ -88,7 +88,7 @@ under a knowledge-scoped policy the knowledge sets likewise satisfy
 
 **Assumptions.** The same validated formula and free environment. Registered
 vocabulary is unchanged: `p` relabels identities, not relation or component
-identifiers.
+identifiers. `p` extends to optional values by `p(None) = None`.
 
 **Proof.** `p` restricts to a bijection `L -> L'`, and to a bijection
 `L intersect K -> L' intersect K'` under a knowledge-scoped policy, so it
@@ -101,25 +101,30 @@ A satisfying assignment exists for one observation exactly when its image
 satisfies the other.
 
 **Consequence.** Truth distinguishes identities only through the free-term
-values and the relational structure around them, never through names. This is
-the lemma behind Section 3's representation: an observation may be reduced by
-any bijection fixing the free-term values without changing which formulas are
-true.
+values and the relational structure around them, never through names.
+Relabeling identities by any bijection that fixes the free terms leaves every
+formula's truth unchanged, so a search may not conclude differently about two
+observations that differ only by such a relabeling.
 
-**Implementation obligation.** Observation reduction for search may merge
-entities that are indistinguishable given the free-term values, but pinning
-one extra identity makes the observation strictly stronger, a strengthening no
-theorem in this package covers.
+**Implementation obligation.** This theorem licenses relabeling only, not
+merging. Merging even perfectly indistinguishable live identities is not
+truth-preserving: in an observation whose only live entities are twins `a` and
+`b`, `exists x, y . Distinct(x, y)` is true, and it is false once they are
+merged into one witness ([checks/reduction.py](checks/reduction.py)). Section 3
+owes a separate reduction lemma preserving enough distinct witnesses for the
+query's formulas, per query domain. Pinning one extra identity makes the
+observation strictly stronger, a strengthening no theorem in this package
+covers.
 
 ## C-T1.5 Domain restriction and scope
 
-**Statement.** Restricting local domains can only remove satisfying
+**Statement.** Restricting a formula's domain can only remove satisfying
 assignments. In particular, knowledge-scoped truth implies canonical truth.
 Consistent local renaming, reordering local declarations, and reordering
 conjuncts preserve truth.
 
 **Assumptions.** The same validated atom meanings and free environment.
-Renaming is injective and capture-free; each local retains its domain.
+Renaming is injective and capture-free; the formula retains its domain.
 
 **Proof.** A product of subset domains is a subset of the original product, so
 every restricted satisfying assignment is an original one. Renaming and

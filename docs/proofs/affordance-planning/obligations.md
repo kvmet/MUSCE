@@ -11,18 +11,18 @@ The package is being rewritten to the Entity-only core proposed in
 [layered-language-opinion.md](layered-language-opinion.md). The opinion doc's
 recommended decisions are the working premises of the rewrite; each Section's
 review is that step's approval gate. Old numbering (D1.x, T1.x, Sections
-1 through 4) is preserved in git at `37d20f3`. New core theorems use C-
+1 through 4) is preserved in git at `ebce627`. New core theorems use C-
 prefixes (C-D1.1, C-T1.1); Extension 1 will use X1- prefixes, so old-numbered
 citations in the audit and opinion docs never read ambiguously. Sections 2
 through 4 keep citing old numbering until their own steps.
 
 | Step | Scope | State |
 | --- | --- | --- |
-| 1 | Section 1: language and evaluation as the core; retire Text elimination and its sort_split check; add C-T1.4 renaming | Rewritten; two adversarial review rounds recorded, fixes applied; user approval pending |
+| 1 | Section 1: language and evaluation as the core; retire Text elimination and its sort_split check; add C-T1.4 renaming | Rewritten; three adversarial review rounds, fixes applied; reduction limits of C-T1.4 checked (checks/reduction.py); user approval pending |
 | 2 | Section 2: core effect list; move gauge clauses (old S2/T2.4) to the Extension 1 register, including the gauge-reader permissions the 02 files cite under old D1.3; those claims live in Extension 1 text, not in bare C-D1.3 citations | Pending |
-| 3 | Section 3: representation over Entity identity and allocation, including the observation reduction owed by C-T1.4 (merge only entities indistinguishable given free-term values); retire Text/Symbol equality machinery | Pending |
+| 3 | Section 3: representation over Entity identity and allocation, including the multiplicity-preserving observation reduction lemma (C-T1.4 licenses relabeling only; checks/reduction.py refutes merging indistinguishable twins); retire Text/Symbol equality machinery | Pending |
 | 4 | Section 4: bounded nominal route over the core | Pending |
-| 5 | README and this file: ratified decision list, Extension 1 obligations, audit re-scope; the audit's L0.2/L0.3 arguments rest on the old T1.4 and must cite it as historical (git `37d20f3`) | Pending |
+| 5 | README and this file: ratified decision list, Extension 1 obligations, audit re-scope; the audit's L0.2/L0.3 arguments rest on the old T1.4 and must cite it as historical (git `ebce627`) | Pending |
 
 Extension 1 (ordinal state: measure chains with direction effects, state
 attributes with set-to effects) owes, at minimum: conservativity over core
@@ -113,9 +113,20 @@ Terra proof review. The reviews checked constructor coverage and T1.1 through
 T1.5 under their assumptions. T1.4 received a later pass of its own, which
 checked empty Entity domains, unused locals, ground Text atoms, and the
 elimination rewrite, and which added the dependency recorded in L0; its bounded
-model check was retired with it (git `37d20f3`). The Layer 0 rewrite (C-D1,
-C-T1) received two adversarial review passes with these fixes applied; user
-approval is pending (step 1). No production correspondence test is claimed.
+model check was retired with it (git `ebce627`). The Layer 0 rewrite (C-D1,
+C-T1) received two adversarial review passes with fixes applied, then a third
+round with an independent re-audit and executable checks that found and fixed:
+a false merge license in C-T1.4's implementation obligation, refuted by the
+`exists x, y . Distinct(x, y)` twin countermodel in the same check that
+confirms C-T1.4 renaming over 2,406,600 triples with zero mismatches
+(`python3 docs/proofs/affordance-planning/checks/reduction.py`; checked
+domain: identities of size 2, 3, and 4, formulas with at most two locals and
+three conjuncts, one relation and one locus read, two components, canonical
+domain only); per-local domain wording standardized to one domain per formula;
+containment and its locus marker identified as the native reads that `Loc`
+derives from; a required enumeration for knowledge-scoped domains; and a
+definition of term availability. User approval is pending (step 1). No
+production correspondence test is claimed.
 
 Section 2 received a Sol merits review and an independent Terra validation of
 its final definitions, arguments, and finite checks. The review covers the

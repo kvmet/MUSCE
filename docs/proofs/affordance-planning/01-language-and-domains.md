@@ -38,17 +38,24 @@ Formula  ::= exists x1, ..., xn . (a1 and ... and am)
 ```
 
 Every term has sort Entity. A context `Gamma` declares the input and result
-parameters by stable identifier and mode, and which modes are available.
-`Actor` and `Constant(i)` denote identities; `Constant` carries one chosen at
-authoring time. Each formula declares unique local identifiers in its own
-namespace; reusing a local name in a different formula creates no shared
-binding. Parameter identifiers are unique within an affordance.
+parameters by stable identifier and mode. `Actor` and `Constant(i)` denote
+identities; `Constant` carries one chosen at authoring time. Each formula
+declares unique local identifiers in its own namespace; reusing a local name in
+a different formula creates no shared binding. Parameter identifiers are unique
+within an affordance.
 
 Guards may use Actor, inputs, constants, and their own locals; they cannot
 read their action's future results. Effects may use Actor, inputs, results,
 and constants; locals cannot escape a formula into an effect. A root goal uses
 Actor, constants, and its locals. Supplying other goal bindings requires an
 explicit context and validation.
+
+A free term is available at a formula position when it is `Actor` or a
+parameter that `Gamma` declares in a mode that position admits; the guard and
+root-goal rules above are the admission rules, and the effect rules govern
+effect scope. No current formula position admits `Result` mode: `Result` terms
+occur in effect scope only, and a formula position that reads results requires
+a context extension and a proof extension.
 
 `Result(p)` denotes a result of the current action occurrence. A cross-step
 input uses the planning wrapper:
@@ -79,11 +86,14 @@ An observation `O` supplies the following reads. `Option(X)` means a value in
   is acyclic. A subject's own marker does not make it its own locus.
 
 `O` denotes successful reads of a fixed state. Failure to obtain a needed read
-is an error, not a false formula. Native component aliases and locus are
-derived reads. The proofs assume all needed reads terminate and remain stable
-during evaluation; the World owns native coherence (O1). An invalid world does
-not meet these assumptions, and Section 2 owes an account of how modeled
-states satisfy them.
+is an error, not a false formula. Containment is a native functional relation
+among the `R_r` reads and the locus marker a component among the `C_c` reads;
+`Loc`, the native component aliases, and relation forward-components are
+derived reads computed from the primitive reads, not independent slots. The
+proofs assume all needed reads terminate and remain stable during evaluation;
+the World owns native coherence (O1), including containment acyclicity. An
+invalid world does not meet these assumptions, and Section 2 owes an account
+of how modeled states satisfy them.
 
 ## C-D1.4 Atomic predicates
 
@@ -114,24 +124,27 @@ imply liveness. Entity witness domains add liveness separately.
 
 ## C-D1.5 Bindings and witness domains
 
-A well-typed binding map `eta` gives values to every available free term in
-`Gamma`. A local assignment `rho` gives identities to the declared locals.
+A well-typed binding map `eta` gives values to the actor and to every
+available non-constant free term; a `Constant` term resolves to its own
+identity. A local assignment `rho` gives identities to the declared locals.
 Term resolution selects the corresponding binding or constant. The actor need
 not be live merely to evaluate a formula; action applicability adds actor and
 Entity-input liveness in the execution section.
 
-The canonical local domain in `O` is `D(O) = L`. An explicit witness-domain
-policy can substitute `L intersect K` for a formula's domain, where `K` is a
-supplied knowledge set. All other meanings remain the same. Knowledge used to
-choose action inputs is a separate policy; it does not restrict observation or
-every guard's domain. This is a parameter of interpretation, not a syntax
-constructor. Section 3 owes which domains each query uses and how candidates
-evolve.
+The canonical domain of a formula in `O` is `D = L`. An explicit witness-domain
+policy can substitute `L intersect K` for a formula's domain `D`, where `K` is
+a supplied knowledge set; the policy supplies a terminating enumeration of
+exactly `L intersect K`, which decidable membership in `K` provides since `L`
+is finite. The domain is one value per formula, shared by all of its locals.
+All other meanings remain the same. Knowledge used to choose action inputs is
+a separate policy; it does not restrict observation or every guard's domain.
+This is a parameter of interpretation, not a syntax constructor. Section 3
+owes which domains each query uses and how candidates evolve.
 
 ```text
 O, eta |= exists x1, ..., xn . (a1 and ... and am)
 iff
-there is rho in D(O) x ... x D(O)   (n factors)
+there is rho in D x ... x D   (n factors, D the formula's domain)
 such that every aj is true under (O, eta, rho).
 ```
 
@@ -175,7 +188,9 @@ Effect ::= SetRelation(e,r,t) | ClearRelation(e,r)
 
 Here `e` and `t` are Entity terms in effect scope, `r` and `c` are registered
 identifiers, and `p` declares an Entity result. There is no explicit Stay
-clause: preservation is part of the transition relation.
+clause: preservation is part of the transition relation. This is the complete
+effect vocabulary: adding an effect constructor, as in C-D1.4, requires
+extending both its meaning and its transition proof.
 
 Effect typing follows C-D1.2 and the positions above; it does not prove that
 effects hold jointly, since different terms may alias after grounding.

@@ -40,3 +40,7 @@ target
 
 # Agent stuff
 .fleet-review/
+
+# Python bytecode caches from the proof checks
+__pycache__/
+*.pyc
