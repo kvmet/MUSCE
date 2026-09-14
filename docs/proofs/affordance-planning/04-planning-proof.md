@@ -1,7 +1,7 @@
 # 4. Planning proof
 
-> Status: arguments reviewed under stated assumptions. Production correspondence
-> and execution guarantees remain open.
+> Status: rewritten over the approved Entity-only core; reviewed and approved.
+> Production correspondence and execution guarantees remain open.
 
 These results use [D4.1 through D4.6](04-bounded-planning.md). The query scope
 includes its horizon, input and witness domains, exclusions, authority, and
@@ -14,19 +14,21 @@ represents every concrete-value nominal route in the query scope, and every
 represented prefix has a concrete-value nominal witness. Representation preserves
 goal truth, planned labels, and supplied costs.
 
-**Assumptions.** Sections 1 through 3 apply, including D3.8 and T3.5. The root
+**Assumptions.** Sections 1 through 3 apply, including C-D3.8 and C-T3.5, over
+the exact unreduced representation. The root
 and fixed query data satisfy D4.1. We consider declared modeled success, not
 execution of a particular handler.
 
-**Proof.** At the root, D3.6 preserves the observation, frontier, and pinned
-values. T1.3 and T1.4 preserve goal interpretation. Suppose correspondence holds
-for a prefix. D3.3 supplies exactly its permitted next labels. T3.1 and T3.2
-preserve resolution and guard meanings; D3.7 preserves Text comparisons for
-exclusions. Liveness and fixed authority select the same applicable labels.
-T3.5 supplies exactly their represented nominal successors and concrete-value
-witnesses. D3.8 supplies the same step weights. Extending the prefix therefore
-preserves the correspondence and its exact accumulated cost. Induction covers
-every length through `H`.
+**Proof.** At the root, C-D3.6 preserves the observation, frontier, and pinned
+values. C-T1.3 preserves goal interpretation. Suppose correspondence holds
+for a prefix. C-D3.3 supplies exactly its permitted next labels. C-T3.1 and
+C-T3.2 preserve resolution and guard meanings; C-D3.8's exclusion comparison
+runs on fixed query data, so it agrees. Liveness and fixed authority select the
+same applicable labels.
+C-T3.5 supplies exactly their represented nominal successors and concrete-value
+witnesses. C-D3.8 supplies the same step weights. Extending the prefix
+therefore preserves the correspondence and its exact accumulated cost. Induction
+covers every length through `H`.
 
 Equal observations with different result stores or planned prefixes remain
 distinct nodes. This is required because their eligible references or future
@@ -56,7 +58,7 @@ This includes an initially true goal and zero-cost suffixes.
 visits every represented prefix through `H` that has no proper prefix satisfying
 the goal. It visits no other prefix. Duplicate construction witnesses are harmless.
 
-**Assumptions.** Query validation and preparation terminate. T3.5 applies; all
+**Assumptions.** Query validation and preparation terminate. C-T3.5 applies; all
 called readers, membership tests, evaluators, and weight callbacks return valid
 results in finite time. Arithmetic is exact.
 
@@ -67,7 +69,7 @@ therefore proves the claimed coverage. Conversely, each visited child extends
 an applicable label through an enumerated successor of a non-goal node below the
 horizon, so it belongs to the claimed set.
 
-Each label and successor enumeration is finite by T3.5. Each recursive call
+Each label and successor enumeration is finite by C-T3.5. Each recursive call
 increases depth by one. Induction on remaining depth shows that the complete
 subtree is finite and finishes, including a node with no successors. Validation,
 preparation, evaluation, and cost calls terminate by assumption. A cycle in the
@@ -101,7 +103,7 @@ invariant, including ties and zero weights.
 
 By T4.3, completion has considered every first-goal prefix. T4.2 preserves the
 existence and minimum cost of all represented successful routes. T4.1 transfers
-these properties to the concrete-value nominal model, using T3.5's exhaustive
+these properties to the concrete-value nominal model, using C-T3.5's exhaustive
 successor correspondence for every label in the query scope. Therefore a returned
 Optimal has the claimed minimum, while a returned NoRoute proves the specified
 bounded absence. No statement about larger horizons or actual handler success
@@ -150,7 +152,7 @@ It compares result status and minimum cost. The executed checks passed:
 | Boundary fixtures | Goal/horizon order, cheaper later routes, overflowing sums of valid u32 step weights, prefix-sensitive costs, existential outcomes, empty Post, validation/read/weight errors, and work cutoffs | 11 groups |
 | Complete work threshold | One rejected and one accepted successor | Budgets 0 through 17 exhausted; 18 completed |
 
-An `accepted=False` candidate stands for a D3.9 assignment rejected by its
+An `accepted=False` candidate stands for a C-D3.9 assignment rejected by its
 constraints; it consumes enumeration work without producing a search edge.
 
 An instrumented iterator verifies charging before advancement. Another fixture
@@ -161,7 +163,7 @@ the horizon before the goal, keeping the first route, saturating cost addition,
 and discarding repeated states despite different prefixes.
 
 These are finite graph checks. Query validation is represented by a validity flag
-and a horizon check; they do not execute the full typed validator, D3.9's native
+and a horizon check; they do not execute the full typed validator, C-D3.9's native
 successor construction, or the production Rust planner. Sections 1 through 3
 supply those model dependencies. The [specification](04-bounded-planning.md)
 records production correspondence gaps separately.

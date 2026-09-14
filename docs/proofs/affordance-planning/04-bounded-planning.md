@@ -1,9 +1,10 @@
 # 4. Bounded planning
 
-> Status: specification reviewed under stated assumptions. Production
-> correspondence remains open.
+> Status: rewritten over the approved Entity-only core; reviewed and approved.
+> Production correspondence remains open.
 
-This section searches the nominal model from Sections 1 through 3. Its objective
+This section searches the nominal model from Sections 1 through 3 over the exact
+unreduced representation of C-D3.6. Its objective
 is a route with at least one modeled successful sequence of outcomes. Execution
 must observe actual outcomes before relying on its continuation, as Section 5
 will specify.
@@ -11,25 +12,30 @@ will specify.
 ## D4.1 Query and validation
 
 A query fixes the registry, actor, goal and its binding context, initial
-observation and allocator frontier, D3.3 input domains and formula witness masks,
-finite resolved exclusions, authority context, D3.8 weight function, and a
-nonnegative integer horizon `H`. Its declared resolution policy selects a subset
+observation and allocator frontier, C-D3.3 input domains and formula witness
+domains, finite resolved exclusions, authority context, C-D3.8 weight function,
+and a nonnegative integer horizon `H`. Its declared resolution policy selects a subset
 of {Deterministic, Contested}. Opaque is execution-only. Within that
 policy every registered schema participates, including actions with no direct
 goal effect. No probability or failure branch is needed for this nominal search.
 
 Before evaluating goal truth, validate the entire goal and context, participating
 schemas, supplied values, exclusions, domain descriptors, horizon, and policy.
-Check sorts and Symbol membership even in unused supplied values. Exclusions
+Entity is the only value sort, so a supplied identity carries no sort to check.
+Known eligibility is not query validity: C-D3.3 applies the eligible Known sets
+when selecting input candidates, not to every supplied identity. An exclusion
+tuple, goal constant, or actor binding need not belong to any Known set, and an
+excluded action can later resolve through a result reference to a value no role
+currently Knows. Exclusions
 name valid typed GroundActions but need not have currently live Entity inputs.
 Likewise, nonlive Known Entity values are permitted. Satisfiability and liveness
 are not structural validation conditions. Validated registry certificates may be
 reused only for the same registry. Callback stability and termination are
 conformance assumptions, not properties inferred by syntax validation.
 
-Use a coherent fixed observation satisfying D1.3 and a safe frontier satisfying
-D3.4. Reads may be lazy against that fixed snapshot; unread gauges are not assumed
-absent. Query preparation and validation share D4.5's meter. If validation cannot
+Use a coherent fixed observation satisfying C-D1.3 and a safe frontier satisfying
+C-D3.4. Reads may be lazy against that fixed snapshot; a value not yet read is
+not assumed absent. Query preparation and validation share D4.5's meter. If validation cannot
 finish, report exhaustion; if it detects an error, report that error. Neither
 case permits a truth-dependent answer from the partially validated query.
 
@@ -38,17 +44,18 @@ case permits a truth-dependent answer from the partially validated query.
 A node is `x = (O, F, Bnd, p)`: represented observation, allocator frontier,
 modeled result store, and labeled planned prefix. The root has the initial
 observation and frontier, empty result store, and empty prefix. Fixed query
-bindings are distinct from future occurrence results. Preserve D3.6's complete
-identity and gauge information and D3.7's Text classes.
+bindings are distinct from future occurrence results. Preserve C-D3.6's complete
+identity information; nodes carry the exact unreduced representation.
 
 At `x`, an action label `a` has the next occurrence identifier `|p|` and typed
-input arguments from D3.3. It is applicable exactly when its resolved actor and
+input arguments from C-D3.3. It is applicable exactly when its resolved actor and
 Entity inputs are live, its gate permits the fixed authority context, all guards
 hold in `O` with their selected witness domains, and its resolved GroundAction
-identity is not excluded. Modeled Text equality supplies exclusion comparison.
+identity is not excluded. C-D3.8's exclusion comparison decides Entity equality
+outright.
 Each guard has its own locals. Evaluation failure is an error, not falsehood.
 
-For applicable `a`, `Post_Q(x,a)` consists of every D3.9 accepted successor,
+For applicable `a`, `Post_Q(x,a)` consists of every C-D3.9 accepted successor,
 with prefix `p` followed by `a` and the extended result store. It includes the
 joint modeled result values and allocation certificate. An empty Post has no
 edge. True guards with incompatible final effects do not imply a successful
@@ -87,8 +94,8 @@ SearchResult ::= Optimal(route, exact_cost)
 ```
 
 Optimal includes the planned labels and a witnessing sequence of modeled results
-and successor states. These annotations justify the route; anonymous classes are
-never concrete execution inputs. NoRoute means no successful nominal route in
+and successor states. These annotations justify the route; no identity reduction
+is part of one. NoRoute means no successful nominal route in
 this query's domains and horizon. It makes no claim about a larger horizon.
 
 Exhausted means the allowed work ended before this procedure established either
@@ -172,6 +179,27 @@ filtering. Such reductions need separate preservation arguments. The
 [planning proof](04-planning-proof.md) establishes the reference procedure's
 guarantees; efficient implementation is a separate obligation.
 
+## D4.7 Reduction obligations
+
+The search may use C-D3.7's identity reductions only through what Section 3
+proved. Nothing below is used by D4.6 or by T4.1 through T4.5, all of which
+hold over the exact unreduced representation of C-D3.6 and C-T3.5.
+
+1. Prefix canonicalization. A relabeling is sound over a completed trace
+   (C-T3.4), but a search runs on prefixes, whose Create identities are not yet
+   known: renaming a stored result value can make it forever unlive
+   (C-T3.4's counterexample). Any prefix-level relabeling owes a
+   continuation-preservation proof covering exactly this case.
+2. Merging. A merge owes a precise congruence form of C-D3.7 condition 2 that
+   excludes the merge-onto-named and read-disagreement countermodels, then
+   proofs that it preserves formula truth, nominal successors, continuations,
+   exclusions, and weights.
+
+Until an obligation is discharged, its reduction stays out of the search. No
+existing proof closes either obligation: the completed-trace relabeling theorem
+fixes exactly the future Create identities a prefix lacks, and Section 3 showed
+conditions 1 and 3 alone admit truth-flipping merges.
+
 ## Source correspondence
 
 The current [planner](../../../musce_agency/src/planner.rs) uses backward regression,
@@ -182,6 +210,6 @@ logging while returning `Option<Plan>`. It can return an incumbent after a cutof
 
 [CostModel](../../../musce_agency/src/lib.rs) accepts a concrete GroundAction;
 the planner accumulates its `u32` weights with saturation. Production must supply
-D3.8's planned-argument interface and D4.5's exact arithmetic. The shared
+C-D3.8's planned-argument interface and D4.5's exact arithmetic. The shared
 [performer](../../../musce_action/src/perform.rs) checks liveness, gates, and guards
 at execution; those checks do not establish planning applicability in advance.

@@ -99,7 +99,8 @@ count.
 
 Until Section 4 proves continuation preservation for prefix transforms, and for
 merges additionally the congruence criterion above and preservation of the full
-planning contract (formula truth, nominal successors, exclusions, and weights),
+planning contract (formula truth, nominal successors, continuations, exclusions,
+and weights),
 C-D3.9's enumeration and C-T3.5 stay on the exact unreduced representation:
 neither relabeling nor merge participates in the enumeration.
 

@@ -1,10 +1,10 @@
 # Affordance planning specification and proof
 
 > Status: mid-rewrite to the Entity-only core (Layer 0); track progress in the
-> [rework register](obligations.md#layer-0-rework-register). Sections 1 and 2
-> approved; Section 3 is rewritten to the core and approved; Section 4 holds
-> reviewed proofs for the pre-rewrite
-> language. The combined theorem and production implementation are not proved.
+> [rework register](obligations.md#layer-0-rework-register). Sections 1 through
+> 4 are rewritten to the core and approved; step 5 (README and register decision
+> list, Extension 1 obligations, audit re-scope) remains. The
+> combined theorem and production implementation are not proved.
 
 This package defines the intended predicate, planning, and execution contract for
 `musce_action` and `musce_agency`. It is the implementation target. Architecture
@@ -62,7 +62,7 @@ specifies algorithms independently of their eventual Rust implementation.
 | 1 | [Language and domains](01-language-and-domains.md), with [evaluation proof](01-evaluation-proof.md) | Entity-only core; approved (register step 1) |
 | 2 | [Transitions](02-transitions.md), [native construction](02-native-closure.md), and [proof](02-transition-proof.md) | Entity-only core; approved (register step 2) |
 | 3 | [Arguments and allocation](03-arguments-and-allocation.md), [finite representation](03-finite-representation.md), and [proof](03-representation-proof.md) | Entity-only core; C-T3.4 relabeling lemma (over completed traces; pins `N union B union E`, exclusions, weights, frontier; prefix canonicalization and merge both open for Section 4), C-T3.5 on the exact unreduced representation, Text/Symbol equality retired; checks passed; four review rounds applied; approved (register step 3) |
-| 4 | [Bounded planning](04-bounded-planning.md) and [proof](04-planning-proof.md): soundness, completeness, costs, termination, and budgets | Reviewed under stated assumptions; finite checks passed |
+| 4 | [Bounded planning](04-bounded-planning.md) and [proof](04-planning-proof.md): soundness, completeness, costs, termination, and budgets | Entity-only core; search over the exact unreduced representation; D4.7 records the open prefix-canonicalization and merge obligations; pre-rewrite review re-anchored; finite checks passed; reviewed and approved (register step 4) |
 | 5 | Execution: applicability, outcomes, observation, continuation, replanning, and error boundaries | Planned |
 | 6 | Composition: combined theorem, endpoint pursuit, implementation correspondence, and coverage audit | Planned |
 
@@ -98,16 +98,21 @@ Implementation status is recorded separately.
 
 ## Resume point
 
-Next: register step 4, Section 4 bounded nominal route over the core. That step
-resolves the pre-rewrite D3/T3 citations in the `04-*.md` files to C-numbering
-and drops the Text-specific ones (the `04` files still cite old D3.7/D3.8/D3.9
-and T3.x). There is no straight renumber there: the register retires old D3.7
-(Text equality classes) and old T3.4 (Text representation), and C-D3.7
-(identity canonicalization) and C-T3.4 (the relabeling lemma) are new results
-under those numbers; T3.5 becomes C-T3.5. Section 5 follows: actual result
+Next: register step 5, this README and [obligations.md](obligations.md): the
+ratified decision list, Extension 1 obligations, and the audit re-scope (the
+audit's L0.2/L0.3 arguments rest on the old T1.4 and must cite it as historical,
+git `ebce627`). Sections 1 through 4 are rewritten to the core and approved.
+The step-4 rewrite resolved the
+`04-*.md` citations to C-numbering and dropped the Text/Symbol residue; old
+D3.7 (Text equality classes) and old T3.4 (Text representation) stay retired,
+with C-D3.7 (identity reduction conditions and the witness floor) and C-T3.4
+(the relabeling lemma) new under those numbers. Search reductions are open:
+D4.7 records the prefix-canonicalization continuation proof and the merge
+congruence criterion (register P4); the reference procedure uses neither.
+Section 5 follows after step 5: actual result
 binding, commit-boundary
 observation, applicability, continuation validation, and replanning. The
-Layer 0 rework must be approved and Section 4 reworked before the combined
+Layer 0 rework must be fully approved before the combined
 theorem. The [functionality audit (L0)](language-coverage-audit.md)
 typed-state-matching question is answered by the Entity-only boundary; its
 Boolean-alternative boundary (L0.4) remains, discharged per intended condition
