@@ -4,8 +4,8 @@
 > language first and add the disputed sorts as extensions. Register steps 1 through
 > 4 approved the grammar this opinion recommended: the Entity-only core with one
 > value sort and no disjunction constructor, with Text/Symbol execution-only. Its
-> L0.4 discharge policy and category-as-entity deferral are recorded at step 5,
-> pending step-5 approval. Its gauge-internal
+> L0.4 discharge policy and category-as-entity deferral are recorded at and
+> approved with step 5. Its gauge-internal
 > recommendations (the measure versus state-attribute split, conforming readers, and
 > raw-constant exclusion) are Extension 1's to ratify when Extension 1 is designed.
 > The decisions are recorded in the README's Layer 0 decision

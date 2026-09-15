@@ -1,17 +1,19 @@
 # L0. Language coverage audit
 
-> Status: re-scoped to the approved Entity-only core (Layer 0, register step 5).
+> Status: re-scoped to the approved Entity-only core (Layer 0, register step 5,
+> approved).
 > L0.2 and L0.3 are closed by the core's one-value-sort boundary: the logic has no
 > Symbol or Text input to correlate with state or test for equality, so those
 > requests have no expression rather than an unproved formula. The no-disjunction
-> grammar is approved (L0.4); its discharge policy is recorded at step 5, pending
-> step-5 approval. The proofs below that factor by sort
+> grammar is approved (L0.4); its discharge policy is recorded at step 5 and
+> approved with step 5. The proofs below that factor by sort
 > or eliminate Text locals rely on the pre-rewrite T1.4, preserved in git at
 > `ebce627`; that theorem is historical and distinct from the current C-T1.4
 > renaming-invariance lemma. Sections 1 through 4 are rewritten to the core (the
 > C-prefixed theorems, with Section 4's D4/T4 re-anchored to them) and approved.
-> Section 5's observation surface still awaits the L0.5 category/signature decision,
-> the L0.4 boundary, and O2.
+> L0.5 is decided (register step 6): state is a product of gauge enums, so no
+> Symbol or Text state slot is planned; Section 5's observation surface closes as
+> C-D1.3 reads plus frontier, with gauge readings an Extension 1 enlargement.
 
 ## L0.1 Adequacy criterion
 
@@ -158,7 +160,7 @@ an explicit lowering or a scope decision. Naming reification as a policy does
 not prove that every such condition has a faithful encoding.
 
 The no-disjunction grammar is approved (C-D1.4, register steps 1 through 4). The
-discharge policy is recorded at step 5, pending step-5 approval (README Layer 0
+discharge policy is recorded at step 5, approved with it (README Layer 0
 decision list):
 discharged per intended condition by a sensor, planner search over action variants,
 or app-side goal splitting, with a condition that fits none of these read as
@@ -172,13 +174,20 @@ theorems, with Section 4's D4/T4 re-anchored to them) and approved. Their theore
 cover that language; this audit neither
 refutes them nor establishes full functionality adequacy.
 
-Before fixing Section 5's observation surface, decide whether an action must
-support a condition such as `item.category = requested: Symbol(Color)` while
-retaining that typed signature. The core representation cannot do so (L0.2). Using
-Entity-valued categories is a concrete alternative, with the obligations in L0.2.
-Then settle whether Text is only a payload or must support equality and stored
-content guarantees (L0.3). L0.4's Boolean boundary also needs confirmation or a proved
-encoding for each additional required condition family.
+Decided with the user before Section 5 was written (register step 6): an action
+condition does not match a supplied Symbol or Text value against entity state.
+State is a product of gauge enums, so categorical state is an Extension 1
+state-attribute gauge read, tested by Extension 1 equality atoms. Text is an
+execution payload only; no Text equality or stored-content guarantee enters the
+logic. No Symbol or Text state slot is planned, so the Section 5 observation
+surface closes as C-D1.3 reads plus frontier, with the gauge readings an
+Extension 1 enlargement that re-proves the Section 5 sufficiency theorem.
+
+The pre-rewrite alternatives stay available and unneeded: a layer-0 categorical
+test uses a `Red` component or an Entity-valued category with
+`Relation(item, Category, Is(category))`, with the obligations in L0.2. L0.4's
+Boolean boundary also needs confirmation or a proved encoding for each
+additional required condition family.
 
 A future Symbol or Text state slot is its own extension and owes a fresh
 representation and transition proof; nothing in Layer 0 anticipates it. In the

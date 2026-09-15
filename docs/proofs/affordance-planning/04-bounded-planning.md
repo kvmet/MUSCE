@@ -7,7 +7,7 @@ This section searches the nominal model from Sections 1 through 3 over the exact
 unreduced representation of C-D3.6. Its objective
 is a route with at least one modeled successful sequence of outcomes. Execution
 must observe actual outcomes before relying on its continuation, as Section 5
-will specify.
+specifies (D5.2, D5.3).
 
 ## D4.1 Query and validation
 

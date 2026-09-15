@@ -1,0 +1,199 @@
+# 5. Execution (Layer 0)
+
+> Status: new construction (no pre-rewrite predecessor); reviewed and approved
+> (register step 6). Production correspondence remains open. The L0.5 gate is
+> resolved: state is a product of gauge enums, handled by Extension 1
+> state-attribute gauges and their equality atoms; no Symbol or Text state slot
+> exists, and Text is payload-only.
+
+A D4.4 `Optimal` result certifies a nominal route, not its execution. This
+section runs a route one occurrence at a time against actual committed state:
+dispatch (D5.1), commit boundary and result binding (D5.2), continuation
+(D5.3), sufficiency (D5.4), mismatch and replanning (D5.5), and the taxonomy
+(D5.6); the proofs are in the [execution proof](05-execution-proof.md).
+
+Fix a validated query `Q` and a route `x0, a0, ..., a(n-1), xn` returned as
+`Optimal` (D4.4). Its annotated successors are the search witness; execution
+validates against `Post_Q` from its own current node (D5.3), so a commit may
+legitimately land on a different successor of the same label. Execution holds a
+binding store `Bnd` (C-D3.2), the committed observation `O`, and frontier `F`;
+step `j` attempts occurrence `j` (route position, C-D3.1).
+
+## D5.1 Dispatch
+
+Resolve every `PlanArgument` input of occurrence `j` through `Bnd` (C-D3.2). The
+step is `Dispatchable` exactly when all of the following hold:
+
+1. Every input resolves to a value. A `Missing(i,p)` reference is a store error.
+2. The actor and every resolved Entity input are live in `O`.
+3. The gate permits the current authority verdict.
+4. Every guard is true in `O` under its selected witness domain (C-D3.3, live
+   domain recomputed in `O`).
+5. The resolved `GroundAction` identity is not excluded.
+
+Evaluation failure is an error, not a refusal and not falsehood (C-D1.6). A step
+that is not `Dispatchable` is `Blocked(reason)`, where `reason` names the first
+failing condition of 2 to 5 above; a `Missing(i,p)` reference (item 1) is
+instead an `Error`. The step is not executed; `Blocked` stops execution per
+D5.5. Production calls this outcome `Refused(Gate)` or `Refused(Guard)`; the
+distinction to `Refused` below is that no handler ran and nothing committed.
+
+Dispatch reruns the D4.2 applicability decision against the actual observation;
+planned applicability at a modeled node never substitutes (D5.3).
+
+## D5.2 Commit boundary and actual result binding
+
+The dispatched step's handler runs once at the commit boundary. Dispatch,
+handler run, and the post-commit read form one uninterrupted interval on the
+single-writer thread: no other commit lands inside it, and reads are coherent
+and stable during evaluation (O1). The interval assumption, not the support
+test, excludes intervening changes: the test compares final states and cannot
+detect one a later effect reverted or overwrote. Exactly one outcome occurs:
+
+- `Committed`: the handler reports commitment with an actual result tuple `beta`.
+  Take the observation `O'` and the frontier `F'` inside the interval. The tuple
+  has the declared arity (C-D3.2); a wrong arity is an `Error`, not a partially
+  bound tuple. Then extend `Bnd` to bind `(j, p)` to `beta(p)` for each declared
+  result `p`, last, only after the commit and the read succeed. Extension adds
+  keys only; it never changes an earlier binding.
+  `F' >= F`: C-D3.4 models the frontier, and the single-writer/persistence
+  contract keeps it monotone ([sharding](../../architecture/sharding.md),
+  [actions](../../architecture/actions.md)).
+- `Refused(reason)`: no world change is recorded and no store key is added for
+  `j`.
+- `Error(diagnostic)`: commit failure (allocation exhaustion, mutation failure,
+  reader failure) or the malformed tuple above. All precede publication, so the
+  store stays unextended and an `Error` leaves no key for `j`. A post-publication
+  evaluation failure (support, terminal goal) is likewise an `Error`, stops
+  execution per D5.5, and keeps its published keys: the commit stands.
+
+No silent partial commit: when the occurrence leaves neither a committed tuple
+nor a refusal, it is an `Error`; the store records no key for `j`, so any later
+step referencing `(j, .)` reaches a store error. The committed observation is
+the only post-state a continuation may read; the reference validator performs no
+unannounced re-read.
+
+## D5.3 Continuation validation
+
+Execution carries a current node `r`, inductively: the root is `r_0 = x0`; after
+step `j` commits with actual result tuple `beta`, observation `O'`, and frontier
+`F'`, a successor `x' = (O'.model, F'.model, Bnd'.model, p + a_j)` in
+`Post_Q(r_j, a_j)` (D4.2) supports the commit exactly when:
+
+1. `beta(p) = Bnd'.model(j, p)` for every declared result `p` of occurrence `j`,
+   by exact Entity equality (C-D3.8).
+2. `O'` agrees with `O'.model` on every C-D1.3 read.
+3. `F' = F'.model`.
+
+If one exists, it becomes `r(j+1)`; the next step is validated against it. The
+route's annotated successor chain is the search witness, not an execution
+constraint: `Post_Q` holds several successors under one label differing on
+unconstrained reads (C-D2.4 target choice), so comparing actual state against
+the stale annotation chain would be wrong.
+
+The result tuple alone never identifies the successor (C-D3.2), so condition 2 is
+required. Validation uses only these tests, on values from the commit just
+taken: a suffix never reads an observation older than its most recent commit,
+and every guard and liveness test at step `j+1` reads `O'`.
+
+If supported, continue at D5.1 for step `j+1` with `(O', F', Bnd')` against node
+`r(j+1)`. If `j+1 = n` and support holds, evaluate the goal in `O'` with the
+query's fixed bindings and recomputed live witnesses (D4.3); true is observed
+success, false is a mismatch. If no successor supports the commit, the suffix is
+unsupported (D5.5). An empty route (`n = 0`, legal under D4.4) dispatches
+nothing and imposes no actor-liveness requirement: evaluate the goal in `O` the
+same way; true is observed success, false is a mismatch.
+
+## D5.4 Observation sufficiency (O2)
+
+Full agreement (D5.3) is sufficient: every continuation decision (dispatch,
+support, terminal goal) is a function of the committed observation, the
+frontier, the binding store, the current authority verdict, the current witness
+node, and fixed query data (validated guards, witness domains, exclusions,
+signature arity). The support test quantifies over `Post_Q(r_j, a)`, so the
+witness node is a carried input, like the store. Formula truth is determined by
+the C-D1.3 reads under C-D1.5; no other channel is read. That is the O2
+discharge for the reference validator.
+
+A reduced validator may retain a set `S` of observation and frontier slots only
+under an invariance condition: for every pair of full states (observation plus
+frontier) that agree on `S`, with identical stores, witness nodes, authority
+verdicts, and query data, all continuation decisions coincide. T5.4 proves the
+full-set sufficiency and, in a bounded model, pairs that flip the support verdict
+per variable read coordinate; no minimality claim holds for an arbitrary
+retained set, because legality fixes some slots and derived reads (locus,
+presence) are functions of the primitive reads (C-D1.3). An unproved reduction
+is not used (the discipline of D4.7).
+
+Layer 0 atoms read liveness, relation targets, component presence, locus, and
+frontier only. Extension 1 debt: the gauge enum readings that L0.5 admits join
+the committed observation; Extension 1 must then re-prove T5.4 over the enlarged
+read set and enlarge `Post_Q` support accordingly.
+
+## D5.5 Mismatch and replanning
+
+A mismatch is a committed step with no supporting successor or a false terminal
+goal; `Blocked`, `Refused`, and `Error` steps stop execution likewise. On a stop:
+
+1. Discard the rest of the suffix; its occurrence identifiers have no
+   meaning in a new query (C-D3.1). Never dispatch an unsupported step.
+2. Do not undo committed state. No restoration or rollback obligation exists
+   (C-D2.1).
+3. Replan by starting a fresh query `Q'` on `(O', F')`: a new observation, the
+   app-supplied Known sets (already observed results may be supplied as `Known`
+   values, C-D3.3), and optionally extended exclusions (for example the refused
+   or mismatched grounding). D4.1 through D4.4 apply unchanged.
+
+No theorem guarantees that a replanning sequence ends in success; repeated
+`Exhausted` or `NoRoute` answers are legal, and termination policy is app-owned.
+
+## D5.6 Result taxonomy
+
+```text
+StepResult ::= Committed(step, result tuple) | Refused(reason)
+             | Blocked(dispatch condition) | Mismatch(step or terminal)
+             | Error(diagnostic)
+PlanResult ::= ObservedSuccess(terminal observation, goal witness)
+             | Unsupported(step, StepResult)
+             | Error(diagnostic)
+```
+
+`Refused`, `Blocked`, `Error`, and `Mismatch` are distinct, as each is from
+modeled `NoRoute` and search `Exhausted` (D4.4). A refusal or a block proves
+neither that a guard is false under a different domain nor that no route
+exists. An execution error is never converted to falsehood (C-D1.6).
+`ObservedSuccess` states the terminal observation and the goal evaluation
+witnessing it; combined with T5.2 it is modeled success of the executed label
+sequence, and no claim about unobserved intermediate slots or future behavior.
+
+## Source correspondence
+
+[perform.rs](../../../musce_action/src/perform.rs) `perform` is the single
+dispatch path. `validate_grounding` checks arity, actor and Entity-input
+liveness, and registered symbol domains, and the gate then guards run per
+attempt, matching D5.1 items 2 to 4; item 1 has no
+counterpart because production inputs are concrete (no store). There is no
+exclusion re-check (item 5), and the symbol-input check admits no planner
+grounding under the Section 1 preamble. `validate_results` checks arity and sort
+only; the C-D3.5 Create freshness certificate is not enforced at commit, and
+[contract.rs](../../../musce_action/src/contract.rs) `EffectOracle` verifies
+post-commit state but runs only in tests, so D5.3's support test never executes.
+
+[planner.rs](../../../musce_agency/src/planner.rs) defines `Step` as a
+`GroundAction` and a plan as `Vec<Step>` with inputs grounded at plan time; there
+is no `ResultRef` or binding store, so a newly created identity becomes usable
+only by re-planning against an expanded `known` list: today every result handoff
+is a fresh query rather than D5.2 binding extension.
+
+[driver.rs](../../../musce_agency/src/driver.rs) runs a stored plan until empty,
+then re-derives; `record(Refused)` excludes the refused grounding and drops the
+tail, matching D5.5. There is no post-commit support test (D5.3 unimplemented);
+the retry cap (`MAX_REPLANS`) is app policy as D5.5 allows.
+
+The mutate phase is infallible by construction on the sim thread
+([actions.md](../../architecture/actions.md)), so an atomic commit is available;
+`MutateError::IdSpaceExhausted` (world.rs) can still leave a partial create: a
+D5.2 no-partial-commit violation, recorded here as a divergence.
+`PerformError`, `Refusal`, and `PerformOutcome` (perform.rs) cover much of D5.6:
+production `Refused(Gate)` and `Refused(Guard)` correspond to D5.1 `Blocked`,
+handler refusal to D5.2 `Refused`; post-commit `Mismatch` does not exist.

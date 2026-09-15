@@ -23,10 +23,11 @@ the frame. The underlying issue is described by McCarthy and Hayes in
 [The Frame Problem](https://www-formal.stanford.edu/jmc/mcchay69/node17.html).
 
 An actual observation may lie outside Nominal, including after a reported commit.
-Such an outcome invalidates unsupported continuation and requires replanning.
+Such an outcome invalidates unsupported continuation and requires replanning
+(D5.3, D5.5).
 This relation neither requires a handler restoration sequence nor turns every
 prediction mismatch into a programming error. Resolution-specific error handling
-belongs to Section 5.
+belongs to Section 5 (D5.6).
 
 ## C-D2.2 Primitive state and freshness
 

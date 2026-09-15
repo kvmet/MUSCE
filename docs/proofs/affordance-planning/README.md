@@ -1,10 +1,12 @@
 # Affordance planning specification and proof
 
-> Status: Layer 0 specification and proofs approved through Section 4 (not shipped
-> implementation); step 5 (Layer 0 decision list,
-> Extension 1 obligations, audit re-scope) recorded and awaiting review. Track
+> Status: Layer 0 specification and proofs approved through Section 5 (not
+> shipped implementation); Section 5 (execution) was written as new construction
+> and approved at step 6. Step 5 (Layer 0
+> decision list, Extension 1 obligations, audit re-scope) is approved. Track
 > progress in the [rework register](obligations.md#layer-0-rework-register). Sections
-> 1 through 4 are rewritten to the core and approved. The
+> 1 through 4 are rewritten to the core and approved; Section 5 is approved new
+> construction. The
 > combined theorem and production implementation are not proved.
 
 This package defines the intended predicate, planning, and execution contract for
@@ -25,15 +27,16 @@ attempts preserve state, or that repeated attempts eventually achieve the goal.
 The proof must cover arbitrary finite declarations and their valid compositions,
 not just affordances or formulas present in the reference application.
 
-Execution and the combined theorem remain blocked on observation sufficiency
-(O2): retained observations must distinguish every fact used to justify a
-continuation. The [functionality audit (L0)](language-coverage-audit.md) is
+Observation sufficiency (O2) requires retained observations to distinguish every
+fact used to justify a continuation. Section 5 gives the spec-level discharge for
+the reference validator (D5.4, T5.4); per-app reduced validators and the combined
+theorem still owe their own arguments. The [functionality audit (L0)](language-coverage-audit.md) is
 re-scoped to the core: L0.2 (state/Symbol-Text correlation) and L0.3 (Text
 equality) are closed in the inexpressibility sense by the one-value-sort boundary (no
 such input sort), and only the L0.4 disjunction boundary remains, discharged per
-intended condition. The L0.5 category/signature intended-API decision stays open for
-Section 5. O2 is an open proof obligation,
-not a guarantee supplied by Sections 1 through 4.
+intended condition. The L0.5 gate is decided (Section 5, register step 6): state is
+a product of gauge enums, so no Symbol/Text state slot is planned and categorical
+tests move to Extension 1 gauge equality atoms.
 
 ## Agreed contract
 
@@ -59,12 +62,12 @@ not a guarantee supplied by Sections 1 through 4.
 ## Layer 0 decisions
 
 These record specification and proof decisions, not shipped implementation: the
-production correspondence, execution, and composition remain open. Decisions 1 and 2
+production correspondence and composition remain open; the written Section 5
+specification and proofs are approved (register step 6). Decisions 1 and 2
 and the grammar half of decision 3 are approved through the Section reviews (register
 steps 1 through 4), meaning their specification and proofs are approved, not that the
 code exists. Decision 3's
-discharge policy and decision 4 are recorded at step 5 (this file and the register,
-pending step-5 approval): the core adds no category constructor and the no-disjunction
+discharge policy and decision 4 are recorded at and approved with step 5: the core adds no category constructor and the no-disjunction
 grammar is already approved (C-D1.4, step 1), but the reviews never weighed these
 policies. The [rework register](obligations.md#layer-0-rework-register) and the section
 theorems carry the detail.
@@ -102,7 +105,7 @@ specifies algorithms independently of their eventual Rust implementation.
 | 2 | [Transitions](02-transitions.md), [native construction](02-native-closure.md), and [proof](02-transition-proof.md) | Entity-only core; approved (register step 2) |
 | 3 | [Arguments and allocation](03-arguments-and-allocation.md), [finite representation](03-finite-representation.md), and [proof](03-representation-proof.md) | Entity-only core; C-T3.4 relabeling lemma (over completed traces; pins `N union B union E`, exclusions, weights, frontier; prefix canonicalization and merge both open for Section 4), C-T3.5 on the exact unreduced representation, Text/Symbol equality retired; checks passed; four review rounds applied; approved (register step 3) |
 | 4 | [Bounded planning](04-bounded-planning.md) and [proof](04-planning-proof.md): soundness, completeness, costs, termination, and budgets | Entity-only core; search over the exact unreduced representation; D4.7 records the open prefix-canonicalization and merge obligations; pre-rewrite review re-anchored; finite checks passed; reviewed and approved (register step 4) |
-| 5 | Execution: applicability, outcomes, observation, continuation, replanning, and error boundaries | Planned |
+| 5 | [Execution](05-execution.md) and [proof](05-execution-proof.md): dispatch, commit boundary, actual result binding, continuation, observation sufficiency, replanning, and error boundaries | New construction over the core; D5.1 to D5.6, T5.1 to T5.4; O2 spec-level discharge; checks passed; reviewed and approved (register step 6) |
 | 6 | Composition: combined theorem, endpoint pursuit, implementation correspondence, and coverage audit | Planned |
 
 Maintain the [obligation register](obligations.md). An open obligation stays an
@@ -137,24 +140,23 @@ Implementation status is recorded separately.
 
 ## Resume point
 
-Next: register step 5 review and approval. It recorded the Layer 0
-decisions (this README), the Extension 1 obligations with their gauge-internal
-design decisions held for Extension 1 (obligations.md), and the audit re-scope
-(L0.2/L0.3 closed by the one-value-sort boundary; their sort-split and
-Text-elimination arguments relabeled as the historical T1.4 in git `ebce627`; L0.4
-standing). Sections 1 through 4 are rewritten to the core and approved.
-The step-4 rewrite resolved the
+Next: Section 6, the final step: the combined theorem (C1), endpoint
+pursuit (C2, Extension 1 effects), implementation correspondence, and the
+coverage audit. Sections 1 through 5 are approved (Section 5 as new
+construction at register step 6: D5.1 dispatch and E1, D5.2 commit boundary,
+D5.3 continuation and E2, D5.4 sufficiency and the O2 spec-level discharge,
+D5.5 replanning, D5.6 taxonomy; T5.1 through T5.4).
+The L0.5 gate was decided at step 6: state is a product of gauge enums, so
+categorical tests are Extension 1 state-attribute gauges with equality atoms, and
+no Symbol or Text state slot exists.
+Sections 1 through 4 are rewritten to the core and approved. The step-4 rewrite resolved the
 `04-*.md` citations to C-numbering and dropped the Text/Symbol residue; old
 D3.7 (Text equality classes) and old T3.4 (Text representation) stay retired,
 with C-D3.7 (identity reduction conditions and the witness floor) and C-T3.4
 (the relabeling lemma) new under those numbers. Search reductions are open:
 D4.7 records the prefix-canonicalization continuation proof and the merge
 congruence criterion (register P4); the reference procedure uses neither.
-After step 5 approval comes Section 5: actual result
-binding, commit-boundary
-observation, applicability, continuation validation, and replanning. The
-Layer 0 rework must be fully approved before the combined theorem, which
-remains in Section 6.
+The Layer 0 rework must be fully approved before the combined theorem is claimed.
 
 Section 4 proves bounded nominal route completeness and minimum supplied cost,
 with explicit exhaustion and errors. Execution must resolve actual Values and justify continuation from
