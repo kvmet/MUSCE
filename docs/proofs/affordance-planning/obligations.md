@@ -29,7 +29,7 @@ C-D3.9, and C-D3.10 are the pre-rewrite D3.8, D3.9, and D3.10 de-textured.
 | 2 | Section 2: core effect list; move gauge clauses (old S2/T2.4) to the Extension 1 register, including the gauge-reader permissions the 02 files cite under old D1.3; those claims live in Extension 1 text, not in bare C-D1.3 citations | Rewritten as C-D2/C-T2; two adversarial reviews recorded, fixes applied and re-verified; approved |
 | 3 | Section 3: representation over Entity identity and allocation, including the identity relabeling lemma and witness floor (C-T1.4 licenses relabeling; merging needs the open C-D3.7 criterion; checks/reduction.py and multiplicity.py refute over-broad merging); retire Text/Symbol equality machinery | Rewritten as C-D3/C-T3; Text/Symbol equality retired with the sorts (execution layer, not Extension 1); C-T3.4 proves relabeling preserves the full planning contract over completed traces (it pins `N union B union E`, exclusions, weights, and the frontier), prefix canonicalization awaits a continuation-preservation proof, the merge criterion is open, and C-T3.5 stays on the exact unreduced representation; arguments.py trimmed to Entity-only and multiplicity.py added; four review rounds (two adversarial, two user; exclusions/frontier/floor-necessity/checker-claims/prefix-license) applied and re-verified; approved |
 | 4 | Section 4: bounded nominal route over the core | Rewritten over the core: Section 1 through 3 citations resolved to C-numbering, Symbol/Text/gauge residue dropped with the sorts, search stated over the exact unreduced representation; new D4.7 records the two open identity-reduction obligations (prefix canonicalization, merging) that no existing proof closes; T4.1's Text-comparison step replaced by C-D3.8 and the unnecessary renaming citation dropped; one adversarial review recorded (validation-clause attribution, orphaned Text-class residue, a C-D3.7 contract-list omission) and one user review (Known eligibility is candidate selection under C-D3.3, not query validity; the blanket membership check was removed), fixes applied and re-verified; approved |
-| 5 | README and this file: ratified decision list, Extension 1 obligations, audit re-scope; the audit's L0.2/L0.3 arguments rest on the old T1.4 and must cite it as historical (git `ebce627`) | Pending |
+| 5 | README and this file: Layer 0 decision list, Extension 1 obligations, audit re-scope; the audit's L0.2/L0.3 arguments rest on the old T1.4 and must cite it as historical (git `ebce627`) | README gained a Layer 0 decision list separating specification approvals (Entity one-sort grammar, the layering decision, the no-disjunction grammar, steps 1 through 4) from step-5 records (the L0.4 discharge policy, category-as-entity deferral), with the gauge-internal design decisions held for Extension 1; approved means specification and proofs approved, not shipped implementation. Audit re-scoped: L0.2/L0.3 closed in the inexpressibility sense by the one-value-sort boundary, their sort-split and Text-elimination arguments relabeled as the pre-rewrite T1.4 (git `ebce627`), distinct from the current C-T1.4 renaming-invariance lemma; L0.5 stays open for Section 5; the Language_coverage.py disjunction witness is the only live claim. One adversarial review and one user review (decision attribution, spec-versus-implementation wording, this row's table break) applied and re-verified. Pending user approval |
 
 Extension 1 (ordinal state: measure chains with direction effects, state
 attributes with set-to effects) owes, at minimum: conservativity over core
@@ -41,6 +41,14 @@ comparative atom's frame and establishment rules, including sufficient
 preconditions for direction effects; and goal satisfaction through either
 preserved existing state or a justified establishing transition. Every condition
 use needs a conforming reader; goal use does not require a producer at registration.
+
+The gauge-internal design decisions (the measure versus state-attribute split,
+conforming readers for condition use, and keeping raw level constants out of
+formulas with the one-sided interior threshold proof) are
+[layered-language-opinion.md](layered-language-opinion.md) recommendations,
+ratified when Extension 1 is designed, not now: the Layer 0 core carries no
+gauge atoms or effects, so none is approved specification. See the README's
+Layer 0 decision list, which separates what Sections 1 through 4 approved from these.
 
 The pre-rewrite gauge vocabulary leaves Layer 0 with Section 2's rework: the
 gauge rows of old D2.3, the gauge relation and frame of old D2.5 together with
@@ -62,8 +70,8 @@ Text and Symbol result machinery is not an Extension 1 obligation: the opinion
 keeps them execution-layer wire and handler types the logic never sees, so the
 pre-rewrite Text equality classes (old D3.7), their checks, and the Symbol result
 domains retired with the sorts and are preserved in git. Within the core,
-identity canonicalization (C-D3.7) and the C-T3.4 relabeling lemma with witness
-floor replace the Text representation. A future Symbol state slot (audit
+identity reduction conditions with the witness floor (C-D3.7) and the C-T3.4
+relabeling lemma replace the Text representation. A future Symbol state slot (audit
 L0.5) would be its own extension and owes a fresh representation and transition
 proof; nothing in Layer 0 anticipates it.
 
@@ -71,7 +79,7 @@ proof; nothing in Layer 0 anticipates it.
 
 | ID | Obligation | Owner | Proof state and remaining work |
 | --- | --- | --- | --- |
-| L0 | The language represents the required engine functionality, beyond covering its own constructors | Intended-API decision; Sections 1 through 6 | Open; [audit](language-coverage-audit.md) reviewed, with typed state matching, Text equality, and Boolean alternatives requiring a scope decision |
+| L0 | The language represents the required engine functionality, beyond covering its own constructors | Intended-API decision; Sections 1 through 6 | Re-scoped at step 5: L0.2 (state/Symbol-Text correlation) and L0.3 (Text equality) are closed in the inexpressibility sense by the one-value-sort boundary (no such input sort); L0.4's no-disjunction grammar is approved (C-D1.4), with its discharge policy recorded at step 5, pending approval; the L0.5 category/signature intended-API decision stays open for Section 5, and a future Symbol/Text state slot is its own extension. [Audit](language-coverage-audit.md) re-scoped |
 | L1 | Typed terms resolve uniquely; substitution preserves interpretation | Section 1 | C-T1.1/C-T1.2 reviewed and approved (step 1); pre-rewrite T1.1/T1.2 historical |
 | L2 | Formula evaluation agrees with existential conjunction for all formula sizes | Section 1 | C-T1.3 through C-T1.5 reviewed and approved (step 1); pre-rewrite T1.3/T1.4 historical, T1.4's bounded check retired |
 | L3 | Whole-input validation precedes truth-dependent short circuiting; evaluation errors remain errors | Public API implementation | Open correspondence; C-D1.6 and D4.1 specify the contract; production validation and error propagation violate it |
@@ -175,8 +183,9 @@ Executed Python checks and their exact coverage appear in
 The pre-rewrite Section 3 (D3/T1/T3, including the Text equality classes of old
 D3.7) is preserved in git at `ebce627`. The Layer 0 rewrite (C-D3, C-T3) removed
 the Text equality classes and Symbol result domains, replaced the Text
-representation with identity canonicalization (C-D3.7) and the C-T3.4 relabeling
-lemma with witness floor, kept the allocation certificate theorem
+representation with identity reduction conditions and the witness floor (C-D3.7)
+and the C-T3.4 relabeling
+lemma, kept the allocation certificate theorem
 (sort-free) as C-T3.3, and re-anchored the successor-enumeration theorem as
 C-T3.5. Executable checks: `checks/arguments.py` was trimmed to Entity-only
 resolution and allocation, and `checks/multiplicity.py` was added to falsify
@@ -193,6 +202,18 @@ nominal route search, exact supplied cost, first-goal truncation, and metered
 errors and exhaustion. The step-4 rewrite re-anchored those theorems to the C
 core over the exact unreduced representation and added D4.7's open reduction
 obligations; its checked domains appear in [Section 4](04-planning-proof.md).
+
+Step 5 changed no theorem. It recorded the Layer 0 decision list (grammar
+approvals from steps 1 through 4; the L0.4 discharge policy and category deferral
+as step-5 records), re-scoped
+the audit (L0.2/L0.3 closed only in the inexpressibility sense by the one-value-sort
+boundary, their pre-rewrite
+sort-split and Text-elimination arguments relabeled as the historical T1.4 in git
+`ebce627` and distinguished from the current C-T1.4 renaming-invariance lemma; the
+L0.5 category/signature intended-API decision stays open for Section 5), and confirmed
+`checks/language_coverage.py` still runs while noting only its disjunction witness is
+a live Layer 0 claim. It also renamed two register uses of "identity canonicalization"
+to match C-D3.7's approved name (identity reduction conditions and the witness floor).
 
 ## Section 1 source coverage
 

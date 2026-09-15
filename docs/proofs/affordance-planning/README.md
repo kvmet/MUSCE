@@ -1,9 +1,10 @@
 # Affordance planning specification and proof
 
-> Status: mid-rewrite to the Entity-only core (Layer 0); track progress in the
-> [rework register](obligations.md#layer-0-rework-register). Sections 1 through
-> 4 are rewritten to the core and approved; step 5 (README and register decision
-> list, Extension 1 obligations, audit re-scope) remains. The
+> Status: Layer 0 specification and proofs approved through Section 4 (not shipped
+> implementation); step 5 (Layer 0 decision list,
+> Extension 1 obligations, audit re-scope) recorded and awaiting review. Track
+> progress in the [rework register](obligations.md#layer-0-rework-register). Sections
+> 1 through 4 are rewritten to the core and approved. The
 > combined theorem and production implementation are not proved.
 
 This package defines the intended predicate, planning, and execution contract for
@@ -26,9 +27,13 @@ not just affordances or formulas present in the reference application.
 
 Execution and the combined theorem remain blocked on observation sufficiency
 (O2): retained observations must distinguish every fact used to justify a
-continuation. The [functionality audit (L0)](language-coverage-audit.md) identifies
-limits that require an intended-API decision. These are open proof obligations,
-not guarantees supplied by Sections 1 through 4.
+continuation. The [functionality audit (L0)](language-coverage-audit.md) is
+re-scoped to the core: L0.2 (state/Symbol-Text correlation) and L0.3 (Text
+equality) are closed in the inexpressibility sense by the one-value-sort boundary (no
+such input sort), and only the L0.4 disjunction boundary remains, discharged per
+intended condition. The L0.5 category/signature intended-API decision stays open for
+Section 5. O2 is an open proof obligation,
+not a guarantee supplied by Sections 1 through 4.
 
 ## Agreed contract
 
@@ -50,6 +55,40 @@ not guarantees supplied by Sections 1 through 4.
   Validation and programming errors remain explicit errors.
 - Search bounds and work exhaustion are visible. No completeness claim may turn
   exhausted work into a proof that a route does not exist.
+
+## Layer 0 decisions
+
+These record specification and proof decisions, not shipped implementation: the
+production correspondence, execution, and composition remain open. Decisions 1 and 2
+and the grammar half of decision 3 are approved through the Section reviews (register
+steps 1 through 4), meaning their specification and proofs are approved, not that the
+code exists. Decision 3's
+discharge policy and decision 4 are recorded at step 5 (this file and the register,
+pending step-5 approval): the core adds no category constructor and the no-disjunction
+grammar is already approved (C-D1.4, step 1), but the reviews never weighed these
+policies. The [rework register](obligations.md#layer-0-rework-register) and the section
+theorems carry the detail.
+
+1. One value sort: Entity. Terms, atoms, and effects are Entity-only
+   (C-D1.1, C-D1.4, C-D1.7). Text and Symbol stay execution-layer wire and handler
+   types the logic never sees.
+2. The layering decision is made, not deferred: the Section 1 through 4 specification
+   and proofs carry no gauge atoms or effects; the ordinal state layer returns later as
+   Extension 1 with conservativity (unproved) plus cross-layer obligations.
+3. No disjunction (L0.4) is a standing core boundary (grammar approved, C-D1.4).
+   Recorded at step 5: discharged per intended
+   condition by a sensor, planner search over action variants, or app-side goal
+   splitting; a condition that fits none of these is evidence against the boundary,
+   not a reason to add a constructor.
+4. Recorded at step 5: category-as-entity is deferred, additive and syntax-free,
+   admitted only when a concrete within-plan need appears.
+
+The gauge-internal design decisions in
+[layered-language-opinion.md](layered-language-opinion.md) (the measure versus
+state-attribute split, conforming readers, and raw-constant exclusion with the
+one-sided interior threshold proof) are Extension 1's to ratify when it is designed;
+they are agreed direction, not approved specification, and are tracked in the register's
+Extension 1 obligations.
 
 ## Construction plan
 
@@ -98,10 +137,12 @@ Implementation status is recorded separately.
 
 ## Resume point
 
-Next: register step 5, this README and [obligations.md](obligations.md): the
-ratified decision list, Extension 1 obligations, and the audit re-scope (the
-audit's L0.2/L0.3 arguments rest on the old T1.4 and must cite it as historical,
-git `ebce627`). Sections 1 through 4 are rewritten to the core and approved.
+Next: register step 5 review and approval. It recorded the Layer 0
+decisions (this README), the Extension 1 obligations with their gauge-internal
+design decisions held for Extension 1 (obligations.md), and the audit re-scope
+(L0.2/L0.3 closed by the one-value-sort boundary; their sort-split and
+Text-elimination arguments relabeled as the historical T1.4 in git `ebce627`; L0.4
+standing). Sections 1 through 4 are rewritten to the core and approved.
 The step-4 rewrite resolved the
 `04-*.md` citations to C-numbering and dropped the Text/Symbol residue; old
 D3.7 (Text equality classes) and old T3.4 (Text representation) stay retired,
@@ -109,15 +150,11 @@ with C-D3.7 (identity reduction conditions and the witness floor) and C-T3.4
 (the relabeling lemma) new under those numbers. Search reductions are open:
 D4.7 records the prefix-canonicalization continuation proof and the merge
 congruence criterion (register P4); the reference procedure uses neither.
-Section 5 follows after step 5: actual result
+After step 5 approval comes Section 5: actual result
 binding, commit-boundary
 observation, applicability, continuation validation, and replanning. The
-Layer 0 rework must be fully approved before the combined
-theorem. The [functionality audit (L0)](language-coverage-audit.md)
-typed-state-matching question is answered by the Entity-only boundary; its
-Boolean-alternative boundary (L0.4) remains, discharged per intended condition
-by sensor, planner search, or app-side splitting. The combined theorem remains
-in Section 6.
+Layer 0 rework must be fully approved before the combined theorem, which
+remains in Section 6.
 
 Section 4 proves bounded nominal route completeness and minimum supplied cost,
 with explicit exhaustion and errors. Execution must resolve actual Values and justify continuation from
