@@ -1,7 +1,5 @@
 # Implementation correspondence
-
-> Status: written; awaiting the step-7 review in the
-> [rework register](obligations.md#layer-0-rework-register). This is the
+> Status: reviewed and approved (register step 7). This is the
 > coverage map of completion criterion 6: what production implements,
 > partially implements, diverges from, or lacks, relative to the approved
 > Layer 0 specification and proofs. It maps; it certifies nothing. A spec

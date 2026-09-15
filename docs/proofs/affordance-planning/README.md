@@ -1,15 +1,13 @@
 # Affordance planning specification and proof
 
-> Status: Layer 0 specification and proofs approved through Section 5 (not
-> shipped implementation); Section 5 (execution) was written as new construction
-> and approved at step 6. Section 6 (composition: the combined theorem, the
-> deferred C2 form, and the implementation correspondence map) is written and
-> awaits the step-7 review. Track
-> progress in the [rework register](obligations.md#layer-0-rework-register). Sections
-> 1 through 4 are rewritten to the core and approved; Section 5 is approved new
-> construction. The
-> combined theorem is written but unapproved, and production implementation
-> correspondence is mapped, not met.
+> Status: Layer 0 specification and proofs approved through Section 6 (not
+> shipped implementation): Sections 1 through 4 rewritten to the core, Section 5
+> (execution) and Section 6 (composition: the combined theorem, the deferred C2
+> form, and the implementation correspondence map) as approved new construction
+> (register steps 6 and 7). Track
+> progress in the [rework register](obligations.md#layer-0-rework-register). The
+> Layer 0 rework is fully approved; production implementation correspondence is
+> mapped, not met.
 
 This package defines the intended predicate, planning, and execution contract for
 `musce_action` and `musce_agency`. It is the implementation target. Architecture
@@ -111,7 +109,7 @@ specifies algorithms independently of their eventual Rust implementation.
 | 3 | [Arguments and allocation](03-arguments-and-allocation.md), [finite representation](03-finite-representation.md), and [proof](03-representation-proof.md) | Entity-only core; C-T3.4 relabeling lemma (over completed traces; pins `N union B union E`, exclusions, weights, frontier; prefix canonicalization and merge both open for Section 4), C-T3.5 on the exact unreduced representation, Text/Symbol equality retired; checks passed; four review rounds applied; approved (register step 3) |
 | 4 | [Bounded planning](04-bounded-planning.md) and [proof](04-planning-proof.md): soundness, completeness, costs, termination, and budgets | Entity-only core; search over the exact unreduced representation; D4.7 records the open prefix-canonicalization and merge obligations; pre-rewrite review re-anchored; finite checks passed; reviewed and approved (register step 4) |
 | 5 | [Execution](05-execution.md) and [proof](05-execution-proof.md): dispatch, commit boundary, actual result binding, continuation, observation sufficiency, replanning, and error boundaries | New construction over the core; D5.1 to D5.6, T5.1 to T5.4; O2 spec-level discharge; checks passed; reviewed and approved (register step 6) |
-| 6 | [Composition](06-composition.md), [proof](06-composition-proof.md), and [implementation correspondence](implementation-correspondence.md): named composition premises, the combined theorem, the deferred C2 form, and the coverage map | New construction; D6.1, D6.2 (Extension 1 form), T6.1 (C1), and the criterion-6 map; checks passed; review in progress (register step 7) |
+| 6 | [Composition](06-composition.md), [proof](06-composition-proof.md), and [implementation correspondence](implementation-correspondence.md): named composition premises, the combined theorem, the deferred C2 form, and the coverage map | New construction; D6.1, D6.2 (Extension 1 form), T6.1 (C1), and the criterion-6 map; checks passed; reviewed and approved (register step 7) |
 
 Maintain the [obligation register](obligations.md). An open obligation stays an
 explicit premise. Record the next section here so work can resume across sessions.
@@ -145,15 +143,15 @@ Implementation status is recorded separately.
 
 ## Resume point
 
-Next: register step 7 review and approval of Section 6 (composition): D6.1's
-five named premises (Sections 1 through 5 applied; D4.6 complete traversal;
-O1; the D5.2 commit interval; the reference validator), D6.2's C2 pursuit form
-deferred to Extension 1, T6.1 (C1: ObservedSuccess implies goal truth in the
-terminal observation and a re-anchored modeled route at the returned cost,
-with the anti-strengthening limits as part of the claim), and the
+The Layer 0 rework is complete: Sections 1 through 6 are approved. Section 6
+(register step 7) added D6.1's five named premises (Sections 1 through 5
+applied; D4.6 complete traversal; O1; the D5.2 commit interval; the reference
+validator), D6.2's C2 pursuit form deferred to Extension 1, T6.1 (C1:
+ObservedSuccess implies goal truth in the terminal observation and a
+re-anchored modeled route at the returned cost, with the anti-strengthening
+limits as part of the claim), and the
 [implementation correspondence](implementation-correspondence.md) map with
-per-definition statuses and closure conditions. Sections 1 through 5 are
-approved (Section 5 as new construction at register step 6).
+per-definition statuses and closure conditions.
 The L0.5 gate was decided at step 6: state is a product of gauge enums, so
 categorical tests are Extension 1 state-attribute gauges with equality atoms, and
 no Symbol or Text state slot exists.
@@ -164,7 +162,7 @@ with C-D3.7 (identity reduction conditions and the witness floor) and C-T3.4
 (the relabeling lemma) new under those numbers. Search reductions are open:
 D4.7 records the prefix-canonicalization continuation proof and the merge
 congruence criterion (register P4); the reference procedure uses neither.
-The Layer 0 rework must be fully approved before the combined theorem is claimed.
+The Layer 0 rework is fully approved; T6.1 stands on it.
 
 Section 4 proves bounded nominal route completeness and minimum supplied cost,
 with explicit exhaustion and errors. Execution must resolve actual Values and justify continuation from

@@ -1,8 +1,7 @@
 # 6. Composition proof (Layer 0)
 
-> Status: written; awaiting the step-7 review in the
-> [rework register](obligations.md#layer-0-rework-register). Nothing here is
-> machine checked, and no production claim is made: D6.1's premises 2 to 5 are
+> Status: reviewed and approved (register step 7); nothing here is machine
+> checked, and no production claim is made: D6.1's premises 2 to 5 are
 > open obligations with named owners, and
 > [implementation correspondence](implementation-correspondence.md) records
 > where production diverges from them.

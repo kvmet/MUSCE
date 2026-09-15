@@ -1,8 +1,7 @@
 # 6. Composition (Layer 0)
 
-> Status: written; awaiting the step-7 review in the
-> [rework register](obligations.md#layer-0-rework-register). This is the Layer 0
-> combined result and the audit anchor, not a production guarantee: the
+> Status: reviewed and approved (register step 7). This is the Layer 0 combined
+> result and the audit anchor, not a production guarantee: the
 > composition premises below are open obligations with named owners, and the
 > [implementation correspondence](implementation-correspondence.md) records
 > where production diverges.
