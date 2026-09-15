@@ -17,7 +17,9 @@ so old-numbered citations in the audit and opinion docs never read ambiguously.
 Sections 1 through 4 are renumbered: the core uses C-D/C-T, and Section 4 keeps
 D4.x/T4.x for its own definitions and theorems while its Section 1 through 3
 citations resolve to C-numbering or drop with the sort; the new Section 5 keeps
-plain D5.x/T5.x, citing the core by C-numbering. Section 3 kept old
+plain D5.x/T5.x, citing the core by C-numbering; the new Section 6 keeps plain
+D6.x/T6.x, citing the core, Section 4, and Section 5 by their numbers.
+Section 3 kept old
 numbers for surviving definitions and retired old D3.7 (Text equality classes)
 and old T3.4 (Text representation): C-D3.7
 is now identity reduction conditions and the witness floor, not Text, and
@@ -32,6 +34,7 @@ C-D3.9, and C-D3.10 are the pre-rewrite D3.8, D3.9, and D3.10 de-textured.
 | 4 | Section 4: bounded nominal route over the core | Rewritten over the core: Section 1 through 3 citations resolved to C-numbering, Symbol/Text/gauge residue dropped with the sorts, search stated over the exact unreduced representation; new D4.7 records the two open identity-reduction obligations (prefix canonicalization, merging) that no existing proof closes; T4.1's Text-comparison step replaced by C-D3.8 and the unnecessary renaming citation dropped; one adversarial review recorded (validation-clause attribution, orphaned Text-class residue, a C-D3.7 contract-list omission) and one user review (Known eligibility is candidate selection under C-D3.3, not query validity; the blanket membership check was removed), fixes applied and re-verified; approved |
 | 5 | README and this file: Layer 0 decision list, Extension 1 obligations, audit re-scope; the audit's L0.2/L0.3 arguments rest on the old T1.4 and must cite it as historical (git `ebce627`) | README gained a Layer 0 decision list separating specification approvals (Entity one-sort grammar, the layering decision, the no-disjunction grammar, steps 1 through 4) from step-5 records (the L0.4 discharge policy, category-as-entity deferral), with the gauge-internal design decisions held for Extension 1; approved means specification and proofs approved, not shipped implementation. Audit re-scoped: L0.2/L0.3 closed in the inexpressibility sense by the one-value-sort boundary, their sort-split and Text-elimination arguments relabeled as the pre-rewrite T1.4 (git `ebce627`), distinct from the current C-T1.4 renaming-invariance lemma; L0.5 was left to Section 5 (decided at step 6); the Language_coverage.py disjunction witness is the only live claim. One adversarial review and one user review (decision attribution, spec-versus-implementation wording, this row's table break) applied and re-verified; approved |
 | 6 | Section 5: execution (new construction, no pre-rewrite predecessor): dispatch, commit boundary and actual result binding, continuation validation, observation sufficiency, mismatch and replanning, result taxonomy (Committed, Refused, Blocked, Mismatch, Error); the L0.5 gate decision was made with the user before writing: state is a product of gauge enums, so categorical state belongs to Extension 1 state-attribute gauges and their equality atoms; no Symbol or Text state slot, Text is payload-only | Written as D5.1 to D5.6 and T5.1 to T5.4 with checks/execution.py (tuple-only support mutant detected, stale-vs-fresh dispatch divergence in both directions, read-set invariance over all 32 retained sets on C-D1.3-legal states); execution re-anchors on the D5.3 witness node so a commit may land on a different Post_Q successor than the search annotation; one adversarial review and two external review rounds recorded, fixes applied and re-verified (witness-index shift in T5.2, T5.4's minimality claim restricted to bounded-model variable coordinates since legality and derivation fix the rest, authority verdict and witness node as decision inputs, commit-interval assumption, store published after the post-commit read with the no-key invariant scoped to pre-publication errors, Mismatch witnessed by a failed support test, empty-route case); approved |
+| 7 | Section 6: composition (new construction): the C1 combined theorem over named premises, the C2 endpoint-pursuit form deferred to Extension 1, and the implementation correspondence map (criterion 6) | Written as D6.1 (five named premises, including the note that handler correctness is not among them), D6.2 (C2 form: start-in-range with continued liveness and readability, progress, applicability and support, bounded reach of the endpoint atom, Down/Min as the order dual; owed by Extension 1), T6.1 (C1: chains T4.4 through T5.2/T5.3, anti-strengthening limits part of the claim), and [implementation correspondence](implementation-correspondence.md) with per-definition statuses and closure conditions; checks/composition.py (reference safety on all worlds, a lax-pipeline mutant with three documented bypasses, stale dispatch plus tuple-only support plus modeled terminal goal, whose false successes a fresh terminal rule alone rejects, annotation-chain mutant lost success, empty route, refusal, failed commit, existential core goal); one adversarial review recorded, fixes applied and re-verified (closing-paragraph overstatement of T6.1's review status, the D4.1 row's false `plan_excluding` omission, honest attribution of the lax mutant to both bypasses, premise 4 unaudited versus premise 5 unmet, the Down/Min order dual and the undef-reading open decision in D6.2, the rank lemma placed behind the bounded reach); one user review recorded (D6.2 start clause and continued readability, the lax mutant's third documented bypass and the fresh-terminal variant, an admitted existential goal replacing the store-selected goal, post-mutation handler-discipline and error-to-refusal divergences on the map, E1 closure needing occurrence-keyed resolution). Pending user approval |
 
 Extension 1 (ordinal state: measure chains with direction effects, state
 attributes with set-to effects) owes, at minimum: conservativity over core
@@ -99,8 +102,8 @@ proof; nothing in Layer 0 anticipates it.
 | P4 | A search reduction is proved sound before the search uses it (D4.7) | Section 4 | Open: prefix canonicalization owes a continuation-preservation proof; merging owes the strengthened C-D3.7 condition 2 plus preservation proofs; no existing proof closes either; the reference procedure uses neither |
 | E1 | Each executed step has resolved valid arguments and current authority and guards | Section 5 | Written (step 6): D5.1 dispatch and T5.1 dispatch agreement over the core; D5.2 binding rules; production correspondence open (no exclusion re-check, no arity-exact store) |
 | E2 | Mismatches invalidate unsupported continuations; errors remain distinguishable | Section 5 | Written (step 6): D5.3 support test, D5.5 suffix discard, D5.6 taxonomy; T5.3 no-silent-continuation and distinctness; production has no support test (divergence recorded) |
-| C1 | Section theorems compose without strengthening modeled success into actual success | Section 6 | Open |
-| C2 | Repeated Up/Down reaches the endpoint under explicit progress and applicability assumptions | Section 6; effects are Extension 1 | Open pursuit theorem; local rank lemma was pre-rewrite T2.5, reviewed at old numbering and preserved in checks/extension1_gauges.py |
+| C1 | Section theorems compose without strengthening modeled success into actual success | Section 6 | Spec-level discharge written (step 7): T6.1 chains T4.4 through T5.2 and T5.3 under exactly D6.1's five named premises, with the anti-strengthening limits stated as part of the claim; production premises open per [implementation correspondence](implementation-correspondence.md) |
+| C2 | Repeated Up/Down reaches the endpoint under explicit progress and applicability assumptions | Section 6; effects are Extension 1 | Form stated as D6.2 (start in range with continued liveness and readability, progress, applicability and support, bounded reach of `Endpoint(s, g, Max)`; `Down`/`Min` is the order dual); proof owed by Extension 1 under X1 numbering; the rank lemma was pre-rewrite T2.5, reviewed at old numbering and preserved in checks/extension1_gauges.py; its applicability and support halves have no existing proof |
 
 O2 is required by E2 and C1. Section 5 specifies the coherent actual result and
 state observations at the committed boundary (D5.2, D5.3), including the
@@ -221,6 +224,12 @@ step 6)), and confirmed
 a live Layer 0 claim. It also renamed two register uses of "identity canonicalization"
 to match C-D3.7's approved name (identity reduction conditions and the witness floor).
 
+Step 6 wrote Section 5 (execution) as new construction; step 7 writes Section 6:
+D6.1's named composition premises, the C2 pursuit form deferred to Extension 1
+(D6.2), the combined theorem T6.1, and the
+[implementation correspondence](implementation-correspondence.md) map. Neither
+step changed an approved theorem.
+
 ## Section 1 source coverage
 
 | Source surface | Section 1 treatment |
@@ -248,6 +257,10 @@ Raw evaluation does not validate Symbol membership in every supplied
 binding; performer input/result validation supplies that check on its path.
 These are correspondence gaps, not premises that remove cases from the model.
 
-The reviewed proofs cover evaluation, nominal transitions, finite representation,
-and bounded search under their stated contracts. Production correspondence,
-end-to-end execution, and the full functionality audit remain open above.
+The reviewed proofs cover evaluation, nominal transitions, finite
+representation, bounded search, and execution under their stated contracts and
+the named assumptions of D5.2; the composition (T6.1) is written and awaits
+the step-7 review. Production
+correspondence, mapped per definition in
+[implementation correspondence](implementation-correspondence.md), and the
+functionality audit remain open above.

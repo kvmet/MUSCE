@@ -68,10 +68,9 @@ detect one a later effect reverted or overwrote. Exactly one outcome occurs:
   execution per D5.5, and keeps its published keys: the commit stands.
 
 No silent partial commit: when the occurrence leaves neither a committed tuple
-nor a refusal, it is an `Error`; the store records no key for `j`, so any later
-step referencing `(j, .)` reaches a store error. The committed observation is
-the only post-state a continuation may read; the reference validator performs no
-unannounced re-read.
+nor a refusal, it is an `Error` with no key for `j`, so any later step
+referencing `(j, .)` reaches a store error. The committed observation is the
+only post-state a continuation may read; there is no unannounced re-read.
 
 ## D5.3 Continuation validation
 
@@ -171,8 +170,8 @@ sequence, and no claim about unobserved intermediate slots or future behavior.
 [perform.rs](../../../musce_action/src/perform.rs) `perform` is the single
 dispatch path. `validate_grounding` checks arity, actor and Entity-input
 liveness, and registered symbol domains, and the gate then guards run per
-attempt, matching D5.1 items 2 to 4; item 1 has no
-counterpart because production inputs are concrete (no store). There is no
+attempt, matching D5.1 items 2 to 4; item 1 has no counterpart because
+production inputs are concrete (no store). There is no
 exclusion re-check (item 5), and the symbol-input check admits no planner
 grounding under the Section 1 preamble. `validate_results` checks arity and sort
 only; the C-D3.5 Create freshness certificate is not enforced at commit, and
@@ -190,10 +189,11 @@ then re-derives; `record(Refused)` excludes the refused grounding and drops the
 tail, matching D5.5. There is no post-commit support test (D5.3 unimplemented);
 the retry cap (`MAX_REPLANS`) is app policy as D5.5 allows.
 
-The mutate phase is infallible by construction on the sim thread
-([actions.md](../../architecture/actions.md)), so an atomic commit is available;
-`MutateError::IdSpaceExhausted` (world.rs) can still leave a partial create: a
-D5.2 no-partial-commit violation, recorded here as a divergence.
+The mutate phase is infallible once run
+([actions.md](../../architecture/actions.md)), but the handler mutates before
+validation, so refusal and error can follow mutation, and
+`MutateError::IdSpaceExhausted` (world.rs) can leave a partial create; the
+[map](implementation-correspondence.md) records these and the handler duty.
 `PerformError`, `Refusal`, and `PerformOutcome` (perform.rs) cover much of D5.6:
 production `Refused(Gate)` and `Refused(Guard)` correspond to D5.1 `Blocked`,
 handler refusal to D5.2 `Refused`; post-commit `Mismatch` does not exist.
