@@ -70,6 +70,24 @@ corrections to approved text, not new obligations.
   differential loops. A reversed-route forgery with the correct reported cost now
   fails while `result_key` still passes it. All nine checks still pass.
 
+A second review round found three residues of the first round's fixes, also
+applied:
+
+- checks/planning.py: `verify_optimal` checked cost and successor feasibility but
+  not action eligibility, so it accepted a route naming an undeclared action. It
+  now asserts every route action is in `query.actions`, with that forgery as a
+  regression fixture.
+- C-T1.4: the theorem pinned constants while its Consequence still claimed any
+  bijection fixing the free terms preserves truth. The Consequence now carries the
+  constant requirement and states that search preservation is subject to C-T3.4's
+  further conditions over a completed trace.
+- Section 5 source correspondence and the map's D5.2 closure row: both still said
+  exhaustion leaves a partial create. Both now distinguish the primitive create,
+  atomic because allocation is checked before any mutation, from a compound
+  handler's earlier-step residue, which D5.2 permits.
+
+All nine checks pass again.
+
 Extension 1 (ordinal state: measure chains with direction effects, state
 attributes with set-to effects) owes, at minimum: conservativity over core
 truth and core-atom transitions; evaluation, frame, and effect-alignment for

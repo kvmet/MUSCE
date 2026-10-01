@@ -105,11 +105,15 @@ unchanged because `p` fixes them, and `Distinct` is preserved because `p` is
 injective. A satisfying assignment exists for one observation exactly when its
 image satisfies the other.
 
-**Consequence.** Truth distinguishes identities only through the free-term
-values and the relational structure around them, never through names.
-Relabeling identities by any bijection that fixes the free terms leaves every
-formula's truth unchanged, so a search may not conclude differently about two
-observations that differ only by such a relabeling.
+**Consequence.** Truth distinguishes identities only through the free-term and
+formula-constant values and the relational structure around them, never through
+names. Relabeling identities by any bijection that fixes the free terms and every
+formula constant leaves every formula's truth unchanged. A search may therefore
+not conclude differently about two observations that differ only by such a
+relabeling, subject to Sections 3 and 4's additional conditions: C-T3.4 grants
+that preservation over a completed trace only to a bijection that is also the
+identity on the query's constants, known values, and bound results, fixes the
+frontier, and transports every state to a well-formed state.
 
 **Implementation obligation.** This theorem licenses relabeling only, not
 merging. Merging even perfectly indistinguishable live identities is not

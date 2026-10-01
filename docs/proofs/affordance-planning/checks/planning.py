@@ -186,15 +186,17 @@ def verify_optimal(query: Query, result: Result) -> None:
     """Independently replay an Optimal route, ignoring how search found it.
 
     A reported cost alone is not a proof of a route: a wrong route can carry the
-    right total. Re-derive feasibility and cost from `query` directly. Weight
-    depends only on the action prefix, so the cost is a function of the label
-    sequence, but goal feasibility needs an accepted-successor path of that
-    exact sequence reaching a goal state within the horizon.
+    right total. Re-derive feasibility and cost from `query` directly. Every
+    action must be one the query declares. Weight depends only on the action
+    prefix, so the cost is a function of the label sequence, but goal feasibility
+    needs an accepted-successor path of that exact sequence reaching a goal state
+    within the horizon.
     """
     if not isinstance(result, Optimal):
         return
     route = result.route
     assert len(route) <= query.horizon, (query, result)
+    assert all(action in query.actions for action in route), (query, result)
     assert route_cost(query, route) == result.cost, (query, result)
     states = {query.start}
     for action in route:
@@ -345,6 +347,18 @@ def fixtures_and_mutants() -> tuple[int, int, int]:
     for cutoff in range(needed):
         assert isinstance(search(metered, cutoff)[0], Exhausted)
     assert search(metered, needed)[0] == answer
+    fixtures += 1
+
+    # A route naming an undeclared action must be rejected even when its cost
+    # and the successors' behavior match: eligibility is not derivable from them.
+    undeclared = Query(0, 1, (0,), lambda _s, _a: ((1, True),), lambda s: s == 1, lambda _p, _a: 1)
+    assert search(undeclared)[0] == Optimal(1, (0,))
+    try:
+        verify_optimal(undeclared, Optimal(1, (99,)))
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("verify_optimal accepted an undeclared action")
     fixtures += 1
 
     advancements: list[int] = []

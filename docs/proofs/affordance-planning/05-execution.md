@@ -203,9 +203,12 @@ the retry cap (`MAX_REPLANS`) is app policy as D5.5 allows.
 
 The mutate phase is infallible once run
 ([actions.md](../../architecture/actions.md)), but the handler mutates before
-validation, so refusal and error can follow mutation, and
-`MutateError::IdSpaceExhausted` (world.rs) can leave a partial create; the
-[map](implementation-correspondence.md) records these and the handler duty.
+validation, so refusal and error can follow mutation. A primitive create cannot
+leave a partial entity: `alloc_id` (world.rs) fails on `IdSpaceExhausted` before
+it advances the frontier or spawns. A compound handler can still leave an earlier
+step's mutation behind when a later step fails, which D5.2 permits: stopping and
+withholding bindings, not rollback. The [map](implementation-correspondence.md)
+records these and the handler duty.
 `PerformError`, `Refusal`, and `PerformOutcome` (perform.rs) cover much of D5.6:
 production `Refused(Gate)` and `Refused(Guard)` correspond to D5.1 `Blocked`, a
 non-deterministic handler refusal (`Refusal::Resolution`) to D5.2 `Refused`, and

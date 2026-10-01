@@ -38,7 +38,7 @@ closing a row.
 | O1 read coherence | A reader-contract conformance check on the world and app read paths; currently unchecked |
 | E1 dispatch | An exclusion re-check plus an occurrence-keyed result store (C-D3.1/C-D3.2) with `PlanArgument` references resolved before the dispatch checks would make the D5.1 row `implemented`; a store without item-1 resolution changes nothing executable |
 | E2 mismatch detection | A post-commit support test (D5.3) in the execution path |
-| D5.2 commit boundary (E1/E2 adjacent) | Handler discipline: mutate only on commit, refuse without world change; atomic create or an explicit partial state. Post-mutation errors need no rollback, only stopping and withholding bindings |
+| D5.2 commit boundary (E1/E2 adjacent) | Handler discipline: mutate only on commit, refuse without world change. A primitive create is already atomic (allocation exhaustion precedes any mutation); what remains is a compound handler leaving an earlier step's mutation behind. Post-mutation errors need no rollback, only stopping and withholding bindings |
 | P1 to P3, P4 | Planner conformance work per the D4 rows; P4 needs D4.7's proofs before any reduction, or dominance removal |
 | C1 | Conformance to D6.1 premises 2 to 5, each tracked in the map above |
 | C2 | Not on this map: owed by Extension 1 per D6.2, outside Layer 0 |
