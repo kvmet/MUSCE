@@ -37,6 +37,9 @@ The binding store `Bnd` maps `(StepId, ParameterId)` to Entity values. A
 complete prefix store contains exactly the declared results of its completed
 occurrences. Each occurrence's result tuple is checked for exact arity before
 extending the store; every slot holds an Entity, which needs no domain test.
+This Entity-only store is the admission rule of the Section 1 preamble: an
+affordance declaring a non-Entity result has no slot to bind it and is not
+planner-eligible, so only Entity results ever reach `Bnd`.
 Extension adds new keys; it never changes an earlier binding. A malformed
 outcome is an error, not a partially bound tuple.
 

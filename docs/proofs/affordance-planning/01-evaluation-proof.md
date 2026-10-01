@@ -79,26 +79,31 @@ tree as cheap.
 
 ## C-T1.4 Renaming invariance
 
-**Statement.** Let `p` be a bijection of `I` that fixes the value of every
-free term. Let `O'` be the observation with `L' = p(L)`,
+**Statement.** Let `p` be a bijection of `I` that fixes the value of every free
+term and of every `Constant` that occurs in the formula, so `p(i) = i` for each
+constant's identity `i`. Let `O'` be the observation with `L' = p(L)`,
 `R'_r(p(i)) = p(R_r(i))` for every relation `r` and identity `i`,
 `C'_c(p(i)) = C_c(i)` for every component `c`, and `Loc'(p(i)) = p(Loc(i))`;
 under a knowledge-scoped policy the knowledge sets likewise satisfy
 `K' = p(K)`. Then `O, eta` satisfies a formula exactly when `O', eta` does.
 
-**Assumptions.** The same validated formula and free environment. Registered
-vocabulary is unchanged: `p` relabels identities, not relation or component
-identifiers. `p` extends to optional values by `p(None) = None`.
+**Assumptions.** The same validated formula and free environment. A `Constant`
+is a closed term whose value an author fixed (C-D1.2), so it is not a binding
+`eta` varies; the statement pins each such identity under `p` explicitly, because
+elsewhere "free term" is read against "constant" (C-D1.5) and a moved constant
+would change formula truth. Registered vocabulary is unchanged: `p` relabels
+identities, not relation or component identifiers. `p` extends to optional values
+by `p(None) = None`.
 
 **Proof.** `p` restricts to a bijection `L -> L'`, and to a bijection
 `L intersect K -> L' intersect K'` under a knowledge-scoped policy, so it
 extends to a bijection `rho -> p o rho` on local assignments. Case check on
 the nine atoms: each reads only registered functions of resolved terms, and
-every read is covariant under `p`, so an atom is true under `rho` in `O`
-exactly when it is true under `p o rho` in `O'`. Free terms are unchanged
-because `p` fixes them, and `Distinct` is preserved because `p` is injective.
-A satisfying assignment exists for one observation exactly when its image
-satisfies the other.
+every read is covariant under `p`, so an atom is true under `rho` in `O` exactly
+when it is true under `p o rho` in `O'`. Free terms and each formula constant are
+unchanged because `p` fixes them, and `Distinct` is preserved because `p` is
+injective. A satisfying assignment exists for one observation exactly when its
+image satisfies the other.
 
 **Consequence.** Truth distinguishes identities only through the free-term
 values and the relational structure around them, never through names.

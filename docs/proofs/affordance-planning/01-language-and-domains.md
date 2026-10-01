@@ -10,9 +10,16 @@ every finite formula and vocabulary, without a fixed limit on their size, and
 make no claim about unrestricted first-order logic.
 
 An affordance signature and the wire may carry non-Entity values, such as
-narration text for execution and presentation. No formula term reads them and
-no candidate domain generates them, so an affordance with a required non-Entity
-input has no planner grounding: `say(text)` executes, it does not plan.
+narration text for execution and presentation. No formula term reads them and no
+candidate domain generates them, and the binding store C-D3.2 records every
+declared result as an Entity, so it has no slot for a non-Entity result.
+Planning therefore admits an affordance only when every declared input and every
+declared result has sort Entity. A required non-Entity input or a declared
+non-Entity result leaves the affordance with no planner grounding even when its
+effects are Entity: `say(text)` is the input case and `annotate(item) -> Text`
+the result case; both execute, neither plans. A `Text` result the planner cannot
+bind does not become plan-visible; only an Entity-result projection would, and
+no such projection is defined here.
 
 ## C-D1.1 Values and vocabulary
 
@@ -176,8 +183,9 @@ proven only after successful validation and under C-D1.3's read assumptions.
 An affordance has a typed input/result signature, ordered guards with refusal
 reasons, a finite effect list, an authority gate, and a resolution mode in
 `{Deterministic, Contested, Opaque}`. Costs are supplied separately by the
-app. The non-Entity input rule in the preamble of this document governs the
-signature.
+app. The Entity-only signature rule in the preamble of this document governs
+planner grounding: every declared input and every declared result must have sort
+Entity.
 
 ```text
 Effect ::= SetRelation(e,r,t) | ClearRelation(e,r)

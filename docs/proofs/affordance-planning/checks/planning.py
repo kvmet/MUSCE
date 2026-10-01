@@ -177,6 +177,36 @@ def result_key(result: Result) -> tuple[str, Optional[int]]:
     return "error", None
 
 
+def route_cost(query: Query, route: Prefix) -> int:
+    """Recompute a route's prefix-sensitive cost from its label sequence alone."""
+    return sum(query.weight(route[:i], route[i]) for i in range(len(route)))
+
+
+def verify_optimal(query: Query, result: Result) -> None:
+    """Independently replay an Optimal route, ignoring how search found it.
+
+    A reported cost alone is not a proof of a route: a wrong route can carry the
+    right total. Re-derive feasibility and cost from `query` directly. Weight
+    depends only on the action prefix, so the cost is a function of the label
+    sequence, but goal feasibility needs an accepted-successor path of that
+    exact sequence reaching a goal state within the horizon.
+    """
+    if not isinstance(result, Optimal):
+        return
+    route = result.route
+    assert len(route) <= query.horizon, (query, result)
+    assert route_cost(query, route) == result.cost, (query, result)
+    states = {query.start}
+    for action in route:
+        following: set[State] = set()
+        for state in states:
+            for successor, accepted in query.successors(state, action):
+                if accepted:
+                    following.add(successor)
+        states = following
+    assert any(query.goal(state) for state in states), (query, result)
+
+
 def exhaustive_differential() -> int:
     compared = 0
     for table in product(range(4), repeat=4):
@@ -188,6 +218,7 @@ def exhaustive_differential() -> int:
                 query = Query(start, horizon, (0, 1), successors, goal, weight)
                 actual, _ = search(query)
                 expected = brute_force(query)
+                verify_optimal(query, actual)
                 assert result_key(actual) == result_key(expected), (query, actual, expected)
                 compared += 1
     return compared
@@ -213,6 +244,7 @@ def differs_from_reference(
     expected = brute_force(query)
     actual, _ = search(query)
     mutant, _ = altered(query)
+    verify_optimal(query, actual)
     assert result_key(actual) == result_key(expected), (actual, expected)
     assert result_key(mutant) != result_key(expected), (mutant, expected)
 

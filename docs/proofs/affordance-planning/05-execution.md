@@ -36,7 +36,10 @@ that is not `Dispatchable` is `Blocked(reason)`, where `reason` names the first
 failing condition of 2 to 5 above; a `Missing(i,p)` reference (item 1) is
 instead an `Error`. The step is not executed; `Blocked` stops execution per
 D5.5. Production calls this outcome `Refused(Gate)` or `Refused(Guard)`; the
-distinction to `Refused` below is that no handler ran and nothing committed.
+distinction to the `Refused` below is that no handler ran and nothing committed.
+Pre-handler gate/guard blocking (`Blocked`) and a post-handler Contested/Opaque
+declination (`Refused`) are separate from the `Error` a Deterministic handler
+raises by refusing after gate and guards passed; the three never coincide.
 
 Dispatch reruns the D4.2 applicability decision against the actual observation;
 planned applicability at a modeled node never substitutes (D5.3).
@@ -59,10 +62,15 @@ detect one a later effect reverted or overwrote. Exactly one outcome occurs:
   `F' >= F`: C-D3.4 models the frontier, and the single-writer/persistence
   contract keeps it monotone ([sharding](../../architecture/sharding.md),
   [actions](../../architecture/actions.md)).
-- `Refused(reason)`: no world change is recorded and no store key is added for
-  `j`.
-- `Error(diagnostic)`: commit failure (allocation exhaustion, mutation failure,
-  reader failure) or the malformed tuple above. All precede publication, so the
+- `Refused(reason)`: a Contested or Opaque resolution declines the attempt before
+  the first mutation. No world change is recorded and no store key is added for
+  `j`. A Deterministic resolution has no such outcome: once Dispatchable (gate
+  and guards passed at D5.1), its contract obliges the handler to commit, so a
+  Deterministic handler that reports refusal after those checks is a contract
+  violation and an `Error`, not a `Refused`.
+- `Error(diagnostic)`: a Deterministic post-check refusal (the contract violation
+  above), or commit failure (allocation exhaustion, mutation failure, reader
+  failure), or the malformed tuple above. All precede publication, so the
   store stays unextended and an `Error` leaves no key for `j`. A post-publication
   evaluation failure (support, terminal goal) is likewise an `Error`, stops
   execution per D5.5, and keeps its published keys: the commit stands.
@@ -92,8 +100,10 @@ the stale annotation chain would be wrong.
 
 The result tuple alone never identifies the successor (C-D3.2), so condition 2 is
 required. Validation uses only these tests, on values from the commit just
-taken: a suffix never reads an observation older than its most recent commit,
-and every guard and liveness test at step `j+1` reads `O'`.
+taken: a suffix never reads an observation older than its most recent commit, and
+every guard and liveness test at step `j+1` reads `O'`. The observation the
+continuation carries forward is always the latest commit's `O'` (D5.4), never the
+pre-step `O`: after step `j` commits, `O` names `O'` for the rest of the route.
 
 If supported, continue at D5.1 for step `j+1` with `(O', F', Bnd')` against node
 `r(j+1)`. If `j+1 = n` and support holds, evaluate the goal in `O'` with the
@@ -158,7 +168,9 @@ PlanResult ::= ObservedSuccess(terminal observation, goal witness)
 ```
 
 `Refused`, `Blocked`, `Error`, and `Mismatch` are distinct, as each is from
-modeled `NoRoute` and search `Exhausted` (D4.4). A refusal or a block proves
+modeled `NoRoute` and search `Exhausted` (D4.4). `Refused` is a Contested or
+Opaque declination after the handler ran; a Deterministic refusal is an `Error`
+(D5.2), and pre-handler blocking is `Blocked` (D5.1). A refusal or a block proves
 neither that a guard is false under a different domain nor that no route
 exists. An execution error is never converted to falsehood (C-D1.6).
 `ObservedSuccess` states the terminal observation and the goal evaluation
@@ -195,5 +207,7 @@ validation, so refusal and error can follow mutation, and
 `MutateError::IdSpaceExhausted` (world.rs) can leave a partial create; the
 [map](implementation-correspondence.md) records these and the handler duty.
 `PerformError`, `Refusal`, and `PerformOutcome` (perform.rs) cover much of D5.6:
-production `Refused(Gate)` and `Refused(Guard)` correspond to D5.1 `Blocked`,
-handler refusal to D5.2 `Refused`; post-commit `Mismatch` does not exist.
+production `Refused(Gate)` and `Refused(Guard)` correspond to D5.1 `Blocked`, a
+non-deterministic handler refusal (`Refusal::Resolution`) to D5.2 `Refused`, and
+a Deterministic handler refusal to `PerformError::DeterministicRefusal`, a
+D5.2 `Error`, not a refusal; post-commit `Mismatch` does not exist.

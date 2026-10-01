@@ -36,6 +36,40 @@ C-D3.9, and C-D3.10 are the pre-rewrite D3.8, D3.9, and D3.10 de-textured.
 | 6 | Section 5: execution (new construction, no pre-rewrite predecessor): dispatch, commit boundary and actual result binding, continuation validation, observation sufficiency, mismatch and replanning, result taxonomy (Committed, Refused, Blocked, Mismatch, Error); the L0.5 gate decision was made with the user before writing: state is a product of gauge enums, so categorical state belongs to Extension 1 state-attribute gauges and their equality atoms; no Symbol or Text state slot, Text is payload-only | Written as D5.1 to D5.6 and T5.1 to T5.4 with checks/execution.py (tuple-only support mutant detected, stale-vs-fresh dispatch divergence in both directions, read-set invariance over all 32 retained sets on C-D1.3-legal states); execution re-anchors on the D5.3 witness node so a commit may land on a different Post_Q successor than the search annotation; one adversarial review and two external review rounds recorded, fixes applied and re-verified (witness-index shift in T5.2, T5.4's minimality claim restricted to bounded-model variable coordinates since legality and derivation fix the rest, authority verdict and witness node as decision inputs, commit-interval assumption, store published after the post-commit read with the no-key invariant scoped to pre-publication errors, Mismatch witnessed by a failed support test, empty-route case); approved |
 | 7 | Section 6: composition (new construction): the C1 combined theorem over named premises, the C2 endpoint-pursuit form deferred to Extension 1, and the implementation correspondence map (criterion 6) | Written as D6.1 (five named premises, including the note that handler correctness is not among them), D6.2 (C2 form: start-in-range with continued liveness and readability, progress, applicability and support, bounded reach of the endpoint atom, Down/Min as the order dual; owed by Extension 1), T6.1 (C1: chains T4.4 through T5.2/T5.3, anti-strengthening limits part of the claim), and [implementation correspondence](implementation-correspondence.md) with per-definition statuses and closure conditions; checks/composition.py (reference safety on all worlds, a lax-pipeline mutant with three documented bypasses, stale dispatch plus tuple-only support plus modeled terminal goal, whose false successes a fresh terminal rule alone rejects, annotation-chain mutant lost success, empty route, refusal, failed commit, existential core goal); one adversarial review recorded, fixes applied and re-verified (closing-paragraph overstatement of T6.1's review status, the D4.1 row's false `plan_excluding` omission, honest attribution of the lax mutant to both bypasses, premise 4 unaudited versus premise 5 unmet, the Down/Min order dual and the undef-reading open decision in D6.2, the rank lemma placed behind the bounded reach); one user review recorded (D6.2 start clause and continued readability, the lax mutant's third documented bypass and the fresh-terminal variant, an admitted existential goal replacing the store-selected goal, post-mutation handler-discipline and error-to-refusal divergences on the map, E1 closure needing occurrence-keyed resolution). approved |
 
+### Post-approval review round (specification corrections)
+
+An external review after step 7 found three specification gaps and three check
+improvements; all were verified against the cited Rust and applied. They are
+corrections to approved text, not new obligations.
+
+- Section 1 / C-D3.2 (steps 1, 3): the Entity-only admission rule covered inputs
+  only, leaving `annotate(item: Entity) -> Text` (Entity input, Entity effect,
+  non-Entity result) with no admission rule even though C-D3.2's store binds only
+  Entity results. Extended to require every declared input and result be Entity
+  for planner grounding; named both the input and result case.
+- Section 5 / D5.6 and the map (steps 5, 7): D5.2's `Refused` was resolution-mode
+  blind, but `perform.rs` makes a Deterministic handler's post-gate/guard refusal
+  `PerformError::DeterministicRefusal` (an `Error`), not a refusal. Scoped
+  `Refused` to Contested/Opaque resolution, made the Deterministic refusal an
+  `Error`, and fixed the map rows and source correspondence that mapped it as
+  `Refused`. Pre-handler gate/guard blocking stays `Blocked`.
+- Map `C-D2.x` and `D5.2` rows (step 7): removed the false claim that
+  `IdSpaceExhausted` leaves a partial create contrary to a "C-D2/C-D3
+  no-partial-commit model"; `alloc_id` uses `checked_add` before it mutates, and
+  D5.2 already permits a compound handler to stop and withhold bindings.
+- C-T1.4 (step 1): "fixes every free term" was ambiguous because C-D1.5 reads
+  "free term" against "constant"; pinned each formula `Constant`'s identity under
+  `p`.
+- D5.3 (step 5): stated that the observation carried between steps is always the
+  latest commit's, never the pre-step `O` (wording alignment with D5.4; C1 and
+  T5.x already read fresh).
+- checks/planning.py (step 4): `result_key` compared only a reported cost, so a
+  wrong route with a correct total passed. Added `verify_optimal`, which replays
+  the returned route through the query's own successors, checks the goal within
+  the horizon, and recomputes the prefix-sensitive cost; wired into both
+  differential loops. A reversed-route forgery with the correct reported cost now
+  fails while `result_key` still passes it. All nine checks still pass.
+
 Extension 1 (ordinal state: measure chains with direction effects, state
 attributes with set-to effects) owes, at minimum: conservativity over core
 truth and core-atom transitions; evaluation, frame, and effect-alignment for
