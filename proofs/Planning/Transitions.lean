@@ -1,0 +1,695 @@
+/-
+  The freshness-independent core of `docs/proofs/affordance-planning/
+  02-native-closure.md` and `docs/proofs/affordance-planning/
+  02-transition-proof.md`: the death-closure operator and its bounded
+  fixed-point characterization (C-T2.1), and the per-slot target repair
+  with endpoint safety, order independence, and acyclicity preservation
+  (C-T2.2).
+
+  A disagreement between these definitions and
+  `docs/proofs/affordance-planning/` is a bug in this file; the specification
+  is ground truth.
+-/
+import Planning.Observation
+
+/-! # Death closure (C-D2.7) and target repair (C-D2.8): C-T2.1, C-T2.2 -/
+
+namespace Planning
+
+/-- `despawnRel mt r`: relation kind `r` cascades death to its sources. The
+metadata map is bound as `mt`; the spec name `meta` is reserved in Lean. -/
+def despawnRel {R : Type} (mt : R → RelMeta) (r : R) : Prop :=
+  (mt r).cascade = Cascade.despawnSources
+
+/-- `reparentRel mt r`: relation kind `r` repairs by following dead targets. -/
+def reparentRel {R : Type} (mt : R → RelMeta) (r : R) : Prop :=
+  (mt r).cascade = Cascade.reparent
+
+theorem ite_pos' {c : Prop} [inst : Decidable c] (hc : c) {α : Sort u} {t e : α} :
+    (if c then t else e) = t := by simp [hc]
+
+theorem ite_neg' {c : Prop} [inst : Decidable c] (hnd : ¬c) {α : Sort u} {t e : α} :
+    (if c then t else e) = e := by simp [hnd]
+
+/--
+One step of the death-closure operator `F` of C-D2.7, with the despawn-source
+kinds enumerated by the finite set `rs` and predecessor enumeration `preds`
+exact on `U` (hypothesis `h_preds` at the theorems below).
+-/
+def closeStep {R : Type} (rs : Finset R) (preds : R → Entity → Finset Entity)
+    (D0 : Finset Entity) (D : Finset Entity) : Finset Entity :=
+  D0 ∪ D ∪ D.biUnion (fun t => rs.biUnion (fun r => preds r t))
+
+theorem mem_closeStep {R : Type} {rs : Finset R} {preds : R → Entity → Finset Entity}
+    {D0 D : Finset Entity} {x : Entity} :
+    x ∈ closeStep rs preds D0 D ↔ x ∈ D0 ∨ x ∈ D ∨ ∃ t ∈ D, ∃ r ∈ rs, x ∈ preds r t := by
+  simp [closeStep, Finset.mem_union, Finset.mem_biUnion]
+
+/-- Reachability reference: the identities reachable from `D0` by traversing
+incoming despawn-source edges of the patched graph. -/
+inductive Reach {R : Type} (D0 : Finset Entity) (rs : Finset R)
+    (preds : R → Entity → Finset Entity) : Entity → Prop where
+  | root {s} (h : s ∈ D0) : Reach D0 rs preds s
+  | step {t s r} (ht : Reach D0 rs preds t) (hr : r ∈ rs) (h : s ∈ preds r t) :
+      Reach D0 rs preds s
+
+theorem iterate_succ_apply {α : Type} (f : α → α) (n) (x) :
+    Nat.iterate f (n + 1) x = f (Nat.iterate f n x) :=
+  congrFun (Function.iterate_succ' f n) x
+
+/-- C-T2.1 (inflation): every step of the closure operator grows the set. -/
+theorem cT2_1_infl {R : Type} (rs : Finset R)
+    (preds : R → Entity → Finset Entity) (D0 D : Finset Entity) :
+    D ⊆ closeStep rs preds D0 D :=
+  Finset.subset_union_right.trans Finset.subset_union_left
+
+/-- C-T2.1 (monotonicity): the closure operator is monotone in its input. -/
+theorem cT2_1_mono {R : Type} (rs : Finset R)
+    (preds : R → Entity → Finset Entity) (D0 D D' : Finset Entity)
+    (h : D ⊆ D') : closeStep rs preds D0 D ⊆ closeStep rs preds D0 D' := by
+  refine Finset.union_subset_union (Finset.union_subset_union_right h) ?_
+  intro x hx
+  rw [Finset.mem_biUnion] at hx ⊢
+  obtain ⟨t, htD, hr⟩ := hx
+  exact ⟨t, h htD, hr⟩
+
+/-- An inflation makes the bounded iterate chain ascending. -/
+theorem subset_iterate_of_infl {F : Finset Entity → Finset Entity}
+    (hinfl : ∀ D, D ⊆ F D) : ∀ {n m}, n ≤ m →
+    Nat.iterate F n ∅ ⊆ Nat.iterate F m ∅ := by
+  intro n m hnm
+  obtain ⟨d, rfl⟩ : ∃ d, m = n + d := ⟨m - n, by omega⟩
+  clear hnm
+  induction d with
+  | zero => exact Finset.Subset.rfl
+  | succ d ih =>
+      refine ih.trans ?_
+      show Nat.iterate F (n + d) ∅ ⊆ Nat.iterate F (n + d + 1) ∅
+      rw [iterate_succ_apply]
+      exact hinfl _
+
+/-- Every iterate of the exact closure operator from the empty set lies in `U`. -/
+theorem close_iterate_subset {R : Type} (rs : Finset R)
+    (P : R → Entity → Option Entity) (preds : R → Entity → Finset Entity)
+    (U : Finset Entity) (h_preds : ∀ r t s, s ∈ preds r t ↔ s ∈ U ∧ P r s = some t)
+    (D0 : Finset Entity) (hD0 : D0 ⊆ U) : ∀ n,
+    Nat.iterate (closeStep rs preds D0) n ∅ ⊆ U := by
+  intro n
+  induction n with
+  | zero => intro x hx; exact absurd hx (by simp)
+  | succ n ih =>
+      rw [iterate_succ_apply]
+      intro x hx
+      rcases (mem_closeStep (D := Nat.iterate (closeStep rs preds D0) n ∅)).mp hx
+        with h | h | ⟨t, ht, r, hr, hs⟩
+      · exact hD0 h
+      · exact ih h
+      · exact (h_preds r t x).mp hs |>.1
+
+/-- C-T2.1 (soundness of the iteration): every iterated identity is reachable. -/
+theorem reach_of_iterate {R : Type} (rs : Finset R)
+    (preds : R → Entity → Finset Entity) (D0 : Finset Entity) :
+    ∀ n s, s ∈ Nat.iterate (closeStep rs preds D0) n ∅ → Reach D0 rs preds s := by
+  intro n
+  induction n with
+  | zero => intro s h; exact absurd h (by simp)
+  | succ n ih =>
+      intro s h
+      rw [iterate_succ_apply] at h
+      rcases (mem_closeStep (D := Nat.iterate (closeStep rs preds D0) n ∅)).mp h
+        with h | h | ⟨t, ht, r, hr, hs⟩
+      · exact Reach.root h
+      · exact ih _ h
+      · exact Reach.step (ih _ ht) hr hs
+
+/--
+C-T2.1 (termination and fixed point): the worklist iteration of C-D2.7 halts
+after `U.card` steps of the exact operator, returning a fixed point. All
+iterates stay inside `U` (predecessors are bounded by `h_preds` and roots by
+`hD0`), and each unfixed step strictly raises the cardinality, so `U.card`
+steps cannot all be strict. `U.card` is a coarse bound; the worklist halts as
+soon as a step adds nothing.
+
+The model-faithfulness parameter `h_rs : ∀ r, r ∈ rs ↔ despawnRel mt r`
+appears nowhere in the closure theorems: C-T2.1 is independent of relation
+metadata, which is the freshness-independence the nominal construction relies
+on.
+-/
+theorem cT2_1_fix {R : Type} (rs : Finset R) (P : R → Entity → Option Entity)
+    (preds : R → Entity → Finset Entity) (U : Finset Entity)
+    (h_preds : ∀ r t s, s ∈ preds r t ↔ s ∈ U ∧ P r s = some t)
+    (D0 : Finset Entity) (hD0 : D0 ⊆ U) :
+    Nat.iterate (closeStep rs preds D0) U.card ∅
+      = closeStep rs preds D0 (Nat.iterate (closeStep rs preds D0) U.card ∅) := by
+  have hinfl : ∀ D, D ⊆ closeStep rs preds D0 D := cT2_1_infl rs preds D0
+  have hXU := close_iterate_subset rs P preds U h_preds D0 hD0
+  have hplateau : ∀ k, Nat.iterate (closeStep rs preds D0) k ∅ =
+      Nat.iterate (closeStep rs preds D0) (k + 1) ∅ →
+      ∀ m, k ≤ m → Nat.iterate (closeStep rs preds D0) m ∅ =
+        Nat.iterate (closeStep rs preds D0) k ∅ := by
+    intro k hk m hm
+    obtain ⟨d, rfl⟩ : ∃ d, m = k + d := ⟨m - k, by omega⟩
+    clear hm
+    induction d with
+    | zero => rfl
+    | succ d ih =>
+        rw [show k + (d + 1) = k + d + 1 from by omega, iterate_succ_apply, ih]
+        exact (iterate_succ_apply (closeStep rs preds D0) k ∅).symm.trans hk.symm
+  have cardgrow : ∀ n, (∀ j, j < n → Nat.iterate (closeStep rs preds D0) j ∅ ≠
+      Nat.iterate (closeStep rs preds D0) (j + 1) ∅) →
+      n ≤ (Nat.iterate (closeStep rs preds D0) n ∅).card := by
+    intro n
+    induction n with
+    | zero => intro _; omega
+    | succ n ih =>
+        intro hstrict
+        have hs : ∀ j, j < n → Nat.iterate (closeStep rs preds D0) j ∅ ≠
+            Nat.iterate (closeStep rs preds D0) (j + 1) ∅ := fun j hj => hstrict j (by omega)
+        have sub : Nat.iterate (closeStep rs preds D0) n ∅ ⊆
+            Nat.iterate (closeStep rs preds D0) (n + 1) ∅ := by
+          rw [iterate_succ_apply]
+          exact hinfl _
+        have hlt : Nat.iterate (closeStep rs preds D0) n ∅ <
+            Nat.iterate (closeStep rs preds D0) (n + 1) ∅ :=
+          ⟨sub, fun hsup => hstrict n (by omega) (Finset.Subset.antisymm sub hsup)⟩
+        have hcard := Finset.card_lt_card hlt
+        have hib := ih hs
+        omega
+  by_contra hne
+  have hne' : Nat.iterate (closeStep rs preds D0) U.card ∅ ≠
+      Nat.iterate (closeStep rs preds D0) (U.card + 1) ∅ := by
+    intro hkeq
+    exact hne (hkeq.trans (iterate_succ_apply (closeStep rs preds D0) U.card ∅))
+  have hstrict : ∀ j, j < U.card + 1 → Nat.iterate (closeStep rs preds D0) j ∅ ≠
+      Nat.iterate (closeStep rs preds D0) (j + 1) ∅ := by
+    intro j hj hkeq
+    exact hne' ((hplateau j hkeq U.card (by omega)).trans
+      (hplateau j hkeq (U.card + 1) (by omega)).symm)
+  have hbig : U.card + 1 ≤ (Nat.iterate (closeStep rs preds D0) (U.card + 1) ∅).card :=
+    cardgrow (U.card + 1) hstrict
+  have hsmall : (Nat.iterate (closeStep rs preds D0) (U.card + 1) ∅).card ≤ U.card :=
+    Finset.card_le_card (hXU _)
+  omega
+
+/--
+C-T2.1 (exactness): the bounded iteration returns exactly the identities
+reachable from `D0` by traversing incoming DespawnSources edges of the patched
+graph, matching the reachability reference of the C-T2.1 proof.
+-/
+theorem cT2_1_reach {R : Type} (rs : Finset R) (P : R → Entity → Option Entity)
+    (preds : R → Entity → Finset Entity) (U : Finset Entity)
+    (h_preds : ∀ r t s, s ∈ preds r t ↔ s ∈ U ∧ P r s = some t)
+    (D0 : Finset Entity) (hD0 : D0 ⊆ U) (s : Entity) :
+    s ∈ Nat.iterate (closeStep rs preds D0) U.card ∅ ↔ Reach D0 rs preds s := by
+  constructor
+  · intro h
+    exact reach_of_iterate rs preds D0 _ s h
+  · intro h
+    have hinfl : ∀ D, D ⊆ closeStep rs preds D0 D := cT2_1_infl rs preds D0
+    induction h with
+    | root hd =>
+        refine subset_iterate_of_infl (n := 1) hinfl ?_ ?_
+        · exact Finset.card_pos.mpr ⟨_, hD0 hd⟩
+        · rw [iterate_succ_apply]
+          exact mem_closeStep.mpr (Or.inl hd)
+    | step _ hr hs ih =>
+        have hmem : _ ∈ closeStep rs preds D0 (Nat.iterate (closeStep rs preds D0) U.card ∅) :=
+          mem_closeStep.mpr (Or.inr (Or.inr ⟨_, ih, _, hr, hs⟩))
+        rw [← cT2_1_fix rs P preds U h_preds D0 hD0] at hmem
+        exact hmem
+
+/--
+C-T2.1 (minimality, with `cT2_1_reach`): the closure is the least set
+containing `D0` and closed under the despawn-source edges. This uniqueness is
+why root order and worklist order cannot change the result, closing C-T2.1's
+"terminates and returns exactly": the spec's worklist and this bounded
+iteration agree because both equal the least such set.
+-/
+theorem cT2_1_least {R : Type} (rs : Finset R)
+    (preds : R → Entity → Finset Entity) (U D0 D : Finset Entity)
+    (hroots : D0 ⊆ D) (_hbdd : D ⊆ U)
+    (hclosed : closeStep rs preds D0 D ⊆ D) :
+    ∀ s, Reach D0 rs preds s → s ∈ D := by
+  intro s h
+  induction h with
+  | root hd => exact hroots hd
+  | step _ hr hs ih =>
+      refine hclosed ?_
+      exact mem_closeStep.mpr (Or.inr (Or.inr ⟨_, ih, _, hr, hs⟩))
+
+/-- The live set `L' = U minus D` of C-D2.7. -/
+def live' (U D : Finset Entity) : Finset Entity := U \ D
+
+/--
+The bounded `reparent(target, P*, D)` loop of C-D2.8, given fuel instead of a
+seen set: each step consumes one unit of fuel and follows the relation through
+one member of `D`. The spec's `seen`-set loop agrees with this fuel form on
+the outcome by `cT2_2_walk_some` and `cT2_2_walk_first`.
+-/
+def reparentWalk (f : Entity → Option Entity) (D : Finset Entity) :
+    Nat → Entity → Option Entity
+  | 0, _ => none
+  | n + 1, t =>
+      if t ∉ D then some t
+      else match f t with
+      | none => none
+      | some t' => reparentWalk f D n t'
+
+theorem reparentWalk_succ (f : Entity → Option Entity) (D : Finset Entity) (n t) :
+    reparentWalk f D (n + 1) t =
+      if t ∉ D then some t
+      else match f t with
+      | none => none
+      | some t' => reparentWalk f D n t' := rfl
+
+/-- `ReparentPath f D t v`: following `f` from `t` through zero or more
+members of `D`, all with defined targets, reaches `v` outside `D`: the first
+survivor of the C-D2.8 walk. -/
+inductive ReparentPath (f : Entity → Option Entity) (D : Finset Entity) :
+    Entity → Entity → Prop where
+  | nil {t} (ht : t ∉ D) : ReparentPath f D t t
+  | cons {t t' v} (ht : t ∈ D) (hf : f t = some t') (h : ReparentPath f D t' v) :
+      ReparentPath f D t v
+
+/-- The functional graph has at most one first survivor, by determinism. -/
+theorem ReparentPath.unique {f : Entity → Option Entity} {D : Finset Entity}
+    {t v} (h : ReparentPath f D t v) : ∀ {v'}, ReparentPath f D t v' → v = v' := by
+  induction h with
+  | nil ht =>
+      intro v' h'
+      cases h' with
+      | nil _ => rfl
+      | cons ht' _ _ => exact absurd ht' ht
+  | cons ht hf _ ih =>
+      intro v' h'
+      cases h' with
+      | nil ht' => exact absurd ht ht'
+      | cons _ hf' hp' =>
+          have ht2 : _ = _ := Option.some_inj.mp (hf.symm.trans hf')
+          subst ht2
+          exact ih hp'
+
+/-- Soundness of the walk: any value it returns is a first survivor. -/
+theorem cT2_2_walk_some {f : Entity → Option Entity} {D : Finset Entity} :
+    ∀ n t v, reparentWalk f D n t = some v → ReparentPath f D t v ∧ v ∉ D := by
+  intro n
+  induction n with
+  | zero => intro t v h; exact absurd h (by simp [reparentWalk])
+  | succ n ih =>
+      intro t v h
+      rw [reparentWalk_succ] at h
+      by_cases hd : t ∈ D
+      · rw [ite_neg' (by simpa using hd)] at h
+        rcases hf : f t with _|t'
+        · rw [hf] at h
+          exact absurd h (by simp)
+        · rw [hf] at h
+          obtain ⟨hp, hv⟩ := ih t' v h
+          exact ⟨ReparentPath.cons hd hf hp, hv⟩
+      · rw [ite_pos' hd] at h
+        have htt : _ = _ := Option.some_inj.mp h
+        subst htt
+        exact ⟨ReparentPath.nil hd, hd⟩
+
+/-- The `n`-th iterate of `f` from `t`: `nth 0 t = t`, and each further step
+applies `f` to the previous value. -/
+def nth (f : Entity → Option Entity) : Nat → Entity → Option Entity
+  | 0, t => some t
+  | n + 1, t => (nth f n t).bind f
+
+theorem nth_succ {f : Entity → Option Entity} (n t) :
+    nth f (n + 1) t = (nth f n t).bind f := rfl
+
+/-- Once `f` steps from `t` to `t'`, the chains from `t` and `t'` coincide up
+to a one-step shift. -/
+theorem nth_step {f : Entity → Option Entity} {t t'} (hf : f t = some t') :
+    ∀ n, nth f (n + 1) t = nth f n t' := by
+  intro n
+  induction n with
+  | zero => exact hf
+  | succ n ih =>
+      show (nth f (n + 1) t).bind f = (nth f n t').bind f
+      rw [ih]
+
+/-- Iteration through a fixed `f` commutes with one application of `f`. -/
+theorem nth_swap {f : Entity → Option Entity} : ∀ (j : Nat) (x : Entity),
+    (nth f j x).bind f = (f x).bind (nth f j) := by
+  intro j
+  induction j with
+  | zero => intro x; cases h : f x <;> simp [nth, h]
+  | succ j ih =>
+      intro x
+      rw [nth_succ]
+      rw [show nth f (j + 1) = fun y => (nth f j y).bind f from funext fun y => nth_succ j y]
+      have bas : ∀ (X : Option Entity), (X.bind (nth f j)).bind f =
+          X.bind (fun y => (nth f j y).bind f) := by
+        intro X
+        cases X <;> rfl
+      rw [← bas, ← ih x]
+
+/-- `nth` composes by addition of the step count. -/
+theorem nth_add {f : Entity → Option Entity} : ∀ (i j : Nat) (t : Entity),
+    nth f (i + j) t = (nth f i t).bind (nth f j) := by
+  intro i
+  induction i with
+  | zero =>
+      intro j t
+      rw [Nat.zero_add]
+      cases j <;> rfl
+  | succ i ih =>
+      intro j t
+      rw [show i + 1 + j = i + j + 1 from by omega, nth_succ, nth_succ, ih]
+      rcases hz : nth f i t with _|z
+      · rfl
+      · exact nth_swap j z
+
+/-- If step `m + 1` lands on `v`, step `m` landed on some `x` with `f x = v`. -/
+theorem nth_succ_bind {f : Entity → Option Entity} {n t v}
+    (h : nth f (n + 1) t = some v) : ∃ x, nth f n t = some x ∧ f x = some v := by
+  rw [nth_succ, Option.bind_eq_some_iff] at h
+  obtain ⟨x, h1, h2⟩ := h
+  exact ⟨x, h1, h2⟩
+
+/-- `WalkChain f D m t`: the first `m` `f`-steps from `t` are defined and land
+in `D`, and the value at step `m` is defined: the configuration the C-D2.8
+loop reaches when it stops. -/
+def WalkChain (f : Entity → Option Entity) (D : Finset Entity) (m : Nat)
+    (t : Entity) : Prop :=
+  ∀ i, i ≤ m → ∃ d, nth f i t = some d ∧ (i < m → d ∈ D)
+
+/-- A first-survivor path is a chain of some length ending outside `D`. -/
+theorem ReparentPath.chain {f : Entity → Option Entity} {D : Finset Entity} :
+    ∀ {t v}, ReparentPath f D t v →
+      ∃ m, nth f m t = some v ∧ v ∉ D ∧ WalkChain f D m t := by
+  intro t v h
+  induction h with
+  | @nil a ha =>
+      refine ⟨0, rfl, ha, ?_⟩
+      intro i hi
+      cases i with
+      | zero => exact ⟨a, rfl, fun h => absurd h (by omega)⟩
+      | succ i' => exact absurd hi (by omega)
+  | @cons a b c ha hab hrec ih =>
+      obtain ⟨m, hm, hv, hc⟩ := ih
+      refine ⟨m + 1, ?_, hv, ?_⟩
+      · rw [nth_step hab m]
+        exact hm
+      · intro i hi
+        cases i with
+        | zero => exact ⟨a, rfl, fun _ => ha⟩
+        | succ i' =>
+            obtain ⟨d, hd, hD⟩ := hc i' (by omega)
+            exact ⟨d, by rw [nth_step hab]; exact hd, fun hlt' => hD (by omega)⟩
+
+/-- A chain whose end leaves `D` has length at most `D.card`: a repeat among
+the in-`D` steps cycles forever and never reaches the outside end. -/
+theorem WalkChain.le_card {f : Entity → Option Entity} {D : Finset Entity}
+    {m : Nat} {t : Entity} (hc : WalkChain f D m t)
+    (hv : ∃ v, nth f m t = some v ∧ v ∉ D) :
+    m ≤ D.card := by
+  obtain ⟨v, hv, hvD⟩ := hv
+  have hmem : ∀ i, i < m → ∃ d, nth f i t = some d ∧ d ∈ D := by
+    intro i hi
+    obtain ⟨d, hd, hD⟩ := hc i (Nat.le_of_lt hi)
+    exact ⟨d, hd, hD hi⟩
+  let g : Fin m → Entity := fun i => Classical.choose (hmem i.1 i.2)
+  have hg : ∀ i : Fin m, nth f i.1 t = some (g i) ∧ g i ∈ D :=
+    fun i => Classical.choose_spec (hmem i.1 i.2)
+  have hrepeat : ∀ i j (hi : i < m) (hj : j < m), i < j →
+      Classical.choose (hmem i hi) ≠ Classical.choose (hmem j hj) := by
+    intro i j hi hj hij heq
+    let x := Classical.choose (hmem i hi)
+    have hbx : nth f j t = some x := by
+      obtain ⟨h1, _⟩ := Classical.choose_spec (hmem j hj)
+      rw [show Classical.choose (hmem j hj) = x from heq.symm] at h1
+      exact h1
+    have hmv : nth f (m - j) x = some v := by
+      have hb : j ≤ m := by omega
+      have hrew : nth f m t = nth f (j + (m - j)) t :=
+        (congrArg (fun q => nth f q t) (Nat.add_sub_cancel' hb)).symm
+      rw [← hv, hrew, nth_add, hbx]
+      rfl
+    have hinD : ∀ r d, r < m - i → nth f r x = some d → d ∈ D := by
+      intro r d hr hrd
+      have h1 : nth f (i + r) t = some d := by
+        obtain ⟨hx, _⟩ := Classical.choose_spec (hmem i hi)
+        rw [nth_add, hx]
+        exact hrd
+      obtain ⟨y, hy, hyD⟩ := hmem (i + r) (by omega)
+      have hyd : y = d := Option.some_inj.mp (hy.symm.trans h1)
+      rw [← hyd]
+      exact hyD
+    exact absurd (hinD (m - j) v (by omega) hmv) hvD
+  have hinj : Function.Injective g := by
+    intro a b hab
+    apply Fin.eq_of_val_eq
+    rcases Nat.lt_trichotomy a.1 b.1 with hlt | heq | hgt
+    · exact absurd hab (hrepeat a.1 b.1 a.2 b.2 hlt)
+    · exact heq
+    · exact absurd hab.symm (hrepeat b.1 a.1 b.2 a.2 hgt)
+  have hsub : Finset.image g Finset.univ ⊆ D := by
+    intro x hx
+    obtain ⟨i, _, rfl⟩ := Finset.mem_image.mp hx
+    obtain ⟨_, hxD⟩ := hg i
+    exact hxD
+  have hcard : (Finset.image g Finset.univ).card = m := by
+    rw [Finset.card_image_of_injective _ hinj, Finset.card_univ, Fintype.card_fin]
+  rw [← hcard]
+  exact Finset.card_le_card hsub
+
+/-- `D.card + 1` fuel suffices for the walk to reach any first survivor: the
+walk consumes one fuel unit per member of `D`, and a path uses at most
+`D.card` of them. -/
+theorem WalkChain.walk {f : Entity → Option Entity} {D : Finset Entity} :
+    ∀ m t v, WalkChain f D m t → nth f m t = some v → v ∉ D →
+      reparentWalk f D (m + 1) t = some v := by
+  intro m
+  induction m with
+  | zero =>
+      intro t v hc hn hv
+      have hvt : _ = _ := Option.some_inj.mp hn
+      subst hvt
+      rw [reparentWalk_succ, ite_pos' hv]
+  | succ m ih =>
+      intro t v hc hn hv
+      obtain ⟨e, he, _⟩ := hc 1 (by omega)
+      have h1 : nth f 1 t = f t := rfl
+      have hf : f t = some e := h1.trans he
+      have ht : t ∈ D := by
+        obtain ⟨d, hd, hD⟩ := hc 0 (by omega)
+        have htd : _ = _ := Option.some_inj.mp hd
+        subst htd
+        exact hD (by omega)
+      have hc' : WalkChain f D m e := by
+        intro i hi
+        obtain ⟨d, hd, hD⟩ := hc (i + 1) (by omega)
+        exact ⟨d, by rw [← nth_step hf]; exact hd, fun hlt => hD (by omega)⟩
+      have hn' : nth f m e = some v := by
+        rw [← nth_step hf m]
+        exact hn
+      have hw : reparentWalk f D (m + 1) e = some v := ih e v hc' hn' hv
+      rw [reparentWalk_succ, ite_neg' (by simpa using ht), hf]
+      exact hw
+
+/-- Once a walk succeeds, extra fuel keeps the result. -/
+theorem reparentWalk_some_succ {f : Entity → Option Entity} {D : Finset Entity} :
+    ∀ {n t v}, reparentWalk f D n t = some v → reparentWalk f D (n + 1) t = some v := by
+  intro n
+  induction n with
+  | zero => intro t v h; exact absurd h (by simp [reparentWalk])
+  | succ n ih =>
+      intro t v h
+      rw [reparentWalk_succ] at h ⊢
+      by_cases hd : t ∈ D
+      · rw [ite_neg' (by simpa using hd)] at h ⊢
+        rcases hf : f t with _|t'
+        · rw [hf] at h
+          exact absurd h (by simp)
+        · rw [hf] at h
+          exact ih h
+      · rw [ite_pos' hd] at h ⊢
+        exact h
+
+/-- More fuel still keeps the result. -/
+theorem reparentWalk_le {f : Entity → Option Entity} {D : Finset Entity} :
+    ∀ {n m t v}, n ≤ m → reparentWalk f D n t = some v →
+      reparentWalk f D m t = some v := by
+  intro n m t v hnm h
+  obtain ⟨d, rfl⟩ : ∃ d, m = n + d := ⟨m - n, (Nat.add_sub_cancel' hnm).symm⟩
+  induction d with
+  | zero => exact h
+  | succ d ih =>
+      rw [show n + (d + 1) = n + d + 1 from by omega]
+      exact reparentWalk_some_succ (ih (by omega))
+
+/--
+C-T2.2 (completeness of the fuel walk): with `D.card + 1` fuel the walk
+returns the first survivor of the original same-relation path.
+-/
+theorem cT2_2_walk_first {f : Entity → Option Entity} {D : Finset Entity} {t v}
+    (h : ReparentPath f D t v) : reparentWalk f D (D.card + 1) t = some v := by
+  obtain ⟨m, hm, hv, hc⟩ := h.chain
+  have hm' : m ≤ D.card := hc.le_card ⟨v, hm, hv⟩
+  have hw : reparentWalk f D (m + 1) t = some v := hc.walk m t v hm hv
+  exact reparentWalk_le (by omega) hw
+
+/--
+C-T2.2 (the `none` case): the walk fails exactly when no survivor occurs on
+the path. Walking more than `D.card` times without exiting `D` repeats an
+identity, and in a functional graph the repeated suffix never exits; the
+pigeonhole bound is `WalkChain.le_card`.
+-/
+theorem cT2_2_walk_none {f : Entity → Option Entity} {D : Finset Entity} {t : Entity}
+    (h : ∀ v, ¬ ReparentPath f D t v) : reparentWalk f D (D.card + 1) t = none := by
+  rcases h' : reparentWalk f D (D.card + 1) t with _|v
+  · rfl
+  · exact absurd (cT2_2_walk_some _ _ _ h').1 (h v)
+
+/--
+The per-slot repair of C-D2.8, from `P r s`, `D`, and the cascade of `mt r`:
+retain a live target, follow a reparent target through `D` to its first
+survivor, and clear a detach target in `D`. A DespawnSources survivor cannot
+point into `D` by C-D2.7, so the despawn branch cannot fire on well-formed
+input; its `none` keeps the function total. `repairTarget` is a pure function
+of `P r s`, `D`, and `mt r` (C-T2.2: each repair reads only `P*` and `D`), so
+its result cannot depend on repair iteration order.
+-/
+noncomputable def repairTarget {R : Type} (mt : R → RelMeta)
+    (P : R → Entity → Option Entity)
+    (D L' : Finset Entity) (r : R) (s : Entity) : Option Entity := by
+  classical
+  exact match P r s with
+    | none => none
+    | some t =>
+        if t ∈ L' then some t
+        else if reparentRel mt r then reparentWalk (P r) D (D.card + 1) t
+        else none
+
+/--
+C-T2.2 (endpoint safety): every repaired target is a survivor of `live' U D`,
+given the C-T2.1 assumption that patched targets lie in `U`.
+-/
+theorem cT2_2_endpoint {R : Type} (mt : R → RelMeta) (r : R)
+    (P : R → Entity → Option Entity) (U D : Finset Entity)
+    (hP : ∀ x y, P r x = some y → y ∈ U) (s v : Entity)
+    (h : repairTarget mt P D (live' U D) r s = some v) : v ∈ live' U D := by
+  classical
+  simp only [repairTarget] at h
+  rcases h' : P r s with _|t
+  · exact absurd h (by simp [h'])
+  · rw [h'] at h
+    simp only at h
+    by_cases hL : t ∈ live' U D
+    · rw [ite_pos' hL] at h
+      rw [← Option.some_inj.mp h]
+      exact hL
+    · rw [ite_neg' hL] at h
+      by_cases hrr : reparentRel mt r
+      · rw [ite_pos' hrr] at h
+        obtain ⟨hp, hv⟩ := cT2_2_walk_some _ _ _ h
+        obtain ⟨m, hm, _, _⟩ := hp.chain
+        have hU : v ∈ U := by
+          rcases m with _|k
+          · rw [← Option.some_inj.mp hm]
+            exact hP s t h'
+          · obtain ⟨x, _, hfx⟩ := nth_succ_bind hm
+            exact hP x v hfx
+        exact Finset.mem_sdiff.mpr ⟨hU, hv⟩
+      · rw [ite_neg' hrr] at h
+        exact absurd h (by simp)
+
+/-- C-T2.2: the repair reads only `P r`, so equal reads of the fixed patched
+graph give equal repairs. -/
+theorem cT2_2_congr {R : Type} (mt : R → RelMeta) (r : R)
+    (P P' : R → Entity → Option Entity) (D L' : Finset Entity) (s : Entity)
+    (h : ∀ x, P r x = P' r x) :
+    repairTarget mt P D L' r s = repairTarget mt P' D L' r s := by
+  classical
+  unfold repairTarget
+  rcases h1 : P r s with _|t
+  · rw [show P' r s = none by rw [← h s, h1]]
+  · rw [show P' r s = some t by rw [← h s, h1]]
+    simp only
+    by_cases hL : t ∈ L'
+    · rw [ite_pos' hL, ite_pos' hL]
+    · rw [ite_neg' hL, ite_neg' hL]
+      by_cases hrr : reparentRel mt r
+      · rw [ite_pos' hrr, ite_pos' hrr]
+        exact congrArg (fun g => reparentWalk g D (D.card + 1) t) (funext h)
+      · rw [ite_neg' hrr, ite_neg' hrr]
+
+/-- Reachability along a functional target map: the directed walks of the
+C-T2.2 acyclicity argument. -/
+inductive GraphReach (f : Entity → Option Entity) : Entity → Entity → Prop where
+  | edge {a b} (h : f a = some b) : GraphReach f a b
+  | trans {a b c} (hab : GraphReach f a b) (hbc : GraphReach f b c) : GraphReach f a c
+
+/-- A functional graph is acyclic when no identity reaches itself. -/
+def GraphAcyclic (f : Entity → Option Entity) : Prop := ∀ e, ¬ GraphReach f e e
+
+/-- Any map sending each `f`-edge to a `g`-walk sends each `f`-walk to a
+`g`-walk. -/
+theorem GraphReach.lift {f g : Entity → Option Entity}
+    (h : ∀ a b, f a = some b → GraphReach g a b) :
+    ∀ {a b}, GraphReach f a b → GraphReach g a b := by
+  intro a b hr
+  induction hr with
+  | edge hab => exact h _ _ hab
+  | trans _ _ ih1 ih2 => exact GraphReach.trans ih1 ih2
+
+/-- Every first-survivor path is a functional-graph walk, or trivial. -/
+theorem ReparentPath.graphReach {f : Entity → Option Entity} {D : Finset Entity} :
+    ∀ {t v}, ReparentPath f D t v → GraphReach f t v ∨ t = v := by
+  intro t v h
+  induction h with
+  | nil _ => exact Or.inr rfl
+  | cons _ hf _ ih =>
+      rcases ih with hgr | heq
+      · exact Or.inl (GraphReach.trans (GraphReach.edge hf) hgr)
+      · rw [← heq]
+        exact Or.inl (GraphReach.edge hf)
+
+/--
+Expanding every repaired edge into its nonempty original path: a repaired
+edge is a directed walk in `P*` (C-T2.2).
+-/
+theorem repairTarget.graphReach {R : Type} (mt : R → RelMeta) (r : R)
+    (P : R → Entity → Option Entity) (D L' : Finset Entity) {s v}
+    (h : repairTarget mt P D L' r s = some v) : GraphReach (P r) s v := by
+  classical
+  unfold repairTarget at h
+  rcases h' : P r s with _|t
+  · exact absurd h (by simp [h'])
+  · rw [h'] at h
+    simp only at h
+    by_cases hL : t ∈ L'
+    · rw [ite_pos' hL] at h
+      exact GraphReach.edge (h'.trans h)
+    · rw [ite_neg' hL] at h
+      by_cases hrr : reparentRel mt r
+      · rw [ite_pos' hrr] at h
+        obtain ⟨hp, _⟩ := cT2_2_walk_some _ _ _ h
+        rcases hp.graphReach with hgr | heq
+        · exact GraphReach.trans (GraphReach.edge h') hgr
+        · rw [← heq]
+          exact GraphReach.edge h'
+      · rw [ite_neg' hrr] at h
+        exact absurd h (by simp)
+
+/--
+C-T2.2 (acyclicity preservation): if the patched relation graph is acyclic,
+the repaired graph has no cycle. A repaired cycle expands into a closed
+directed walk in `P*`, contradicting acyclicity. The statement covers the
+unrepaired-target branches too, and restricting the repaired graph to
+survivors only removes edges. The registered `acyclic` flag enters at the
+C-D2.8 final validation, not here.
+-/
+theorem cT2_2_acyclic {R : Type} (mt : R → RelMeta) (r : R)
+    (P : R → Entity → Option Entity) (D L' : Finset Entity)
+    (hP : GraphAcyclic (P r)) : GraphAcyclic (repairTarget mt P D L' r) := by
+  intro e hreach
+  have : GraphReach (P r) e e :=
+    GraphReach.lift (fun a b hh => repairTarget.graphReach mt r P D L' hh) hreach
+  exact hP e this
+
+end Planning

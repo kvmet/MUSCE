@@ -1,0 +1,1134 @@
+/-
+  Layer 0 Section 3: planned arguments, the binding store, and the numeric
+  allocator.
+
+  A disagreement between these definitions and
+  `docs/proofs/affordance-planning/03-arguments-and-allocation.md` or
+  `03-representation-proof.md` is a bug in this file; the specification is
+  ground truth.
+-/
+import Planning.Nominal
+
+/-! # Occurrences, planned arguments, and the binding store
+      (C-D3.1, C-D3.2, C-T3.1) -/
+
+namespace Planning
+
+/-- C-D3.1: planned arguments. `Known` holds an Entity value; `ResultRef`
+names a declared result at an earlier occurrence. Labels and affordance reuse
+never identify a producer; only `(StepId, ParameterId)` does. -/
+inductive PlanArgument (P : Type) where
+  | known (v : Entity)
+  | resultRef (i : Nat) (p : P)
+
+/-- C-D3.1: an action occurrence within a query: its affordance identifier and
+one argument per declared input parameter. The occurrence identifier is the
+position in the plan prefix, the query actor is fixed, and the horizon `H`
+bounds the prefix length. -/
+structure PlannedAction (A P : Type) where
+  affordance : A
+  inputs : List (PlanArgument P)
+
+/-- C-D3.2: the result tuple of a completed occurrence: exactly the declared
+results, each an Entity (the only value sort, C-D1.1). A malformed outcome
+never extends the store, so a tuple in the prefix has already passed the exact
+arity check. -/
+structure Occurrence (P : Type) where
+  results : List (P × Entity)
+
+section Store
+
+variable {P : Type} [DecidableEq P]
+
+/-- The declared result key-values of a complete prefix: each occurrence
+contributes its slots at its own index (C-D3.2). -/
+def prefixKeysAux : List (Occurrence P) → Nat → List (Nat × P × Entity)
+  | [], _ => []
+  | o :: os, i =>
+      (o.results.map fun ⟨p, v⟩ => (i, p, v)) ++ prefixKeysAux os (i + 1)
+
+def prefixKeys (occ : List (Occurrence P)) : List (Nat × P × Entity) :=
+  prefixKeysAux occ 0
+
+/-- C-D3.2: the binding store `Bnd`. -/
+def Bnd (P : Type) : Type := Nat → P → Option Entity
+
+/-- The complete prefix store of C-D3.2. `find?` selects the first record
+carrying the key, so a prefix that declares each key at most once resolves it
+to exactly its value. -/
+def storeOf (occ : List (Occurrence P)) : Bnd P :=
+  fun i p =>
+    ((prefixKeys occ).find? fun ⟨j, q, _⟩ => j = i && q = p).map
+      fun (_, _, v) => v
+
+/-- The key `(i, p)` names a declared result of some completed occurrence of
+the prefix. -/
+def declared (occ : List (Occurrence P)) (i : Nat) (p : P) : Prop :=
+  ∃ v, (i, p, v) ∈ prefixKeys occ
+
+/-- C-D3.1: a `ResultRef` at occurrence `j` names a declared result of an
+earlier occurrence. All references are validated before resolution. -/
+def ValidRef (occ : List (Occurrence P)) (j i : Nat) (p : P) : Prop :=
+  i < j ∧ declared occ i p
+
+/-- C-T3.1 (completeness): every declared result of a complete prefix store is
+present in the store. -/
+theorem storeOf_declared {occ : List (Occurrence P)} {i p}
+    (h : declared occ i p) : ∃ v, storeOf occ i p = some v := by
+  obtain ⟨v, hm⟩ := h
+  rcases h' : ((prefixKeys occ).find? fun ⟨j, q, _⟩ => j = i && q = p) with _|t
+  · exfalso
+    rw [List.find?_eq_none] at h'
+    exact absurd (h' _ hm) (by simp)
+  · exact ⟨t.2.2, by unfold storeOf; rw [h']; rfl⟩
+
+/-- C-T3.1 (uniqueness): a store resolves a key to exactly one value, so a
+complete plan resolves to exactly one typed tuple. Distinct keys may hold
+equal values; nothing here asserts otherwise. -/
+theorem cT3_1_unique {occ : List (Occurrence P)} {i p v1 v2}
+    (h1 : storeOf occ i p = some v1) (h2 : storeOf occ i p = some v2) :
+    v1 = v2 :=
+  Option.some_inj.mp (h1.symm.trans h2)
+
+/-- C-D3.2 / C-T3.1: extension adds new keys and never changes an earlier
+binding: the new occurrence's entries all carry its own (fresh) index. -/
+theorem prefixKeysAux_append : ∀ (occ : List (Occurrence P)) (o : Occurrence P)
+    (i : Nat),
+      prefixKeysAux (occ ++ [o]) i =
+        prefixKeysAux occ i ++ o.results.map fun ⟨p, v⟩ =>
+          (i + occ.length, p, v) := by
+  intro occ
+  induction occ with
+  | nil => intro o i; simp [prefixKeysAux]
+  | cons a os ih =>
+      intro o i
+      show a.results.map (fun ⟨p, v⟩ => (i, p, v)) ++
+            prefixKeysAux (os ++ [o]) (i + 1)
+          = (a.results.map (fun ⟨p, v⟩ => (i, p, v)) ++ prefixKeysAux os (i + 1))
+              ++ o.results.map fun ⟨p, v⟩ => (i + (os.length + 1), p, v)
+      rw [ih o (i + 1)]
+      rw [← List.append_assoc]
+      congr 1
+      congr 1
+      funext q
+      cases q with
+      | mk _ _ => simp; omega
+
+theorem prefixKeys_append (occ : List (Occurrence P)) (o : Occurrence P) :
+    prefixKeys (occ ++ [o]) =
+      prefixKeys occ ++ o.results.map fun ⟨p, v⟩ => (occ.length, p, v) := by
+  unfold prefixKeys
+  rw [prefixKeysAux_append occ o 0, Nat.zero_add]
+
+theorem storeOf_extend {occ : List (Occurrence P)} (o : Occurrence P) {i p}
+    (hi : i < occ.length) :
+    storeOf (occ ++ [o]) i p = storeOf occ i p := by
+  show ((prefixKeys (occ ++ [o])).find? fun ⟨j, q, _⟩ => j = i && q = p).map
+      (fun (_, _, v) => v) =
+    ((prefixKeys occ).find? fun ⟨j, q, _⟩ => j = i && q = p).map
+      (fun (_, _, v) => v)
+  rw [prefixKeys_append, List.find?_append]
+  have hnone : (o.results.map fun ⟨p, v⟩ => (occ.length, p, v)).find?
+      (fun ⟨j, q, _⟩ => j = i && q = p) = none := by
+    rw [List.find?_eq_none]
+    intro x hx
+    obtain ⟨p', v', hm, rfl⟩ := List.mem_map.mp hx
+    have hne : occ.length ≠ i := by omega
+    simp [hne]
+  rcases h : ((prefixKeys occ).find? fun ⟨j, q, _⟩ => j = i && q = p) with _|t
+  · rw [h, hnone, Option.or_none]
+  · rw [h, hnone, Option.or_none]
+
+/-- The resolution result of C-D3.2: a value, or the named missing producer
+key. -/
+inductive Resolved (P : Type) where
+  | value (v : Entity)
+  | missing (i : Nat) (p : P)
+
+/-- C-D3.2: `resolve`. A stored result does not prove current liveness; that
+test belongs to applicability in the modeled state. -/
+def resolveArg (bnd : Bnd P) : PlanArgument P → Resolved P
+  | .known v => .value v
+  | .resultRef i p =>
+      match bnd i p with
+      | some v => .value v
+      | none => .missing i p
+
+/-- The ordinary GroundAction input tuple of a planned action: `none` exactly
+when some input is missing. -/
+def resolveAction {A : Type} (act : PlannedAction A P) (bnd : Bnd P) :
+    Option (List Entity) :=
+  act.inputs.foldr
+    (fun a r =>
+      match resolveArg bnd a with
+      | .value v => match r with | some vs => some (v :: vs) | none => none
+      | .missing _ _ => none)
+    (some [])
+
+/-- C-T3.1: a validated reference resolves to exactly one value. -/
+theorem cT3_1_valid_resolves {occ : List (Occurrence P)} {j i p}
+    (h : ValidRef occ j i p) :
+    ∃ v, resolveArg (storeOf occ) (.resultRef i p) = .value v := by
+  obtain ⟨v, hv⟩ := storeOf_declared h.2
+  exact ⟨v, by rw [resolveArg, hv]⟩
+
+end Store
+
+/-! # Substitution across action occurrences (C-T3.2) -/
+
+section Substitution
+
+variable {R C P L Prm : Type}
+
+/-- Each planned input or outcome term is replaced by the constant holding its
+environment value; the actor and locals are untouched, so local scope and
+aliasing keep their meaning (C-T1.2's discipline). -/
+def bindTerms (η : Env P) : Term P L → Term P L
+  | .input p => .constant (η.inputVal p)
+  | .result p => .constant (η.resultVal p)
+  | t => t
+
+theorem resolve_bindTerms (t : Term P L) (η : Env P) (ρ : L → Entity) :
+    resolve (bindTerms η t) η ρ = resolve t η ρ := by
+  cases t <;> rfl
+
+/-- C-T3.2 (guards): resolving a planned input and using its value as the
+corresponding binding preserves the meaning of every validated formula
+(guards included), in the same observation and domain. -/
+theorem cT3_2_guard (O : Observation R C) (η : Env P) (F : Formula P L R C)
+    (D : Finset Entity) :
+    formulaTrue O η (F.reterms (bindTerms η)) D ↔ formulaTrue O η F D :=
+  cT1_2 (bindTerms η) F D fun _ _ _ => resolve_bindTerms _ _ _
+
+/-- The terms an effect reads. -/
+def Effect.terms : Effect P L R C Prm → List (Term P L)
+  | .setRelation e _ t => [e, t]
+  | .clearRelation e _ => [e]
+  | .setComponent e _ => [e]
+  | .removeComponent e _ => [e]
+  | .setLocus e t => [e, t]
+  | .clearLocus e => [e]
+  | .create _ => []
+  | .destroy e => [e]
+
+/-- Apply a term substitution throughout an effect. -/
+def Effect.mapTerms (σ : Term P L → Term P L) :
+    Effect P L R C Prm → Effect P L R C Prm
+  | .setRelation e r t => .setRelation (σ e) r (σ t)
+  | .clearRelation e r => .clearRelation (σ e) r
+  | .setComponent e c => .setComponent (σ e) c
+  | .removeComponent e c => .removeComponent (σ e) c
+  | .setLocus e t => .setLocus (σ e) (σ t)
+  | .clearLocus e => .clearLocus (σ e)
+  | .create p => .create p
+  | .destroy e => .destroy (σ e)
+
+/-- C-T3.2 (effects): after binding the current outcome (and the planned
+inputs), resolving effect terms yields exactly the effect built from the
+values, so the resolved effect, its C-D2.3 clauses, and the construction it
+feeds are unchanged. -/
+theorem resolveEffect_bindTerms (η : Env P) (ρ : L → Entity)
+    (ef : Effect P L R C Prm) :
+    resolveEffect η ρ (Effect.mapTerms (bindTerms η) ef) =
+      resolveEffect η ρ ef := by
+  cases ef
+  all_goals simp only [Effect.mapTerms, resolveEffect, resolve_bindTerms]
+
+end Substitution
+
+/-! # Numeric identity, frontier, and the allocator (C-D3.4, C-D3.5, C-T3.3) -/
+
+section Allocator
+
+/-- The allocation operation of C-D3.4: identity `F` and next frontier
+`F + 1`, or exhausted at the maximum `M` (`M` is not allocatable). -/
+def allocate (F : Entity) : Option (Entity × Entity) :=
+  if F = maxIdentity then none else some (F, F + 1)
+
+theorem allocate_exhausted : allocate maxIdentity = none := if_pos rfl
+
+theorem allocate_lt {F : Entity} (hF : F < maxIdentity) :
+    allocate F = some (F, F + 1) := by
+  unfold allocate
+  simp only [if_neg (Nat.ne_of_lt hF)]
+
+/-- The frontier after one successful allocation; at `M` no allocation
+succeeds, so the frontier stands still. -/
+def allocStep (F : Entity) : Entity := (allocate F).map Prod.snd |>.getD F
+
+@[simp]
+theorem allocStep_eq (F : Entity) :
+    allocStep F = if F = maxIdentity then F else F + 1 := by
+  by_cases hF : F = maxIdentity <;> simp [allocStep, allocate, hF]
+
+/-- Destruction never restores capacity and the frontier never decreases: a
+successive occurrence starts at or above the previous frontier. -/
+theorem allocStep_le (F : Entity) : F ≤ allocStep F := by
+  rw [allocStep_eq]
+  by_cases hF : F = maxIdentity <;> simp [hF]
+
+/-- C-D3.5: the identities allocated while the frontier moves `F` to `F'`:
+exactly `{F, ..., F'-1}`. -/
+def Issued (F F' : Entity) : Finset Entity := Finset.Ico F F'
+
+/-- C-D3.5: an allocation certificate for an occurrence that advances the
+frontier from `F` to `F'`. -/
+def Certificate (F F' : Entity) : Prop := F ≤ F' ∧ F' ≤ maxIdentity
+
+/-- C-T3.3 (forward): by induction on the number of successful allocations,
+`k` allocations from frontier `F` end at `F + k`, permitted exactly while
+`F + k <= M`. -/
+theorem cT3_3_iterate : ∀ (k F : Entity), F + k ≤ maxIdentity →
+    Nat.iterate allocStep k F = F + k := by
+  intro k
+  induction k with
+  | zero => intro F _; rfl
+  | succ k ih =>
+      intro F hF
+      have hF' : F + k + 1 ≤ maxIdentity := by
+        rw [Nat.add_assoc]
+        exact hF
+      rw [iterate_succ_apply]
+      rw [ih F (Nat.le_of_succ_le hF')]
+      rw [allocStep_eq, if_neg (Nat.ne_of_lt (Nat.lt_of_succ_le hF'))]
+      exact (Nat.add_assoc F k 1).symm
+
+/-- C-T3.3: the identities issued by `k` allocations are exactly the
+certificate interval; each is distinct, at or above the starting frontier, and
+previously unallocated by the high-water premise (C-D3.4). -/
+theorem cT3_3_issued (F k : Entity) :
+    (Finset.range k).image (fun i => F + i) = Issued F (F + k) := by
+  ext a
+  unfold Issued
+  simp only [Finset.mem_image, Finset.mem_range, Finset.mem_Ico]
+  constructor
+  · rintro ⟨i, hi, rfl⟩
+    exact ⟨Nat.le_add_right F i, Nat.add_lt_add_left hi F⟩
+  · rintro ⟨h1, h2⟩
+    obtain ⟨d, rfl⟩ : ∃ d, a = F + d :=
+      ⟨a - F, (Nat.add_sub_of_le h1).symm⟩
+    exact ⟨d, Nat.lt_of_add_lt_add_left h2, rfl⟩
+
+/-- C-T3.3 (converse): given a certificate, perform `F' - F` allocations to
+reach exactly `F'`. -/
+theorem cT3_3_realize {F F' : Entity} (hc : Certificate F F') :
+    Nat.iterate allocStep (F' - F) F = F' := by
+  obtain ⟨h1, h2⟩ := hc
+  have hsum : F + (F' - F) = F' := Nat.add_sub_of_le h1
+  exact (cT3_3_iterate (F' - F) F (by rw [hsum]; exact h2)).trans hsum
+
+/-- C-T3.3 (exactness): certificates represent exactly the allocator advances
+possible for the sequential C-D3.4 allocator. -/
+theorem cT3_3_advance_iff {F F' : Entity} :
+    (∃ k, F + k ≤ maxIdentity ∧ F' = F + k) ↔ Certificate F F' := by
+  constructor
+  · rintro ⟨k, hk, rfl⟩
+    exact ⟨Nat.le_add_right F k, hk⟩
+  · rintro ⟨h1, h2⟩
+    have hsum : F + (F' - F) = F' := Nat.add_sub_of_le h1
+    exact ⟨F' - F, by rw [hsum]; exact h2, hsum.symm⟩
+
+/-- Section 2's freshness eligibility (C-D2.2) follows from the certificate:
+every issued identity lies at or above the frontier and inside the identity
+space. -/
+theorem certificate_freshAt {F F' : Entity} (hc : Certificate F F') :
+    FreshAt F (Issued F F') := by
+  obtain ⟨_, hM⟩ := hc
+  intro b hb
+  have hb' : b ∈ Finset.Ico F F' := hb
+  obtain ⟨h1, h2⟩ := Finset.mem_Ico.mp hb'
+  exact ⟨h1, Nat.le_trans (Nat.le_of_lt h2) hM⟩
+
+theorem certificate_freshAt_subset {F F' : Entity} (hc : Certificate F F')
+    {B : Finset Entity} (hB : B ⊆ Issued F F') : FreshAt F B :=
+  fun b hb => certificate_freshAt hc b (hB hb)
+
+end Allocator
+
+/-! # The certified transition (C-D3.5 conjoined with C-D2.5) -/
+
+section Certified
+
+variable {R C Prm : Type} [Fintype R] [DecidableEq R] [DecidableEq C]
+
+/-- The allocation certificate conjoined with the Section 2 relation: the
+chosen `F'` certifies the frontier advance of the occurrence, and the Create
+set `B` lies in the issued interval (`U = O.L union B` keeps its Section 2
+meaning unchanged). -/
+def NominalCertified (idComp : C) (alias_of : R → Option C)
+    (controls focus : R) (es : List (ResolvedEffect R C Prm))
+    (mt : R → RelMeta) (O : Observation R C) (B : Finset Entity)
+    (β : Prm → Entity) (O' : Observation R C) (F F' : Entity) : Prop :=
+  Nominal idComp alias_of controls focus es mt O B β O' F ∧
+    Certificate F F' ∧ B ⊆ Issued F F'
+
+/-- C-D3.5: every allocated identity outside `B` is absent at the final
+observation. These permitted temporary allocations add nothing to Nominal. -/
+theorem cT3_5_temporaries_absent {idComp : C} {alias_of : R → Option C}
+    {controls focus : R} {es : List (ResolvedEffect R C Prm)}
+    {mt : R → RelMeta} {O : Observation R C} {B : Finset Entity}
+    {β : Prm → Entity} {O' : Observation R C} {F F' : Entity}
+    (hN : NominalCertified idComp alias_of controls focus es mt O B β O' F F') :
+    ∀ a ∈ Issued F F' \ B, a ∉ O'.live := by
+  obtain ⟨hN1, _, _⟩ := hN
+  obtain ⟨hbind, _, _⟩ := hN1
+  obtain ⟨hfront, _, _, _, _, hsub⟩ := hbind
+  obtain ⟨_, _, hbelow⟩ := hfront
+  simp only [Uset] at hsub
+  intro a ha hlive
+  have hin := hsub hlive
+  rw [Finset.mem_union] at hin
+  have hl := hin.resolve_right (Finset.mem_sdiff.mp ha).2
+  have hle := hbelow a hl
+  have hge := (Finset.mem_Ico.mp (Finset.mem_sdiff.mp ha).1).1
+  exact absurd hge (Nat.not_le_of_lt hle)
+
+/-- C-D3.5: with `F = M`, only `F' = F` is possible and a nonempty Create set
+has no certified successor. -/
+theorem certificate_at_max {F' : Entity} (hc : Certificate maxIdentity F') :
+    F' = maxIdentity := by
+  obtain ⟨h1, h2⟩ := hc
+  exact Nat.le_antisymm h2 h1
+
+theorem no_certificate_at_max {F' : Entity} {B : Finset Entity}
+    (hc : Certificate maxIdentity F') (hB : B ⊆ Issued maxIdentity F') :
+    B = ∅ := by
+  rw [show F' = maxIdentity from certificate_at_max hc] at hB
+  have hempty : Issued maxIdentity maxIdentity = (∅ : Finset Entity) :=
+    Finset.Ico_self _
+  rw [hempty] at hB
+  exact Finset.subset_empty.mp hB
+
+end Certified
+
+/-! # Relabeling and the C-T3.4 components (C-D3.6, C-D3.7, C-D3.8) -/
+
+section Relabeling
+
+variable {R C Prm A P : Type} {es : List (ResolvedEffect R C Prm)}
+
+/-- C-D3.7: a relabeling is a bijection `pi` of identities that is the identity
+on `N union B union E` and on every trace free-term value. `fixes` carries the
+per-component fixity hypotheses; the bijection is the `Equiv` itself. -/
+def fixes (p : Entity ≃ Entity) (S : Finset Entity) : Prop :=
+  ∀ x ∈ S, p x = x
+
+/-- C-T3.4's per-state premise: every transported live identity stays below
+the fixed frontier, so each transported state is one the C-D3.4 allocator can
+reach. -/
+def WFTransport (p : Entity ≃ Entity) (O : Observation R C) (F : Entity) : Prop :=
+  ∀ e ∈ O.live, p e < F
+
+/-- C-T3.4 (frontier component): the transported state satisfies C-D3.4's
+frontier form whenever the relabeling keeps the live set below the frontier. -/
+theorem frontierAt_map {p : Entity ≃ Entity} {O : Observation R C} {F : Entity}
+    (hF : FrontierAt F O) (hw : WFTransport p O F) :
+    FrontierAt F (Observation.map p O) :=
+  ⟨hF.1, hF.2.1, fun a ha => by
+    obtain ⟨e, he, rfl⟩ := Finset.mem_image.mp ha
+    exact hw e he⟩
+
+theorem map_id_on (f : Entity → Entity) (l : List Entity)
+    (h : ∀ x ∈ l, f x = x) : l.map f = l := by
+  induction l with
+  | nil => rfl
+  | cons a rest ih =>
+      show f a :: rest.map f = a :: rest
+      rw [h a (List.Mem.head _), ih (fun x hx => h x (List.Mem.tail _ hx))]
+
+theorem image_fix (p : Entity ≃ Entity) (S : Finset Entity) (h : fixes p S) :
+    S.image p = S := by
+  apply Finset.ext
+  intro a
+  rw [Finset.mem_image]
+  constructor
+  · rintro ⟨s, hs, rfl⟩
+    exact (h s hs).symm ▸ hs
+  · intro ha
+    exact ⟨a, ha, h a ha⟩
+
+/-- C-T3.4 (covariance of the transport itself): the renaming `p.symm` is a
+two-sided inverse of `Observation.map p`. -/
+theorem Observation.map_symm_map (p : Entity ≃ Entity) (O : Observation R C) :
+    Observation.map p.symm (Observation.map p O) = O := by
+  cases O
+  simp only [Observation.map]
+  congr
+  · simp [Finset.image_image]
+  · funext r j
+    simp
+  · funext c j
+    simp
+
+/-- Liveness and the derived containment structure transport with `pi`. -/
+theorem InArea.map (p : Entity ≃ Entity) {O : Observation R C} {e x}
+    (h : InArea O e x) : InArea (Observation.map p O) (p e) (p x) := by
+  induction h with
+  | root => exact InArea.root ..
+  | descend hc hct hmark ih =>
+      exact InArea.descend ih
+        (by rw [Observation.containerOf_map, hct]; rfl)
+        (by rwa [Observation.component_map])
+
+theorem InArea.map_inv (p : Entity ≃ Entity) {O : Observation R C} {e x}
+    (h : InArea (Observation.map p O) (p e) (p x)) : InArea O e x := by
+  have := InArea.map p.symm h
+  rwa [Observation.map_symm_map, Equiv.symm_apply_apply, Equiv.symm_apply_apply] at this
+
+theorem createVals_comp (p : Entity ≃ Entity)
+    (es : List (ResolvedEffect R C Prm)) (β : Prm → Entity) :
+    createVals es (p ∘ β) = (createVals es β).map p := by
+  induction es with
+  | nil => rfl
+  | cons ef rest ih =>
+      cases ef with
+      | setRelation e r t | clearRelation e r | setComponent e c
+      | removeComponent e c | setLocus e t | clearLocus e | destroy e =>
+          show createVals rest (p ∘ β) = (createVals rest β).map p
+          exact ih
+      | create q =>
+          show p (β q) :: createVals rest (p ∘ β) =
+            p (β q) :: (createVals rest β).map p
+          rw [ih]
+
+theorem toFinset_map (l : List Entity) (f : Entity → Entity) :
+    (l.map f).toFinset = l.toFinset.image f := by
+  induction l with
+  | nil => rfl
+  | cons a rest ih =>
+      simp [List.map_cons, ih]
+
+/-- C-T3.4 (binding component): C-D2.2's binding clause transports. `B` is
+fixed (a `ResultRef` names each of its members), the frontier clause holds in
+the transported state, and freshness of `B` is unchanged. -/
+theorem cT3_4_bindings {O O' : Observation R C} {B : Finset Entity}
+    {β : Prm → Entity} {F : Entity} (p : Entity ≃ Entity) (hB : fixes p B)
+    (hN : NominalBindings es O B β O' F) (hw : WFTransport p O F) :
+    NominalBindings es (Observation.map p O) B (p ∘ β)
+      (Observation.map p O') F := by
+  obtain ⟨hfront, hfresh, hbeq, hnodup, hblive, hsub⟩ := hN
+  refine ⟨frontierAt_map hfront hw, hfresh, ?_, ?_, ?_, ?_⟩
+  · rw [createVals_comp, toFinset_map, ← hbeq]
+    exact (image_fix p B hB).symm
+  · rw [createVals_comp]
+    exact List.Nodup.map p.injective hnodup
+  · intro b hb
+    exact Finset.mem_image.mpr ⟨b, hblive b hb, hB b hb⟩
+  · intro a ha
+    obtain ⟨e, he, rfl⟩ := Finset.mem_image.mp ha
+    have h := hsub he
+    rw [Uset, Finset.mem_union] at h ⊢
+    cases h with
+    | inl hl => exact Or.inl (Finset.mem_image.mpr ⟨e, hl, rfl⟩)
+    | inr hb => exact Or.inr (by rwa [hB e hb])
+
+/-- The identities an effect names directly: they lie in `N` under C-D3.7, so
+a relabeling fixes them. -/
+def efEntities (ef : ResolvedEffect R C Prm) : List Entity :=
+  match ef with
+  | .setRelation e _ t => [e, t]
+  | .clearRelation e _ => [e]
+  | .setComponent e _ => [e]
+  | .removeComponent e _ => [e]
+  | .setLocus e t => [e, t]
+  | .clearLocus e => [e]
+  | .create _ => []
+  | .destroy e => [e]
+
+/-- C-T3.4 (clause component): every C-D2.3 final clause holds of
+`(pi O', pi beta)` exactly when it holds of `(O', beta)`. The fixed effects
+name only identities in `N`, and the liveness clauses transport by covariance
+of the live set. -/
+theorem cT3_4_clauses {idComp : C} {alias_of : R → Option C}
+    {O' : Observation R C} {β : Prm → Entity} (p : Entity ≃ Entity)
+    (hEs : ∀ ef ∈ es, ∀ v ∈ efEntities ef, p v = v)
+    (hC : finalClausesC idComp alias_of es O' β) :
+    finalClausesC idComp alias_of es (Observation.map p O') (p ∘ β) := by
+  intro ef hef
+  obtain hCef := hC ef hef
+  obtain hEef : ∀ v ∈ efEntities ef, p v = v := hEs ef hef
+  cases ef with
+  | setRelation e r t =>
+      have he : p e = e := hEef e (by simp [efEntities])
+      have ht : p t = t := hEef t (by simp [efEntities])
+      show (Observation.map p O').relTarget r e = some t
+      rw [← he, Observation.relation_map, hCef]
+      have ho : Option.map (⇑p) (some t) = some (p t) := rfl
+      rw [ho, ht]
+  | clearRelation e r =>
+      have he : p e = e := hEef e (by simp [efEntities])
+      show (Observation.map p O').relTarget r e = none
+      rw [← he, Observation.relation_map, hCef]
+      have ho : Option.map (⇑p) none = none := rfl
+      rw [ho]
+  | setComponent e c =>
+      have he : p e = e := hEef e (by simp [efEntities])
+      obtain ⟨h1, h2, h3⟩ := hCef
+      show (c = idComp → e ∈ (Observation.map p O').live) ∧
+          (∀ r, alias_of r = some c → ∃ t, (Observation.map p O').relTarget r e = some t) ∧
+          (ordinaryComp idComp alias_of c → (Observation.map p O').componentRead c e)
+      refine ⟨fun hc => Finset.mem_image.mpr ⟨e, h1 hc, he⟩, ?_,
+        fun hoc => by rw [← he, Observation.component_map]; exact h3 hoc⟩
+      intro r har
+      obtain ⟨t, ht⟩ := h2 r har
+      exact ⟨p t, by rw [← he, Observation.relation_map, ht]; rfl⟩
+  | removeComponent e c =>
+      have he : p e = e := hEef e (by simp [efEntities])
+      have he' : p.symm e = e :=
+        Eq.trans (Eq.symm (congrArg p.symm he)) (Equiv.symm_apply_apply p e)
+      obtain ⟨h1, h2, h3⟩ := hCef
+      show (c = idComp → e ∉ (Observation.map p O').live) ∧
+          (∀ r, alias_of r = some c → (Observation.map p O').relTarget r e = none) ∧
+          (ordinaryComp idComp alias_of c → ¬ (Observation.map p O').componentRead c e)
+      refine ⟨fun hc hmem => h1 hc ?_, ?_,
+        fun hoc => by rw [← he, Observation.component_map]; exact h3 hoc⟩
+      · obtain ⟨y, hy, hy'⟩ := Finset.mem_image.mp hmem
+        have hey : y = p.symm e := by rw [← hy', Equiv.symm_apply_apply]
+        exact (hey.trans he') ▸ hy
+      · intro r har
+        rw [← he, Observation.relation_map, h2 r har]
+        exact rfl
+  | setLocus e t =>
+      have he : p e = e := hEef e (by simp [efEntities])
+      have ht : p t = t := hEef t (by simp [efEntities])
+      have he' : p.symm e = e :=
+        Eq.trans (Eq.symm (congrArg p.symm he)) (Equiv.symm_apply_apply p e)
+      intro x hx
+      have hx2 : InArea (Observation.map p O') (p (p.symm e)) (p (p.symm x)) := by
+        convert hx using 2 <;> simp
+      have hy := InArea.map_inv p hx2
+      rw [he'] at hy
+      have h5 := Observation.locus_map p O' (p.symm x)
+      rw [hCef (p.symm x) hy] at h5
+      have h6 : Option.map (⇑p) (some t) = some t := by
+        rw [show Option.map (⇑p) (some t) = some (p t) from rfl, ht]
+      rw [h6] at h5
+      rw [← Equiv.apply_symm_apply p x]
+      exact h5
+  | clearLocus e =>
+      have he : p e = e := hEef e (by simp [efEntities])
+      have he' : p.symm e = e :=
+        Eq.trans (Eq.symm (congrArg p.symm he)) (Equiv.symm_apply_apply p e)
+      intro x hx
+      have hx2 : InArea (Observation.map p O') (p (p.symm e)) (p (p.symm x)) := by
+        convert hx using 2 <;> simp
+      have hy := InArea.map_inv p hx2
+      rw [he'] at hy
+      have h5 := Observation.locus_map p O' (p.symm x)
+      rw [hCef (p.symm x) hy] at h5
+      have h6 : Option.map (⇑p) none = none := rfl
+      rw [h6] at h5
+      rw [← Equiv.apply_symm_apply p x]
+      exact h5
+  | create q =>
+      exact Finset.mem_image.mpr ⟨β q, hCef, rfl⟩
+  | destroy e =>
+      have he : p e = e := hEef e (by simp [efEntities])
+      have he' : p.symm e = e :=
+        Eq.trans (Eq.symm (congrArg p.symm he)) (Equiv.symm_apply_apply p e)
+      intro hmem
+      obtain ⟨y, hy, hy'⟩ := Finset.mem_image.mp hmem
+      have hey : y = p.symm e := by rw [← hy', Equiv.symm_apply_apply]
+      exact absurd (hey.trans he' ▸ hy) hCef
+
+/-! C-T3.4 (formula component) is the already-machine-checked C-T1.4:
+`cT1_4_canonical` gives, for each participating formula at each position, that
+`formulaTrue (Observation.map p O) η F (Observation.map p O).live` agrees with
+`formulaTrue O η F O.live` when the environment and the formula's constants
+are fixed by `p`. No merge of any kind participates here: its criterion is
+open per C-D3.7. -/
+
+/-- C-T3.4 (provenance component). A relabeling transports a planned argument
+by moving `Known` values with their identity and keeping every `ResultRef`
+key: provenance is identity-free. The binding store transports with the same
+renaming, and a missing reference names exactly the same producer key. -/
+def mapPlanArgument (p : Entity ≃ Entity) : PlanArgument P → PlanArgument P
+  | .known v => .known (p v)
+  | .resultRef i q => .resultRef i q
+
+def mapBnd (p : Entity ≃ Entity) (bnd : Bnd P) : Bnd P :=
+  fun i q => (bnd i q).map p
+
+theorem resolveArg_map (p : Entity ≃ Entity) (bnd : Bnd P) (a : PlanArgument P) :
+    resolveArg (mapBnd p bnd) (mapPlanArgument p a) =
+      match resolveArg bnd a with
+      | .value v => .value (p v)
+      | .missing i q => .missing i q := by
+  cases a with
+  | known v => rfl
+  | resultRef i q =>
+      rcases h : bnd i q with _|w
+      · simp [resolveArg, mapBnd, mapPlanArgument, h]
+      · simp [resolveArg, mapBnd, mapPlanArgument, h]
+
+/-- C-D3.8: a step's weight is a deterministic function of the fixed context
+(its data is held by the function itself), the planned prefix, and the
+planned action. -/
+def WeightFn (A P : Type) : Type :=
+  List (PlannedAction A P) → PlannedAction A P → Nat
+
+def mapPlannedAction (p : Entity ≃ Entity) (act : PlannedAction A P) :
+    PlannedAction A P :=
+  { act with inputs := act.inputs.map (mapPlanArgument p) }
+
+theorem mapArgs_id (l : List (PlanArgument P)) (p : Entity ≃ Entity)
+    (h : ∀ a ∈ l, ∀ v, a = PlanArgument.known v → p v = v) :
+    l.map (mapPlanArgument p) = l := by
+  induction l with
+  | nil => rfl
+  | cons a rest ih =>
+      have ha : ∀ v, a = PlanArgument.known v → p v = v := h a (List.Mem.head _)
+      have hr : ∀ x ∈ rest, ∀ v, x = PlanArgument.known v → p v = v :=
+        fun x hx => h x (List.Mem.tail _ hx)
+      cases a with
+      | known v =>
+          show PlanArgument.known (p v) :: rest.map (mapPlanArgument p) =
+            PlanArgument.known v :: rest
+          rw [ha v rfl, ih hr]
+      | resultRef i q =>
+          show PlanArgument.resultRef i q :: rest.map (mapPlanArgument p) =
+            PlanArgument.resultRef i q :: rest
+          rw [ih hr]
+
+/-- C-T3.4 (weight component): the relabeling leaves every argument of the
+C-D3.8 callback untouched, so the deterministic `weight` returns the same
+weight for the same step. `mapArgs_id` discharges the side conditions when
+the relabeling fixes the `Known` values (they lie in `N`). -/
+theorem cT3_4_weight (w : WeightFn A P) (pref : List (PlannedAction A P))
+    (act : PlannedAction A P) (p : Entity ≃ Entity)
+    (hp : pref.map (mapPlannedAction p) = pref)
+    (ha : mapPlannedAction p act = act) :
+    w (pref.map (mapPlannedAction p)) (mapPlannedAction p act) = w pref act := by
+  rw [hp, ha]
+
+/-- C-D3.8: an excluded step is a resolved tuple of affordance, actor, and
+Entity inputs; the Entity values in the exclusion tuples belong to the query
+data set `E`. -/
+def Excluded (X : Finset (A × Entity × List Entity))
+    (t : A × Entity × List Entity) : Prop := t ∈ X
+
+/-- C-T3.4 (exclusion component): a relabeling fixing the exclusion set's
+Entity values maps the set to itself, so every exclusion decision is
+invariant. -/
+theorem excluded_map_iff {X : Finset (A × Entity × List Entity)}
+    (p : Entity ≃ Entity)
+    (hE : ∀ t ∈ X, ∀ v ∈ t.2.1 :: t.2.2, p v = v)
+    (a : A) (actor : Entity) (vs : List Entity) :
+    Excluded X (a, actor, vs.map p) ↔ Excluded X (a, actor, vs) := by
+  constructor
+  · intro h
+    have hfix : ∀ v ∈ actor :: vs.map p, p v = v := hE (a, actor, vs.map p) h
+    have hmap : vs.map p = vs := by
+      refine map_id_on p vs (fun v hv => ?_)
+      have hin : p v ∈ vs.map p := (List.mem_map (f := (⇑p))).mpr ⟨v, hv, rfl⟩
+      -- p (p v) = p v, so applying p.symm gives p v = v.
+      have h2 : p (p v) = p v := hfix (p v) (List.Mem.tail _ hin)
+      have h3 := congrArg p.symm h2
+      rwa [Equiv.symm_apply_apply, Equiv.symm_apply_apply] at h3
+    rw [← hmap]
+    exact h
+  · intro h
+    have hfix : ∀ v ∈ actor :: vs, p v = v := hE (a, actor, vs) h
+    rw [map_id_on p vs (fun v hv => hfix v (List.Mem.tail _ hv))]
+    exact h
+
+end Relabeling
+
+
+section Enumeration
+
+variable {R C Prm : Type} [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C]
+variable {idComp : C} {alias_of : R → Option C}
+
+/--
+C-D3.9: the tabulated choice record. A relation result is `None` or an
+identity of the enumeration domain `U`; every component choice is Boolean over
+`V`. With finite `R`, `C`, `U`, `V` there are finitely many records (C-D3.10).
+-/
+structure Tabulated (R C : Type) (U V : Finset Entity) where
+  relTab : R → U → Option U
+  compTab : C → V → Bool
+
+namespace Tabulated
+
+def equivProd {R C : Type} (U V : Finset Entity) :
+    Tabulated R C U V ≃ (R → U → Option U) × (C → V → Bool) where
+  toFun t := (t.relTab, t.compTab)
+  invFun p := ⟨p.1, p.2⟩
+  left_inv _ := rfl
+  right_inv _ := rfl
+
+noncomputable instance fintype {R C : Type} [Fintype R] [Fintype C]
+    (U V : Finset Entity) : Fintype (Tabulated R C U V) := by
+  classical
+  exact Fintype.ofEquiv _ (Tabulated.equivProd U V).symm
+
+/-- The candidate a table encodes: relation slots outside `U` are empty
+(matching `Candidate.WF.outside` with `U = Uset`), and component choices
+outside `V` are empty (no component pin reaches past the effect entities). -/
+def ofTab {R C : Type} (U V : Finset Entity) (t : Tabulated R C U V) :
+    Candidate R C where
+  relStar := fun r s => if h : s ∈ U then Option.map Subtype.val (t.relTab r ⟨s, h⟩)
+    else none
+  compStar := fun c s => if h : s ∈ V then t.compTab c ⟨s, h⟩ else false
+
+end Tabulated
+
+/-- The identities the resolved effects name directly. -/
+def esEntities (es : List (ResolvedEffect R C Prm)) : Finset Entity :=
+  (es.map efEntities).flatten.toFinset
+
+/-- C-D3.9's enumeration domain: relation results are drawn from `Uset O B`
+and component choices from `Uset O B` joined with the effect-named entities;
+the projection never reads a component choice outside this set. -/
+def Vset (O : Observation R C) (B : Finset Entity)
+    (es : List (ResolvedEffect R C Prm)) : Finset Entity :=
+  Uset O B ∪ esEntities es
+
+theorem mem_esEntities_of_pinsCompTrue {es : List (ResolvedEffect R C Prm)}
+    {c : C} {s : Entity} (h : pinsCompTrue es c s) : s ∈ esEntities es := by
+  obtain ⟨ef, hes, he⟩ := h
+  subst he
+  show s ∈ (es.map efEntities).flatten.toFinset
+  rw [List.mem_toFinset, List.mem_flatten]
+  exact ⟨efEntities (ResolvedEffect.setComponent s c),
+    List.mem_map.mpr ⟨_, hes, rfl⟩, by simp [efEntities]⟩
+
+theorem mem_esEntities_of_pinsCompFalse {es : List (ResolvedEffect R C Prm)}
+    {c : C} {s : Entity} (h : pinsCompFalse es c s) : s ∈ esEntities es := by
+  obtain ⟨ef, hes, he⟩ := h
+  subst he
+  show s ∈ (es.map efEntities).flatten.toFinset
+  rw [List.mem_toFinset, List.mem_flatten]
+  exact ⟨efEntities (ResolvedEffect.removeComponent s c),
+    List.mem_map.mpr ⟨_, hes, rfl⟩, by simp [efEntities]⟩
+
+/-- The record a candidate encodes: `relStar` values inside `Uset` are there
+(`wf_hP`), and `Vset` covers every component read the projection makes. -/
+def tabOf (es : List (ResolvedEffect R C Prm)) (O : Observation R C)
+    (B : Finset Entity) (cand : Candidate R C)
+    (hw : cand.WF idComp alias_of es O (Uset O B)) :
+    Tabulated R C (Uset O B) (Vset O B es) where
+  relTab := fun r s => match h : cand.relStar r s with
+    | none => none
+    | some t => some ⟨t, wf_hP cand hw h⟩
+  compTab := fun c s => cand.compStar c s
+
+theorem tabOf_relTab_eq (es : List (ResolvedEffect R C Prm)) (O : Observation R C)
+    (B : Finset Entity) (cand : Candidate R C)
+    (hw : cand.WF idComp alias_of es O (Uset O B)) :
+    (tabOf es O B cand hw).relTab =
+      fun (r : R) (s : ↥(Uset O B)) => match h : cand.relStar r s with
+        | none => none
+        | some t => some ⟨t, wf_hP cand hw h⟩ := rfl
+
+theorem tabOf_compTab_eq (es : List (ResolvedEffect R C Prm)) (O : Observation R C)
+    (B : Finset Entity) (cand : Candidate R C)
+    (hw : cand.WF idComp alias_of es O (Uset O B)) :
+    (tabOf es O B cand hw).compTab =
+      fun (c : C) (s : ↥(Vset O B es)) => cand.compStar c s := rfl
+
+theorem ofTab_relStar_apply {R C : Type} (U V : Finset Entity)
+    (t : Tabulated R C U V) (r : R) (s : Entity) (h : s ∈ U) :
+    (Tabulated.ofTab U V t).relStar r s =
+      Option.map Subtype.val (t.relTab r ⟨s, h⟩) := dif_pos h
+
+theorem ofTab_relStar_notin {R C : Type} (U V : Finset Entity)
+    (t : Tabulated R C U V) (r : R) (s : Entity) (h : ¬s ∈ U) :
+    (Tabulated.ofTab U V t).relStar r s = none := dif_neg h
+
+theorem ofTab_compStar_apply {R C : Type} (U V : Finset Entity)
+    (t : Tabulated R C U V) (c : C) (s : Entity) (h : s ∈ V) :
+    (Tabulated.ofTab U V t).compStar c s = t.compTab c ⟨s, h⟩ := dif_pos h
+
+/-- Reading a dependent match through a coercion map returns the original. -/
+theorem map_val_match {U : Finset Entity} (e : Option Entity)
+    (w : ∀ t, e = some t → t ∈ U) :
+    Option.map Subtype.val (match h : e with
+      | none => none
+      | some t => some ⟨t, w t h⟩) = e := by
+  cases e <;> rfl
+
+theorem ofTab_tabOf_relStar (es : List (ResolvedEffect R C Prm))
+    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C)
+    (hw : cand.WF idComp alias_of es O (Uset O B)) :
+    ∀ r s, (Tabulated.ofTab (Uset O B) (Vset O B es) (tabOf es O B cand hw)).relStar r s =
+      cand.relStar r s := by
+  intro r s
+  by_cases hs : s ∈ Uset O B
+  · rw [ofTab_relStar_apply (Uset O B) (Vset O B es) (tabOf es O B cand hw) r s hs,
+      tabOf_relTab_eq es O B cand hw]
+    dsimp only []
+    exact map_val_match (cand.relStar r s) (fun t h => wf_hP cand hw h)
+  · rw [ofTab_relStar_notin (Uset O B) (Vset O B es) (tabOf es O B cand hw) r s hs]
+    exact (hw.outside r s hs).symm
+
+theorem ofTab_tabOf_compStar (es : List (ResolvedEffect R C Prm))
+    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C)
+    (hw : cand.WF idComp alias_of es O (Uset O B)) (c : C) (s : Entity)
+    (hs : s ∈ Vset O B es) :
+    (Tabulated.ofTab (Uset O B) (Vset O B es) (tabOf es O B cand hw)).compStar c s =
+      cand.compStar c s := by
+  rw [ofTab_compStar_apply (Uset O B) (Vset O B es) (tabOf es O B cand hw) c s hs,
+    tabOf_compTab_eq es O B cand hw]
+
+/-- The construction reads `relStar` through `predsOf` only. -/
+theorem predsOf_congr {P Q : R → Entity → Option Entity}
+    (h : ∀ r s, P r s = Q r s) (U : Finset Entity) : predsOf P U = predsOf Q U := by
+  funext r s
+  unfold predsOf
+  rw [funext (fun a => funext fun b => h a b)]
+
+theorem closureC_congr (mt : R → RelMeta) (idComp : C)
+    (es : List (ResolvedEffect R C Prm)) (O : Observation R C) (B : Finset Entity)
+    (c1 c2 : Candidate R C) (hP : ∀ r s, c1.relStar r s = c2.relStar r s) :
+    closureC mt idComp es O B c1 = closureC mt idComp es O B c2 := by
+  show Nat.iterate (closeStep (rsOf mt) (predsOf c1.relStar (Uset O B))
+        (D0Of idComp es (Uset O B))) (Uset O B).card ∅ =
+      Nat.iterate (closeStep (rsOf mt) (predsOf c2.relStar (Uset O B))
+        (D0Of idComp es (Uset O B))) (Uset O B).card ∅
+  rw [predsOf_congr hP (Uset O B)]
+
+theorem liveC_congr (mt : R → RelMeta) (idComp : C)
+    (es : List (ResolvedEffect R C Prm)) (O : Observation R C) (B : Finset Entity)
+    (c1 c2 : Candidate R C) (hP : ∀ r s, c1.relStar r s = c2.relStar r s) :
+    liveC mt idComp es O B c1 = liveC mt idComp es O B c2 := by
+  show live' (Uset O B) (closureC mt idComp es O B c1) =
+    live' (Uset O B) (closureC mt idComp es O B c2)
+  rw [closureC_congr mt idComp es O B c1 c2 hP]
+
+theorem repairedC_congr (mt : R → RelMeta) (idComp : C)
+    (es : List (ResolvedEffect R C Prm)) (O : Observation R C) (B : Finset Entity)
+    (c1 c2 : Candidate R C) (hP : ∀ r s, c1.relStar r s = c2.relStar r s) :
+    repairedC mt idComp es O B c1 = repairedC mt idComp es O B c2 := by
+  funext r s
+  show repairTarget mt c1.relStar (closureC mt idComp es O B c1)
+      (liveC mt idComp es O B c1) r s =
+    repairTarget mt c2.relStar (closureC mt idComp es O B c2)
+      (liveC mt idComp es O B c2) r s
+  rw [closureC_congr mt idComp es O B c1 c2 hP, liveC_congr mt idComp es O B c1 c2 hP]
+  exact congrArg (fun P => repairTarget mt P (closureC mt idComp es O B c2)
+      (liveC mt idComp es O B c2) r s) (funext fun x => funext fun y => hP x y)
+
+theorem gCtrlC_congr (mt : R → RelMeta) (idComp : C)
+    (es : List (ResolvedEffect R C Prm)) (controls : R) (O : Observation R C)
+    (B : Finset Entity) (c1 c2 : Candidate R C)
+    (hP : ∀ r s, c1.relStar r s = c2.relStar r s) :
+    gCtrlC mt idComp es controls O B c1 = gCtrlC mt idComp es controls O B c2 := by
+  exact congrFun (repairedC_congr mt idComp es O B c1 c2 hP) controls
+
+theorem focusSlot_congr (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta) (O : Observation R C)
+    (B : Finset Entity) (c1 c2 : Candidate R C)
+    (hP : ∀ r s, c1.relStar r s = c2.relStar r s) :
+    focusSlot idComp alias_of controls focus es mt O B c1 =
+      focusSlot idComp alias_of controls focus es mt O B c2 := by
+  funext s
+  classical
+  have hg : gCtrlC mt idComp es controls O B c1 = gCtrlC mt idComp es controls O B c2 :=
+    gCtrlC_congr mt idComp es controls O B c1 c2 hP
+  show (match c1.relStar focus s with
+      | some t =>
+          if t ≠ s ∧ GraphReach (gCtrlC mt idComp es controls O B c1) s t then some t
+          else none
+      | none => none) =
+      (match c2.relStar focus s with
+      | some t =>
+          if t ≠ s ∧ GraphReach (gCtrlC mt idComp es controls O B c2) s t then some t
+          else none
+      | none => none)
+  rw [hP focus s, hg]
+
+theorem finalRel_congr (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta) (O : Observation R C)
+    (B : Finset Entity) (c1 c2 : Candidate R C)
+    (hP : ∀ r s, c1.relStar r s = c2.relStar r s) :
+    finalRel idComp alias_of controls focus es mt O B c1 =
+      finalRel idComp alias_of controls focus es mt O B c2 := by
+  funext r s
+  show (if s ∈ liveC mt idComp es O B c1 then
+        if r = focus then focusSlot idComp alias_of controls focus es mt O B c1 s
+        else repairedC mt idComp es O B c1 r s
+      else none : Option Entity) =
+      (if s ∈ liveC mt idComp es O B c2 then
+        if r = focus then focusSlot idComp alias_of controls focus es mt O B c2 s
+        else repairedC mt idComp es O B c2 r s
+      else none : Option Entity)
+  rw [liveC_congr mt idComp es O B c1 c2 hP,
+    focusSlot_congr idComp alias_of controls focus es mt O B c1 c2 hP,
+    repairedC_congr mt idComp es O B c1 c2 hP]
+
+theorem compC_congr (idComp : C) (O : Observation R C) (B : Finset Entity)
+    (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
+    (c1 c2 : Candidate R C) (hP : ∀ r s, c1.relStar r s = c2.relStar r s)
+    (hc : ∀ c s, s ∈ liveC mt idComp es O B c2 → c1.compStar c s = c2.compStar c s) :
+    compC idComp O B es mt c1 = compC idComp O B es mt c2 := by
+  funext c s
+  show (if s ∈ liveC mt idComp es O B c1 then c1.compStar c s else false) =
+    (if s ∈ liveC mt idComp es O B c2 then c2.compStar c s else false)
+  rw [liveC_congr mt idComp es O B c1 c2 hP]
+  by_cases hm : s ∈ liveC mt idComp es O B c2
+  · rw [if_pos hm, if_pos hm, hc c s hm]
+  · rw [if_neg hm, if_neg hm]
+
+/-- Structure equality from field equalities. -/
+theorem ObservationEq {R C : Type} {O1 O2 : Observation R C}
+    (h1 : O1.live = O2.live) (h2 : O1.relTarget = O2.relTarget)
+    (h3 : O1.componentRead = O2.componentRead)
+    (h4 : O1.containment = O2.containment) (h5 : O1.marker = O2.marker) :
+    O1 = O2 := by
+  obtain ⟨l1, r1, c1, n1, k1⟩ := O1
+  obtain ⟨l2, r2, c2, n2, k2⟩ := O2
+  have e1 : l1 = l2 := h1
+  have e2 : r1 = r2 := h2
+  have e3 : c1 = c2 := h3
+  have e4 : n1 = n2 := h4
+  have e5 : k1 = k2 := h5
+  subst e1 e2 e3 e4 e5
+  rfl
+
+/-- The construction is invariant under `relStar` equality everywhere and
+`compStar` agreement on the survivor set. -/
+theorem projC_congr (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta) (O : Observation R C)
+    (B : Finset Entity) (c1 c2 : Candidate R C)
+    (hP : ∀ r s, c1.relStar r s = c2.relStar r s)
+    (hc : ∀ c s, s ∈ liveC mt idComp es O B c2 → c1.compStar c s = c2.compStar c s) :
+    projC idComp alias_of controls focus es mt O B c1 =
+      projC idComp alias_of controls focus es mt O B c2 := by
+  exact ObservationEq (liveC_congr mt idComp es O B c1 c2 hP)
+    (finalRel_congr idComp alias_of controls focus es mt O B c1 c2 hP)
+    (compC_congr idComp O B es mt c1 c2 hP hc) rfl rfl
+
+theorem liveC_subset (mt : R → RelMeta) (idComp : C)
+    (es : List (ResolvedEffect R C Prm)) (O : Observation R C) (B : Finset Entity)
+    (cand : Candidate R C) : liveC mt idComp es O B cand ⊆ Uset O B := by
+  show Uset O B \ closureC mt idComp es O B cand ⊆ Uset O B
+  exact Finset.sdiff_subset
+
+/-- Tabulation loses no well-formedness: pins only name effect entities, and
+the frame only reads inside `Uset`. -/
+theorem tabOf_wf (es : List (ResolvedEffect R C Prm)) (O : Observation R C)
+    (B : Finset Entity) (cand : Candidate R C)
+    (hw : cand.WF idComp alias_of es O (Uset O B)) :
+    (Tabulated.ofTab (Uset O B) (Vset O B es) (tabOf es O B cand hw)).WF
+      idComp alias_of es O (Uset O B) := by
+  have hP := ofTab_tabOf_relStar es O B cand hw
+  have hc := ofTab_tabOf_compStar es O B cand hw
+  exact ⟨fun r s hs => by rw [hP r s]; exact hw.targets r s hs,
+    fun r s hs => by rw [hP r s]; exact hw.outside r s hs,
+    fun r s t hp => by rw [hP r s]; exact hw.setPins r s t hp,
+    fun r s hp => by rw [hP r s]; exact hw.clearPins r s hp,
+    fun r s hp => by rw [hP r s]; exact hw.compSetPins r s hp,
+    fun r s hp => by rw [hP r s]; exact hw.compClearPins r s hp,
+    fun c s hoc hpin => by
+      rw [hc c (s : Entity) (Finset.mem_union_right _ (mem_esEntities_of_pinsCompTrue hpin))]
+      exact hw.compTrue c s hoc hpin,
+    fun c s hoc hpin => by
+      rw [hc c (s : Entity) (Finset.mem_union_right _ (mem_esEntities_of_pinsCompFalse hpin))]
+      exact hw.compFalse c s hoc hpin,
+    fun s hs r hcond => by rw [hP r s]; exact hw.frameRel s hs r hcond,
+    fun s hs c hoc hcond => by
+      rw [hc c (s : Entity) (Finset.mem_union_left _ (Finset.mem_union_left B hs))]
+      exact hw.frameComp s hs c hoc hcond⟩
+
+/-- Validation transfers from a candidate to the candidate of its table. -/
+theorem tabOf_valid (controls focus : R) (mt : R → RelMeta)
+    (es : List (ResolvedEffect R C Prm)) (O : Observation R C) (B : Finset Entity)
+    (β : Prm → Entity) (cand : Candidate R C)
+    (h : validC idComp alias_of controls focus es mt O B β cand) :
+    validC idComp alias_of controls focus es mt O B β
+      (Tabulated.ofTab (Uset O B) (Vset O B es) (tabOf es O B cand h.1)) := by
+  obtain ⟨hwf, hacy, hcl⟩ := h
+  have hP := ofTab_tabOf_relStar es O B cand hwf
+  refine ⟨tabOf_wf es O B cand hwf, ?_, ?_⟩
+  · intro r hr
+    rw [finalRel_congr idComp alias_of controls focus es mt O B
+      (Tabulated.ofTab (Uset O B) (Vset O B es) (tabOf es O B cand hwf)) cand hP]
+    exact hacy r hr
+  · rw [← projC_congr idComp alias_of controls focus es mt O B
+      (Tabulated.ofTab (Uset O B) (Vset O B es) (tabOf es O B cand hwf)) cand hP
+      (fun c s hs =>
+        ofTab_tabOf_compStar es O B cand hwf c (s : Entity)
+          (Finset.mem_union_left _ (liveC_subset mt idComp es O B cand hs)))] at hcl
+    exact hcl
+
+/--
+C-D3.9's successor set for a fixed resolved effect list: the projection of
+every validated table. C-T3.5 shows this set is finite, sound, and exhaustive
+over the exact unreduced representation.
+-/
+noncomputable def succSet (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta) (O : Observation R C)
+    (B : Finset Entity) (β : Prm → Entity) : Set (Observation R C) :=
+  Set.range fun (t : { t : Tabulated R C (Uset O B) (Vset O B es) //
+      validC idComp alias_of controls focus es mt O B β
+        (Tabulated.ofTab (Uset O B) (Vset O B es) t) }) =>
+    projC idComp alias_of controls focus es mt O B
+      (Tabulated.ofTab (Uset O B) (Vset O B es) t.1)
+
+/-- C-D3.10: the successor choice set is finite (the schema factor `M` of the
+spec's bound ranges over `es` and the query domains outside this lemma). -/
+theorem succSet_finite (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta) (O : Observation R C)
+    (B : Finset Entity) (β : Prm → Entity) :
+    Set.Finite (succSet idComp alias_of controls focus es mt O B β) := by
+  have hfin : Set.Finite (Set.range
+      (fun (t : Tabulated R C (Uset O B) (Vset O B es)) =>
+        projC idComp alias_of controls focus es mt O B
+          (Tabulated.ofTab (Uset O B) (Vset O B es) t))) :=
+    Set.finite_range _
+  refine hfin.subset ?_
+  · intro y hy
+    obtain ⟨t, rfl⟩ := hy
+    exact Set.mem_range.mpr ⟨t.1, rfl⟩
+
+/-- The enumeration C-D3.9 emits, as a concrete finite set. -/
+noncomputable def enumerated (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta) (O : Observation R C)
+    (B : Finset Entity) (β : Prm → Entity) : Finset (Observation R C) :=
+  (succSet_finite idComp alias_of controls focus es mt O B β).toFinset
+
+theorem enumerated_mem (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta) (O : Observation R C)
+    (B : Finset Entity) (β : Prm → Entity) (O' : Observation R C) :
+    O' ∈ enumerated idComp alias_of controls focus es mt O B β ↔
+      O' ∈ succSet idComp alias_of controls focus es mt O B β :=
+  Set.Finite.mem_toFinset (succSet_finite idComp alias_of controls focus es mt O B β)
+
+/-- C-T3.5 soundness: every enumerated successor is the projection of a
+validated candidate. -/
+theorem cT3_5_sound (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta) (O : Observation R C)
+    (B : Finset Entity) (β : Prm → Entity) (O' : Observation R C)
+    (h : O' ∈ succSet idComp alias_of controls focus es mt O B β) :
+    ∃ cand : Candidate R C,
+      validC idComp alias_of controls focus es mt O B β cand ∧
+        O' = projC idComp alias_of controls focus es mt O B cand := by
+  obtain ⟨t, rfl⟩ := h
+  exact ⟨Tabulated.ofTab (Uset O B) (Vset O B es) t.1, t.2, rfl⟩
+
+/-- C-T3.5 completeness: every validated candidate's projection is enumerated. -/
+theorem cT3_5_complete (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta) (O : Observation R C)
+    (B : Finset Entity) (β : Prm → Entity) (cand : Candidate R C)
+    (h : validC idComp alias_of controls focus es mt O B β cand) :
+    projC idComp alias_of controls focus es mt O B cand ∈
+      succSet idComp alias_of controls focus es mt O B β := by
+  have key : projC idComp alias_of controls focus es mt O B cand =
+      projC idComp alias_of controls focus es mt O B
+        (Tabulated.ofTab (Uset O B) (Vset O B es) (tabOf es O B cand h.1)) :=
+    (projC_congr idComp alias_of controls focus es mt O B
+      (Tabulated.ofTab (Uset O B) (Vset O B es) (tabOf es O B cand h.1)) cand
+      (ofTab_tabOf_relStar es O B cand h.1)
+      (fun c s hs =>
+        ofTab_tabOf_compStar es O B cand h.1 c (s : Entity)
+          (Finset.mem_union_left _ (liveC_subset mt idComp es O B cand hs)))).symm
+  rw [key]
+  exact Set.mem_range.mpr
+    ⟨⟨tabOf es O B cand h.1,
+      tabOf_valid controls focus mt es O B β cand h⟩, rfl⟩
+
+end Enumeration
+
+end Planning
