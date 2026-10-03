@@ -89,10 +89,15 @@ rejected.
 
 ## C-D2.9 Focus and derived reads
 
-In the repaired Controls graph, a Focus edge `s -> t` is valid exactly when `t`
-is a proper Controls descendant of `s`. Retain each valid Focus edge and clear
-each invalid one. Then validate all remaining native invariants, including
-Focus acyclicity and live endpoints.
+Controls targets point from a controlled entity to its controller. Let `G_ctl`
+be the repaired Controls target function. A Focus edge `s -> t` is valid exactly
+when `s != t` and following `G_ctl` from `t` reaches `s` along a nonempty path.
+This makes `t` a proper Controls descendant of `s`; the path follows stored
+targets from the focused entity back to the controller. For example,
+`G_ctl(t) = Some(s)` permits `Focus(s) = Some(t)`.
+
+Retain each valid Focus edge and clear each invalid one. Then validate all
+remaining native invariants, including Focus acyclicity and live endpoints.
 
 This applies the sparse frame at the predicted final boundary. Actual Controls
 mutations can temporarily invalidate and clear a Focus that would be valid in

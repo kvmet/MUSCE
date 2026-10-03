@@ -135,11 +135,36 @@ support an arbitrary-size proof but cannot replace it.
    functionality restriction has explicit user approval.
 6. A coverage map identifies the production obligations without claiming that
    the specification proves arbitrary Rust handlers or the existing planner.
+7. Formalization coverage maps every required definition and theorem to its Lean
+   counterpart, with matching domains, premises, and conclusion, directly or
+   through a proved bridge. A narrower result or a result with stronger premises
+   remains partial until that bridge supplies the documented claim.
 
 Proof status uses **open**, **written**, and **reviewed**. Written means a complete
 argument is present under its stated assumptions. Reviewed means the argument
 has also received a separate critical pass. Neither means machine checked.
 Implementation status is recorded separately.
+
+### Lean completion gate
+
+The Lean target covers Sections 1 through 6 and culminates in C1, independently
+of production Rust correspondence. Specification approval, a successful build,
+and theorem names do not establish complete formalization coverage.
+
+A section's formalization is complete only when its coverage satisfies criterion
+7, every internal proof dependency is discharged, and a separate review checks
+the definitions against the specification. Named external premises retain their
+owners; a missing section result cannot become an assumed World or app contract.
+The kernel checks must pass, and theorem dependency audits may contain only
+`propext`, `Classical.choice`, and `Quot.sound`. In particular, no theorem may
+depend on `sorryAx` or a custom axiom supplying an internal proof obligation.
+
+Finite sets establish finiteness. A claim about a terminating enumeration also
+requires a terminating procedure and proof that it emits exactly the specified
+choices. Coverage must retain the labels, bindings, frontier, observations, and
+weights required by the documented claim. The
+remaining coverage must be tracked separately from specification approval and
+production conformance.
 
 ## Resume point
 

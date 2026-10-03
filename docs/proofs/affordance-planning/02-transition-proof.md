@@ -64,10 +64,12 @@ Candidate patching, native metadata, and final validation follow C-D2.6 to C-D2.
 
 **Proof.** C-T2.1 determines the final live set. Removing dead subjects eliminates
 their components and outgoing relations. C-T2.2 ensures live target endpoints.
-Final validation enforces registered acyclicity. Focus retains only edges toward
-proper descendants in the final acyclic Controls graph; following such edges
-strictly descends that graph and therefore cannot form a cycle. Each retained
-Focus is valid, and each cleared Focus violates that final validity condition.
+Final validation enforces registered acyclicity. Every retained Focus edge
+`s -> t` has a nonempty path from `t` to `s` in the repaired Controls graph.
+A Focus cycle would therefore give a closed Controls walk by traversing the
+cycle in reverse order and expanding each edge into its Controls path. That
+contradicts Controls acyclicity. Each retained Focus is valid, and each cleared
+Focus violates that final validity condition.
 
 Id and relation-component reads are defined from the corresponding primitives,
 so their equalities hold by construction. C-D2.8 validates Containment
