@@ -148,7 +148,9 @@ Implementation status is recorded separately.
 ### Lean completion gate
 
 The Lean target covers Sections 1 through 6 and culminates in C1, independently
-of production Rust correspondence. Specification approval, a successful build,
+of production Rust correspondence. The Layer 0 tree lives in `proofs/L0/`
+(build with `lake build L0`); `proofs/Planning/` is reserved for the future
+Layer 1 model. Specification approval, a successful build,
 and theorem names do not establish complete formalization coverage.
 
 A section's formalization is complete only when its coverage satisfies criterion

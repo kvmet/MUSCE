@@ -14,7 +14,7 @@ import Mathlib
 
 /-! # Observations (C-D1.3) -/
 
-namespace Planning
+namespace L0
 
 /-- Entity identities, as opaque indices (C-D1.1). -/
 abbrev Entity := Nat
@@ -481,4 +481,4 @@ theorem Observation.map_valid (p : Entity ≃ Entity) (O : Observation R C)
     intro e h
     exact hO.acyclic (p.symm e) (contReach_map_inv p O e e h)
 
-end Planning
+end L0

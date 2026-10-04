@@ -4,8 +4,8 @@
   file encodes.
 -/
 
-import Planning.Observation
-import Planning.Language
-import Planning.Transitions
-import Planning.Nominal
-import Planning.Allocation
+import L0.Observation
+import L0.Language
+import L0.Transitions
+import L0.Nominal
+import L0.Allocation

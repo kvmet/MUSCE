@@ -10,4 +10,4 @@ lean_lib MusceProofs
 require mathlib from git "https://github.com/leanprover-community/mathlib4" @ "master"
 
 @[default_target]
-lean_lib Planning
+lean_lib L0

@@ -10,11 +10,11 @@
   `docs/proofs/affordance-planning/` is a bug in this file; the specification
   is ground truth.
 -/
-import Planning.Observation
+import L0.Observation
 
 /-! # Death closure (C-D2.7) and target repair (C-D2.8): C-T2.1, C-T2.2 -/
 
-namespace Planning
+namespace L0
 
 /-- `despawnRel mt r`: relation kind `r` cascades death to its sources. The
 metadata map is bound as `mt`; the spec name `meta` is reserved in Lean. -/
@@ -692,4 +692,4 @@ theorem cT2_2_acyclic {R : Type} (mt : R → RelMeta) (r : R)
     GraphReach.lift (fun a b hh => repairTarget.graphReach mt r P D L' hh) hreach
   exact hP e this
 
-end Planning
+end L0

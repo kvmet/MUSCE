@@ -7,12 +7,12 @@
   `03-representation-proof.md` is a bug in this file; the specification is
   ground truth.
 -/
-import Planning.Nominal
+import L0.Nominal
 
 /-! # Occurrences, planned arguments, and the binding store
       (C-D3.1, C-D3.2, C-T3.1) -/
 
-namespace Planning
+namespace L0
 
 /-- C-D3.1: planned arguments. `Known` holds an Entity value; `ResultRef`
 names a declared result at an earlier occurrence. Labels and affordance reuse
@@ -246,6 +246,22 @@ def allocate (F : Entity) : Option (Entity × Entity) :=
   if F = maxIdentity then none else some (F, F + 1)
 
 theorem allocate_exhausted : allocate maxIdentity = none := if_pos rfl
+
+/-- `M` is never an allocated identity: `allocate` issues `F` only when `F < M`,
+so `M` can appear only as a constant, a `Known` value, or an ordinary result
+(C-D3.4). It is a valid ordinary value that cannot be allocated. -/
+theorem maxIdentity_not_allocated {F v : Entity} :
+    allocate F ≠ some (maxIdentity, v) := by
+  classical
+  intro h
+  by_cases hc : F = maxIdentity
+  · rw [hc, allocate_exhausted] at h
+    exact absurd h (by simp)
+  · have h2 : allocate F = some (F, F + 1) := by
+      show (if F = maxIdentity then none else some (F, F + 1)) = some (F, F + 1)
+      exact if_neg hc
+    rw [h2] at h
+    exact hc (congrArg Prod.fst (Option.some.inj h))
 
 theorem allocate_lt {F : Entity} (hF : F < maxIdentity) :
     allocate F = some (F, F + 1) := by
@@ -915,7 +931,18 @@ theorem gCtrlC_congr (mt : R → RelMeta) (idComp : C)
     (B : Finset Entity) (c1 c2 : Candidate R C)
     (hP : ∀ r s, c1.relStar r s = c2.relStar r s) :
     gCtrlC mt idComp es controls O B c1 = gCtrlC mt idComp es controls O B c2 := by
-  exact congrFun (repairedC_congr mt idComp es O B c1 c2 hP) controls
+  classical
+  have hl : liveC mt idComp es O B c1 = liveC mt idComp es O B c2 :=
+    liveC_congr mt idComp es O B c1 c2 hP
+  funext s
+  by_cases hs : s ∈ liveC mt idComp es O B c2
+  · have h1 : s ∈ liveC mt idComp es O B c1 := by rw [hl]; exact hs
+    rw [gCtrlC_live mt idComp es controls O B c1 h1,
+      gCtrlC_live mt idComp es controls O B c2 hs]
+    exact congrFun (congrFun (repairedC_congr mt idComp es O B c1 c2 hP) controls) s
+  · have h1 : s ∉ liveC mt idComp es O B c1 := by rw [hl]; exact hs
+    rw [gCtrlC_dead mt idComp es controls O B c1 h1,
+      gCtrlC_dead mt idComp es controls O B c2 hs]
 
 theorem focusSlot_congr (idComp : C) (alias_of : R → Option C) (controls focus : R)
     (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta) (O : Observation R C)
@@ -929,12 +956,12 @@ theorem focusSlot_congr (idComp : C) (alias_of : R → Option C) (controls focus
     gCtrlC_congr mt idComp es controls O B c1 c2 hP
   show (match c1.relStar focus s with
       | some t =>
-          if t ≠ s ∧ GraphReach (gCtrlC mt idComp es controls O B c1) s t then some t
+          if t ≠ s ∧ GraphReach (gCtrlC mt idComp es controls O B c1) t s then some t
           else none
       | none => none) =
       (match c2.relStar focus s with
       | some t =>
-          if t ≠ s ∧ GraphReach (gCtrlC mt idComp es controls O B c2) s t then some t
+          if t ≠ s ∧ GraphReach (gCtrlC mt idComp es controls O B c2) t s then some t
           else none
       | none => none)
   rw [hP focus s, hg]
@@ -958,18 +985,34 @@ theorem finalRel_congr (idComp : C) (alias_of : R → Option C) (controls focus 
     focusSlot_congr idComp alias_of controls focus es mt O B c1 c2 hP,
     repairedC_congr mt idComp es O B c1 c2 hP]
 
-theorem compC_congr (idComp : C) (O : Observation R C) (B : Finset Entity)
+theorem compC_congr (idComp : C) (alias_of : R → Option C) (controls focus : R)
     (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
+    (O : Observation R C) (B : Finset Entity)
     (c1 c2 : Candidate R C) (hP : ∀ r s, c1.relStar r s = c2.relStar r s)
     (hc : ∀ c s, s ∈ liveC mt idComp es O B c2 → c1.compStar c s = c2.compStar c s) :
-    compC idComp O B es mt c1 = compC idComp O B es mt c2 := by
+    compC idComp alias_of c1.compStar (liveC mt idComp es O B c1)
+      (finalRel idComp alias_of controls focus es mt O B c1) =
+      compC idComp alias_of c2.compStar (liveC mt idComp es O B c2)
+        (finalRel idComp alias_of controls focus es mt O B c2) := by
+  classical
+  have hfin : ∀ r s, finalRel idComp alias_of controls focus es mt O B c1 r s =
+      finalRel idComp alias_of controls focus es mt O B c2 r s :=
+    fun r s => congrFun (congrFun (finalRel_congr idComp alias_of controls focus
+      es mt O B c1 c2 hP) r) s
+  have hl : liveC mt idComp es O B c1 = liveC mt idComp es O B c2 :=
+    liveC_congr mt idComp es O B c1 c2 hP
   funext c s
-  show (if s ∈ liveC mt idComp es O B c1 then c1.compStar c s else false) =
-    (if s ∈ liveC mt idComp es O B c2 then c2.compStar c s else false)
-  rw [liveC_congr mt idComp es O B c1 c2 hP]
-  by_cases hm : s ∈ liveC mt idComp es O B c2
-  · rw [if_pos hm, if_pos hm, hc c s hm]
-  · rw [if_neg hm, if_neg hm]
+  rw [compC_apply, compC_apply, hl]
+  by_cases hc' : c = idComp
+  · rw [if_pos hc', if_pos hc']
+  · rw [if_neg hc', if_neg hc']
+    by_cases hf : isForwardComp alias_of c
+    · rw [if_pos hf, if_pos hf]
+      exact relPresent_congr (fun r => hfin r s)
+    · rw [if_neg hf, if_neg hf]
+      by_cases hm : s ∈ liveC mt idComp es O B c2
+      · rw [if_pos hm, if_pos hm, hc c s hm]
+      · rw [if_neg hm, if_neg hm]
 
 /-- Structure equality from field equalities. -/
 theorem ObservationEq {R C : Type} {O1 O2 : Observation R C}
@@ -998,7 +1041,7 @@ theorem projC_congr (idComp : C) (alias_of : R → Option C) (controls focus : R
       projC idComp alias_of controls focus es mt O B c2 := by
   exact ObservationEq (liveC_congr mt idComp es O B c1 c2 hP)
     (finalRel_congr idComp alias_of controls focus es mt O B c1 c2 hP)
-    (compC_congr idComp O B es mt c1 c2 hP hc) rfl rfl
+    (compC_congr idComp alias_of controls focus es mt O B c1 c2 hP hc) rfl rfl
 
 theorem liveC_subset (mt : R → RelMeta) (idComp : C)
     (es : List (ResolvedEffect R C Prm)) (O : Observation R C) (B : Finset Entity)
@@ -1039,13 +1082,17 @@ theorem tabOf_valid (controls focus : R) (mt : R → RelMeta)
     (h : validC idComp alias_of controls focus es mt O B β cand) :
     validC idComp alias_of controls focus es mt O B β
       (Tabulated.ofTab (Uset O B) (Vset O B es) (tabOf es O B cand h.1)) := by
-  obtain ⟨hwf, hacy, hcl⟩ := h
+  obtain ⟨hwf, hacy, _, hcl⟩ := h
   have hP := ofTab_tabOf_relStar es O B cand hwf
-  refine ⟨tabOf_wf es O B cand hwf, ?_, ?_⟩
+  have hw' := tabOf_wf es O B cand hwf
+  refine ⟨hw', ?_, ?_, ?_⟩
   · intro r hr
     rw [finalRel_congr idComp alias_of controls focus es mt O B
       (Tabulated.ofTab (Uset O B) (Vset O B es) (tabOf es O B cand hwf)) cand hP]
     exact hacy r hr
+  · intro r s t ht
+    exact finalRel_some (Tabulated.ofTab (Uset O B) (Vset O B es) (tabOf es O B cand hwf))
+      mt hw' ht
   · rw [← projC_congr idComp alias_of controls focus es mt O B
       (Tabulated.ofTab (Uset O B) (Vset O B es) (tabOf es O B cand hwf)) cand hP
       (fun c s hs =>
@@ -1131,4 +1178,4 @@ theorem cT3_5_complete (idComp : C) (alias_of : R → Option C) (controls focus 
 
 end Enumeration
 
-end Planning
+end L0

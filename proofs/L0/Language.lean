@@ -15,11 +15,11 @@
   - C-T1.5 `cT1_5_domain_mono`, `cT1_5_knowledge_implies_canonical`,
     `cT1_5_locals_perm`, `cT1_5_atoms_perm`, `cT1_5_rename`
 -/
-import Planning.Observation
+import L0.Observation
 
 /-! # The Layer 0 language and evaluation (Section 1) -/
 
-namespace Planning
+namespace L0
 
 section Language
 
@@ -645,4 +645,93 @@ theorem cT1_5_rename (q : L ≃ L) (F : Formula P L R C) (D : Finset Entity) :
 
 end Scope
 
-end Planning
+/-! ## The admitted query/context/binding boundary (C-D1.2, C-D1.6)
+
+The boundary is checked before evaluation and without reading the observation.
+It enforces the permitted term modes per position and the finite Entity universe
+that constants, `Known` values, and ordinary results range over. The general
+resolution helpers above stay total over `Nat`; admission is what confines the
+identities a query may name to the finite identity space. -/
+
+section Admitted
+
+variable {R C P L : Type}
+
+/-- The two formula/effect positions a term may occur in (C-D1.2). -/
+inductive Position where
+  | formula
+  | effect
+
+/-- A context `Gamma` (C-D1.2, C-D1.6): the input and result parameters it
+declares, the registered relation and component identifiers, and the finite
+Entity universe `U` that constants, `Known` values, and ordinary results range
+over. Every Finset is finite by construction, so `U` bounds the named identities
+to a finite set. -/
+structure Context (R C P : Type) where
+  inputs : Finset P
+  results : Finset P
+  rels : Finset R
+  comps : Finset C
+  U : Finset Entity
+
+/-- A term is admitted at a position (C-D1.2): `Actor` anywhere; inputs and
+results only at declared parameters; locals only at a formula position (a local
+cannot escape into an effect); a `Result` at no formula position; a constant only
+when its identity lies in the finite universe `U`. -/
+def Term.AdmittedAt (Γ : Context R C P) : Term P L → Position → Prop
+  | .actor, _ => True
+  | .input p, _ => p ∈ Γ.inputs
+  | .result p, .effect => p ∈ Γ.results
+  | .result _, .formula => False
+  | .«local» _, .formula => True
+  | .«local» _, .effect => False
+  | .constant i, _ => i ∈ Γ.U
+
+/-- An atom's relation and component identifiers are registered (C-D1.6). -/
+def Atom.registered (Γ : Context R C P) : Atom P L R C → Prop
+  | .relIs _ r _ | .relUnset _ r | .relIsNot _ r _ => r ∈ Γ.rels
+  | .component _ c _ => c ∈ Γ.comps
+  | .locIs _ _ | .locUnset _ | .locIsNot _ _ => True
+  | .existsE _ _ | .distinct _ _ => True
+
+/-- A binding map `eta` is admitted when every identity it supplies lies in the
+finite universe `U`: the actor, each declared input, and each declared result.
+This is the universe bound on `Known` values and ordinary results (C-D1.1,
+C-D3.2). -/
+def Env.Admitted (Γ : Context R C P) (η : Env P) : Prop :=
+  η.actor ∈ Γ.U ∧ (∀ p ∈ Γ.inputs, η.inputVal p ∈ Γ.U) ∧
+    (∀ p ∈ Γ.results, η.resultVal p ∈ Γ.U)
+
+/-- The whole-query admission of C-D1.6, checked without evaluating the body: a
+finite universe inside the identity space, unique local declarations, local
+scope, registered identifiers, and every term admitted at the formula position. -/
+def Admitted (Γ : Context R C P) (F : Formula P L R C) : Prop :=
+  Γ.U ⊆ identities ∧
+    F.locals.Nodup ∧ F.WellScoped ∧
+    (∀ a ∈ F.atoms, a.registered Γ) ∧
+    (∀ a ∈ F.atoms, ∀ t ∈ a.terms, t.AdmittedAt Γ .formula)
+
+/-- Every identity an admitted term names, under an admitted environment and an
+assignment whose values lie in `U`, lies in the finite universe `U`. -/
+theorem resolve_mem_universe {Γ : Context R C P} {η : Env P} {ρ : L → Entity}
+    {t : Term P L} {pos : Position} (ht : t.AdmittedAt Γ pos)
+    (hη : η.Admitted Γ) (hρ : ∀ x, ρ x ∈ Γ.U) : resolve t η ρ ∈ Γ.U := by
+  cases t with
+  | actor => exact hη.1
+  | input p => exact hη.2.1 p (ht)
+  | result p =>
+      cases pos with
+      | formula => exact absurd ht (by simp [Term.AdmittedAt])
+      | effect => exact hη.2.2 p ht
+  | «local» x => exact hρ x
+  | constant _ => exact ht
+
+/-- `M` lies in the finite identity space, so a constant or ordinary value naming
+it is inside any universe that covers the whole space; but `allocate` never
+issues `M` (C-D3.4). `M` is a valid ordinary value, not an allocatable one. -/
+theorem maxIdentity_inIdentities : maxIdentity ∈ identities := by
+  simp [identities]
+
+end Admitted
+
+end L0

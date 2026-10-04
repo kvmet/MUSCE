@@ -5,14 +5,14 @@
   `docs/proofs/affordance-planning/` is a bug in this file; the specification
   is ground truth.
 -/
-import Planning.Observation
-import Planning.Transitions
-import Planning.Language
+import L0.Observation
+import L0.Transitions
+import L0.Language
 
 /-! # Effects (C-D1.7), the candidate construction (C-D2.6 to C-D2.9),
     and the combined relation `Nominal` (C-D2.5) -/
 
-namespace Planning
+namespace L0
 
 section Effects
 
@@ -230,16 +230,41 @@ noncomputable def repairedC (mt : R → RelMeta) (idComp : C)
     (liveC mt idComp es O B cand) r
 
 /-- The repaired Controls graph, over which Focus validity is decided
-(C-D2.9). -/
+(C-D2.9). C-D2.8 removes the outgoing relation edges of dead subjects, so
+`gCtrlC` keeps a repaired Controls target only for a live source: a dead
+subject has no Controls edge. This makes every Controls walk start at a live
+identity, so a Focus edge kept by C-D2.9 has a live target (C-D1.3: a relation
+read has type `I -> Option L`). -/
 noncomputable def gCtrlC (mt : R → RelMeta) (idComp : C)
     (es : List (ResolvedEffect R C Prm))
     (controls : R) (O : Observation R C) (B : Finset Entity)
     (cand : Candidate R C) : Entity → Option Entity :=
-  repairedC mt idComp es O B cand controls
+  fun s => if s ∈ liveC mt idComp es O B cand then
+    repairedC mt idComp es O B cand controls s else none
 
-/-- Focus retention (C-D2.9): a Focus edge is kept exactly when its target is
-a proper Controls descendant of its source in the repaired Controls graph.
-"Proper" is reachable and distinct. -/
+/-- A live source's Controls edge is its repaired Controls target. -/
+theorem gCtrlC_live (mt : R → RelMeta) (idComp : C)
+    (es : List (ResolvedEffect R C Prm)) (controls : R) (O : Observation R C)
+    (B : Finset Entity) (cand : Candidate R C) {s}
+    (hs : s ∈ liveC mt idComp es O B cand) :
+    gCtrlC mt idComp es controls O B cand s =
+      repairedC mt idComp es O B cand controls s :=
+  if_pos hs
+
+/-- A dead source has no Controls edge (C-D2.8). -/
+theorem gCtrlC_dead (mt : R → RelMeta) (idComp : C)
+    (es : List (ResolvedEffect R C Prm)) (controls : R) (O : Observation R C)
+    (B : Finset Entity) (cand : Candidate R C) {s}
+    (hs : s ∉ liveC mt idComp es O B cand) :
+    gCtrlC mt idComp es controls O B cand s = none :=
+  if_neg hs
+
+/-- Focus retention (C-D2.9): a Focus edge `s -> t` is kept exactly when its
+target `t` is a proper Controls descendant of its source `s`, that is, when
+`t ≠ s` and following the repaired Controls graph `G_ctl` from `t` reaches `s`
+along a nonempty path. For example, `G_ctl(t) = Some(s)` permits `Focus(s) =
+Some(t)`. A nonempty walk starts at a live identity (`gCtrlC_reach_srcLive`), so
+the kept target is live. -/
 noncomputable def focusSlot (idComp : C) (alias_of : R → Option C)
     (controls focus : R)
     (es : List (ResolvedEffect R C Prm))
@@ -248,7 +273,7 @@ noncomputable def focusSlot (idComp : C) (alias_of : R → Option C)
   classical
   exact fun s => match cand.relStar focus s with
     | some t =>
-        if t ≠ s ∧ GraphReach (gCtrlC mt idComp es controls O B cand) s t then
+        if t ≠ s ∧ GraphReach (gCtrlC mt idComp es controls O B cand) t s then
           some t
         else none
     | none => none
@@ -316,15 +341,15 @@ theorem finalRel_dead (idComp : C) (alias_of : R → Option C)
         else repairedC mt idComp es O B cand r s) else none : Option Entity) = none
   exact if_neg hs
 
-/-- The guarded focus slot inverts exactly to a live candidate edge that is a
-proper Controls descendant. -/
+/-- The guarded focus slot inverts exactly to a live candidate edge whose target
+is a proper Controls descendant. -/
 theorem focusSlot_eq_some_iff (idComp : C) (alias_of : R → Option C)
     (controls focus : R) (es : List (ResolvedEffect R C Prm))
     (mt : R → RelMeta) (O : Observation R C) (B : Finset Entity)
     (cand : Candidate R C) (s t : Entity) :
     focusSlot idComp alias_of controls focus es mt O B cand s = some t ↔
       cand.relStar focus s = some t ∧ t ≠ s ∧
-        GraphReach (gCtrlC mt idComp es controls O B cand) s t := by
+        GraphReach (gCtrlC mt idComp es controls O B cand) t s := by
   classical
   constructor
   · intro h
@@ -333,10 +358,10 @@ theorem focusSlot_eq_some_iff (idComp : C) (alias_of : R → Option C)
           from by unfold focusSlot; rw [hst]] at h
       exact absurd h (by simp)
     · rw [show focusSlot idComp alias_of controls focus es mt O B cand s =
-            (if u ≠ s ∧ GraphReach (gCtrlC mt idComp es controls O B cand) s u
+            (if u ≠ s ∧ GraphReach (gCtrlC mt idComp es controls O B cand) u s
               then some u else none)
           from by unfold focusSlot; rw [hst]] at h
-      rcases Classical.em (u ≠ s ∧ GraphReach (gCtrlC mt idComp es controls O B cand) s u)
+      rcases Classical.em (u ≠ s ∧ GraphReach (gCtrlC mt idComp es controls O B cand) u s)
           with hcond | hcond
       · rw [if_pos hcond] at h
         have hut : u = t := Option.some_inj.mp h
@@ -346,17 +371,200 @@ theorem focusSlot_eq_some_iff (idComp : C) (alias_of : R → Option C)
         exact absurd h (by simp)
   · rintro ⟨hst, hne, hgr⟩
     rw [show focusSlot idComp alias_of controls focus es mt O B cand s =
-          (if t ≠ s ∧ GraphReach (gCtrlC mt idComp es controls O B cand) s t
+          (if t ≠ s ∧ GraphReach (gCtrlC mt idComp es controls O B cand) t s
             then some t else none)
         from by unfold focusSlot; rw [hst]]
     rw [if_pos ⟨hne, hgr⟩]
 
+/-- A Controls edge exists only out of a live source (C-D2.8 dead-source edge
+removal). -/
+theorem gCtrlC_edge_srcLive (mt : R → RelMeta) (idComp : C)
+    (es : List (ResolvedEffect R C Prm)) (controls : R) (O : Observation R C)
+    (B : Finset Entity) (cand : Candidate R C) {a b}
+    (hab : gCtrlC mt idComp es controls O B cand a = some b) :
+    a ∈ liveC mt idComp es O B cand := by
+  classical
+  by_cases hs : a ∈ liveC mt idComp es O B cand
+  · exact hs
+  · rw [gCtrlC_dead mt idComp es controls O B cand hs] at hab
+    exact absurd hab (by simp)
+
+/-- Every Controls walk starts at a live identity: a positive-length walk uses a
+first edge, which `gCtrlC` gives only to a live source. -/
+theorem gCtrlC_reach_srcLive (mt : R → RelMeta) (idComp : C)
+    (es : List (ResolvedEffect R C Prm)) (controls : R) (O : Observation R C)
+    (B : Finset Entity) (cand : Candidate R C) :
+    ∀ {a b}, GraphReach (gCtrlC mt idComp es controls O B cand) a b →
+      a ∈ liveC mt idComp es O B cand := by
+  intro a b hr
+  induction hr with
+  | edge hab => exact gCtrlC_edge_srcLive mt idComp es controls O B cand hab
+  | trans hab _ ih1 _ => exact ih1
+
+/-- `c` names the forward-component of some registered relation (C-D2.4). -/
+def isForwardComp (alias_of : R → Option C) (c : C) : Bool :=
+  decide (∃ r : R, alias_of r = some c)
+
+theorem isForwardComp_eq_true {alias_of : R → Option C} {c : C} :
+    isForwardComp alias_of c = true ↔ ∃ r, alias_of r = some c :=
+  decide_eq_true_iff
+
+theorem isForwardComp_false_of_forall {alias_of : R → Option C} {c : C}
+    (h : ∀ r, alias_of r ≠ some c) : isForwardComp alias_of c = false :=
+  decide_eq_false_iff_not.mpr (not_exists.mpr h)
+
+/-- A relation forward-component is present at `s` exactly when one of its
+registered relations has a final target at `s` (C-D1.3: a relation
+forward-component read equals whether its corresponding `R_r(i)` is set). -/
+def relPresent (alias_of : R → Option C)
+    (rel : R → Entity → Option Entity) (c : C) (s : Entity) : Bool :=
+  decide (∃ r : R, decide (alias_of r = some c) && (rel r s).isSome = true)
+
+theorem relPresent_true_of_target {alias_of : R → Option C}
+    {rel : R → Entity → Option Entity} {r : R} {c : C} {s : Entity}
+    (hr : alias_of r = some c) (ht : ∃ t, rel r s = some t) :
+    relPresent alias_of rel c s = true := by
+  obtain ⟨t, ht⟩ := ht
+  exact decide_eq_true_iff.mpr ⟨r, by simp [hr, ht]⟩
+
+theorem relPresent_true_imp {alias_of : R → Option C}
+    {rel : R → Entity → Option Entity} {c : C} {s : Entity}
+    (h : relPresent alias_of rel c s = true) :
+    ∃ r, alias_of r = some c ∧ ∃ t, rel r s = some t := by
+  obtain ⟨r, h⟩ := decide_eq_true_iff.mp h
+  rw [Bool.and_eq_true] at h
+  obtain ⟨h1, h2⟩ := h
+  refine ⟨r, decide_eq_true_iff.mp h1, ?_⟩
+  cases hrel : rel r s with
+  | some t => exact ⟨t, rfl⟩
+  | none => exact absurd h2 (by simp [hrel])
+
+theorem relPresent_false_of_dead {alias_of : R → Option C}
+    {rel : R → Entity → Option Entity} {c : C} {s : Entity}
+    (hdead : ∀ r, rel r s = none) : relPresent alias_of rel c s = false := by
+  rw [relPresent, decide_eq_false_iff_not]
+  intro ⟨r, h⟩
+  rw [Bool.and_eq_true] at h
+  obtain ⟨_, h2⟩ := h
+  exact absurd h2 (by rw [hdead r]; simp)
+
+/-- Pointwise agreement of the relation reads at `s` transports to `relPresent`. -/
+theorem relPresent_congr {alias_of : R → Option C}
+    {rel₁ rel₂ : R → Entity → Option Entity} {c : C} {s : Entity}
+    (h : ∀ r, rel₁ r s = rel₂ r s) :
+    relPresent alias_of rel₁ c s = relPresent alias_of rel₂ c s := by
+  classical
+  have key : (∃ r : R, decide (alias_of r = some c) && (rel₁ r s).isSome = true) ↔
+      (∃ r : R, decide (alias_of r = some c) && (rel₂ r s).isSome = true) :=
+    ⟨fun ⟨r, hr⟩ => ⟨r, by rw [← h r]; exact hr⟩,
+     fun ⟨r, hr⟩ => ⟨r, by rw [h r]; exact hr⟩⟩
+  by_cases hp : ∃ r : R, decide (alias_of r = some c) && (rel₁ r s).isSome = true
+  · rw [relPresent, relPresent, decide_eq_true_iff.mpr hp,
+      decide_eq_true_iff.mpr (key.mp hp)]
+  · have hnq : ¬ ∃ r : R, decide (alias_of r = some c) && (rel₂ r s).isSome = true :=
+      fun hq => hp (key.mpr hq)
+    rw [relPresent, relPresent, decide_eq_false_iff_not.mpr hp,
+      decide_eq_false_iff_not.mpr hnq]
+
+/-- The derived component read of C-D1.3 and C-D2.9, computed from the primitive
+reads rather than read as an independent slot: `Id` presence is liveness, a
+relation forward-component's presence is the final relation target being set, and
+an ordinary component takes its chosen value `comp` (`C*`) on a survivor and
+`false` otherwise. `live` is the survivor set `L'` and `rel` the final relation
+reads. -/
+def compC (idComp : C) (alias_of : R → Option C)
+    (comp : C → Entity → Bool) (live : Finset Entity)
+    (rel : R → Entity → Option Entity) : C → Entity → Bool :=
+  fun c s =>
+    if c = idComp then decide (s ∈ live) else
+    if isForwardComp alias_of c then relPresent alias_of rel c s else
+    if s ∈ live then comp c s else false
+
 /-- Surviving subjects take their chosen components; nonlive subjects have
 none (C-D2.9). -/
-def compC (idComp : C) (O : Observation R C) (B : Finset Entity)
-    (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
-    (cand : Candidate R C) : C → Entity → Bool :=
-  fun c s => if s ∈ liveC mt idComp es O B cand then cand.compStar c s else false
+theorem compC_apply (idComp : C) (alias_of : R → Option C)
+    (comp : C → Entity → Bool) (live : Finset Entity)
+    (rel : R → Entity → Option Entity) (c : C) (s : Entity) :
+    compC idComp alias_of comp live rel c s =
+      if c = idComp then decide (s ∈ live) else
+      if isForwardComp alias_of c then relPresent alias_of rel c s else
+      if s ∈ live then comp c s else false := rfl
+
+/-- `Id` presence follows final liveness (C-D1.3: `C_Id(i)` equals membership
+in `L`; C-D2.9: derive Id presence from `L'`). -/
+theorem compC_idComp (idComp : C) (alias_of : R → Option C)
+    (comp : C → Entity → Bool) (live : Finset Entity)
+    (rel : R → Entity → Option Entity) (s : Entity) :
+    compC idComp alias_of comp live rel idComp s = true ↔ s ∈ live := by
+  classical
+  rw [compC_apply, if_pos rfl, decide_eq_true_iff]
+
+theorem compC_idComp_false (idComp : C) (alias_of : R → Option C)
+    (comp : C → Entity → Bool) (live : Finset Entity)
+    (rel : R → Entity → Option Entity) {s : Entity} (hs : s ∉ live) :
+    compC idComp alias_of comp live rel idComp s = false := by
+  classical
+  rw [compC_apply, if_pos rfl, decide_eq_false_iff_not.mpr hs]
+
+/-- A relation forward-component is present when its relation's final target is
+set (C-D1.3; C-D2.9: derive relation-component presence from repaired targets). -/
+theorem compC_forward_true (idComp : C) {alias_of : R → Option C}
+    {comp : C → Entity → Bool} {live : Finset Entity}
+    {rel : R → Entity → Option Entity} {r : R} {c : C} {s : Entity}
+    (hc : c ≠ idComp) (hr : alias_of r = some c) (ht : ∃ t, rel r s = some t) :
+    compC idComp alias_of comp live rel c s = true := by
+  classical
+  rw [compC_apply, if_neg hc, if_pos (isForwardComp_eq_true.mpr ⟨r, hr⟩),
+    relPresent_true_of_target hr ht]
+
+/-- Relation-component coherence under unique aliasing: the forward-component
+read equals whether its corresponding final relation slot is set (C-D1.3). -/
+theorem compC_forward_iff (idComp : C) {alias_of : R → Option C}
+    {comp : C → Entity → Bool} {live : Finset Entity}
+    {rel : R → Entity → Option Entity} {r : R} {c : C} {s : Entity}
+    (hc : c ≠ idComp) (hr : alias_of r = some c)
+    (hun : ∀ r', alias_of r' = some c → r' = r) :
+    compC idComp alias_of comp live rel c s = true ↔ ∃ t, rel r s = some t := by
+  classical
+  constructor
+  · intro h
+    rw [compC_apply, if_neg hc, if_pos (isForwardComp_eq_true.mpr ⟨r, hr⟩)] at h
+    obtain ⟨r', halias, ht⟩ := relPresent_true_imp h
+    rw [hun r' halias] at ht
+    exact ht
+  · intro h
+    exact compC_forward_true idComp hc hr h
+
+/-- An ordinary component reads its chosen value on a survivor and `false` off
+it (unchanged from the candidate slot). -/
+theorem compC_ordinary {alias_of : R → Option C}
+    {comp : C → Entity → Bool} {live : Finset Entity}
+    {rel : R → Entity → Option Entity} {c : C} {s : Entity}
+    (idComp : C) (ho : ordinaryComp idComp alias_of c) :
+    compC idComp alias_of comp live rel c s =
+      if s ∈ live then comp c s else false := by
+  classical
+  rw [compC_apply, if_neg ho.1]
+  by_cases hf : isForwardComp alias_of c
+  · exfalso
+    obtain ⟨r, hr⟩ := isForwardComp_eq_true.mp hf
+    exact ho.2 r hr
+  · rw [if_neg hf]
+
+/-- A nonlive subject has no component of any kind (C-D2.9). -/
+theorem compC_dead (idComp : C) {alias_of : R → Option C}
+    (comp : C → Entity → Bool) {live : Finset Entity}
+    {rel : R → Entity → Option Entity} {s : Entity} (hs : s ∉ live)
+    (hdead : ∀ r, rel r s = none) (c : C) :
+    compC idComp alias_of comp live rel c s = false := by
+  classical
+  rw [compC_apply]
+  by_cases hc : c = idComp
+  · rw [if_pos hc, decide_eq_false_iff_not.mpr hs]
+  · rw [if_neg hc]
+    by_cases hf : isForwardComp alias_of c
+    · rw [if_pos hf, relPresent_false_of_dead hdead]
+    · rw [if_neg hf, if_neg hs]
 
 /-- The structural projection of a candidate: the observation whose relation
 reads are the repaired relations, whose component reads are the chosen ones
@@ -369,7 +577,8 @@ noncomputable def projC (idComp : C) (alias_of : R → Option C) (controls focus
     Observation R C where
   live := liveC mt idComp es O B cand
   relTarget := finalRel idComp alias_of controls focus es mt O B cand
-  componentRead := compC idComp O B es mt cand
+  componentRead := compC idComp alias_of cand.compStar
+    (liveC mt idComp es O B cand) (finalRel idComp alias_of controls focus es mt O B cand)
   containment := O.containment
   marker := O.marker
 
@@ -404,8 +613,11 @@ def finalClausesC (idComp : C) (alias_of : R → Option C)
   ∀ ef ∈ es, clause idComp alias_of O' β ef
 
 /-- Final validation: candidate well-formedness, registered acyclicity on the
-final graphs (C-D2.8, C-D2.9), and every final clause rechecked after all
-repairs (C-D2.9: a repair cannot silently weaken an advertised effect). -/
+final graphs (C-D2.8, C-D2.9), the live-endpoint native invariant on the final
+relation reads (C-D2.9 "validate all remaining native invariants, including ...
+live endpoints"; C-D1.3 types a relation read as `I -> Option L`), and every
+final clause rechecked after all repairs (C-D2.9: a repair cannot silently
+weaken an advertised effect). -/
 def validC (idComp : C) (alias_of : R → Option C) (controls focus : R)
     (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
     (O : Observation R C) (B : Finset Entity) (β : Prm → Entity)
@@ -413,6 +625,8 @@ def validC (idComp : C) (alias_of : R → Option C) (controls focus : R)
   cand.WF idComp alias_of es O (Uset O B) ∧
     (∀ r, (mt r).acyclic = true →
       GraphAcyclic (finalRel idComp alias_of controls focus es mt O B cand r)) ∧
+    (∀ r s t, finalRel idComp alias_of controls focus es mt O B cand r s = some t →
+      t ∈ liveC mt idComp es O B cand) ∧
     finalClausesC idComp alias_of es
       (projC idComp alias_of controls focus es mt O B cand) β
 
@@ -484,37 +698,44 @@ theorem finalRel_some {idComp : C} {alias_of : R → Option C} {controls focus :
   · rcases eq_or_ne r focus with hcf | hcf
     · rw [finalRel_focus_live idComp alias_of controls focus es mt O B cand hcf hs] at h
       obtain ⟨_, _, hgr⟩ := (focusSlot_eq_some_iff idComp alias_of controls focus es mt O B cand s v).mp h
-      refine GraphReach.live_closed (g := gCtrlC mt idComp es controls O B cand)
-        (fun ha _ => repaired_some_live cand mt hw ha) hgr hs
+      exact gCtrlC_reach_srcLive mt idComp es controls O B cand hgr
     · rw [finalRel_other idComp alias_of controls focus es mt O B cand hcf hs] at h
       exact repaired_some_live cand mt hw h
   · rw [finalRel_dead idComp alias_of controls focus es mt O B cand hs] at h
     exact absurd h (by simp)
 
 /-- A final Focus edge is exactly a kept, proper Controls-descendant edge of
-the repaired Controls graph, with a live source (C-D2.9). -/
+the repaired Controls graph, with both endpoints live (C-D2.9). -/
 theorem focusEdge {idComp : C} {alias_of : R → Option C} {controls focus : R}
     {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
     {O : Observation R C} {B : Finset Entity} (cand : Candidate R C) {s t}
     (h : finalRel idComp alias_of controls focus es mt O B cand focus s = some t) :
-    s ∈ liveC mt idComp es O B cand ∧ t ≠ s ∧
-      GraphReach (gCtrlC mt idComp es controls O B cand) s t := by
+    s ∈ liveC mt idComp es O B cand ∧ t ∈ liveC mt idComp es O B cand ∧ t ≠ s ∧
+      GraphReach (gCtrlC mt idComp es controls O B cand) t s := by
   classical
   by_cases hs : s ∈ liveC mt idComp es O B cand
   · obtain ⟨_, hne, hgr⟩ :=
       (focusSlot_eq_some_iff idComp alias_of controls focus es mt O B cand s t).mp
         (finalRel_focus_live idComp alias_of controls focus es mt O B cand
           (r := focus) rfl hs ▸ h)
-    exact ⟨hs, hne, hgr⟩
+    exact ⟨hs, gCtrlC_reach_srcLive mt idComp es controls O B cand hgr, hne, hgr⟩
   · rw [finalRel_dead idComp alias_of controls focus es mt O B cand hs] at h
     exact absurd h (by simp)
+
+/-- A Focus edge's target is live (the C-D2.9 live-endpoint invariant for Focus,
+restored by the dead-source edge removal in `gCtrlC`). -/
+theorem focusEdge_targetLive {idComp : C} {alias_of : R → Option C}
+    {controls focus : R} {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
+    {O : Observation R C} {B : Finset Entity} (cand : Candidate R C) {s t}
+    (h : finalRel idComp alias_of controls focus es mt O B cand focus s = some t) :
+    t ∈ liveC mt idComp es O B cand := (focusEdge cand h).2.1
 
 /-- Retention of valid Focus edges (C-D2.9: "Retain each valid Focus edge"). -/
 theorem focusRetain {idComp : C} {alias_of : R → Option C} {controls focus : R}
     {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
     {O : Observation R C} {B : Finset Entity} (cand : Candidate R C) {s t}
     (hf : cand.relStar focus s = some t) (hs : s ∈ liveC mt idComp es O B cand)
-    (hne : t ≠ s) (hgr : GraphReach (gCtrlC mt idComp es controls O B cand) s t) :
+    (hne : t ≠ s) (hgr : GraphReach (gCtrlC mt idComp es controls O B cand) t s) :
     finalRel idComp alias_of controls focus es mt O B cand focus s = some t := by
   classical
   rw [finalRel_focus_live idComp alias_of controls focus es mt O B cand (r := focus) rfl hs]
@@ -549,10 +770,40 @@ theorem focusReach_srcLive {idComp : C} {alias_of : R → Option C} {controls fo
   | edge hab => exact (focusEdge cand hab).1
   | trans hab _ ih1 _ => exact ih1
 
+/-- Reversing a Focus walk: each retained Focus edge `s -> t` witnesses a
+Controls walk `t -> s`, so a Focus walk from `a` to `b` reverses to a Controls
+walk from `b` to `a`. -/
+theorem focusReach_flip {idComp : C} {alias_of : R → Option C} {controls focus : R}
+    {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
+    {O : Observation R C} {B : Finset Entity} (cand : Candidate R C) :
+    ∀ {a b},
+      GraphReach (finalRel idComp alias_of controls focus es mt O B cand focus) a b →
+        GraphReach (gCtrlC mt idComp es controls O B cand) b a := by
+  intro a b hr
+  induction hr with
+  | edge hab => exact (focusEdge cand hab).2.2.2
+  | trans hab _ ih1 ih2 => exact GraphReach.trans ih2 ih1
+
+/-- The repaired Controls graph is the final Controls slot when Controls is not
+Focus: both keep the repaired target of a live source and clear a dead one. -/
+theorem gCtrlC_eq_finalRel_controls (idComp : C) (alias_of : R → Option C)
+    (controls focus : R) (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
+    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C)
+    (hCF : controls ≠ focus) :
+    gCtrlC mt idComp es controls O B cand =
+      finalRel idComp alias_of controls focus es mt O B cand controls := by
+  funext s
+  classical
+  by_cases hs : s ∈ liveC mt idComp es O B cand
+  · rw [gCtrlC_live mt idComp es controls O B cand hs,
+        finalRel_other idComp alias_of controls focus es mt O B cand hCF hs]
+  · rw [gCtrlC_dead mt idComp es controls O B cand hs,
+        finalRel_dead idComp alias_of controls focus es mt O B cand hs]
+
 /--
 C-D2.9 (Focus cleanup cannot create a Focus cycle): each retained Focus edge
-strictly descends the final Controls graph, whose acyclicity the validation
-already required.
+`a -> b` reverses to a Controls walk `b -> a`, so a Focus self-reach reverses to
+a Controls self-reach, and Controls is registered acyclic.
 -/
 theorem cT2_3_focusAcyclic {idComp : C} {alias_of : R → Option C} {controls focus : R}
     {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
@@ -561,26 +812,16 @@ theorem cT2_3_focusAcyclic {idComp : C} {alias_of : R → Option C} {controls fo
     (hv : validC idComp alias_of controls focus es mt O B β cand)
     (hCtl : (mt controls).acyclic = true) (hCF : controls ≠ focus) :
     GraphAcyclic (finalRel idComp alias_of controls focus es mt O B cand focus) := by
-  obtain ⟨hwf, hacy, _⟩ := hv
+  obtain ⟨_, hacy, _, _⟩ := hv
   intro e hr
   have hgc : GraphAcyclic (finalRel idComp alias_of controls focus es mt O B cand controls) :=
     hacy controls hCtl
-  have hsrc : e ∈ liveC mt idComp es O B cand := focusReach_srcLive cand hr
-  have hlift : GraphReach (gCtrlC mt idComp es controls O B cand) e e :=
-    GraphReach.lift
-      (fun a b hab => (focusEdge cand hab).2.2) hr
+  have hflip : GraphReach (gCtrlC mt idComp es controls O B cand) e e :=
+    focusReach_flip cand hr
   have hfinal :
-      GraphReach (finalRel idComp alias_of controls focus es mt O B cand controls) e e :=
-    GraphReach.congr_closed
-      (S := fun x => x ∈ liveC mt idComp es O B cand)
-      (by
-        classical
-        intro a b ha hab
-        simp only [finalRel]
-        rw [if_pos ha, if_neg hCF]
-        exact hab)
-      (fun hab _ => repaired_some_live cand mt hwf hab)
-      hlift hsrc |>.1
+      GraphReach (finalRel idComp alias_of controls focus es mt O B cand controls) e e := by
+    rw [← gCtrlC_eq_finalRel_controls idComp alias_of controls focus es mt O B cand hCF]
+    exact hflip
   exact hgc e hfinal
 
 /-- `ContReach` and functional reachability along the containment slot
@@ -610,7 +851,7 @@ theorem cT2_3_valid {idComp : C} {alias_of : R → Option C} {controls focus : R
     O'.Valid := by
   obtain ⟨hv, rfl⟩ :=
     (ofCandidate_eq_some idComp alias_of controls focus es mt O B β cand O').mp h
-  obtain ⟨hwf, hacy, _⟩ := hv
+  obtain ⟨hwf, hacy, _, _⟩ := hv
   classical
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro r e t ht
@@ -618,8 +859,13 @@ theorem cT2_3_valid {idComp : C} {alias_of : R → Option C} {controls focus : R
   · intro r e he
     exact if_neg he
   · intro c e he
-    show ¬ (if e ∈ liveC mt idComp es O B cand then cand.compStar c e else false) = true
-    rw [if_neg (by exact he)]
+    have key : (projC idComp alias_of controls focus es mt O B cand).componentRead
+        c e = false := by
+      show compC idComp alias_of cand.compStar (liveC mt idComp es O B cand)
+          (finalRel idComp alias_of controls focus es mt O B cand) c e = false
+      exact compC_dead idComp cand.compStar he
+        (fun r => finalRel_dead idComp alias_of controls focus es mt O B cand he) c
+    rw [key]
     simp
   · intro e h
     exact hacy O.containment hReg e (contReach_iff.mp h)
@@ -649,7 +895,7 @@ theorem cT2_3_frame_rel {idComp : C} {alias_of : R → Option C} {controls focus
     (hlive : ∀ t, O.relTarget r s = some t → t ∈ liveC mt idComp es O B cand) :
     (projC idComp alias_of controls focus es mt O B cand).relTarget r s =
       O.relTarget r s := by
-  obtain ⟨hwf, _, _⟩ := hv
+  obtain ⟨hwf, _, _, _⟩ := hv
   classical
   have hl : s ∈ liveC mt idComp es O B cand :=
     (cT2_3_frame_live mt cand hs).mpr hd
@@ -675,10 +921,11 @@ theorem cT2_3_frame_comp {idComp : C} {alias_of : R → Option C} {controls focu
     (hn : ¬ pinsCompTrue es c s) (hn2 : ¬ pinsCompFalse es c s) :
     (projC idComp alias_of controls focus es mt O B cand).componentRead c s =
       O.componentRead c s := by
-  obtain ⟨hwf, _, _⟩ := hv
+  obtain ⟨hwf, _, _, _⟩ := hv
   classical
-  show (if s ∈ liveC mt idComp es O B cand then cand.compStar c s else false) =
-      O.componentRead c s
+  show compC idComp alias_of cand.compStar (liveC mt idComp es O B cand)
+      (finalRel idComp alias_of controls focus es mt O B cand) c s = O.componentRead c s
+  rw [compC_ordinary idComp ho]
   rw [if_pos ((cT2_3_frame_live mt cand hs).mpr hd)]
   exact hwf.frameComp s hs c ho ⟨hn, hn2⟩
 
@@ -810,4 +1057,4 @@ theorem nominal_successor_valid {idComp : C} {alias_of : R → Option C} {contro
 
 end Construction
 
-end Planning
+end L0
