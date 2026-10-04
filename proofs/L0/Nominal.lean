@@ -59,6 +59,92 @@ def resolveEffect (η : Env P) (ρ : L → Entity) :
 
 end Effects
 
+/-! ## The admitted schema/query boundary (C-D1.2, C-D1.6, C-D1.7)
+
+The combined gate over a context, an environment, a guard formula, and the
+effect list. It checks context well-formedness, the formula boundary,
+environment admission, and effect admission together, without reading the
+observation; planner proofs assume it. -/
+
+section Admitted
+
+variable {R C P L Prm : Type}
+
+/-- The Entity terms an effect reads. -/
+def Effect.terms : Effect P L R C Prm → List (Term P L)
+  | .setRelation e _ t => [e, t]
+  | .clearRelation e _ => [e]
+  | .setComponent e _ => [e]
+  | .removeComponent e _ => [e]
+  | .setLocus e t => [e, t]
+  | .clearLocus e => [e]
+  | .create _ => []
+  | .destroy e => [e]
+
+/-- Effect admission (C-D1.7): Entity terms are admitted in effect scope (no
+locals), relation and component identifiers are registered, and `Create` names
+a declared Entity result. -/
+def Effect.Admitted (Γ : Context R C P) : Effect P L R C P → Prop
+  | .setRelation e r t =>
+      r ∈ Γ.rels ∧ e.AdmittedAt Γ .effect ∧ t.AdmittedAt Γ .effect
+  | .clearRelation e r => r ∈ Γ.rels ∧ e.AdmittedAt Γ .effect
+  | .setComponent e c => c ∈ Γ.comps ∧ e.AdmittedAt Γ .effect
+  | .removeComponent e c => c ∈ Γ.comps ∧ e.AdmittedAt Γ .effect
+  | .setLocus e t => e.AdmittedAt Γ .effect ∧ t.AdmittedAt Γ .effect
+  | .clearLocus e => e.AdmittedAt Γ .effect
+  | .create p => p ∈ Γ.results
+  | .destroy e => e.AdmittedAt Γ .effect
+
+/-- An effect's resolved Entity identities all lie in `U`. -/
+def ResolvedEffect.Mem (U : Finset Entity) : ResolvedEffect R C P → Prop
+  | .setRelation e _ t => e ∈ U ∧ t ∈ U
+  | .clearRelation e _ => e ∈ U
+  | .setComponent e _ => e ∈ U
+  | .removeComponent e _ => e ∈ U
+  | .setLocus e t => e ∈ U ∧ t ∈ U
+  | .clearLocus e => e ∈ U
+  | .create _ => True
+  | .destroy e => e ∈ U
+
+/-- The admitted schema/query boundary: a well-formed context (parameter
+identifiers unique across the affordance), the formula boundary of C-D1.6, an
+environment whose supplied identities lie in the finite universe, and every
+effect admitted. Checked before evaluation and without reading the state; the
+premises planner proofs assume. -/
+def Admitted (Γ : Context R C P) (η : Env P) (F : Formula P L R C)
+    (es : List (Effect P L R C P)) : Prop :=
+  Γ.Valid ∧ Formula.Admitted Γ F ∧ η.Admitted Γ ∧
+    ∀ ef ∈ es, Effect.Admitted Γ ef
+
+/-- Every identity resolved from an admitted effect lies in the finite
+universe `U`. -/
+theorem resolveEffect_mem_universe {Γ : Context R C P} {η : Env P}
+    {ρ : L → Entity} (hη : η.Admitted Γ) (hρ : ∀ x, ρ x ∈ Γ.U)
+    {ef : Effect P L R C P} (had : Effect.Admitted Γ ef) :
+    ResolvedEffect.Mem Γ.U (resolveEffect η ρ ef) := by
+  cases ef with
+  | setRelation e r t =>
+      obtain ⟨_, he, ht⟩ := had
+      exact ⟨resolve_mem_universe he hη hρ, resolve_mem_universe ht hη hρ⟩
+  | clearRelation e r =>
+      obtain ⟨_, he⟩ := had
+      exact resolve_mem_universe he hη hρ
+  | setComponent e c =>
+      obtain ⟨_, he⟩ := had
+      exact resolve_mem_universe he hη hρ
+  | removeComponent e c =>
+      obtain ⟨_, he⟩ := had
+      exact resolve_mem_universe he hη hρ
+  | setLocus e t =>
+      obtain ⟨he, ht⟩ := had
+      exact ⟨resolve_mem_universe he hη hρ, resolve_mem_universe ht hη hρ⟩
+  | clearLocus e =>
+      exact resolve_mem_universe had hη hρ
+  | create _ => trivial
+  | destroy e => exact resolve_mem_universe had hη hρ
+
+end Admitted
+
 /--
 `FreshAt F B` is freshness *eligibility* only: every candidate is at or above
 the frontier and inside the identity space. The allocation certificate,

@@ -200,17 +200,6 @@ theorem cT3_2_guard (O : Observation R C) (η : Env P) (F : Formula P L R C)
     formulaTrue O η (F.reterms (bindTerms η)) D ↔ formulaTrue O η F D :=
   cT1_2 (bindTerms η) F D fun _ _ _ => resolve_bindTerms _ _ _
 
-/-- The terms an effect reads. -/
-def Effect.terms : Effect P L R C Prm → List (Term P L)
-  | .setRelation e _ t => [e, t]
-  | .clearRelation e _ => [e]
-  | .setComponent e _ => [e]
-  | .removeComponent e _ => [e]
-  | .setLocus e t => [e, t]
-  | .clearLocus e => [e]
-  | .create _ => []
-  | .destroy e => [e]
-
 /-- Apply a term substitution throughout an effect. -/
 def Effect.mapTerms (σ : Term P L → Term P L) :
     Effect P L R C Prm → Effect P L R C Prm

@@ -651,7 +651,9 @@ The boundary is checked before evaluation and without reading the observation.
 It enforces the permitted term modes per position and the finite Entity universe
 that constants, `Known` values, and ordinary results range over. The general
 resolution helpers above stay total over `Nat`; admission is what confines the
-identities a query may name to the finite identity space. -/
+identities a query may name to the finite identity space. This module carries
+the context, term-mode, environment, and formula checks; the combined gate also
+checks effects and lives in the Nominal module. -/
 
 section Admitted
 
@@ -673,6 +675,11 @@ structure Context (R C P : Type) where
   rels : Finset R
   comps : Finset C
   U : Finset Entity
+
+/-- Context well-formedness (C-D1.2): parameter identifiers are unique within
+an affordance, so no identifier is declared as both an input and a result. -/
+def Context.Valid (Γ : Context R C P) : Prop :=
+  Disjoint Γ.inputs Γ.results
 
 /-- A term is admitted at a position (C-D1.2): `Actor` anywhere; inputs and
 results only at declared parameters; locals only at a formula position (a local
@@ -702,10 +709,13 @@ def Env.Admitted (Γ : Context R C P) (η : Env P) : Prop :=
   η.actor ∈ Γ.U ∧ (∀ p ∈ Γ.inputs, η.inputVal p ∈ Γ.U) ∧
     (∀ p ∈ Γ.results, η.resultVal p ∈ Γ.U)
 
-/-- The whole-query admission of C-D1.6, checked without evaluating the body: a
-finite universe inside the identity space, unique local declarations, local
-scope, registered identifiers, and every term admitted at the formula position. -/
-def Admitted (Γ : Context R C P) (F : Formula P L R C) : Prop :=
+/-- The formula part of the validation boundary of C-D1.6, checked without
+evaluating the body: a finite universe inside the identity space, unique local
+declarations, local scope, registered identifiers, and every term admitted at
+the formula position. The combined schema/query boundary, which adds context
+well-formedness, environment admission, and effect admission, is `Admitted` in
+the Nominal module (it needs the effect vocabulary of C-D1.7). -/
+def Formula.Admitted (Γ : Context R C P) (F : Formula P L R C) : Prop :=
   Γ.U ⊆ identities ∧
     F.locals.Nodup ∧ F.WellScoped ∧
     (∀ a ∈ F.atoms, a.registered Γ) ∧
