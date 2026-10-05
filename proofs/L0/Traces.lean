@@ -8,10 +8,9 @@
   `04-planning-proof.md` is a bug in this file; the specification is
   ground truth.
 
-  The trace layer instantiates the C-D3.2 result parameters at the effect
-  parameters: the whole accepted result tuple of a completed occurrence is
-  exactly the step's Create bindings (C-D2.2), so the store keys and the
-  effect parameters are the same names.
+  The declared result signature of each affordance is registry data
+  (C-D1.7); the store extends with the whole accepted result tuple (C-D3.2),
+  not only the Create bindings. `B` remains the Create set (C-D2.2).
 -/
 import L0.Allocation
 
@@ -64,21 +63,42 @@ theorem get_map {α β : Type} (f : α → β) :
       | zero => rfl
       | succ i => exact ih _ _ (by simpa using h)
 
+/-- The fixed planning registry of C-D1.7 and C-D3.9. Each affordance has a
+typed result signature (its declared Entity result parameters), the resolved
+effect list an input tuple produces under a result binding, and a resolution
+mode admitted by the query's planning policy. Effects are resolved under the
+actor/input/result environment (C-D1.7): effect terms may be `Result(p)`, so
+the same action and inputs under different `β` resolve to different effects,
+and `β` is an argument. `authority` and `guards` are the fixed authority
+context and validated guards C-T3.5 assumes as modeled applicability. -/
+structure Registry (R C Prm A : Type) where
+  resultSig : A → List Prm
+  effects : A → (Prm → Entity) → List Entity → List (ResolvedEffect R C Prm)
+  modeAdmitted : A → Bool
+  authority : A → List Entity → Bool
+  guards : A → Observation R C → List Entity → Bool
+  sig_covers : ∀ (a : A) (β : Prm → Entity) (vs : List Entity) (q : Prm),
+    .create q ∈ effects a β vs → q ∈ resultSig a
+
+/-- Modeled applicability (C-D3.2, C-T3.5): a live actor, live Entity inputs,
+authority, and validated guards at the head state. A stored result resolving
+successfully does not prove liveness; that is checked here. -/
+def applicable {R C Prm A : Type} (reg : Registry R C Prm A)
+    (O : Observation R C) (actor : Entity) (act : PlannedAction A Prm)
+    (vs : List Entity) : Prop :=
+  actor ∈ O.live ∧ (∀ v ∈ vs, v ∈ O.live) ∧
+    reg.authority act.affordance vs = true ∧
+    reg.guards act.affordance O vs = true
+
 /-- The Create identities a step introduces (C-D2.2's `B`). -/
 def traceBOf {R C Prm : Type} (es : List (ResolvedEffect R C Prm))
     (β : Prm → Entity) : Finset Entity := (createVals es β).toFinset
 
-/-- The `Create` parameter of each effect, in declaration order; aligns with
-`createVals`. -/
-def createParams {R C Prm : Type} (es : List (ResolvedEffect R C Prm)) :
-    List Prm :=
-  es.filterMap fun ef => match ef with | .create q => some q | _ => none
-
-/-- C-D3.2: the result tuple an occurrence contributes when its declared
-results take the values `β` gives the `Create` parameters. -/
-def occOf {R C Prm : Type} (es : List (ResolvedEffect R C Prm))
-    (β : Prm → Entity) : Occurrence Prm :=
-  ⟨(createParams es).zip (createVals es β)⟩
+/-- C-D3.2: the whole accepted result tuple of an occurrence: one slot per
+declared result parameter of the affordance, valued by the result binding `β`
+(ordinary results included). Exact arity holds by construction. -/
+def occOf {Prm : Type} (sig : List Prm) (β : Prm → Entity) : Occurrence Prm :=
+  ⟨sig.zip (sig.map β)⟩
 
 /-- A step satisfies the certified nominal relation C-D2.5 with the C-D3.5
 certificate. -/
@@ -88,25 +108,28 @@ def stepOk {R C Prm A : Type} [Fintype R] [DecidableEq R] [DecidableEq C]
   NominalCertified idComp alias_of controls focus s.es mt s.O
     (traceBOf s.es s.β) s.β s.O' s.F s.F'
 
-/-- Successor states chain into the next step's head state. -/
+/-- Successor states and frontiers chain: each step's head state and initial
+frontier equal the previous step's successor state and final frontier. -/
 def chain {R C Prm A : Type} :
-    Observation R C → List (TraceStep R C Prm A) → Prop
-  | _, [] => True
-  | i, s :: rest => s.O = i ∧ chain s.O' rest
+    Observation R C → Entity → List (TraceStep R C Prm A) → Prop
+  | _, _, [] => True
+  | i, f, s :: rest => s.O = i ∧ s.F = f ∧ chain s.O' s.F' rest
 
 /-- A completed nominal trace: a chained list of certified steps. -/
 def NomTrace {R C Prm A : Type} [Fintype R] [DecidableEq R] [DecidableEq C]
     (idComp : C) (alias_of : R → Option C) (controls focus : R)
-    (mt : R → RelMeta) (init : Observation R C)
+    (mt : R → RelMeta) (init : Observation R C) (initF : Entity)
     (steps : List (TraceStep R C Prm A)) : Prop :=
-  chain init steps ∧
+  chain init initF steps ∧
     ∀ i (h : i < steps.length),
       stepOk idComp alias_of controls focus mt (getLt steps i h)
 
 /-- The binding store after the first `n` steps (C-D3.2). -/
 def storeOfSteps {R C Prm A : Type} [DecidableEq Prm]
-    (steps : List (TraceStep R C Prm A)) (n : Nat) : Bnd Prm :=
-  storeOf ((steps.take n).map fun s => occOf s.es s.β)
+    (reg : Registry R C Prm A) (steps : List (TraceStep R C Prm A))
+    (n : Nat) : Bnd Prm :=
+  storeOf ((steps.take n).map fun s =>
+    occOf (reg.resultSig s.act.affordance) s.β)
 
 /-! ## C-T3.4: the covariance lift over a completed trace -/
 
@@ -157,21 +180,22 @@ theorem cT3_4_traceLift {R C Prm A : Type} [Fintype R] [Fintype C]
     (idComp : C) (alias_of : R → Option C) (controls focus : R)
     (mt : R → RelMeta) (p : Entity ≃ Entity) {init : Observation R C}
     {steps : List (TraceStep R C Prm A)}
-    (tr : NomTrace idComp alias_of controls focus mt init steps)
+    (tr : NomTrace idComp alias_of controls focus mt init initF steps)
     (h : TraceRelabel p steps) :
     NomTrace idComp alias_of controls focus mt
-      (Observation.map p init) (steps.map (mapTraceStep p)) := by
+      (Observation.map p init) initF (steps.map (mapTraceStep p)) := by
   obtain ⟨hchain, hok⟩ := tr
-  have hc : ∀ (ss : List (TraceStep R C Prm A)) (i0 : Observation R C),
-      chain i0 ss → chain (Observation.map p i0) (ss.map (mapTraceStep p)) := by
+  have hc : ∀ (ss : List (TraceStep R C Prm A)) (i0 : Observation R C)
+      (f0 : Entity), chain i0 f0 ss →
+        chain (Observation.map p i0) f0 (ss.map (mapTraceStep p)) := by
     intro ss
     induction ss with
-    | nil => intro i0 _; simp [chain]
+    | nil => intro i0 f0 _; simp [chain]
     | cons a rest ih =>
-        intro i0 hcs
-        obtain ⟨h0, h1⟩ := hcs
-        exact ⟨by unfold mapTraceStep; rw [h0], ih a.O' h1⟩
-  refine ⟨hc steps init hchain, fun i hi => ?_⟩
+        intro i0 f0 hcs
+        obtain ⟨h0, hf, h1⟩ := hcs
+        exact ⟨by unfold mapTraceStep; rw [h0], hf, ih a.O' a.F' h1⟩
+  refine ⟨hc steps init initF hchain, fun i hi => ?_⟩
   have hi' : i < steps.length := by simpa using hi
   rw [get_map (mapTraceStep p) steps i hi hi']
   have hs : getLt steps i hi' ∈ steps := getLt_mem steps i hi'
@@ -213,11 +237,11 @@ theorem zip_map_snd {α : Type} (p : Entity ≃ Entity) :
       | nil => rfl
       | cons x xs => simp [List.zip_cons_cons, ih xs]
 
-theorem mapOccurrence_occOf {R C Prm : Type} (p : Entity ≃ Entity)
-    {es : List (ResolvedEffect R C Prm)} {β : Prm → Entity} :
-    mapOccurrence p (occOf es β) = occOf es (p ∘ β) := by
+theorem mapOccurrence_occOf {Prm : Type} (p : Entity ≃ Entity)
+    (sig : List Prm) (β : Prm → Entity) :
+    mapOccurrence p (occOf sig β) = occOf sig (p ∘ β) := by
   unfold occOf mapOccurrence
-  rw [createVals_comp, zip_map_snd]
+  rw [zip_map_snd, List.map_map]
 
 theorem trip_map_eq {P : Type} (p : Entity ≃ Entity)
     (l : List (P × Entity)) (i : Nat) :
@@ -278,15 +302,15 @@ theorem storeOf_map' {P : Type} [DecidableEq P] (p : Entity ≃ Entity)
   rfl
 
 theorem storeOfSteps_map {R C Prm A : Type} [DecidableEq Prm]
-    (p : Entity ≃ Entity)
+    (p : Entity ≃ Entity) (reg : Registry R C Prm A)
     (steps : List (TraceStep R C Prm A)) (n : Nat) :
-    storeOfSteps (steps.map (mapTraceStep p)) n =
-      mapBnd p (storeOfSteps steps n) := by
+    storeOfSteps reg (steps.map (mapTraceStep p)) n =
+      mapBnd p (storeOfSteps reg steps n) := by
   unfold storeOfSteps
   rw [← List.map_take, storeOf_map', List.map_map, List.map_map]
   refine congrArg storeOf (congrArg (fun f => List.map f (steps.take n)) ?_)
   funext s
-  exact (mapOccurrence_occOf p (es := s.es) (β := s.β)).symm
+  exact (mapOccurrence_occOf p (reg.resultSig s.act.affordance) s.β).symm
 
 /-- C-T3.4 (trace exclusion component): every exclusion decision agrees at
 every position. -/
@@ -407,22 +431,29 @@ noncomputable instance frontierSel.fintype (F M : Entity) :
       fun f => ⟨f.1, Finset.mem_Icc.mpr f.2⟩,
       fun _ => Subtype.ext rfl, fun _ => Subtype.ext rfl⟩
 
-/-- The C-D3.9 emission test at one state: modeled applicability resolves
-every input in the binding store, the resolved tuple is not excluded, the
-C-D2.2 binding conditions hold of the constructed projection at the state's
-frontier, the Create set lies in the issued interval of the chosen `F'`, and
-the tabulated candidate validates. -/
+/-- The C-D3.9 emission test at one state: the chosen label resolves every
+input in the binding store to a tuple whose registry effects are exactly the
+chosen schema (schema correspondence), modeled applicability holds (live
+actor and inputs, authority, validated guards) and the tuple is not excluded,
+the resolution mode is admitted, the C-D2.2 binding conditions hold of the
+constructed projection at the state's frontier, the Create set lies in the
+issued interval of the chosen `F'`, and the tabulated candidate validates. -/
 def emits {R C Prm A : Type} [Fintype R] [Fintype C] [DecidableEq R]
     [DecidableEq C]
-    (sc : Scope R C Prm A) (idComp : C) (alias_of : R → Option C)
-    (controls focus : R) (mt : R → RelMeta) (O : Observation R C)
-    (F : Entity) (bnd : Bnd Prm) (c : SuccChoiceT sc O F) : Prop :=
+    (reg : Registry R C Prm A) (sc : Scope R C Prm A) (idComp : C)
+    (alias_of : R → Option C) (controls focus : R) (mt : R → RelMeta)
+    (O : Observation R C) (F : Entity) (bnd : Bnd Prm)
+    (c : SuccChoiceT sc O F) : Prop :=
   let es := c.1.1
+  let act := c.2.1.1
   let β := c.2.2.1.1
   let B := traceBOf es β
   let cand := Tabulated.ofTab (Uset O B) (Vset O B es) c.2.2.2.2
-  (∃ vs, resolveAction c.2.1.1 bnd = some vs ∧
-    ¬Excluded sc.X (c.2.1.1.affordance, sc.actor, vs)) ∧
+  (∃ vs, resolveAction act bnd = some vs ∧
+    es = reg.effects act.affordance β vs ∧
+    applicable reg O sc.actor act vs ∧
+    ¬Excluded sc.X (act.affordance, sc.actor, vs)) ∧
+    reg.modeAdmitted c.2.1.1.affordance = true ∧
     NominalBindings es O B β
       (projC idComp alias_of controls focus es mt O B cand) F ∧
     B ⊆ Issued F c.2.2.2.1.1 ∧
@@ -448,21 +479,24 @@ noncomputable def succEmit {R C Prm A : Type} [Fintype R] [DecidableEq R]
 planned action, and result binding. -/
 def succSetL {R C Prm A : Type} [Fintype R] [Fintype C] [DecidableEq R]
     [DecidableEq C]
-    (sc : Scope R C Prm A) (idComp : C) (alias_of : R → Option C)
-    (controls focus : R) (mt : R → RelMeta) (O : Observation R C)
-    (F : Entity) (bnd : Bnd Prm) :
+    (reg : Registry R C Prm A) (sc : Scope R C Prm A) (idComp : C)
+    (alias_of : R → Option C) (controls focus : R) (mt : R → RelMeta)
+    (O : Observation R C) (F : Entity) (bnd : Bnd Prm) :
     Set (List (ResolvedEffect R C Prm) × PlannedAction A Prm ×
       (Prm → Entity) × Observation R C × Entity) :=
-  { t | ∃ c, emits sc idComp alias_of controls focus mt O F bnd c ∧
+  { t | ∃ c, emits reg sc idComp alias_of controls focus mt O F bnd c ∧
       succEmit sc idComp alias_of controls focus mt O F c = t }
 
-/-- C-D3.10 (effectivity): the outer enumeration is finite, so it terminates. -/
+/-- The enumerated successor set is finite: its range is a finite type. This
+is finiteness of the choice space only. It is not the C-D3.9/C-D3.10
+effectivity claim: no terminating enumeration procedure is constructed here,
+and no correctness bridge to one is proved. -/
 theorem succSetL_finite {R C Prm A : Type} [Fintype R] [Fintype C]
     [Fintype Prm] [DecidableEq R] [DecidableEq C]
-    (sc : Scope R C Prm A) (idComp : C) (alias_of : R → Option C)
-    (controls focus : R) (mt : R → RelMeta) (O : Observation R C)
-    (F : Entity) (bnd : Bnd Prm) :
-    Set.Finite (succSetL sc idComp alias_of controls focus mt O F bnd) := by
+    (reg : Registry R C Prm A) (sc : Scope R C Prm A) (idComp : C)
+    (alias_of : R → Option C) (controls focus : R) (mt : R → RelMeta)
+    (O : Observation R C) (F : Entity) (bnd : Bnd Prm) :
+    Set.Finite (succSetL reg sc idComp alias_of controls focus mt O F bnd) := by
   classical
   haveI : Finite (SuccChoiceT sc O F) := by
     unfold SuccChoiceT
@@ -475,17 +509,18 @@ theorem succSetL_finite {R C Prm A : Type} [Fintype R] [Fintype C]
 /-- C-T3.5 (soundness, one step): an emitted choice is a certified nominal
 successor. -/
 theorem emits_stepOk {R C Prm A : Type} [Fintype R] [Fintype C]
-    [DecidableEq R] [DecidableEq C] {sc : Scope R C Prm A}
+    [DecidableEq R] [DecidableEq C] {reg : Registry R C Prm A}
+    {sc : Scope R C Prm A}
     (hM : sc.M ≤ maxIdentity)
     (idComp : C) (alias_of : R → Option C) (controls focus : R)
     (mt : R → RelMeta) {O : Observation R C} {F : Entity} {bnd : Bnd Prm}
-    (c : SuccChoiceT sc O F) (hem : emits sc idComp alias_of controls focus mt
-      O F bnd c)
+    (c : SuccChoiceT sc O F) (hem : emits reg sc idComp alias_of controls
+      focus mt O F bnd c)
     {s : TraceStep R C Prm A} (hO : s.O = O) (hes : s.es = c.1.1)
     (hβ : s.β = c.2.2.1.1) (hF' : s.F' = c.2.2.2.1.1) (hF : s.F = F)
     (hO' : s.O' = (succEmit sc idComp alias_of controls focus mt O F c).2.2.2.1) :
     stepOk idComp alias_of controls focus mt s := by
-  obtain ⟨hres, hbind, hB, hvalid⟩ := hem
+  obtain ⟨hres, _, hbind, hB, hvalid⟩ := hem
   show NominalCertified idComp alias_of controls focus s.es mt s.O
     (traceBOf s.es s.β) s.β s.O' s.F s.F'
   rw [hes, hβ, hO, hF, hF', hO']
@@ -513,7 +548,8 @@ theorem emits_stepOk {R C Prm A : Type} [Fintype R] [Fintype C]
 label, and result values lie in the query scope and whose applicability and
 exclusion checks pass is emitted. -/
 theorem cT3_9_step_complete {R C Prm A : Type} [Fintype R] [Fintype C]
-    [DecidableEq R] [DecidableEq C] {sc : Scope R C Prm A}
+    [DecidableEq R] [DecidableEq C] {reg : Registry R C Prm A}
+    {sc : Scope R C Prm A}
     (hM : sc.M ≤ maxIdentity)
     (idComp : C) (alias_of : R → Option C) (controls focus : R)
     (mt : R → RelMeta) {O : Observation R C} {F F' : Entity}
@@ -526,8 +562,11 @@ theorem cT3_9_step_complete {R C Prm A : Type} [Fintype R] [Fintype C]
     (hes : s.es = es) (hβs : s.β = β) (hF's : s.F' = F')
     (hO : s.O = O) (hFs : s.F = F)
     (hres : ∃ vs, resolveAction s.act bnd = some vs ∧
-      ¬Excluded sc.X (s.act.affordance, sc.actor, vs)) :
-    ∃ c, emits sc idComp alias_of controls focus mt O F bnd c ∧
+      s.es = reg.effects s.act.affordance s.β vs ∧
+      applicable reg s.O sc.actor s.act vs ∧
+      ¬Excluded sc.X (s.act.affordance, sc.actor, vs))
+    (hmode : reg.modeAdmitted s.act.affordance = true) :
+    ∃ c, emits reg sc idComp alias_of controls focus mt O F bnd c ∧
       (s.es, s.act, s.β, s.O', s.F') =
         succEmit sc idComp alias_of controls focus mt O F c := by
   subst hO hFs hes hβs hF's
@@ -552,10 +591,11 @@ theorem cT3_9_step_complete {R C Prm A : Type} [Fintype R] [Fintype C]
     rw [hprojEq, ← hO'e]
   let cterm : SuccChoiceT sc s.O s.F :=
     ⟨⟨s.es, hσ⟩, ⟨s.act, hact⟩, ⟨s.β, hβ⟩, ⟨s.F', ⟨hcert.1, hFM⟩⟩, ct⟩
-  have hE : emits sc idComp alias_of controls focus mt s.O s.F bnd cterm := by
+  have hE : emits reg sc idComp alias_of controls focus mt s.O s.F bnd
+      cterm := by
     unfold emits
-    refine ⟨hres, And.intro ?_ (And.intro hB
-      (tabOf_valid controls focus mt s.es s.O B s.β cand0 hv))⟩
+    refine ⟨hres, hmode, ?_, hB,
+      tabOf_valid controls focus mt s.es s.O B s.β cand0 hv⟩
     · show NominalBindings s.es s.O B s.β
         (projC idComp alias_of controls focus s.es mt s.O B
           (Tabulated.ofTab (Uset s.O B) (Vset s.O B s.es) ct)) s.F
@@ -569,13 +609,15 @@ theorem cT3_9_step_complete {R C Prm A : Type} [Fintype R] [Fintype C]
 and frontier it chains to, against the trace's own prefix store. -/
 def repOk {R C Prm A : Type} [Fintype R] [Fintype C] [DecidableEq R]
     [DecidableEq C] [DecidableEq Prm]
-    (sc : Scope R C Prm A) (idComp : C) (alias_of : R → Option C)
-    (controls focus : R) (mt : R → RelMeta) (init : Observation R C)
+    (reg : Registry R C Prm A) (sc : Scope R C Prm A) (idComp : C)
+    (alias_of : R → Option C) (controls focus : R) (mt : R → RelMeta)
+    (init : Observation R C) (initF : Entity)
     (steps : List (TraceStep R C Prm A)) : Prop :=
-  chain init steps ∧
+  chain init initF steps ∧
     ∀ i (h : i < steps.length),
-      ∃ c, emits sc idComp alias_of controls focus mt
-        (getLt steps i h).O (getLt steps i h).F (storeOfSteps steps i) c ∧
+      ∃ c, emits reg sc idComp alias_of controls focus mt
+        (getLt steps i h).O (getLt steps i h).F
+        (storeOfSteps reg steps i) c ∧
         ((getLt steps i h).es, (getLt steps i h).act, (getLt steps i h).β,
           (getLt steps i h).O', (getLt steps i h).F') =
             succEmit sc idComp alias_of controls focus mt
@@ -588,13 +630,13 @@ the C-D3.8 weight reads only the planned labels, so all five are preserved
 stepwise by the one-step soundness of `emits_stepOk`. -/
 theorem cT3_5_trace_sound {R C Prm A : Type} [Fintype R] [Fintype C]
     [DecidableEq R] [DecidableEq C] [DecidableEq Prm]
-    {sc : Scope R C Prm A}
+    {reg : Registry R C Prm A} {sc : Scope R C Prm A}
     (hM : sc.M ≤ maxIdentity)
     (idComp : C) (alias_of : R → Option C) (controls focus : R)
-    (mt : R → RelMeta) {init : Observation R C}
+    (mt : R → RelMeta) {init : Observation R C} {initF : Entity}
     {steps : List (TraceStep R C Prm A)}
-    (hr : repOk sc idComp alias_of controls focus mt init steps) :
-    NomTrace idComp alias_of controls focus mt init steps := by
+    (hr : repOk reg sc idComp alias_of controls focus mt init initF steps) :
+    NomTrace idComp alias_of controls focus mt init initF steps := by
   obtain ⟨hchain, hm⟩ := hr
   refine ⟨hchain, fun i hi => ?_⟩
   obtain ⟨c, hem, htup⟩ := hm i hi
@@ -605,32 +647,43 @@ theorem cT3_5_trace_sound {R C Prm A : Type} [Fintype R] [Fintype C]
 
 /-- C-T3.5 (concrete-value nominal to represented, through horizon `H`):
 every completed nominal trace of length at most `H` whose schemas, labels,
-result values, and frontier choices lie in the query scope, and whose
-modeled applicability and exclusion checks pass at every position against
-the trace's prefix store, is represented. Labels, observations, frontiers,
-and result bindings are carried by the enumerated tuples themselves. -/
+result values, and frontier choices lie in the query scope, whose admitted
+resolution modes hold, and whose modeled applicability, schema
+correspondence, and exclusion checks pass at every position against the
+store of that position's prefix, is represented. Labels, observations,
+frontiers, and result bindings are carried by the enumerated tuples
+themselves. -/
 theorem cT3_5_trace_complete {R C Prm A : Type} [Fintype R] [Fintype C]
     [DecidableEq R] [DecidableEq C] [DecidableEq Prm]
-    {sc : Scope R C Prm A} (hM : sc.M ≤ maxIdentity)
+    {reg : Registry R C Prm A} {sc : Scope R C Prm A}
+    (hM : sc.M ≤ maxIdentity)
     (idComp : C) (alias_of : R → Option C) (controls focus : R)
-    (mt : R → RelMeta) {init : Observation R C}
+    (mt : R → RelMeta) {init : Observation R C} {initF : Entity}
     {steps : List (TraceStep R C Prm A)}
     (H : Nat) (hH : steps.length ≤ H)
-    (htr : NomTrace idComp alias_of controls focus mt init steps)
+    (htr : NomTrace idComp alias_of controls focus mt init initF steps)
     (hσ : ∀ s ∈ steps, s.es ∈ sc.schemas)
     (hact : ∀ s ∈ steps, s.act ∈ sc.acts)
     (hβ : ∀ s ∈ steps, ∀ q, s.β q ∈ sc.resultDom)
     (hFM : ∀ s ∈ steps, s.F' ≤ sc.M)
-    (happ : ∀ (s : TraceStep R C Prm A), s ∈ steps → ∀ (i : Nat),
-        ∃ vs, resolveAction s.act (storeOfSteps steps i) = some vs ∧
-          ¬Excluded sc.X (s.act.affordance, sc.actor, vs)) :
-    repOk sc idComp alias_of controls focus mt init steps := by
+    (happ : ∀ i (hi : i < steps.length),
+        ∃ vs, resolveAction (getLt steps i hi).act
+            (storeOfSteps reg steps i) = some vs ∧
+          (getLt steps i hi).es =
+            reg.effects (getLt steps i hi).act.affordance
+              (getLt steps i hi).β vs ∧
+          applicable reg (getLt steps i hi).O sc.actor
+            (getLt steps i hi).act vs ∧
+          ¬Excluded sc.X
+            ((getLt steps i hi).act.affordance, sc.actor, vs))
+    (hmode : ∀ s ∈ steps, reg.modeAdmitted s.act.affordance = true) :
+    repOk reg sc idComp alias_of controls focus mt init initF steps := by
   obtain ⟨hchain, hok⟩ := htr
   refine ⟨hchain, fun i hi => ?_⟩
   exact cT3_9_step_complete hM idComp alias_of controls focus mt (hok i hi)
     (hσ _ (getLt_mem steps i hi)) (hact _ (getLt_mem steps i hi))
     (hβ _ (getLt_mem steps i hi)) (hFM _ (getLt_mem steps i hi))
-    rfl rfl rfl rfl rfl
-    (happ (getLt steps i hi) (getLt_mem steps i hi) i)
+    rfl rfl rfl rfl rfl (happ i hi)
+    (hmode _ (getLt_mem steps i hi))
 
 end L0

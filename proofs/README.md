@@ -49,17 +49,25 @@ anything for `destroy`.
 
 ## L0: the affordance-planning formalization
 
-`L0/` encodes `docs/proofs/affordance-planning` through C1: observation and
-language layers, the structural-fact transitions, the nominal relation with
-its C-D2.5 certificate, the allocator and binding store, and the trace layer
-(completed nominal traces, the C-D3.9 successor enumeration, the C-T3.5
-correspondence). Ground truth is the docs, not the Rust; a disagreement is a
-bug in the Lean.
+`L0/` encodes `docs/proofs/affordance-planning` Sections 1 through 3:
+observation and language layers, the structural-fact transitions, the nominal
+relation with its C-D2.5 certificate, the allocator and binding store, and the
+trace layer (completed nominal traces, the C-D3.9 successor enumeration, the
+C-T3.5 correspondence). Section 4's planner, Section 5's execution validator,
+and Section 6's composition theorem (C1) are not formalized yet. Ground truth
+is the docs, not the Rust; a disagreement is a bug in the Lean.
 
 Build with `lake build L0` (Mathlib required). The C-T3.4 components
 (`cT3_4_traceLift`, `cT3_4_trace_formulas`, `cT3_4_trace_exclusions`,
-`cT3_4_trace_weights`, `cT3_4_trace_provenance`), the enumeration's
-termination (`succSetL_finite`), and the trace correspondence in both
-directions (`cT3_5_trace_sound`, `cT3_5_trace_complete`, via
-`emits_stepOk` and `cT3_9_step_complete`) are proved with no `sorry`; each
+`cT3_4_trace_weights`, `cT3_4_trace_provenance`), the finiteness of the
+successor set (`succSetL_finite`), and the one-step and trace-level
+correspondence theorems (`emits_stepOk`, `cT3_9_step_complete`,
+`cT3_5_trace_sound`, `cT3_5_trace_complete`) are proved as stated with no
+`sorry`; each
 depends only on `[propext, Classical.choice, Quot.sound]`.
+
+Partial against the docs: `succSetL_finite` proves the successor set is
+finite but supplies no terminating enumeration procedure or work-budget
+bridge (C-D3.9's effectivity claim stays open); modeled applicability is a
+fixed registry decision (`Registry.authority`/`guards`) plus actor/input
+liveness, not a re-derivation from guard formulas and an authority context.
