@@ -57,6 +57,19 @@ def resolveEffect (η : Env P) (ρ : L → Entity) :
   | .create p => .create p
   | .destroy e => .destroy (resolve e η ρ)
 
+/-- The identities an effect names directly: they lie in `N` under C-D3.7, so
+a relabeling fixes them. -/
+def efEntities {R C Prm : Type} (ef : ResolvedEffect R C Prm) : List Entity :=
+  match ef with
+  | .setRelation e _ t => [e, t]
+  | .clearRelation e _ => [e]
+  | .setComponent e _ => [e]
+  | .removeComponent e _ => [e]
+  | .setLocus e t => [e, t]
+  | .clearLocus e => [e]
+  | .create _ => []
+  | .destroy e => [e]
+
 end Effects
 
 /-! ## The admitted schema/query boundary (C-D1.2, C-D1.6, C-D1.7)
@@ -1043,7 +1056,9 @@ theorem IFMA_congr {O₁ O₂ : Observation R C}
 /--
 C-D2.10 (locus frame): if the final observation agrees with the predecessor
 on the primitive reads the locus lookup uses, the derived locus is unchanged;
-a locus change therefore requires one of those reads to change.
+a locus change therefore requires one of those reads to change. The sparse
+form `cT2_3_frame_locus_sparse` below constrains only the reads the lookup
+traverses, which is the documented claim.
 -/
 theorem cT2_3_frame_locus {idComp : C} {alias_of : R → Option C} {controls focus : R}
     {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
@@ -1070,6 +1085,42 @@ theorem cT2_3_frame_locus {idComp : C} {alias_of : R → Option C} {controls foc
   · apply (locus_correct _ v2 e t).mpr
     exact IFMA_congr (fun e => (hc e).symm) (fun e => (hm e).symm)
       ((locus_correct O hO e t).mp hl)
+
+/-- C-D2.10 (locus frame, sparse form): agreement with the predecessor on the
+primitive reads the locus lookup traverses from `e` preserves its derived
+locus. This is the documented sparse claim; the pointwise
+`cT2_3_frame_locus` is the special case with total agreement. -/
+theorem cT2_3_frame_locus_sparse {idComp : C} {alias_of : R → Option C}
+    {controls focus : R} {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
+    {O : Observation R C} (hO : O.Valid) {B : Finset Entity} {β : Prm → Entity}
+    (cand : Candidate R C) (hReg : (mt O.containment).acyclic = true)
+    (h : ofCandidate idComp alias_of controls focus es mt O B β cand =
+      some (projC idComp alias_of controls focus es mt O B cand))
+    {e : Entity} (hwalk : O.walkAgrees
+      (projC idComp alias_of controls focus es mt O B cand) e) :
+    (projC idComp alias_of controls focus es mt O B cand).locus e = O.locus e :=
+  locus_frame_sparse O (projC idComp alias_of controls focus es mt O B cand)
+    hO (cT2_3_valid cand hReg h) hwalk
+
+/-- A locus change in the final observation requires a primitive read the
+lookup traverses to have changed (C-T2.3). -/
+theorem cT2_3_locus_change_read_change {idComp : C} {alias_of : R → Option C}
+    {controls focus : R} {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
+    {O : Observation R C} (hO : O.Valid) {B : Finset Entity} {β : Prm → Entity}
+    (cand : Candidate R C) (hReg : (mt O.containment).acyclic = true)
+    (h : ofCandidate idComp alias_of controls focus es mt O B β cand =
+      some (projC idComp alias_of controls focus es mt O B cand))
+    {e : Entity}
+    (hdiff : (projC idComp alias_of controls focus es mt O B cand).locus e ≠
+      O.locus e) :
+    (∃ v, (∃ k, O.ancestor k e = some v) ∧
+        (projC idComp alias_of controls focus es mt O B cand).containerOf v ≠
+          O.containerOf v) ∨
+      ∃ v, (∃ k, O.ancestor (k + 1) e = some v) ∧
+        (projC idComp alias_of controls focus es mt O B cand).componentRead
+          O.marker v ≠ O.componentRead O.marker v :=
+  locus_change_read_change O (projC idComp alias_of controls focus es mt O B cand)
+    hO (cT2_3_valid cand hReg h) hdiff
 
 /-- The identities `beta` binds to the `Create` results of `es`, in
 declaration order. -/
@@ -1142,5 +1193,987 @@ theorem nominal_successor_valid {idComp : C} {alias_of : R → Option C} {contro
   exact cT2_3_valid cand hReg hc
 
 end Construction
+
+/-! # Covariance of the construction under relabeling (C-T3.4)
+
+C-T3.4's transition component: a relabeling `pi` (a bijection fixing the
+effect-named identities and `B`) transports the whole C-D2.6 to C-D2.9
+construction: the construction on `pi O` with the transported candidate `pi`
+of the candidate is `pi` of the construction on `O`. Every step of the
+chain (closure, repair, Controls, Focus, final slots, derived reads,
+validation) commutes with the covariant transport. -/
+
+section Covariance
+
+variable {R C Prm : Type} [Fintype R] [DecidableEq R] [DecidableEq C]
+
+/-- The effect-named identities are fixed by the relabeling. -/
+abbrev FixesEffects (p : Entity ≃ Entity)
+    (es : List (ResolvedEffect R C Prm)) : Prop :=
+  ∀ ef ∈ es, ∀ v ∈ efEntities ef, p v = v
+
+/-- The fixed-point property transfers to the inverse renaming. -/
+theorem FixesEffects.symm {p : Entity ≃ Entity}
+    {es : List (ResolvedEffect R C Prm)} (h : FixesEffects p es) :
+    FixesEffects p.symm es := by
+  intro ef hef v hv
+  have hpv : p v = v := h ef hef v hv
+  have h1 : v = p.symm v := by
+    have h2 : p.symm (p v) = p.symm v := congrArg (⇑p.symm) hpv
+    rwa [Equiv.symm_apply_apply] at h2
+  exact h1.symm
+
+theorem image_fix (p : Entity ≃ Entity) (S : Finset Entity) (h : fixes p S) :
+    S.image p = S := by
+  apply Finset.ext
+  intro a
+  rw [Finset.mem_image]
+  constructor
+  · rintro ⟨s, hs, rfl⟩
+    exact (h s hs).symm ▸ hs
+  · intro ha
+    exact ⟨a, ha, h a ha⟩
+
+/-- C-T3.4 (covariance of the transport itself): the renaming `p.symm` is a
+two-sided inverse of `Observation.map p`. -/
+theorem Observation.map_symm_map (p : Entity ≃ Entity) (O : Observation R C) :
+    Observation.map p.symm (Observation.map p O) = O := by
+  cases O
+  simp only [Observation.map]
+  congr
+  · simp [Finset.image_image]
+  · funext r j
+    simp
+  · funext c j
+    simp
+
+/-- Liveness and the derived containment structure transport with `pi`. -/
+theorem InArea.map (p : Entity ≃ Entity) {O : Observation R C} {e x}
+    (h : InArea O e x) : InArea (Observation.map p O) (p e) (p x) := by
+  induction h with
+  | root => exact InArea.root ..
+  | descend hc hct hmark ih =>
+      exact InArea.descend ih
+        (by rw [Observation.containerOf_map, hct]; rfl)
+        (by rwa [Observation.component_map])
+
+theorem InArea.map_inv (p : Entity ≃ Entity) {O : Observation R C} {e x}
+    (h : InArea (Observation.map p O) (p e) (p x)) : InArea O e x := by
+  have := InArea.map p.symm h
+  rwa [Observation.map_symm_map, Equiv.symm_apply_apply, Equiv.symm_apply_apply] at this
+
+/-- C-T3.4 (clause component): every C-D2.3 final clause holds of
+`(pi O', pi beta)` exactly when it holds of `(O', beta)`. The fixed effects
+name only identities in `N`, and the liveness clauses transport by covariance
+of the live set. -/
+theorem cT3_4_clauses {idComp : C} {alias_of : R → Option C}
+    {es : List (ResolvedEffect R C Prm)}
+    {O' : Observation R C} {β : Prm → Entity} (p : Entity ≃ Entity)
+    (hEs : FixesEffects p es)
+    (hC : finalClausesC idComp alias_of es O' β) :
+    finalClausesC idComp alias_of es (Observation.map p O') (p ∘ β) := by
+  intro ef hef
+  obtain hCef := hC ef hef
+  obtain hEef : ∀ v ∈ efEntities ef, p v = v := hEs ef hef
+  cases ef with
+  | setRelation e r t =>
+      have he : p e = e := hEef e (by simp [efEntities])
+      have ht : p t = t := hEef t (by simp [efEntities])
+      show (Observation.map p O').relTarget r e = some t
+      rw [← he, Observation.relation_map, hCef]
+      have ho : Option.map (⇑p) (some t) = some (p t) := rfl
+      rw [ho, ht]
+  | clearRelation e r =>
+      have he : p e = e := hEef e (by simp [efEntities])
+      show (Observation.map p O').relTarget r e = none
+      rw [← he, Observation.relation_map, hCef]
+      have ho : Option.map (⇑p) none = none := rfl
+      rw [ho]
+  | setComponent e c =>
+      have he : p e = e := hEef e (by simp [efEntities])
+      obtain ⟨h1, h2, h3⟩ := hCef
+      show (c = idComp → e ∈ (Observation.map p O').live) ∧
+          (∀ r, alias_of r = some c → ∃ t, (Observation.map p O').relTarget r e = some t) ∧
+          (ordinaryComp idComp alias_of c → (Observation.map p O').componentRead c e)
+      refine ⟨fun hc => Finset.mem_image.mpr ⟨e, h1 hc, he⟩, ?_,
+        fun hoc => by rw [← he, Observation.component_map]; exact h3 hoc⟩
+      intro r har
+      obtain ⟨t, ht⟩ := h2 r har
+      exact ⟨p t, by rw [← he, Observation.relation_map, ht]; rfl⟩
+  | removeComponent e c =>
+      have he : p e = e := hEef e (by simp [efEntities])
+      have he' : p.symm e = e :=
+        Eq.trans (Eq.symm (congrArg p.symm he)) (Equiv.symm_apply_apply p e)
+      obtain ⟨h1, h2, h3⟩ := hCef
+      show (c = idComp → e ∉ (Observation.map p O').live) ∧
+          (∀ r, alias_of r = some c → (Observation.map p O').relTarget r e = none) ∧
+          (ordinaryComp idComp alias_of c → ¬ (Observation.map p O').componentRead c e)
+      refine ⟨fun hc hmem => h1 hc ?_, ?_,
+        fun hoc => by rw [← he, Observation.component_map]; exact h3 hoc⟩
+      · obtain ⟨y, hy, hy'⟩ := Finset.mem_image.mp hmem
+        have hey : y = p.symm e := by rw [← hy', Equiv.symm_apply_apply]
+        exact (hey.trans he' ▸ hy)
+      · intro r har
+        rw [← he, Observation.relation_map, h2 r har]
+        exact rfl
+  | setLocus e t =>
+      have he : p e = e := hEef e (by simp [efEntities])
+      have ht : p t = t := hEef t (by simp [efEntities])
+      have he' : p.symm e = e :=
+        Eq.trans (Eq.symm (congrArg p.symm he)) (Equiv.symm_apply_apply p e)
+      intro x hx
+      have hx2 : InArea (Observation.map p O') (p (p.symm e)) (p (p.symm x)) := by
+        convert hx using 2 <;> simp
+      have hy := InArea.map_inv p hx2
+      rw [he'] at hy
+      have h5 := Observation.locus_map p O' (p.symm x)
+      rw [hCef (p.symm x) hy] at h5
+      have h6 : Option.map (⇑p) (some t) = some t := by
+        rw [show Option.map (⇑p) (some t) = some (p t) from rfl, ht]
+      rw [h6] at h5
+      rw [← Equiv.apply_symm_apply p x]
+      exact h5
+  | clearLocus e =>
+      have he : p e = e := hEef e (by simp [efEntities])
+      have he' : p.symm e = e :=
+        Eq.trans (Eq.symm (congrArg p.symm he)) (Equiv.symm_apply_apply p e)
+      intro x hx
+      have hx2 : InArea (Observation.map p O') (p (p.symm e)) (p (p.symm x)) := by
+        convert hx using 2 <;> simp
+      have hy := InArea.map_inv p hx2
+      rw [he'] at hy
+      have h5 := Observation.locus_map p O' (p.symm x)
+      rw [hCef (p.symm x) hy] at h5
+      have h6 : Option.map (⇑p) none = none := rfl
+      rw [h6] at h5
+      rw [← Equiv.apply_symm_apply p x]
+      exact h5
+  | create q =>
+      exact Finset.mem_image.mpr ⟨β q, hCef, rfl⟩
+  | destroy e =>
+      have he : p e = e := hEef e (by simp [efEntities])
+      have he' : p.symm e = e :=
+        Eq.trans (Eq.symm (congrArg p.symm he)) (Equiv.symm_apply_apply p e)
+      intro hmem
+      obtain ⟨y, hy, hy'⟩ := Finset.mem_image.mp hmem
+      have hey : y = p.symm e := by rw [← hy', Equiv.symm_apply_apply]
+      exact absurd (hey.trans he' ▸ hy) hCef
+
+/-- Membership along an image transport. -/
+theorem mem_image_map (p : Entity ≃ Entity) (S : Finset Entity) (x : Entity) :
+    p x ∈ S.image p ↔ x ∈ S := by
+  rw [Finset.mem_image]
+  constructor
+  · rintro ⟨y, hy, h⟩
+    exact (p.injective h) ▸ hy
+  · intro hx
+    exact ⟨x, hx, rfl⟩
+
+theorem mem_image_map' (p : Entity ≃ Entity) (S : Finset Entity) (y : Entity) :
+    y ∈ S.image p ↔ p.symm y ∈ S := by
+  rw [Finset.mem_image]
+  constructor
+  · rintro ⟨x, hx, rfl⟩
+    rw [Equiv.symm_apply_apply]
+    exact hx
+  · intro hy
+    exact ⟨p.symm y, hy, Equiv.apply_symm_apply p y⟩
+
+/-- Covariant transport of a functional target map (C-T3.4): the relabeling
+moves both endpoints of every edge. -/
+def GraphMap (p : Entity ≃ Entity) (g : Entity → Option Entity) :
+    Entity → Option Entity :=
+  fun j => (g (p.symm j)).map p
+
+theorem GraphMap_apply (p : Entity ≃ Entity) (g : Entity → Option Entity) (x) :
+    GraphMap p g (p x) = (g x).map p := by
+  simp [GraphMap]
+
+theorem GraphMap_none (p : Entity ≃ Entity) (g : Entity → Option Entity) (x)
+    (h : g x = none) : GraphMap p g (p x) = none := by
+  rw [GraphMap_apply, h]
+  rfl
+
+theorem GraphMap_some (p : Entity ≃ Entity) (g : Entity → Option Entity) (x y)
+    (h : g x = some y) : GraphMap p g (p x) = some (p y) := by
+  rw [GraphMap_apply, h]
+  rfl
+
+/-- The covariant transport of a candidate patch (C-T3.4): both arguments of
+the relation and component tables move with `pi`. -/
+def Candidate.map (p : Entity ≃ Entity) (cand : Candidate R C) : Candidate R C where
+  relStar := fun r j => (cand.relStar r (p.symm j)).map p
+  compStar := fun c j => cand.compStar c (p.symm j)
+
+theorem Candidate.relStar_map (p : Entity ≃ Entity) (cand : Candidate R C)
+    (r : R) (x : Entity) :
+    (Candidate.map p cand).relStar r (p x) = (cand.relStar r x).map p := by
+  show (cand.relStar r (p.symm (p x))).map p = (cand.relStar r x).map p
+  rw [Equiv.symm_apply_apply]
+
+theorem Candidate.compStar_map (p : Entity ≃ Entity) (cand : Candidate R C)
+    (c : C) (x : Entity) :
+    (Candidate.map p cand).compStar c (p x) = cand.compStar c x := by
+  show cand.compStar c (p.symm (p x)) = cand.compStar c x
+  rw [Equiv.symm_apply_apply]
+
+theorem Candidate.relStar_map' (p : Entity ≃ Entity) (cand : Candidate R C)
+    (r : R) (j : Entity) :
+    (Candidate.map p cand).relStar r j = (cand.relStar r (p.symm j)).map p := rfl
+
+theorem Candidate.compStar_map' (p : Entity ≃ Entity) (cand : Candidate R C)
+    (c : C) (j : Entity) :
+    (Candidate.map p cand).compStar c j = cand.compStar c (p.symm j) := rfl
+
+/-- The candidate transport is a two-sided inverse. -/
+theorem Candidate.map_symm (p : Entity ≃ Entity) (cand : Candidate R C) :
+    Candidate.map p.symm (Candidate.map p cand) = cand := by
+  cases cand with | mk rs cs =>
+  rw [Candidate.mk.injEq]
+  constructor
+  · funext r j
+    show Option.map (⇑p.symm) (Option.map (⇑p) (rs r (p.symm (p j)))) = rs r j
+    rw [Equiv.symm_apply_apply p j]
+    rcases h : rs r j with _|y
+    · rfl
+    · rw [Option.map_some, Option.map_some, Equiv.symm_apply_apply]
+  · funext c j
+    show cs c (p.symm (p j)) = cs c j
+    rw [Equiv.symm_apply_apply p j]
+
+/-- `U = O.L ∪ B` transports: the relabeling fixes `B`. -/
+theorem Uset_map (p : Entity ≃ Entity) (O : Observation R C) (B : Finset Entity)
+    (hB : fixes p B) :
+    Uset (Observation.map p O) B = (Uset O B).image p := by
+  calc Uset (Observation.map p O) B
+      = Finset.image (⇑p) O.live ∪ Finset.image (⇑p) B := by
+        show Finset.image (⇑p) O.live ∪ B = Finset.image (⇑p) O.live ∪ Finset.image (⇑p) B
+        rw [image_fix p B hB]
+    _ = Finset.image (⇑p) O.live ∪ Finset.image (⇑p) B := by rw [image_fix p B hB]
+    _ = Finset.image (⇑p) (O.live ∪ B) := (Finset.image_union (f := ⇑p) O.live B).symm
+    _ = (Uset O B).image p := rfl
+
+/-- Pointwise `Bool` agreement gives `any` agreement. -/
+theorem any_congr_prop {α : Type} {l : List α} {p q : α → Bool}
+    (h : ∀ a ∈ l, p a = q a) : l.any p = l.any q := by
+  induction l with
+  | nil => rfl
+  | cons a l ih =>
+      rw [List.any_cons, List.any_cons, h a List.mem_cons_self,
+        ih (fun b hb => h b (by rw [List.mem_cons]; exact Or.inr hb))]
+
+/-- Reading a `Destroy`/`RemoveComponent (Id)` test through the point `p v`
+equals reading it through `v`: the named identities are fixed. -/
+theorem d0Test_congr (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}
+    (hEs : FixesEffects p es) (idComp : C) (v : Entity) :
+    ((es.any fun ef => match ef with
+        | .destroy e => decide (e = p v)
+        | _ => false) ||
+      (es.any fun ef => match ef with
+        | .removeComponent e c => decide (e = p v) && decide (c = idComp)
+        | _ => false)) =
+      ((es.any fun ef => match ef with
+        | .destroy e => decide (e = v)
+        | _ => false) ||
+      (es.any fun ef => match ef with
+        | .removeComponent e c => decide (e = v) && decide (c = idComp)
+        | _ => false)) := by
+  have h1 : (es.any fun ef => match ef with
+      | .destroy e => decide (e = p v)
+      | _ => false) =
+      (es.any fun ef => match ef with
+      | .destroy e => decide (e = v)
+      | _ => false) :=
+    any_congr_prop (fun ef hef => by
+      obtain hE := hEs ef hef
+      cases ef with
+      | destroy e =>
+          have he : p e = e := hE e (by simp [efEntities])
+          have he' : p.symm e = e :=
+            (congrArg (⇑p.symm) he).symm.trans (Equiv.symm_apply_apply p e)
+          by_cases a : e = p v
+          · have ev : e = v := (he'.symm.trans (congrArg (⇑p.symm) a)).trans
+              (Equiv.symm_apply_apply p v)
+            have hv : p v = v := ((congrArg (⇑p) ev.symm).trans he).trans ev
+            simp [a, hv]
+          · by_cases b : e = v
+            · exact absurd (he.symm.trans (congrArg (⇑p) b)) a
+            · simp [a, b]
+      | _ => rfl)
+  have h2 : (es.any fun ef => match ef with
+      | .removeComponent e c => decide (e = p v) && decide (c = idComp)
+      | _ => false) =
+      (es.any fun ef => match ef with
+      | .removeComponent e c => decide (e = v) && decide (c = idComp)
+      | _ => false) :=
+    any_congr_prop (fun ef hef => by
+      obtain hE := hEs ef hef
+      cases ef with
+      | removeComponent e c =>
+          have he : p e = e := hE e (by simp [efEntities])
+          have he' : p.symm e = e :=
+            (congrArg (⇑p.symm) he).symm.trans (Equiv.symm_apply_apply p e)
+          by_cases a : e = p v
+          · have ev : e = v := (he'.symm.trans (congrArg (⇑p.symm) a)).trans
+              (Equiv.symm_apply_apply p v)
+            have hv : p v = v := ((congrArg (⇑p) ev.symm).trans he).trans ev
+            simp [a, hv]
+          · by_cases b : e = v
+            · exact absurd (he.symm.trans (congrArg (⇑p) b)) a
+            · simp [a, b]
+      | _ => rfl)
+  rw [h1, h2]
+
+/-- The closure roots transport: effects are fixed by `hEs`. -/
+theorem D0Of_map (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}
+    (hEs : FixesEffects p es) (idComp : C) (U : Finset Entity) :
+    D0Of idComp es (U.image p) = (D0Of idComp es U).image p := by
+  apply Finset.ext
+  intro s
+  simp only [D0Of, Finset.mem_filter, Finset.mem_image]
+  constructor
+  · rintro ⟨⟨u, hu, rfl⟩, hd⟩
+    exact ⟨u, ⟨hu, by rw [← d0Test_congr p hEs idComp u]; exact hd⟩, rfl⟩
+  · rintro ⟨u, ⟨hu, hd⟩, rfl⟩
+    exact ⟨⟨u, hu, rfl⟩, by rw [d0Test_congr p hEs idComp u]; exact hd⟩
+
+/-- Exact predecessor enumeration transports along the walk. -/
+theorem predsOf_map (p : Entity ≃ Entity) (P : R → Entity → Option Entity)
+    (U : Finset Entity) (r : R) (t : Entity) :
+    predsOf (fun r' => GraphMap p (P r')) (U.image p) r (p t) =
+      (predsOf P U r t).image p := by
+  apply Finset.ext
+  intro s
+  simp only [mem_predsOf, Finset.mem_image]
+  constructor
+  · rintro ⟨⟨u, hu, rfl⟩, h⟩
+    rcases hP : P r u with _|w
+    · rw [GraphMap_none p (P r) u hP] at h
+      exact absurd h (by simp)
+    · rw [GraphMap_some p (P r) u w hP] at h
+      have hw : w = t := p.injective (Option.some_inj.mp h)
+      exact ⟨u, ⟨hu, hP.trans (congrArg some hw)⟩, rfl⟩
+  · rintro ⟨u, ⟨hu, hP⟩, rfl⟩
+    exact ⟨⟨u, hu, rfl⟩, by rw [GraphMap_apply, hP]; rfl⟩
+
+/-- One closure step transports. -/
+theorem closeStep_image (p : Entity ≃ Entity) (rs : Finset R)
+    (preds preds' : R → Entity → Finset Entity) (D0 D : Finset Entity)
+    (hpr : ∀ r t, preds' r (p t) = (preds r t).image p) :
+    closeStep rs preds' (D0.image p) (D.image p) =
+      (closeStep rs preds D0 D).image p := by
+  apply Finset.ext
+  intro x
+  simp only [mem_closeStep, Finset.mem_image]
+  constructor
+  · rintro (⟨u, hu, rfl⟩ | ⟨u, hu, rfl⟩ | ⟨t, ⟨u, hu, rfl⟩, r, hr, hx⟩)
+    · exact ⟨u, Or.inl hu, rfl⟩
+    · exact ⟨u, Or.inr (Or.inl hu), rfl⟩
+    · rw [hpr r u] at hx
+      obtain ⟨w, hw, rfl⟩ := Finset.mem_image.mp hx
+      exact ⟨w, Or.inr (Or.inr ⟨u, hu, r, hr, hw⟩), rfl⟩
+  · rintro ⟨v, h, rfl⟩
+    rcases h with hv | hv | ⟨t, ht, r, hr, hs⟩
+    · exact Or.inl ⟨v, hv, rfl⟩
+    · exact Or.inr (Or.inl ⟨v, hv, rfl⟩)
+    · refine Or.inr (Or.inr ⟨p t, ⟨⟨t, ht, rfl⟩, r, hr, ?_⟩⟩)
+      rw [hpr]
+      exact Finset.mem_image.mpr ⟨v, hs, rfl⟩
+
+/-- A conjugated operator commutes with the bounded iteration. -/
+theorem iterate_image_of_commute (p : Entity ≃ Entity)
+    (f g : Finset Entity → Finset Entity)
+    (hcomm : ∀ D, g (D.image p) = (f D).image p) :
+    ∀ (n : Nat) (S : Finset Entity),
+      Nat.iterate g n (S.image p) = (Nat.iterate f n S).image p := by
+  intro n
+  induction n with
+  | zero => intro S; rfl
+  | succ n ih =>
+      intro S
+      have h1 : Nat.iterate g (n + 1) (S.image p) = g (Nat.iterate g n (S.image p)) :=
+        Function.iterate_succ_apply' g n (S.image p)
+      have h2 : Nat.iterate f (n + 1) S = f (Nat.iterate f n S) :=
+        Function.iterate_succ_apply' f n S
+      rw [h1, ih S, hcomm, ← h2]
+
+/-- The death closure transports. -/
+theorem closureC_map (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}
+    (hEs : FixesEffects p es) (idComp : C) (mt : R → RelMeta)
+    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C)
+    (hB : fixes p B) :
+    closureC mt idComp es (Observation.map p O) B (Candidate.map p cand) =
+      (closureC mt idComp es O B cand).image p := by
+  classical
+  unfold closureC
+  rw [show (Candidate.map p cand).relStar = fun r' => GraphMap p (cand.relStar r') from
+    funext fun r' => rfl]
+  rw [Uset_map p O B hB]
+  have hcard : ((Uset O B).image p).card = (Uset O B).card :=
+    Finset.card_image_of_injective _ p.injective
+  rw [hcard]
+  have hD0 : D0Of idComp es ((Uset O B).image p) =
+      (D0Of idComp es (Uset O B)).image p := D0Of_map p hEs idComp (Uset O B)
+  have hpr : ∀ r t, predsOf (fun r' => GraphMap p (cand.relStar r'))
+      ((Uset O B).image p) r (p t) =
+      (predsOf (cand.relStar) (Uset O B) r t).image p :=
+    fun r t => predsOf_map p cand.relStar (Uset O B) r t
+  have hcomm : ∀ D,
+      closeStep (rsOf mt)
+        (predsOf (fun r' => GraphMap p (cand.relStar r')) ((Uset O B).image p))
+        (D0Of idComp es ((Uset O B).image p)) (D.image p)
+        = (closeStep (rsOf mt) (predsOf cand.relStar (Uset O B))
+            (D0Of idComp es (Uset O B)) D).image p := by
+    intro D
+    rw [hD0]
+    exact closeStep_image p (rsOf mt)
+      (predsOf cand.relStar (Uset O B))
+      (predsOf (fun r' => GraphMap p (cand.relStar r')) ((Uset O B).image p))
+      (D0Of idComp es (Uset O B)) D hpr
+  have h0 : (∅ : Finset Entity).image p = ∅ := by simp
+  rw [← h0, iterate_image_of_commute p
+    (fun D => closeStep (rsOf mt) (predsOf cand.relStar (Uset O B))
+      (D0Of idComp es (Uset O B)) D)
+    (fun D => closeStep (rsOf mt)
+      (predsOf (fun r' => GraphMap p (cand.relStar r')) ((Uset O B).image p))
+      (D0Of idComp es ((Uset O B).image p)) D) hcomm]
+  rfl
+
+/-- The survivor set transports. -/
+theorem liveC_map (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}
+    (hEs : FixesEffects p es) (idComp : C) (mt : R → RelMeta)
+    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C)
+    (hB : fixes p B) :
+    liveC mt idComp es (Observation.map p O) B (Candidate.map p cand) =
+      (liveC mt idComp es O B cand).image p := by
+  unfold liveC
+  rw [closureC_map p hEs idComp mt O B cand hB, Uset_map p O B hB]
+  exact (Finset.image_sdiff (f := ⇑p) (Uset O B)
+    (closureC mt idComp es O B cand) p.injective).symm
+
+/-- The reparent walk transports step by step. -/
+theorem reparentWalk_map (p : Entity ≃ Entity) (f : Entity → Option Entity)
+    (D : Finset Entity) :
+    ∀ n t, reparentWalk (GraphMap p f) (D.image p) n (p t) =
+      (reparentWalk f D n t).map p := by
+  intro n
+  induction n with
+  | zero => intro t; rfl
+  | succ n ih =>
+      intro t
+      rw [reparentWalk_succ, reparentWalk_succ]
+      by_cases hd : t ∈ D
+      · rw [if_neg (fun h => h ((mem_image_map p D t).mpr hd)), if_neg (fun h => h hd),
+          GraphMap_apply]
+        rcases hf : f t with _|t'
+        · rfl
+        · exact ih t'
+      · rw [if_pos (fun hm => hd ((mem_image_map p D t).mp hm)), if_pos hd]
+        rfl
+
+/-- The per-slot repair transports. -/
+theorem repairTarget_map (p : Entity ≃ Entity) (mt : R → RelMeta)
+    (P : R → Entity → Option Entity) (D L' : Finset Entity) (r : R)
+    (s : Entity) :
+    repairTarget mt (fun r' => GraphMap p (P r')) (D.image p) (L'.image p) r (p s) =
+      (repairTarget mt P D L' r s).map p := by
+  classical
+  unfold repairTarget
+  dsimp only
+  rcases hP : P r s with _|t
+  · rw [GraphMap_apply, hP]
+    rfl
+  · rw [GraphMap_apply, hP, Option.map_some]
+    dsimp only
+    by_cases hL : t ∈ L'
+    · rw [if_pos ((mem_image_map p L' t).mpr hL), if_pos hL, Option.map_some]
+    · rw [if_neg (fun h => hL ((mem_image_map p L' t).mp h)), if_neg hL]
+      by_cases hrr : reparentRel mt r
+      · rw [if_pos hrr, if_pos hrr, Finset.card_image_of_injective _ p.injective,
+          reparentWalk_map]
+      · rw [if_neg hrr, if_neg hrr, Option.map_none]
+
+/-- The repaired graph transports. -/
+theorem repairedC_map (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}
+    (hEs : FixesEffects p es) (idComp : C) (mt : R → RelMeta)
+    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C)
+    (hB : fixes p B) (r : R) (s : Entity) :
+    repairedC mt idComp es (Observation.map p O) B (Candidate.map p cand) r (p s) =
+      (repairedC mt idComp es O B cand r s).map p := by
+  classical
+  unfold repairedC
+  have hrel : (Candidate.map p cand).relStar = fun r' => GraphMap p (cand.relStar r') :=
+    funext fun r' => rfl
+  rw [hrel, closureC_map p hEs idComp mt O B cand hB,
+    liveC_map p hEs idComp mt O B cand hB,
+    repairTarget_map p mt (cand.relStar) (closureC mt idComp es O B cand)
+      (liveC mt idComp es O B cand) r s]
+
+/-- The repaired Controls graph transports. -/
+theorem gCtrlC_map (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}
+    (hEs : FixesEffects p es) (idComp : C) (mt : R → RelMeta) (controls : R)
+    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C)
+    (hB : fixes p B) (s : Entity) :
+    gCtrlC mt idComp es controls (Observation.map p O) B (Candidate.map p cand) (p s) =
+      (gCtrlC mt idComp es controls O B cand s).map p := by
+  classical
+  unfold gCtrlC
+  rw [liveC_map p hEs idComp mt O B cand hB,
+    repairedC_map p hEs idComp mt O B cand hB controls s]
+  by_cases hs : s ∈ liveC mt idComp es O B cand
+  · rw [if_pos ((mem_image_map p _ s).mpr hs), if_pos hs]
+  · rw [if_neg (fun h => hs ((mem_image_map p _ s).mp h)), if_neg hs]
+    rfl
+
+/-- Walks transport along the renaming. -/
+theorem GraphReach.fmap (p : Entity ≃ Entity) {f : Entity → Option Entity} :
+    ∀ {a b}, GraphReach f a b → GraphReach (GraphMap p f) (p a) (p b)
+  | a, b, GraphReach.edge h => GraphReach.edge (GraphMap_some p f a b h)
+  | _, _, GraphReach.trans h1 h2 => GraphReach.trans (fmap p h1) (fmap p h2)
+
+theorem GraphReach.fmap_inv (p : Entity ≃ Entity) {f : Entity → Option Entity} :
+    ∀ {x y}, GraphReach (GraphMap p f) x y → GraphReach f (p.symm x) (p.symm y)
+  | x, y, GraphReach.edge h => by
+      have h1 : (f (p.symm x)).map p = some y := h
+      rcases hb : f (p.symm x) with _|b
+      · rw [hb, Option.map_none] at h1
+        exact absurd h1 (by simp)
+      · rw [hb, Option.map_some] at h1
+        have hby : p b = y := Option.some.inj h1
+        subst hby
+        exact GraphReach.edge
+          (hb.trans (congrArg Option.some (Equiv.symm_apply_apply p b)).symm)
+  | _, _, GraphReach.trans h1 h2 => GraphReach.trans (fmap_inv p h1) (fmap_inv p h2)
+
+/-- Graph acyclicity transports. -/
+theorem GraphAcyclic.fmap (p : Entity ≃ Entity) {f : Entity → Option Entity}
+    (h : GraphAcyclic f) : GraphAcyclic (GraphMap p f) := by
+  intro e hr
+  exact h _ (GraphReach.fmap_inv p hr)
+
+/-- Acyclicity reflects back from the transported graph. -/
+theorem GraphAcyclic.fmap_inv (p : Entity ≃ Entity) {f : Entity → Option Entity}
+    (h : GraphAcyclic (GraphMap p f)) : GraphAcyclic f := by
+  intro e hr
+  exact h (p e) (GraphReach.fmap p hr)
+
+/-- Pointwise form of the Controls-graph transport. -/
+theorem gCtrlC_eq_GraphMap (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}
+    (hEs : FixesEffects p es) (idComp : C) (mt : R → RelMeta) (controls : R)
+    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C)
+    (hB : fixes p B) :
+    gCtrlC mt idComp es controls (Observation.map p O) B (Candidate.map p cand) =
+      GraphMap p (gCtrlC mt idComp es controls O B cand) := by
+  funext j
+  rw [← Equiv.apply_symm_apply p j,
+    gCtrlC_map p hEs idComp mt controls O B cand hB (p.symm j),
+    GraphMap_apply]
+
+/-- The Focus slot transports. -/
+theorem focusSlot_map (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
+    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C)
+    (p : Entity ≃ Entity) (hEs : FixesEffects p es) (hB : fixes p B)
+    (s : Entity) :
+    focusSlot idComp alias_of controls focus es mt (Observation.map p O) B
+        (Candidate.map p cand) (p s)
+      = (focusSlot idComp alias_of controls focus es mt O B cand s).map p := by
+  classical
+  have hgr : ∀ {a b}, GraphReach
+      (gCtrlC mt idComp es controls (Observation.map p O) B (Candidate.map p cand))
+      (p a) (p b) ↔ GraphReach (gCtrlC mt idComp es controls O B cand) a b := by
+    intro a b
+    constructor
+    · intro h
+      rw [gCtrlC_eq_GraphMap p hEs idComp mt controls O B cand hB] at h
+      simpa [Equiv.apply_symm_apply] using GraphReach.fmap_inv p h
+    · intro h
+      rw [gCtrlC_eq_GraphMap p hEs idComp mt controls O B cand hB]
+      exact GraphReach.fmap p h
+  rcases hst : cand.relStar focus s with _|t
+  · rw [show focusSlot idComp alias_of controls focus es mt (Observation.map p O) B
+        (Candidate.map p cand) (p s) = none from by
+        unfold focusSlot; rw [Candidate.relStar_map, hst]; rfl,
+      show focusSlot idComp alias_of controls focus es mt O B cand s = none from by
+        unfold focusSlot; rw [hst]]
+    rfl
+  · rw [show focusSlot idComp alias_of controls focus es mt (Observation.map p O) B
+        (Candidate.map p cand) (p s) =
+        (if p t ≠ p s ∧ GraphReach (gCtrlC mt idComp es controls (Observation.map p O)
+          B (Candidate.map p cand)) (p t) (p s) then some (p t) else none) from by
+        unfold focusSlot; rw [Candidate.relStar_map, hst]; rfl,
+      show focusSlot idComp alias_of controls focus es mt O B cand s =
+        (if t ≠ s ∧ GraphReach (gCtrlC mt idComp es controls O B cand) t s
+          then some t else none) from by unfold focusSlot; rw [hst]]
+    by_cases hcond : t ≠ s ∧ GraphReach (gCtrlC mt idComp es controls O B cand) t s
+    · rw [if_pos hcond,
+        if_pos ⟨fun h => hcond.1 (p.injective h), hgr.mpr hcond.2⟩]
+      rfl
+    · rw [if_neg hcond,
+        if_neg (fun hqr => hcond ⟨fun he => hqr.1 (congrArg p he), hgr.1 hqr.2⟩)]
+      rfl
+
+/-- The final relation slots transport. -/
+theorem finalRel_map (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
+    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C)
+    (p : Entity ≃ Entity) (hEs : FixesEffects p es) (hB : fixes p B)
+    (r : R) (s : Entity) :
+    finalRel idComp alias_of controls focus es mt (Observation.map p O) B
+        (Candidate.map p cand) r (p s)
+      = (finalRel idComp alias_of controls focus es mt O B cand r s).map p := by
+  classical
+  by_cases hs : s ∈ liveC mt idComp es O B cand
+  · have hs' : p s ∈ liveC mt idComp es (Observation.map p O) B (Candidate.map p cand) := by
+      rw [liveC_map p hEs idComp mt O B cand hB]
+      exact (mem_image_map p _ s).mpr hs
+    rcases eq_or_ne r focus with hrf | hrf
+    · rw [finalRel_focus_live idComp alias_of controls focus es mt
+        (Observation.map p O) B (Candidate.map p cand) hrf hs',
+        finalRel_focus_live idComp alias_of controls focus es mt O B cand hrf hs,
+        focusSlot_map idComp alias_of controls focus es mt O B cand p hEs hB s]
+    · rw [finalRel_other idComp alias_of controls focus es mt (Observation.map p O) B
+        (Candidate.map p cand) hrf hs',
+        finalRel_other idComp alias_of controls focus es mt O B cand hrf hs,
+        repairedC_map p hEs idComp mt O B cand hB r s]
+  · have hns' : p s ∉ liveC mt idComp es (Observation.map p O) B (Candidate.map p cand) := by
+      rw [liveC_map p hEs idComp mt O B cand hB]
+      exact fun h => hs ((mem_image_map p _ s).mp h)
+    rw [finalRel_dead idComp alias_of controls focus es mt (Observation.map p O) B
+      (Candidate.map p cand) hns',
+      finalRel_dead idComp alias_of controls focus es mt O B cand hs]
+    rfl
+
+/-- Relation-component presence transports. -/
+theorem relPresent_map (p : Entity ≃ Entity) (alias_of : R → Option C)
+    (rel : R → Entity → Option Entity) (c : C) (s : Entity) :
+    relPresent alias_of (fun r' => GraphMap p (rel r')) c (p s) =
+      relPresent alias_of rel c s := by
+  classical
+  have h1 : ∀ x : Option Entity, (x.map p).isSome = x.isSome := by
+    intro x
+    cases x with
+    | none => rfl
+    | some a => rfl
+  unfold relPresent
+  simp only [GraphMap_apply, h1]
+
+/-- The derived component reads transport. -/
+theorem compC_map (p : Entity ≃ Entity) (idComp : C) (alias_of : R → Option C)
+    (comp : C → Entity → Bool) (live : Finset Entity)
+    (rel : R → Entity → Option Entity) (c : C) (j : Entity) :
+    compC idComp alias_of (fun c' x => comp c' (p.symm x)) (live.image p)
+        (fun r' => GraphMap p (rel r')) c j =
+      compC idComp alias_of comp live rel c (p.symm j) := by
+  classical
+  obtain ⟨s, rfl⟩ := Equiv.surjective p j
+  rw [Equiv.symm_apply_apply p s, compC_apply, compC_apply]
+  by_cases hc : c = idComp
+  · rw [if_pos hc, if_pos hc]
+    simp only [mem_image_map]
+  · rw [if_neg hc, if_neg hc]
+    by_cases hf : isForwardComp alias_of c
+    · rw [if_pos hf, if_pos hf, relPresent_map]
+    · rw [if_neg hf, if_neg hf]
+      by_cases hs : s ∈ live
+      · rw [if_pos ((mem_image_map p live s).mpr hs), if_pos hs]
+        rw [Equiv.symm_apply_apply p s]
+      · rw [if_neg (fun h => hs ((mem_image_map p live s).mp h)), if_neg hs]
+
+/-- The structural projection commutes with the transport: the projection of
+the transported observation and candidate is the transport of the projection
+(C-T3.4). -/
+theorem projC_map (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
+    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C)
+    (p : Entity ≃ Entity) (hEs : FixesEffects p es) (hB : fixes p B) :
+    projC idComp alias_of controls focus es mt (Observation.map p O) B
+        (Candidate.map p cand) =
+      Observation.map p (projC idComp alias_of controls focus es mt O B cand) := by
+  classical
+  have hfinalG : ∀ r, finalRel idComp alias_of controls focus es mt
+      (Observation.map p O) B (Candidate.map p cand) r
+      = GraphMap p (finalRel idComp alias_of controls focus es mt O B cand r) := by
+    intro r
+    funext j
+    rw [← Equiv.apply_symm_apply p j,
+      finalRel_map idComp alias_of controls focus es mt O B cand p hEs hB r (p.symm j),
+      GraphMap_apply]
+  have hfinalGf : finalRel idComp alias_of controls focus es mt
+      (Observation.map p O) B (Candidate.map p cand)
+      = fun r => GraphMap p (finalRel idComp alias_of controls focus es mt O B cand r) := by
+    funext r
+    exact hfinalG r
+  apply Observation.ext
+  · exact liveC_map p hEs idComp mt O B cand hB
+  · funext r j
+    show finalRel idComp alias_of controls focus es mt (Observation.map p O)
+        B (Candidate.map p cand) r j
+        = Option.map (⇑p) (finalRel idComp alias_of controls focus es mt O B cand r
+          (p.symm j))
+    obtain ⟨s, rfl⟩ := Equiv.surjective p j
+    rw [Equiv.symm_apply_apply p s,
+      finalRel_map idComp alias_of controls focus es mt O B cand p hEs hB r s]
+  · funext c j
+    show compC idComp alias_of (fun c' x => cand.compStar c' (p.symm x))
+        (liveC mt idComp es (Observation.map p O) B (Candidate.map p cand))
+        (finalRel idComp alias_of controls focus es mt (Observation.map p O)
+          B (Candidate.map p cand)) c j
+        = compC idComp alias_of cand.compStar (liveC mt idComp es O B cand)
+          (finalRel idComp alias_of controls focus es mt O B cand) c (p.symm j)
+    obtain ⟨s, rfl⟩ := Equiv.surjective p j
+    rw [Equiv.symm_apply_apply p s, liveC_map p hEs idComp mt O B cand hB, hfinalGf,
+      compC_map p idComp alias_of cand.compStar (liveC mt idComp es O B cand)
+        (finalRel idComp alias_of controls focus es mt O B cand) c (p s),
+      Equiv.symm_apply_apply p s]
+  · rfl
+  · rfl
+
+/-- A pin naming an identity also names its image: `p` fixes every identity an
+effect names. -/
+theorem pinsRelSet_map (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}
+    (hEs : FixesEffects p es) (r : R) {x t : Entity} (h : pinsRelSet es r x t) :
+    pinsRelSet es r (p x) t := by
+  obtain ⟨ef, hef, heq⟩ := h
+  have hpx : p x = x := hEs ef hef x (by rw [heq]; simp [efEntities])
+  exact ⟨ef, hef, heq.trans
+    (congrArg (fun e => ResolvedEffect.setRelation e r t) hpx.symm)⟩
+
+theorem pinsRelClear_map (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}
+    (hEs : FixesEffects p es) (r : R) {x : Entity} (h : pinsRelClear es r x) :
+    pinsRelClear es r (p x) := by
+  obtain ⟨ef, hef, heq⟩ := h
+  have hpx : p x = x := hEs ef hef x (by rw [heq]; simp [efEntities])
+  exact ⟨ef, hef, heq.trans (congrArg (fun e => ResolvedEffect.clearRelation e r) hpx.symm)⟩
+
+theorem relByCompSet_map (p : Entity ≃ Entity) {alias_of : R → Option C}
+    {es : List (ResolvedEffect R C Prm)} (hEs : FixesEffects p es) (r : R) {x : Entity}
+    (h : relByCompSet alias_of es r x) : relByCompSet alias_of es r (p x) := by
+  obtain ⟨ef, hef, c, heq, halias⟩ := h
+  have hpx : p x = x := hEs ef hef x (by rw [heq]; simp [efEntities])
+  exact ⟨ef, hef, c,
+    heq.trans (congrArg (fun e => ResolvedEffect.setComponent e c) hpx.symm), halias⟩
+
+theorem relByCompClear_map (p : Entity ≃ Entity) {alias_of : R → Option C}
+    {es : List (ResolvedEffect R C Prm)} (hEs : FixesEffects p es) (r : R) {x : Entity}
+    (h : relByCompClear alias_of es r x) : relByCompClear alias_of es r (p x) := by
+  obtain ⟨ef, hef, c, heq, halias⟩ := h
+  have hpx : p x = x := hEs ef hef x (by rw [heq]; simp [efEntities])
+  exact ⟨ef, hef, c,
+    heq.trans (congrArg (fun e => ResolvedEffect.removeComponent e c) hpx.symm), halias⟩
+
+theorem pinsCompTrue_map (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}
+    (hEs : FixesEffects p es) (c : C) {x : Entity} (h : pinsCompTrue es c x) :
+    pinsCompTrue es c (p x) := by
+  obtain ⟨ef, hef, heq⟩ := h
+  have hpx : p x = x := hEs ef hef x (by rw [heq]; simp [efEntities])
+  exact ⟨ef, hef, heq.trans (congrArg (fun e => ResolvedEffect.setComponent e c) hpx.symm)⟩
+
+theorem pinsCompFalse_map (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}
+    (hEs : FixesEffects p es) (c : C) {x : Entity} (h : pinsCompFalse es c x) :
+    pinsCompFalse es c (p x) := by
+  obtain ⟨ef, hef, heq⟩ := h
+  have hpx : p x = x := hEs ef hef x (by rw [heq]; simp [efEntities])
+  exact ⟨ef, hef, heq.trans
+    (congrArg (fun e => ResolvedEffect.removeComponent e c) hpx.symm)⟩
+
+/-- Candidate well-formedness transports: pins constrain only fixed
+identities, and the frame reads transport. -/
+theorem Candidate.WF.map {idComp : C} {alias_of : R → Option C}
+    {es : List (ResolvedEffect R C Prm)} {O : Observation R C}
+    {U : Finset Entity} (cand : Candidate R C)
+    (hw : cand.WF idComp alias_of es O U) (p : Entity ≃ Entity)
+    (hEs : FixesEffects p es) :
+    (Candidate.map p cand).WF idComp alias_of es (Observation.map p O) (U.image p) where
+  targets := by
+    intro r s hs
+    obtain ⟨v, hv, rfl⟩ := Finset.mem_image.mp hs
+    rcases hw.targets r v hv with hn | ⟨t, htU, h2⟩
+    · rw [Candidate.relStar_map, hn, Option.map_none]
+      exact Or.inl rfl
+    · exact Or.inr ⟨p t, Finset.mem_image.mpr ⟨t, htU, rfl⟩, GraphMap_some p _ v t h2⟩
+  outside := by
+    intro r s hs
+    have hv : p.symm s ∉ U := by
+      intro h
+      exact hs (Finset.mem_image.mpr ⟨p.symm s, h, Equiv.apply_symm_apply p s⟩)
+    show (cand.relStar r (p.symm s)).map p = none
+    rw [hw.outside r (p.symm s) hv, Option.map_none]
+  setPins := by
+    intro r s t hp
+    obtain ⟨ef, hef, heq⟩ := hp
+    have hps : p s = s := hEs ef hef s (by
+      rw [heq]; simp [efEntities])
+    have hpt : p t = t := hEs ef hef t (by
+      rw [heq]; simp [efEntities])
+    have hps' : p.symm s = s := (congrArg p.symm hps).symm.trans
+      (Equiv.symm_apply_apply p s)
+    rw [Candidate.relStar_map', hps', hw.setPins r s t ⟨ef, hef, heq⟩, Option.map_some,
+      hpt]
+  clearPins := by
+    intro r s hp
+    obtain ⟨ef, hef, heq⟩ := hp
+    have hps : p s = s := hEs ef hef s (by
+      rw [heq]; simp [efEntities])
+    have hps' : p.symm s = s := (congrArg p.symm hps).symm.trans
+      (Equiv.symm_apply_apply p s)
+    rw [Candidate.relStar_map', hps', hw.clearPins r s ⟨ef, hef, heq⟩, Option.map_none]
+  compSetPins := by
+    intro r s hp
+    obtain ⟨ef, hef, c, heq, halias⟩ := hp
+    have hps : p s = s := hEs ef hef s (by
+      rw [heq]; simp [efEntities])
+    have hps' : p.symm s = s := (congrArg p.symm hps).symm.trans
+      (Equiv.symm_apply_apply p s)
+    obtain ⟨t, htU, h2⟩ := hw.compSetPins r s ⟨ef, hef, c, heq, halias⟩
+    exact ⟨p t, Finset.mem_image.mpr ⟨t, htU, rfl⟩, by
+      rw [Candidate.relStar_map', hps', h2, Option.map_some]⟩
+  compClearPins := by
+    intro r s hp
+    obtain ⟨ef, hef, c, heq, halias⟩ := hp
+    have hps : p s = s := hEs ef hef s (by
+      rw [heq]; simp [efEntities])
+    have hps' : p.symm s = s := (congrArg p.symm hps).symm.trans
+      (Equiv.symm_apply_apply p s)
+    rw [Candidate.relStar_map', hps', hw.compClearPins r s ⟨ef, hef, c, heq, halias⟩,
+      Option.map_none]
+  compTrue := by
+    intro c s hoc hp
+    obtain ⟨ef, hef, heq⟩ := hp
+    have hps : p s = s := hEs ef hef s (by
+      rw [heq]; simp [efEntities])
+    have hps' : p.symm s = s := (congrArg p.symm hps).symm.trans
+      (Equiv.symm_apply_apply p s)
+    rw [Candidate.compStar_map', hps', hw.compTrue c s hoc ⟨ef, hef, heq⟩]
+  compFalse := by
+    intro c s hoc hp
+    obtain ⟨ef, hef, heq⟩ := hp
+    have hps : p s = s := hEs ef hef s (by
+      rw [heq]; simp [efEntities])
+    have hps' : p.symm s = s := (congrArg p.symm hps).symm.trans
+      (Equiv.symm_apply_apply p s)
+    rw [Candidate.compStar_map', hps', hw.compFalse c s hoc ⟨ef, hef, heq⟩]
+  frameRel := by
+    intro s hs r hp
+    obtain ⟨v, hv, rfl⟩ := Finset.mem_image.mp hs
+    have hnp : (¬ ∃ t, pinsRelSet es r v t) ∧ ¬ pinsRelClear es r v ∧
+        ¬ relByCompSet alias_of es r v ∧ ¬ relByCompClear alias_of es r v := by
+      refine ⟨fun ⟨t, hp2⟩ => hp.1 ⟨t, pinsRelSet_map p hEs r hp2⟩,
+        fun h => hp.2.1 (pinsRelClear_map p hEs r h),
+        fun h => hp.2.2.1 (relByCompSet_map p hEs r h),
+        fun h => hp.2.2.2 (relByCompClear_map p hEs r h)⟩
+    rw [Candidate.relStar_map, hw.frameRel v hv r hnp, Observation.relation_map]
+  frameComp := by
+    intro s hs c hoc hp
+    obtain ⟨v, hv, rfl⟩ := Finset.mem_image.mp hs
+    have hnp : (¬ pinsCompTrue es c v) ∧ (¬ pinsCompFalse es c v) :=
+      ⟨fun h => hp.1 (pinsCompTrue_map p hEs c h), fun h => hp.2 (pinsCompFalse_map p hEs c h)⟩
+    rw [Candidate.compStar_map, hw.frameComp v hv c hoc hnp,
+      Observation.component_map]
+
+
+/-- Validation commutes with the transport. -/
+theorem validC_map (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
+    (O : Observation R C) (B : Finset Entity) (β : Prm → Entity)
+    (cand : Candidate R C) (p : Entity ≃ Entity)
+    (hEs : FixesEffects p es) (hB : fixes p B) :
+    validC idComp alias_of controls focus es mt (Observation.map p O) B (p ∘ β)
+        (Candidate.map p cand) ↔
+      validC idComp alias_of controls focus es mt O B β cand := by
+  classical
+  have hU : Uset (Observation.map p O) B = (Uset O B).image p := Uset_map p O B hB
+  have hfinalG : ∀ r, finalRel idComp alias_of controls focus es mt
+      (Observation.map p O) B (Candidate.map p cand) r
+      = GraphMap p (finalRel idComp alias_of controls focus es mt O B cand r) := by
+    intro r
+    funext j
+    rw [← Equiv.apply_symm_apply p j,
+      finalRel_map idComp alias_of controls focus es mt O B cand p hEs hB r (p.symm j),
+      GraphMap_apply]
+  have hU' : ((Uset O B).image p).image p.symm = Uset O B := by
+    rw [Finset.image_image, Equiv.symm_comp_self, Finset.image_id]
+  have hfn : p.symm ∘ (p ∘ β) = β := by
+    funext q
+    show p.symm (p (β q)) = β q
+    rw [Equiv.symm_apply_apply]
+  constructor
+  · intro h
+    obtain ⟨hwf, hacy, hend, hcl⟩ := h
+    rw [hU] at hwf
+    have hwf' : (Candidate.map p.symm (Candidate.map p cand)).WF idComp alias_of es
+        (Observation.map p.symm (Observation.map p O))
+        (((Uset O B).image p).image p.symm) :=
+      Candidate.WF.map (Candidate.map p cand) hwf p.symm hEs.symm
+    rw [Candidate.map_symm, Observation.map_symm_map, hU'] at hwf'
+    refine ⟨hwf', ?_, ?_, ?_⟩
+    · intro r hmt
+      have h2 : GraphAcyclic (GraphMap p (finalRel idComp alias_of controls focus es mt
+          O B cand r)) := by
+        rw [← hfinalG r]
+        exact hacy r hmt
+      exact GraphAcyclic.fmap_inv p h2
+    · intro r s t ht
+      have h2 : finalRel idComp alias_of controls focus es mt (Observation.map p O)
+          B (Candidate.map p cand) r (p s) = some (p t) := by
+        rw [hfinalG, GraphMap_apply, ht, Option.map_some]
+      have := hend r (p s) (p t) h2
+      rw [liveC_map p hEs idComp mt O B cand hB] at this
+      exact (mem_image_map p _ t).mp this
+    · have hcl' := cT3_4_clauses p.symm hEs.symm hcl
+      rw [projC_map idComp alias_of controls focus es mt O B cand p hEs hB,
+        Observation.map_symm_map, hfn] at hcl'
+      exact hcl'
+  · intro h
+    obtain ⟨hwf, hacy, hend, hcl⟩ := h
+    have hwf' : Candidate.WF idComp alias_of es (Observation.map p O)
+        (Uset (Observation.map p O) B) (Candidate.map p cand) := by
+      rw [Uset_map p O B hB]
+      exact Candidate.WF.map cand hwf p hEs
+    refine ⟨hwf', ?_, ?_, ?_⟩
+    · intro r hmt
+      rw [hfinalG]
+      exact GraphAcyclic.fmap p (hacy r hmt)
+    · intro r s t ht
+      rw [← Equiv.apply_symm_apply p s] at ht
+      rw [hfinalG, GraphMap_apply] at ht
+      rcases h2 : finalRel idComp alias_of controls focus es mt O B cand r (p.symm s)
+          with _|u
+      · rw [h2, Option.map_none] at ht
+        exact absurd ht (by simp)
+      · rw [h2, Option.map_some] at ht
+        have ht' : p u = t := Option.some.inj ht
+        subst ht'
+        rw [liveC_map p hEs idComp mt O B cand hB]
+        exact Finset.mem_image.mpr ⟨u, hend r (p.symm s) u h2, rfl⟩
+    · have := cT3_4_clauses p hEs hcl
+      rw [projC_map idComp alias_of controls focus es mt O B cand p hEs hB]
+      exact this
+
+/-- Construction with validation commutes with the transport: building on the
+transported observation and candidate gives the transport of the build on the
+originals (C-T3.4). -/
+theorem ofCandidate_map (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
+    (O : Observation R C) (B : Finset Entity) (β : Prm → Entity)
+    (cand : Candidate R C) (p : Entity ≃ Entity)
+    (hEs : FixesEffects p es) (hB : fixes p B) :
+    ofCandidate idComp alias_of controls focus es mt (Observation.map p O) B
+        (p ∘ β) (Candidate.map p cand)
+      = (ofCandidate idComp alias_of controls focus es mt O B β cand).map
+        (Observation.map p) := by
+  classical
+  by_cases hv : validC idComp alias_of controls focus es mt O B β cand
+  · unfold ofCandidate
+    rw [dif_pos ((validC_map idComp alias_of controls focus es mt O B β cand p hEs hB).mpr hv),
+      dif_pos hv,
+      projC_map idComp alias_of controls focus es mt O B cand p hEs hB]
+    rfl
+  · unfold ofCandidate
+    rw [dif_neg (fun hh => hv ((validC_map idComp alias_of controls focus es mt O B β cand
+        p hEs hB).mp hh)), dif_neg hv]
+    rfl
+
+end Covariance
 
 end L0

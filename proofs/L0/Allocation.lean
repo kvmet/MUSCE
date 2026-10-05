@@ -412,11 +412,6 @@ section Relabeling
 
 variable {R C Prm A P : Type} {es : List (ResolvedEffect R C Prm)}
 
-/-- C-D3.7: a relabeling is a bijection `pi` of identities that is the identity
-on `N union B union E` and on every trace free-term value. `fixes` carries the
-per-component fixity hypotheses; the bijection is the `Equiv` itself. -/
-def fixes (p : Entity ≃ Entity) (S : Finset Entity) : Prop :=
-  ∀ x ∈ S, p x = x
 
 /-- C-T3.4's per-state premise: every transported live identity stays below
 the fixed frontier, so each transported state is one the C-D3.4 allocator can
@@ -441,44 +436,7 @@ theorem map_id_on (f : Entity → Entity) (l : List Entity)
       show f a :: rest.map f = a :: rest
       rw [h a (List.Mem.head _), ih (fun x hx => h x (List.Mem.tail _ hx))]
 
-theorem image_fix (p : Entity ≃ Entity) (S : Finset Entity) (h : fixes p S) :
-    S.image p = S := by
-  apply Finset.ext
-  intro a
-  rw [Finset.mem_image]
-  constructor
-  · rintro ⟨s, hs, rfl⟩
-    exact (h s hs).symm ▸ hs
-  · intro ha
-    exact ⟨a, ha, h a ha⟩
 
-/-- C-T3.4 (covariance of the transport itself): the renaming `p.symm` is a
-two-sided inverse of `Observation.map p`. -/
-theorem Observation.map_symm_map (p : Entity ≃ Entity) (O : Observation R C) :
-    Observation.map p.symm (Observation.map p O) = O := by
-  cases O
-  simp only [Observation.map]
-  congr
-  · simp [Finset.image_image]
-  · funext r j
-    simp
-  · funext c j
-    simp
-
-/-- Liveness and the derived containment structure transport with `pi`. -/
-theorem InArea.map (p : Entity ≃ Entity) {O : Observation R C} {e x}
-    (h : InArea O e x) : InArea (Observation.map p O) (p e) (p x) := by
-  induction h with
-  | root => exact InArea.root ..
-  | descend hc hct hmark ih =>
-      exact InArea.descend ih
-        (by rw [Observation.containerOf_map, hct]; rfl)
-        (by rwa [Observation.component_map])
-
-theorem InArea.map_inv (p : Entity ≃ Entity) {O : Observation R C} {e x}
-    (h : InArea (Observation.map p O) (p e) (p x)) : InArea O e x := by
-  have := InArea.map p.symm h
-  rwa [Observation.map_symm_map, Equiv.symm_apply_apply, Equiv.symm_apply_apply] at this
 
 theorem createVals_comp (p : Entity ≃ Entity)
     (es : List (ResolvedEffect R C Prm)) (β : Prm → Entity) :
@@ -527,114 +485,7 @@ theorem cT3_4_bindings {O O' : Observation R C} {B : Finset Entity}
     | inl hl => exact Or.inl (Finset.mem_image.mpr ⟨e, hl, rfl⟩)
     | inr hb => exact Or.inr (by rwa [hB e hb])
 
-/-- The identities an effect names directly: they lie in `N` under C-D3.7, so
-a relabeling fixes them. -/
-def efEntities (ef : ResolvedEffect R C Prm) : List Entity :=
-  match ef with
-  | .setRelation e _ t => [e, t]
-  | .clearRelation e _ => [e]
-  | .setComponent e _ => [e]
-  | .removeComponent e _ => [e]
-  | .setLocus e t => [e, t]
-  | .clearLocus e => [e]
-  | .create _ => []
-  | .destroy e => [e]
 
-/-- C-T3.4 (clause component): every C-D2.3 final clause holds of
-`(pi O', pi beta)` exactly when it holds of `(O', beta)`. The fixed effects
-name only identities in `N`, and the liveness clauses transport by covariance
-of the live set. -/
-theorem cT3_4_clauses {idComp : C} {alias_of : R → Option C}
-    {O' : Observation R C} {β : Prm → Entity} (p : Entity ≃ Entity)
-    (hEs : ∀ ef ∈ es, ∀ v ∈ efEntities ef, p v = v)
-    (hC : finalClausesC idComp alias_of es O' β) :
-    finalClausesC idComp alias_of es (Observation.map p O') (p ∘ β) := by
-  intro ef hef
-  obtain hCef := hC ef hef
-  obtain hEef : ∀ v ∈ efEntities ef, p v = v := hEs ef hef
-  cases ef with
-  | setRelation e r t =>
-      have he : p e = e := hEef e (by simp [efEntities])
-      have ht : p t = t := hEef t (by simp [efEntities])
-      show (Observation.map p O').relTarget r e = some t
-      rw [← he, Observation.relation_map, hCef]
-      have ho : Option.map (⇑p) (some t) = some (p t) := rfl
-      rw [ho, ht]
-  | clearRelation e r =>
-      have he : p e = e := hEef e (by simp [efEntities])
-      show (Observation.map p O').relTarget r e = none
-      rw [← he, Observation.relation_map, hCef]
-      have ho : Option.map (⇑p) none = none := rfl
-      rw [ho]
-  | setComponent e c =>
-      have he : p e = e := hEef e (by simp [efEntities])
-      obtain ⟨h1, h2, h3⟩ := hCef
-      show (c = idComp → e ∈ (Observation.map p O').live) ∧
-          (∀ r, alias_of r = some c → ∃ t, (Observation.map p O').relTarget r e = some t) ∧
-          (ordinaryComp idComp alias_of c → (Observation.map p O').componentRead c e)
-      refine ⟨fun hc => Finset.mem_image.mpr ⟨e, h1 hc, he⟩, ?_,
-        fun hoc => by rw [← he, Observation.component_map]; exact h3 hoc⟩
-      intro r har
-      obtain ⟨t, ht⟩ := h2 r har
-      exact ⟨p t, by rw [← he, Observation.relation_map, ht]; rfl⟩
-  | removeComponent e c =>
-      have he : p e = e := hEef e (by simp [efEntities])
-      have he' : p.symm e = e :=
-        Eq.trans (Eq.symm (congrArg p.symm he)) (Equiv.symm_apply_apply p e)
-      obtain ⟨h1, h2, h3⟩ := hCef
-      show (c = idComp → e ∉ (Observation.map p O').live) ∧
-          (∀ r, alias_of r = some c → (Observation.map p O').relTarget r e = none) ∧
-          (ordinaryComp idComp alias_of c → ¬ (Observation.map p O').componentRead c e)
-      refine ⟨fun hc hmem => h1 hc ?_, ?_,
-        fun hoc => by rw [← he, Observation.component_map]; exact h3 hoc⟩
-      · obtain ⟨y, hy, hy'⟩ := Finset.mem_image.mp hmem
-        have hey : y = p.symm e := by rw [← hy', Equiv.symm_apply_apply]
-        exact (hey.trans he') ▸ hy
-      · intro r har
-        rw [← he, Observation.relation_map, h2 r har]
-        exact rfl
-  | setLocus e t =>
-      have he : p e = e := hEef e (by simp [efEntities])
-      have ht : p t = t := hEef t (by simp [efEntities])
-      have he' : p.symm e = e :=
-        Eq.trans (Eq.symm (congrArg p.symm he)) (Equiv.symm_apply_apply p e)
-      intro x hx
-      have hx2 : InArea (Observation.map p O') (p (p.symm e)) (p (p.symm x)) := by
-        convert hx using 2 <;> simp
-      have hy := InArea.map_inv p hx2
-      rw [he'] at hy
-      have h5 := Observation.locus_map p O' (p.symm x)
-      rw [hCef (p.symm x) hy] at h5
-      have h6 : Option.map (⇑p) (some t) = some t := by
-        rw [show Option.map (⇑p) (some t) = some (p t) from rfl, ht]
-      rw [h6] at h5
-      rw [← Equiv.apply_symm_apply p x]
-      exact h5
-  | clearLocus e =>
-      have he : p e = e := hEef e (by simp [efEntities])
-      have he' : p.symm e = e :=
-        Eq.trans (Eq.symm (congrArg p.symm he)) (Equiv.symm_apply_apply p e)
-      intro x hx
-      have hx2 : InArea (Observation.map p O') (p (p.symm e)) (p (p.symm x)) := by
-        convert hx using 2 <;> simp
-      have hy := InArea.map_inv p hx2
-      rw [he'] at hy
-      have h5 := Observation.locus_map p O' (p.symm x)
-      rw [hCef (p.symm x) hy] at h5
-      have h6 : Option.map (⇑p) none = none := rfl
-      rw [h6] at h5
-      rw [← Equiv.apply_symm_apply p x]
-      exact h5
-  | create q =>
-      exact Finset.mem_image.mpr ⟨β q, hCef, rfl⟩
-  | destroy e =>
-      have he : p e = e := hEef e (by simp [efEntities])
-      have he' : p.symm e = e :=
-        Eq.trans (Eq.symm (congrArg p.symm he)) (Equiv.symm_apply_apply p e)
-      intro hmem
-      obtain ⟨y, hy, hy'⟩ := Finset.mem_image.mp hmem
-      have hey : y = p.symm e := by rw [← hy', Equiv.symm_apply_apply]
-      exact absurd (hey.trans he' ▸ hy) hCef
 
 /-! C-T3.4 (formula component) is the already-machine-checked C-T1.4:
 `cT1_4_canonical` gives, for each participating formula at each position, that
@@ -736,6 +587,90 @@ theorem excluded_map_iff {X : Finset (A × Entity × List Entity)}
     have hfix : ∀ v ∈ actor :: vs, p v = v := hE (a, actor, vs) h
     rw [map_id_on p vs (fun v hv => hfix v (List.Mem.tail _ hv))]
     exact h
+
+/-- C-T3.4 (projection component): the construction-based relation transports
+in both directions. -/
+theorem nominalProjection_map [Fintype R] [DecidableEq R] [DecidableEq C]
+    {idComp : C} {alias_of : R → Option C}
+    {controls focus : R} {mt : R → RelMeta} {O O' : Observation R C}
+    {B : Finset Entity} {β : Prm → Entity} (p : Entity ≃ Entity)
+    (hEs : FixesEffects p es) (hB : fixes p B) :
+    NominalProjection idComp alias_of controls focus es mt (Observation.map p O)
+        B (p ∘ β) (Observation.map p O') ↔
+      NominalProjection idComp alias_of controls focus es mt O B β O' := by
+  classical
+  have hfn : p.symm ∘ (p ∘ β) = β := by
+    funext q
+    simp only [Function.comp_apply, Equiv.symm_apply_apply]
+  constructor
+  · rintro ⟨candM, hc⟩
+    refine ⟨Candidate.map p.symm candM, ?_⟩
+    have h := ofCandidate_map idComp alias_of controls focus es mt
+      (Observation.map p O) B (p ∘ β) candM p.symm hEs.symm (fixes_symm p B hB)
+    rw [Observation.map_symm_map, hfn, hc, Option.map_some,
+      Observation.map_symm_map] at h
+    exact h
+  · rintro ⟨cand, hc⟩
+    exact ⟨Candidate.map p cand, by
+      rw [ofCandidate_map idComp alias_of controls focus es mt O B β cand p hEs hB, hc,
+        Option.map_some]⟩
+
+/-- C-T3.4 (transition component): a relabeling fixing the effect-named
+identities and `B`, and keeping both the live identities and their images
+below the frontier, satisfies `Nominal(pi O, pi beta, pi O')` exactly when it
+satisfies `Nominal(O, beta, O')` at the same frontier `F`. -/
+theorem cT3_4_transition [Fintype R] [DecidableEq R] [DecidableEq C]
+    {idComp : C} {alias_of : R → Option C}
+    {controls focus : R} {mt : R → RelMeta} {O O' : Observation R C}
+    {B : Finset Entity} {β : Prm → Entity} {F : Entity}
+    (p : Entity ≃ Entity) (hEs : FixesEffects p es) (hB : fixes p B)
+    (hw : WFTransport p O F) (hw' : WFTransport p.symm (Observation.map p O) F) :
+    Nominal idComp alias_of controls focus es mt (Observation.map p O) B (p ∘ β)
+        (Observation.map p O') F ↔
+      Nominal idComp alias_of controls focus es mt O B β O' F := by
+  classical
+  have hfn : p.symm ∘ (p ∘ β) = β := by
+    funext q
+    simp only [Function.comp_apply, Equiv.symm_apply_apply]
+  have hbindF : NominalBindings es (Observation.map p O) B (p ∘ β)
+      (Observation.map p O') F →
+      NominalBindings es O B β O' F := by
+    intro hN
+    have := cT3_4_bindings p.symm (fixes_symm p B hB) hN hw'
+    rw [Observation.map_symm_map, hfn, Observation.map_symm_map] at this
+    exact this
+  constructor
+  · intro hN
+    obtain ⟨hbind, hproj, hcl⟩ := hN
+    exact ⟨hbindF hbind, nominalProjection_map p hEs hB |>.mp hproj,
+      by
+        have := cT3_4_clauses p.symm hEs.symm hcl
+        rw [Observation.map_symm_map, hfn] at this
+        exact this⟩
+  · intro hN
+    obtain ⟨hbind, hproj, hcl⟩ := hN
+    exact ⟨cT3_4_bindings p hB hbind hw,
+      nominalProjection_map p hEs hB |>.mpr hproj,
+      cT3_4_clauses p hEs hcl⟩
+
+/-- C-T3.4 (certified addendum): the certificate fields are numeric and fixed
+by the relabeling, so the certified relation transports with Nominal. -/
+theorem cT3_4_certified [Fintype R] [DecidableEq R] [DecidableEq C]
+    {idComp : C} {alias_of : R → Option C}
+    {controls focus : R} {mt : R → RelMeta} {O O' : Observation R C}
+    {B : Finset Entity} {β : Prm → Entity} {F F' : Entity}
+    (p : Entity ≃ Entity) (hEs : FixesEffects p es) (hB : fixes p B)
+    (hw : WFTransport p O F) (hw' : WFTransport p.symm (Observation.map p O) F) :
+    NominalCertified idComp alias_of controls focus es mt (Observation.map p O)
+        B (p ∘ β) (Observation.map p O') F F' ↔
+      NominalCertified idComp alias_of controls focus es mt O B β O' F F' := by
+  classical
+  have hIff : Nominal idComp alias_of controls focus es mt (Observation.map p O)
+      B (p ∘ β) (Observation.map p O') F ↔
+      Nominal idComp alias_of controls focus es mt O B β O' F :=
+    cT3_4_transition p hEs hB hw hw'
+  exact ⟨fun ⟨hN, hc, hB'⟩ => ⟨hIff.mp hN, hc, hB'⟩,
+    fun ⟨hN, hc, hB'⟩ => ⟨hIff.mpr hN, hc, hB'⟩⟩
 
 end Relabeling
 

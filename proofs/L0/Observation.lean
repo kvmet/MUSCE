@@ -449,6 +449,29 @@ theorem contReach_map_inv {R C : Type} (p : Entity ≃ Entity) (O : Observation 
   | x, y, ContReach.trans h₁ h₂ =>
       (contReach_map_inv p O _ _ h₁).trans (contReach_map_inv p O _ _ h₂)
 
+/-- C-D3.7: a relabeling is a bijection `pi` of identities that is the identity
+on `N union B union E` and on every trace free-term value. `fixes` carries the
+per-component fixity hypotheses; the bijection is the `Equiv` itself. -/
+def fixes (p : Entity ≃ Entity) (S : Finset Entity) : Prop :=
+  ∀ x ∈ S, p x = x
+
+theorem fixes_symm (p : Entity ≃ Entity) (S : Finset Entity) (h : fixes p S) :
+    fixes p.symm S := by
+  intro x hx
+  have hx' : p x = x := h x hx
+  exact (congrArg p.symm hx').symm.trans (Equiv.symm_apply_apply p x)
+
+/-- Two observations with equal fields are equal. -/
+theorem Observation.ext {R C : Type} {O₁ O₂ : Observation R C}
+    (h1 : O₁.live = O₂.live) (h2 : O₁.relTarget = O₂.relTarget)
+    (h3 : O₁.componentRead = O₂.componentRead)
+    (h4 : O₁.containment = O₂.containment) (h5 : O₁.marker = O₂.marker) :
+    O₁ = O₂ := by
+  cases O₁ with | mk l₁ rt₁ cr₁ cn₁ mk₁ =>
+  cases O₂ with | mk l₂ rt₂ cr₂ cn₂ mk₂ =>
+  subst h1; subst h2; subst h3; subst h4; subst h5
+  rfl
+
 /-- The transport of a valid observation is valid. -/
 theorem Observation.map_valid (p : Entity ≃ Entity) (O : Observation R C)
     (hO : O.Valid) : (O.map p).Valid where
@@ -480,5 +503,78 @@ theorem Observation.map_valid (p : Entity ≃ Entity) (O : Observation R C)
   acyclic := by
     intro e h
     exact hO.acyclic (p.symm e) (contReach_map_inv p O e e h)
+
+/-- The primitive reads the locus lookup uses agree along the containment walk
+from `e` (C-D2.10: the lookup reads containment targets along the traversed
+path and marker presence at each visited strict ancestor; subject liveness
+needs no separate hypothesis because validity makes it a function of the same
+reads). -/
+def Observation.walkAgrees (O O' : Observation R C) (e : Entity) : Prop :=
+  (∀ v, (∃ k, O.ancestor k e = some v) → O'.containerOf v = O.containerOf v) ∧
+    ∀ v, (∃ k, O.ancestor (k + 1) e = some v) →
+      O'.componentRead O'.marker v = O.componentRead O.marker v
+
+/-- Agreement along the walk makes the two ancestor chains equal. -/
+theorem Observation.ancestor_agree {O O' : Observation R C} {e : Entity}
+    (h : O.walkAgrees O' e) : ∀ k, O'.ancestor k e = O.ancestor k e := by
+  obtain ⟨hcont, _⟩ := h
+  intro k
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+      rw [Observation.ancestor_succ_eq, Observation.ancestor_succ_eq, ih]
+      rcases hkv : O.ancestor k e with _|v
+      · rfl
+      · show O'.containerOf v = O.containerOf v
+        exact hcont v ⟨k, hkv⟩
+
+/-- C-D2.10 (sparse locus frame): if the primitive reads agree along the
+containment walk from `e`, its derived locus is unchanged. Only the reads the
+lookup traverses are constrained. -/
+theorem locus_frame_sparse {R C : Type} (O O' : Observation R C)
+    (hO : O.Valid) (hO' : O'.Valid) {e : Entity} (h : O.walkAgrees O' e) :
+    O'.locus e = O.locus e := by
+  have hchain : ∀ k, O'.ancestor k e = O.ancestor k e := Observation.ancestor_agree h
+  obtain ⟨_, hmark⟩ := h
+  have toO' {t : Entity} (n : Nat) (kt : O.ancestor (n + 1) e = some t) :
+      O'.ancestor (n + 1) e = some t := (hchain (n + 1)).trans kt
+  have toO {t : Entity} (n : Nat) (kt : O'.ancestor (n + 1) e = some t) :
+      O.ancestor (n + 1) e = some t := (hchain (n + 1)).symm.trans kt
+  have ifma : ∀ t, IsFirstMarkedAncestor O' e t ↔ IsFirstMarkedAncestor O e t := by
+    intro t
+    constructor
+    · rintro ⟨han, hmt, hb⟩
+      refine ⟨toO _ han, ?_, fun u m hm1 hu hu2 => hb u m hm1 (toO' _ hu) ?_⟩
+      · rw [← hmark t ⟨_, toO _ han⟩]
+        exact hmt
+      · rw [hmark u ⟨_, hu⟩]
+        exact hu2
+    · rintro ⟨han, hmt, hb⟩
+      refine ⟨toO' _ han, ?_, fun u m hm1 hu hu2 => hb u m hm1 (toO _ hu) ?_⟩
+      · rw [hmark t ⟨_, han⟩]
+        exact hmt
+      · rw [← hmark u ⟨_, toO _ hu⟩]
+        exact hu2
+  rcases hl : O.locus e with _|t
+  · rcases hp : O'.locus e with _|t'
+    · rfl
+    · exfalso
+      have h2 : O.locus e = some t' :=
+        (locus_correct O hO e t').mpr (ifma t' |>.mp ((locus_correct O' hO' e t').mp hp))
+      exact absurd h2 (by rw [hl]; simp)
+  · apply (locus_correct O' hO' e t).mpr
+    exact ifma t |>.mpr ((locus_correct O hO e t).mp hl)
+
+/-- C-T2.3 (locus clause): a locus change requires at least one of the
+primitive reads the lookup traverses to change. -/
+theorem locus_change_read_change {R C : Type} (O O' : Observation R C)
+    (hO : O.Valid) (hO' : O'.Valid) {e : Entity}
+    (h : O'.locus e ≠ O.locus e) :
+    (∃ v, (∃ k, O.ancestor k e = some v) ∧ O'.containerOf v ≠ O.containerOf v) ∨
+      ∃ v, (∃ k, O.ancestor (k + 1) e = some v) ∧
+        O'.componentRead O'.marker v ≠ O.componentRead O.marker v := by
+  by_contra hcon
+  push Not at hcon
+  exact h (locus_frame_sparse O O' hO hO' ⟨hcon.1, hcon.2⟩)
 
 end L0

@@ -46,3 +46,20 @@ anything for `destroy`.
 | `MusceProofs/Action.lean` | `Action`, `ActionKind`, `ExecError` |
 | `MusceProofs/Execute.lean` | `execute`: `Ok`/`Fail` rules, total `commit`, `Exec`, theorems |
 | `MusceProofs/Afford.lean` | affordance performer: gate/guards/contested judgment, separate from `Exec` |
+
+## L0: the affordance-planning formalization
+
+`L0/` encodes `docs/proofs/affordance-planning` through C1: observation and
+language layers, the structural-fact transitions, the nominal relation with
+its C-D2.5 certificate, the allocator and binding store, and the trace layer
+(completed nominal traces, the C-D3.9 successor enumeration, the C-T3.5
+correspondence). Ground truth is the docs, not the Rust; a disagreement is a
+bug in the Lean.
+
+Build with `lake build L0` (Mathlib required). The C-T3.4 components
+(`cT3_4_traceLift`, `cT3_4_trace_formulas`, `cT3_4_trace_exclusions`,
+`cT3_4_trace_weights`, `cT3_4_trace_provenance`), the enumeration's
+termination (`succSetL_finite`), and the trace correspondence in both
+directions (`cT3_5_trace_sound`, `cT3_5_trace_complete`, via
+`emits_stepOk` and `cT3_9_step_complete`) are proved with no `sorry`; each
+depends only on `[propext, Classical.choice, Quot.sound]`.
