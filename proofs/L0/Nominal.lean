@@ -44,6 +44,7 @@ inductive ResolvedEffect (R C Prm : Type) where
   | clearLocus (e : Entity)
   | create (p : Prm)
   | destroy (e : Entity)
+  deriving DecidableEq
 
 /-- Resolve every effect term with the resolver of C-T1.1. -/
 def resolveEffect (η : Env P) (ρ : L → Entity) :
@@ -157,6 +158,119 @@ theorem resolveEffect_mem_universe {Γ : Context R C P} {η : Env P}
   | destroy e => exact resolve_mem_universe had hη hρ
 
 end Admitted
+
+/-! ## The declared schema (C-D1.7, C-D3.3)
+
+The authoritative affordance-definition model: a validated context, the
+declaration orders, the resolution mode, the fixed authority context, guards
+with their knowledge masks, and the effect list. `Admitted` is the per-
+occurrence gate above; `Schema.Admitted` is its schema-level counterpart,
+checked once at registration. -/
+
+section Schema
+
+variable {R C Prm L : Type} [DecidableEq Prm]
+
+open scoped Classical
+
+/-- The resolution mode a query planning policy admits (C-D3.3). -/
+inductive ResolutionMode where
+  | deterministic | contested | opaque
+  deriving DecidableEq
+
+/-- An affordance schema (C-D1.7, C-D3.3): its validation context, the
+declaration orders of its input and result parameters, its resolution mode,
+the fixed authority context, its validated guards with each guard's witness
+domain mask (`none` is the canonical live domain, `some K` the knowledge-
+scoped `live ∩ K`), and its effect list. -/
+structure Schema (R C Prm L : Type) where
+  ctx : Context R C Prm
+  inputOrder : List Prm
+  resultOrder : List Prm
+  mode : ResolutionMode
+  auth : List Entity → Bool
+  guards : List (Formula Prm L R C)
+  guardMasks : List (Option (Finset Entity))
+  effectList : List (Effect Prm L R C Prm)
+
+/-- Schema admission (C-D3.3): a well-formed context whose universe lies in
+the identity space, nodup input and result orders exactly covering the
+context's declared parameters, admitted guards, one mask per guard, and
+admitted effects. -/
+def Schema.Admitted (α : Schema R C Prm L) : Prop :=
+  α.ctx.Valid ∧ α.ctx.U ⊆ identities ∧
+    α.inputOrder.Nodup ∧ α.resultOrder.Nodup ∧
+    α.ctx.inputs = α.inputOrder.toFinset ∧
+    α.ctx.results = α.resultOrder.toFinset ∧
+    (∀ F ∈ α.guards, Formula.Admitted α.ctx F) ∧
+    α.guards.length = α.guardMasks.length ∧
+    (∀ ef ∈ α.effectList, Effect.Admitted α.ctx ef)
+
+/-- The actor/input/result environment of an occurrence (C-D1.7). Inputs are
+valued by position in the declaration order; the value at an undeclared
+parameter is never read, because admission confines every guard and effect
+term to declared parameters. -/
+def schemaEnv (α : Schema R C Prm L) (actor : Entity) (vs : List Entity)
+    (β : Prm → Entity) : Env Prm :=
+  { actor := actor
+    inputVal := fun q => vs.getD (List.idxOf q α.inputOrder) 0
+    resultVal := β }
+
+/-- The occurrence environment of an admitted schema is admitted (C-D1.1,
+C-D3.2) when the actor, the values at the declared input positions, and the
+declared result values lie in the schema's universe. -/
+theorem schemaEnv_admitted {α : Schema R C Prm L} {actor : Entity}
+    {vs : List Entity} {β : Prm → Entity} (hactor : actor ∈ α.ctx.U)
+    (hvs : ∀ q ∈ α.ctx.inputs, vs.getD (List.idxOf q α.inputOrder) 0 ∈ α.ctx.U)
+    (hβ : ∀ q ∈ α.ctx.results, β q ∈ α.ctx.U) :
+    Env.Admitted α.ctx (schemaEnv α actor vs β) :=
+  ⟨hactor, hvs, hβ⟩
+
+/-- The schema's effect list resolved under the occurrence environment
+(C-D2.1). -/
+def resolveEffects (α : Schema R C Prm L) (actor : Entity) (vs : List Entity)
+    (β : Prm → Entity) : List (ResolvedEffect R C Prm) :=
+  α.effectList.map (resolveEffect (schemaEnv α actor vs β) fun _ => actor)
+
+/-- Modeled applicability's guard component (C-D3.3, D4.2): every validated
+guard holds over its live witness domain, recomputed in this state: the
+canonical domain `O.live`, or `O.live ∩ K` under a knowledge mask. Result
+terms are read at the actor (guards admit no `Result` terms, so the result
+binding is vacuous here). -/
+noncomputable def schemaGuards (α : Schema R C Prm L) (actor : Entity)
+    (O : Observation R C) (vs : List Entity) : Bool :=
+  (α.guards.zip α.guardMasks).all fun p =>
+    decide (formulaTrue O (schemaEnv α actor vs fun _ => actor) p.1
+      (match p.2 with
+        | none => O.live
+        | some K => O.live ∩ K))
+
+/-- A `Create` in a schema's resolved effects comes from an admitted effect
+of the schema. -/
+theorem create_mem_resolveEffects {α : Schema R C Prm L} {actor : Entity}
+    {vs : List Entity} {β : Prm → Entity} {q : Prm}
+    (h : ResolvedEffect.create q ∈ resolveEffects α actor vs β) :
+    ∃ ef, ef ∈ α.effectList ∧ ef = Effect.create q := by
+  unfold resolveEffects at h
+  obtain ⟨ef, hef, hfe⟩ := List.mem_map.mp h
+  refine ⟨ef, hef, ?_⟩
+  cases ef <;> simp_all [resolveEffect]
+
+/-- C-D1.7 (`Create` names a declared result): every `Create` identity the
+schema resolves is in its declared result signature. -/
+theorem schema_sig_covers {α : Schema R C Prm L} (h : Schema.Admitted α) :
+    ∀ (actor : Entity) (vs : List Entity) (β : Prm → Entity) (q : Prm),
+      ResolvedEffect.create q ∈ resolveEffects α actor vs β →
+        q ∈ α.resultOrder := by
+  intro actor vs β q hq
+  obtain ⟨ef, hef, rfl⟩ := create_mem_resolveEffects hq
+  obtain ⟨_, _, _, _, _, hres, _, _, hadm⟩ := h
+  have hqa : q ∈ α.ctx.results := by
+    simpa [Effect.Admitted] using hadm _ hef
+  rw [← List.mem_toFinset, ← hres]
+  exact hqa
+
+end Schema
 
 /--
 `FreshAt F B` is freshness *eligibility* only: every candidate is at or above

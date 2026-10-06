@@ -20,6 +20,7 @@ never identify a producer; only `(StepId, ParameterId)` does. -/
 inductive PlanArgument (P : Type) where
   | known (v : Entity)
   | resultRef (i : Nat) (p : P)
+  deriving DecidableEq
 
 /-- C-D3.1: an action occurrence within a query: its affordance identifier and
 one argument per declared input parameter. The occurrence identifier is the
@@ -28,6 +29,7 @@ bounds the prefix length. -/
 structure PlannedAction (A P : Type) where
   affordance : A
   inputs : List (PlanArgument P)
+  deriving DecidableEq
 
 /-- C-D3.2: the result tuple of a completed occurrence: exactly the declared
 results, each an Entity (the only value sort, C-D1.1). A malformed outcome

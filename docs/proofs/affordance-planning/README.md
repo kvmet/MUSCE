@@ -161,6 +161,21 @@ The kernel checks must pass, and theorem dependency audits may contain only
 `propext`, `Classical.choice`, and `Quot.sound`. In particular, no theorem may
 depend on `sorryAx` or a custom axiom supplying an internal proof obligation.
 
+Boundary definitions carry mandatory Lean regressions.
+`proofs/L0/BoundaryTests.lean`, imported from `L0.lean`, exercises the actual
+`Schema`/`Query` definitions; for each gap the boundary closes it holds a
+negative case rejecting the failure and a positive case admitting a
+well-formed counterpart, so rejecting everything cannot pass. Restoring any
+faulty definition must make a regression fail;
+`checks/mutation_boundary.py` verifies this by applying each historical
+mutation, asserting the build rejects it, and attributing the rejection to
+a site. A mutation expected at the regression site must fail in
+`L0/BoundaryTests.lean` with the model files still compiling; a build that
+only the model's own proofs reject (a definition load-bearing in a bridge,
+like `Term.fixedUnder` in `resolveEffects_fixes`) is labeled as such and
+does not count as regression coverage. The mutation checks supplement the
+Lean regressions, never replace them.
+
 Finite sets establish finiteness. A claim about a terminating enumeration also
 requires a terminating procedure and proof that it emits exactly the specified
 choices. Coverage must retain the labels, bindings, frontier, observations, and

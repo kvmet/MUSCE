@@ -1,0 +1,147 @@
+"""Mutation checks for the Lean boundary regressions; run from any directory.
+
+Applies each textual mutation (a historical faulty definition or a dropped
+validity conjunct), rebuilds, and asserts two things: the build fails, and
+it fails at the expected site. Attribution matters: a mutation whose only
+failure is inside the model's own proofs (e.g. making `Term.fixedUnder`
+vacuous makes `resolveEffects_fixes` a false theorem, which the model proof
+rejects at the source) shows the definition is load-bearing in the proof,
+not that the regressions cover it. Every `regression` mutation must produce
+errors in `L0/BoundaryTests.lean` with the model files still compiling;
+that is what establishes regression coverage.
+
+Expectations are per mutation and explicit: `regression` (rejected by the
+tests in BoundaryTests) or `model` (the mutated definition breaks a model
+proof, so no test could compile against it; rejected at the definition).
+Supplements, never replaces, the Lean regressions themselves. Each rebuild
+recompiles the mutated module and its dependents; the full run takes tens of
+minutes.
+"""
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[4]
+PROOFS = ROOT / "proofs"
+NOMINAL = PROOFS / "L0" / "Nominal.lean"
+TRACES = PROOFS / "L0" / "Traces.lean"
+
+MODEL_ERROR = re.compile(r"error: L0/(?:Nominal|Traces|Allocation)\.lean:\d+:\d+")
+TEST_ERROR = re.compile(r"error: L0/BoundaryTests\.lean:\d+:\d+")
+
+# (name, file, exact original text, mutated text, expected site)
+MUTATIONS = [
+    ("M1 stale guard domain (no live intersection)", NOMINAL,
+     "        | some K => O.live ∩ K))",
+     "        | some K => K))",
+     "regression"),
+    ("M2 known domain collapsed across input roles", TRACES,
+     "      (known a (order.get ⟨i, i.isLt⟩)).image PlanArgument.known ∪",
+     "      (Finset.univ.biUnion (known a)).image PlanArgument.known ∪",
+     "regression"),
+    ("M3 planning policy admits every mode", TRACES,
+     "  Q.policy ⊆ {ResolutionMode.deterministic, "
+     "ResolutionMode.contested} ∧",
+     "  Q.policy ⊆ ⊤ ∧",
+     "regression"),
+    ("M4 admission equality (M = I) dropped", TRACES,
+     "    Q.M ≤ maxIdentity ∧ Q.M = maxIdentity ∧",
+     "    Q.M ≤ maxIdentity ∧ True ∧",
+     "regression"),
+    ("M5 result references offered past the horizon", TRACES,
+     "        (Finset.range j ×ˢ (Finset.univ : Finset Prm)).image",
+     "        (Finset.range (j + 1) ×ˢ (Finset.univ : Finset Prm)).image",
+     "regression"),
+    # `Term.fixedUnder := True` makes `resolveEffects_fixes` false; the model
+    # proof must reject it, so this one can only be caught at the definition.
+    ("M6 fixity premise made vacuous", TRACES,
+     "  p (resolve t η ρ) = resolve t η ρ",
+     "  True",
+     "model"),
+    ("M7a Known values unchecked against the universe", TRACES,
+     "    (∀ a q, Q.known a q ⊆ (Q.schemas a).ctx.U)",
+     "    True",
+     "regression"),
+    ("M7b actor unchecked against the universe", TRACES,
+     "    (∀ a, Q.actor ∈ (Q.schemas a).ctx.U) ∧",
+     "    True ∧",
+     "regression"),
+]
+
+
+def build():
+    return subprocess.run(
+        ["lake", "build", "L0.BoundaryTests"], cwd=PROOFS,
+        capture_output=True, text=True, timeout=3600)
+
+
+def run_mutation(name, path, original, mutated, expect):
+    text = path.read_text()
+    count = text.count(original)
+    assert count == 1, f"{name}: anchor found {count} times, expected 1"
+    path.write_text(text.replace(original, mutated))
+    try:
+        result = build()
+        out = result.stdout + result.stderr
+        if result.returncode == 0:
+            print(f"FAIL: {name}: build succeeded with the faulty definition")
+            return False
+        model_failed = MODEL_ERROR.search(out) is not None
+        tests_failed = TEST_ERROR.search(out) is not None
+        if expect == "regression":
+            if model_failed:
+                print(f"FAIL: {name}: only the model proof rejected it "
+                      f"({model_files(out)}); the regressions never fired, so "
+                      f"they do not establish coverage")
+                return False
+            if not tests_failed:
+                print(f"FAIL: {name}: build failed but no error was reported "
+                      f"in L0/BoundaryTests.lean")
+                return False
+            print(f"ok: {name}: rejected in L0/BoundaryTests.lean "
+                  f"(regression coverage)")
+            return True
+        if not model_failed:
+            print(f"FAIL: {name}: expected the model proof to reject it, "
+                  f"but no model-file error appeared")
+            return False
+        print(f"ok: {name}: rejected in the model proof ({model_files(out)}); "
+              f"definition load-bearing in the bridge, not test coverage")
+        return True
+    finally:
+        path.write_text(text)
+
+
+def model_files(out):
+    return ", ".join(sorted({m.group(0)[7:-5]
+                             for m in MODEL_ERROR.finditer(out)}))
+
+
+def main():
+    result = build()
+    if result.returncode != 0:
+        print("baseline build failed:")
+        print(result.stdout[-4000:])
+        print(result.stderr[-4000:])
+        return 1
+    print("baseline: L0.BoundaryTests builds clean")
+
+    failed = [name for (name, path, orig, mut, exp) in MUTATIONS
+              if not run_mutation(name, path, orig, mut, exp)]
+    for path in (NOMINAL, TRACES):
+        result = build()
+        assert result.returncode == 0, "restore failed to rebuild clean"
+    if failed:
+        print(f"{len(failed)} mutation(s) misattributed or survived: {failed}")
+        return 1
+    n_reg = sum(1 for m in MUTATIONS if m[4] == "regression")
+    print(f"all {len(MUTATIONS)} boundary mutations rejected: {n_reg} at the "
+          f"regression site, {len(MUTATIONS) - n_reg} at a load-bearing model "
+          f"proof")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

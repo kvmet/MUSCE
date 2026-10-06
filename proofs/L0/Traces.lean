@@ -686,4 +686,338 @@ theorem cT3_5_trace_complete {R C Prm A : Type} [Fintype R] [Fintype C]
     rfl rfl rfl rfl rfl (happ i hi)
     (hmode _ (getLt_mem steps i hi))
 
+/-! # The schema/query boundary in the representation machinery
+    (C-D3.3, C-D3.9)
+
+The declared `Schema`/`Query` data (defined in `Nominal.lean`, the authoritative
+affordance model) instantiated as the fixed `Registry` and finite `Scope` this
+file enumerates against. `registryOf` and `queryScope` are the whole
+correspondence; the generic C-T3.5 lemmas apply at that boundary. -/
+
+section Boundary
+
+variable [Fintype A] [DecidableEq A]
+
+/-- The bijection fixes the value a term resolves to under the given bindings.
+Only the values a trace actually reads must stay fixed; an unreferenced
+ordinary result may move (C-D3.2, C-D3.7). -/
+def Term.fixedUnder (p : Entity ≃ Entity) (η : Env Prm)
+    (ρ : L → Entity) (t : Term Prm L) : Prop :=
+  p (resolve t η ρ) = resolve t η ρ
+
+/-- The C-T3.4 fixity bridge over a schema's effects: a renaming that fixes
+the resolved value of every term an effect reads fixes every identity the
+resolved effects name. Whole-environment fixity is not needed: bindings no
+effect reads, including unused ordinary results that C-D3.2 permits renaming,
+contribute no named identity. -/
+theorem resolveEffects_fixes {p : Entity ≃ Entity}
+    {α : Schema R C Prm L} {actor : Entity} {vs : List Entity}
+    {β : Prm → Entity}
+    (hfix : ∀ ef ∈ α.effectList, ∀ t ∈ Effect.terms ef,
+      Term.fixedUnder p (schemaEnv α actor vs β) (fun _ => actor) t) :
+    FixesEffects p (resolveEffects α actor vs β) := by
+  intro ef hef v hv
+  unfold resolveEffects at hef
+  obtain ⟨e, he, hfe⟩ := List.mem_map.mp hef
+  subst hfe
+  have hefix : ∀ t ∈ Effect.terms e,
+      Term.fixedUnder p (schemaEnv α actor vs β) (fun _ => actor) t :=
+    hfix e he
+  cases e with
+  | setRelation e₁ _ t =>
+      simp [resolveEffect, efEntities] at hv
+      rcases hv with (rfl | rfl)
+      · exact hefix e₁ (by simp [Effect.terms])
+      · exact hefix t (by simp [Effect.terms])
+  | clearRelation e₁ _ =>
+      simp [resolveEffect, efEntities] at hv
+      rcases hv with rfl
+      exact hefix e₁ (by simp [Effect.terms])
+  | setComponent e₁ _ =>
+      simp [resolveEffect, efEntities] at hv
+      rcases hv with rfl
+      exact hefix e₁ (by simp [Effect.terms])
+  | removeComponent e₁ _ =>
+      simp [resolveEffect, efEntities] at hv
+      rcases hv with rfl
+      exact hefix e₁ (by simp [Effect.terms])
+  | setLocus e₁ t =>
+      simp [resolveEffect, efEntities] at hv
+      rcases hv with (rfl | rfl)
+      · exact hefix e₁ (by simp [Effect.terms])
+      · exact hefix t (by simp [Effect.terms])
+  | clearLocus e₁ =>
+      simp [resolveEffect, efEntities] at hv
+      rcases hv with rfl
+      exact hefix e₁ (by simp [Effect.terms])
+  | create _ =>
+      simp [resolveEffect, efEntities] at hv
+  | destroy e₁ =>
+      simp [resolveEffect, efEntities] at hv
+      rcases hv with rfl
+      exact hefix e₁ (by simp [Effect.terms])
+
+/-- The fixed planning registry of the schema boundary (C-D1.7, C-D3.9):
+the declared result signatures, the schemas' resolved effects, the policy's
+mode admission, the authority contexts, and the validated guards. -/
+noncomputable def registryOf (actor : Entity) (policy : Finset ResolutionMode)
+    (α : A → Schema R C Prm L) (hadm : ∀ a, Schema.Admitted (α a)) :
+    Registry R C Prm A :=
+  { resultSig := fun a => (α a).resultOrder
+    effects := fun a β vs => resolveEffects (α a) actor vs β
+    modeAdmitted := fun a => decide ((α a).mode ∈ policy)
+    authority := fun a vs => (α a).auth vs
+    guards := fun a O vs => schemaGuards (α a) actor O vs
+    sig_covers := fun a β vs q hq => schema_sig_covers (hadm a) actor vs β q hq }
+
+/-- A planning query (C-D3.3, D4.1): the fixed actor, the admitted
+resolution-mode policy, one schema per affordance, the eligible `Known`
+domain per input role of each affordance, the horizon, the exclusion query
+data, and the allocator maximum. -/
+structure Query (R C Prm L A : Type) where
+  actor : Entity
+  policy : Finset ResolutionMode
+  schemas : A → Schema R C Prm L
+  known : A → Prm → Finset Entity
+  H : Nat
+  X : Finset (A × Entity × List Entity)
+  M : Entity
+
+/-- Query validity (D4.1): the declared policy is a subset of
+`{Deterministic, Contested}` (Opaque is execution-only), the allocator
+maximum lies in and is admitted as the identity space `I` (C-D3.4: the
+bound is what the trace lemmas consume, the equality is the admission
+rule), every schema is admitted, the
+actor lies in every schema universe, and every per-role `Known` domain lies
+in that schema's universe (C-D1.1, C-D3.2). The schema conjunct already
+confines each universe to the identity space, so it holds of guardless
+schemas too. -/
+def Query.Valid (Q : Query R C Prm L A) : Prop :=
+  Q.policy ⊆ {ResolutionMode.deterministic, ResolutionMode.contested} ∧
+    Q.M ≤ maxIdentity ∧ Q.M = maxIdentity ∧
+    (∀ a, Schema.Admitted (Q.schemas a)) ∧
+    (∀ a, Q.actor ∈ (Q.schemas a).ctx.U) ∧
+    (∀ a q, Q.known a q ⊆ (Q.schemas a).ctx.U)
+
+/-- The query construction supplies the C-D1.1 admitted occurrence binding
+whenever the input values and the declared result values lie in the
+schema's universe. Results outside the universe need no admission: they are
+ordinary identities ranging over all of `I`. -/
+theorem queryEnv_admitted {Q : Query R C Prm L A} (hQ : Query.Valid Q)
+    (a : A) {vs : List Entity} {β : Prm → Entity}
+    (hvs : ∀ q ∈ (Q.schemas a).ctx.inputs,
+      vs.getD (List.idxOf q (Q.schemas a).inputOrder) 0 ∈ (Q.schemas a).ctx.U)
+    (hβ : ∀ q ∈ (Q.schemas a).ctx.results, β q ∈ (Q.schemas a).ctx.U) :
+    Env.Admitted (Q.schemas a).ctx
+      (schemaEnv (Q.schemas a) Q.actor vs β) :=
+  ⟨hQ.2.2.2.2.1 a, hvs, hβ⟩
+
+/-- Every identity tuple of length `n` over the finite identity space.
+Irreducible: unification must not evaluate the enumeration (its identity
+space is `2^64` elements); membership is exposed by `mem_idTuples`. -/
+@[irreducible] def idTuples (n : Nat) : Finset (List Entity) :=
+  ((Finset.univ : Finset (Fin n)).pi fun _ => identities).image
+    fun f => List.ofFn (fun i => f i (Finset.mem_univ i))
+
+/-- Every result binding into the finite identity space `I` (C-D3.10).
+Irreducible like `idTuples`; membership is `mem_βFuns`. -/
+@[irreducible] def βFuns : Finset (Prm → Entity) :=
+  (Finset.univ : Finset (Prm → { e : Entity // e ∈ identities })).image
+    fun f q => (f q).1
+
+theorem mem_idTuples (n : Nat) (vs : List Entity)
+    (h : ∀ v ∈ vs, v ∈ identities) (hl : vs.length = n) : vs ∈ idTuples n := by
+  rw [idTuples]
+  subst hl
+  refine Finset.mem_image.mpr ⟨fun i _ => vs.get ⟨i, i.isLt⟩,
+    Finset.mem_pi.mpr (fun _ _ => h _ (List.get_mem _ _)), ?_⟩
+  exact List.ofFn_get _
+
+theorem mem_βFuns {β : Prm → Entity} (hβ : ∀ q, β q ∈ identities) :
+    β ∈ βFuns := by
+  rw [βFuns]
+  exact Finset.mem_image.mpr ⟨fun q => ⟨β q, hβ q⟩, Finset.mem_univ _, rfl⟩
+
+/-- The candidate input tuples of an occurrence of affordance `a` with
+declared input order `order` at prefix length `j`: each position takes a
+`Known` value from the eligible domain of the input role declared at that
+position, or references a declared result of an earlier occurrence (C-D3.3,
+C-D3.1). -/
+def candidateArgs (known : A → Prm → Finset Entity) (a : A)
+    (order : List Prm) (j : Nat) : Finset (List (PlanArgument Prm)) :=
+  ((Finset.univ : Finset (Fin order.length)).pi fun i =>
+      (known a (order.get ⟨i, i.isLt⟩)).image PlanArgument.known ∪
+        (Finset.range j ×ˢ (Finset.univ : Finset Prm)).image
+          (fun p => PlanArgument.resultRef p.1 p.2)).image
+    fun f => List.ofFn (fun i => f i (Finset.mem_univ i))
+
+/-- The finite query scope of C-D3.9 read off the query: the participation
+schema set over policy-admitted affordances at identity input tuples and
+identity result bindings, the declared labels over candidate argument tuples
+within the query's own horizon, the identity result domain, the exclusions,
+and the allocator maximum. -/
+def queryScope (Q : Query R C Prm L A) : Scope R C Prm A :=
+  { actor := Q.actor
+    schemas :=
+      (Finset.univ : Finset { a : A // (Q.schemas a).mode ∈ Q.policy }).biUnion
+        fun ⟨a, _⟩ =>
+          (idTuples (Q.schemas a).inputOrder.length).biUnion
+            (fun vs => βFuns.image
+              (fun β => resolveEffects (Q.schemas a) Q.actor vs β))
+    acts :=
+      (Finset.univ : Finset { a : A // (Q.schemas a).mode ∈ Q.policy }).biUnion
+        fun ⟨a, _⟩ =>
+          (candidateArgs Q.known a (Q.schemas a).inputOrder Q.H).image
+            (PlannedAction.mk a)
+    resultDom := identities
+    X := Q.X
+    M := Q.M }
+
+theorem mem_queryScope_schemas {Q : Query R C Prm L A} (a : A)
+    (ha : (Q.schemas a).mode ∈ Q.policy) (vs : List Entity) (β : Prm → Entity)
+    (hvs : ∀ v ∈ vs, v ∈ identities)
+    (hl : vs.length = (Q.schemas a).inputOrder.length)
+    (hβ : ∀ q, β q ∈ identities) :
+    resolveEffects (Q.schemas a) Q.actor vs β ∈ (queryScope Q).schemas := by
+  unfold queryScope
+  rw [Finset.mem_biUnion]
+  refine ⟨⟨a, ha⟩, Finset.mem_univ _, ?_⟩
+  rw [Finset.mem_biUnion]
+  refine ⟨vs, mem_idTuples _ vs hvs hl, ?_⟩
+  exact Finset.mem_image.mpr ⟨β, mem_βFuns hβ, rfl⟩
+
+theorem mem_queryScope_acts {Q : Query R C Prm L A} (a : A)
+    (ha : (Q.schemas a).mode ∈ Q.policy) (tuple : List (PlanArgument Prm))
+    (ht : tuple ∈ candidateArgs Q.known a (Q.schemas a).inputOrder Q.H) :
+    PlannedAction.mk a tuple ∈ (queryScope Q).acts := by
+  unfold queryScope
+  rw [Finset.mem_biUnion]
+  exact ⟨⟨a, ha⟩, Finset.mem_univ _, Finset.mem_image.mpr ⟨tuple, ht, rfl⟩⟩
+
+/-- A valid query's allocator maximum is the identity space `I` (C-D3.4),
+so the scope maximum needs only the bound. -/
+theorem hM_le {Q : Query R C Prm L A} (hQ : Query.Valid Q) :
+    (queryScope Q).M ≤ maxIdentity := hQ.2.1
+
+/-- A resolved input tuple is exactly as long as the action's argument list. -/
+theorem foldr_values_length (bnd : Bnd Prm) :
+    ∀ (as : List (PlanArgument Prm)) (r : Option (List Entity))
+      (w : List Entity),
+      as.foldr
+        (fun a rr => match resolveArg bnd a with
+          | .value v => match rr with | some w => some (v :: w) | none => none
+          | .missing _ _ => none)
+        r = some w →
+      ∃ r₀ : List Entity, r = some r₀ ∧ w.length = as.length + r₀.length := by
+  intro as
+  induction as with
+  | nil => intro r w h; exact ⟨w, h, by simp⟩
+  | cons a as ih =>
+      intro r w h
+      rw [List.foldr_cons] at h
+      cases ha : resolveArg bnd a with
+      | value v =>
+          rw [ha] at h
+          cases hrr : (as.foldr
+            (fun a rr => match resolveArg bnd a with
+              | .value v => match rr with | some w => some (v :: w) | none => none
+              | .missing _ _ => none)
+            r) with
+          | none => rw [hrr] at h; exact absurd h (by rintro ⟨⟩)
+          | some u =>
+              rw [hrr] at h
+              have hw : v :: u = w := Option.some.inj h
+              subst hw
+              obtain ⟨r₀, hr, hlen⟩ := ih r u hrr
+              exact ⟨r₀, hr,
+                by rw [List.length_cons, List.length_cons, hlen]; omega⟩
+      | missing i q => rw [ha] at h; exact absurd h (by rintro ⟨⟩)
+
+theorem resolveAction_length {act : PlannedAction A Prm} {bnd : Bnd Prm}
+    {vs : List Entity} (h : resolveAction act bnd = some vs) :
+    vs.length = act.inputs.length := by
+  unfold resolveAction at h
+  obtain ⟨r₀, hr, hlen⟩ := foldr_values_length bnd act.inputs (some []) vs h
+  have hr₀ : [] = r₀ := Option.some.inj hr
+  subst hr₀
+  rwa [List.length_nil, Nat.add_zero] at hlen
+
+/-- C-T3.5 (soundness) at the query boundary: every trace the valid query's
+schema-built registry and scope represent is a completed nominal trace. -/
+theorem queryTraceSound {Q : Query R C Prm L A} (hQ : Query.Valid Q)
+    (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (mt : R → RelMeta)
+    {init : Observation R C} {initF : Entity}
+    {steps : List (TraceStep R C Prm A)}
+    (hr : repOk (registryOf Q.actor Q.policy Q.schemas hQ.2.2.2.1)
+      (queryScope Q) idComp alias_of controls focus mt init initF steps) :
+    NomTrace idComp alias_of controls focus mt init initF steps :=
+  cT3_5_trace_sound (hM_le hQ) idComp alias_of controls focus mt hr
+
+/-- C-T3.5 (completeness) at the query boundary: every completed nominal
+trace of length at most the query's own horizon whose steps are
+policy-admitted, whose result values, resolved input values, and frontier
+choices lie in the query's declared domains, whose planned labels are
+candidate tuples of the declared arity, and whose schema correspondence,
+modeled applicability, and exclusion checks pass at every position against
+that position's prefix store, is represented. -/
+theorem queryTraceComplete {Q : Query R C Prm L A} (hQ : Query.Valid Q)
+    (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (mt : R → RelMeta)
+    {init : Observation R C} {initF : Entity}
+    {steps : List (TraceStep R C Prm A)}
+    (hH : steps.length ≤ Q.H)
+    (htr : NomTrace idComp alias_of controls focus mt init initF steps)
+    (hmode : ∀ s ∈ steps, (Q.schemas s.act.affordance).mode ∈ Q.policy)
+    (hβ : ∀ s ∈ steps, ∀ q, s.β q ∈ identities)
+    (hFM : ∀ s ∈ steps, s.F' ≤ Q.M)
+    (harity : ∀ s ∈ steps,
+      s.act.inputs.length = (Q.schemas s.act.affordance).inputOrder.length)
+    (hcand : ∀ s ∈ steps,
+      s.act.inputs ∈ candidateArgs Q.known s.act.affordance
+        (Q.schemas s.act.affordance).inputOrder Q.H)
+    (hres : ∀ i (hi : i < steps.length) (vs : List Entity),
+      resolveAction (getLt steps i hi).act
+          (storeOfSteps (registryOf Q.actor Q.policy Q.schemas hQ.2.2.2.1)
+            steps i) =
+        some vs → (∀ v ∈ vs, v ∈ identities))
+    (happ : ∀ i (hi : i < steps.length), ∃ vs,
+      resolveAction (getLt steps i hi).act
+          (storeOfSteps (registryOf Q.actor Q.policy Q.schemas hQ.2.2.2.1)
+            steps i) =
+        some vs ∧
+        (getLt steps i hi).es =
+          (registryOf Q.actor Q.policy Q.schemas hQ.2.2.2.1).effects
+            (getLt steps i hi).act.affordance (getLt steps i hi).β vs ∧
+        applicable (registryOf Q.actor Q.policy Q.schemas hQ.2.2.2.1)
+          (getLt steps i hi).O Q.actor (getLt steps i hi).act vs ∧
+        ¬Excluded Q.X
+          ((getLt steps i hi).act.affordance, Q.actor, vs)) :
+    repOk (registryOf Q.actor Q.policy Q.schemas hQ.2.2.2.1) (queryScope Q)
+      idComp alias_of controls focus mt init initF steps := by
+  have hadm : ∀ a, Schema.Admitted (Q.schemas a) := hQ.2.2.2.1
+  have hσ : ∀ s ∈ steps, s.es ∈ (queryScope Q).schemas := by
+    intro s hs
+    obtain ⟨⟨i, hi⟩, hget⟩ := List.mem_iff_get (l := steps) |>.mp hs
+    obtain rfl : getLt steps i hi = s := hget
+    obtain ⟨vs, hresolve, hes, _, _⟩ := happ i hi
+    rw [hes]
+    exact mem_queryScope_schemas (getLt steps i hi).act.affordance
+      (hmode _ (getLt_mem steps i hi)) vs (getLt steps i hi).β
+      (hres i hi vs hresolve)
+      ((resolveAction_length hresolve).trans
+        (harity _ (getLt_mem steps i hi)))
+      (hβ _ (getLt_mem steps i hi))
+  have hact : ∀ s ∈ steps, s.act ∈ (queryScope Q).acts := by
+    intro s hs
+    exact mem_queryScope_acts s.act.affordance (hmode s hs) s.act.inputs
+      (hcand s hs)
+  refine cT3_5_trace_complete (hM_le hQ)
+    idComp alias_of controls focus mt Q.H hH htr
+    hσ hact (fun s hs q => hβ s hs q)
+    (fun s hs => hFM s hs) happ
+    (fun s hs => decide_eq_true_iff.mpr (hmode s hs))
+
+end Boundary
+
 end L0
