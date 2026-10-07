@@ -226,8 +226,8 @@ why root order and worklist order cannot change the result, closing C-T2.1's
 iteration agree because both equal the least such set.
 -/
 theorem cT2_1_least {R : Type} (rs : Finset R)
-    (preds : R → Entity → Finset Entity) (U D0 D : Finset Entity)
-    (hroots : D0 ⊆ D) (_hbdd : D ⊆ U)
+    (preds : R → Entity → Finset Entity) (D0 D : Finset Entity)
+    (hroots : D0 ⊆ D)
     (hclosed : closeStep rs preds D0 D ⊆ D) :
     ∀ s, Reach D0 rs preds s → s ∈ D := by
   intro s h
@@ -549,10 +549,11 @@ theorem cT2_2_walk_none {f : Entity → Option Entity} {D : Finset Entity} {t : 
 The per-slot repair of C-D2.8, from `P r s`, `D`, and the cascade of `mt r`:
 retain a live target, follow a reparent target through `D` to its first
 survivor, and clear a detach target in `D`. A DespawnSources survivor cannot
-point into `D` by C-D2.7, so the despawn branch cannot fire on well-formed
-input; its `none` keeps the function total. `repairTarget` is a pure function
-of `P r s`, `D`, and `mt r` (C-T2.2: each repair reads only `P*` and `D`), so
-its result cannot depend on repair iteration order.
+point into `D` by C-D2.7 (`cT2_2_despawn_survivor`), so the despawn branch
+cannot fire on the death closure; its `none` keeps the function total.
+`repairTarget` is a pure function of `P r s`, `D`, and `mt r` (C-T2.2: each
+repair reads only `P*` and `D`), so its result cannot depend on repair
+iteration order.
 -/
 noncomputable def repairTarget {R : Type} (mt : R → RelMeta)
     (P : R → Entity → Option Entity)

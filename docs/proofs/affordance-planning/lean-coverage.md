@@ -58,14 +58,14 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 | C-D2.9 Focus | `focusSlot`, `focusSlot_eq_some_iff`, `focusRetain` | Full: validity is judged on the C-D2.8 repaired Focus target (BoundaryTests section 7) |
 | C-D2.9 derived reads | `compC`, `projC` | Full |
 | C-D2.10 liveness, components | `cT2_3_frame_live`, `cT2_3_frame_comp` | Full |
-| C-D2.10 relation targets | `cT2_3_frame_rel` | Partial: no Focus row |
+| C-D2.10 relation targets | `cT2_3_frame_rel`, `cT2_3_frame_focus` | Full: an unmentioned slot of a survivor keeps its value unless its original target dies (target cascade repair); for Focus, also unless the repaired edge fails C-D2.9 validity (invalid Focus cleanup) |
 | C-D2.10 Id, alias rows | `cT2_3_frame_id`, `cT2_3_frame_alias`, `Observation.idRead_frame`, `Observation.forwardRead_frame` | Full for Id: the read changes exactly when liveness changes. Full under `AliasesWF` for forward-components (the C-D2.5 spec gap): the read changes exactly when `R_r` set-ness changes |
-| C-D2.10 sparse locus | `locus_frame_sparse` | Partial: agreement required along the whole chain, not up to the first marker |
-| C-T2.1 | `cT2_1_fix`, `cT2_1_reach`, `cT2_1_least` | Full (`cT2_1_least` carries an unused premise) |
-| C-T2.2 | `cT2_2_*` | Full, except the DespawnSources survivor step: Missing |
+| C-D2.10 sparse locus | `locus_frame_sparse`, `cT2_3_frame_locus_sparse`, `Observation.lookupAgrees` | Full: agreement is required only on the reads the original lookup traverses, stopping at the first marker. Subject liveness is not a separate premise: in a valid observation it is decided by the container read of the subject |
+| C-T2.1 | `cT2_1_fix`, `cT2_1_reach`, `cT2_1_least` | Full |
+| C-T2.2 | `cT2_2_*` | Full: the DespawnSources survivor step is `cT2_2_despawn_survivor` |
 | C-T2.3 coherence | `cT2_3_coherent`, `cT2_3_valid`, `cT2_3_focusAcyclic`, `locus_correct` | Full under `AliasesWF`, as the C-D2.5 read-assumptions row |
-| C-T2.3 frame | C-D2.10 rows | Partial: as those rows |
-| C-T2.3 locus read change | `cT2_3_locus_change_read_change` | Partial: read may lie past the first marker |
+| C-T2.3 frame | C-D2.10 rows | Full, as those rows |
+| C-T2.3 locus read change | `cT2_3_locus_change_read_change` | Full: the changed read is one the original lookup traverses before it stops at the first marker |
 | C-T2.4 soundness | `cT2_4_sound`, `cT2_4_acceptIff` | Full: the successor-side binding conditions follow from construction and validation; `emits` checks only `NominalInputs` |
 | C-T2.4 conditional completeness | `cT3_5_complete` | Full for the C-D3.9 choice set |
 

@@ -907,6 +907,37 @@ theorem repaired_some_live {idComp : C} {alias_of : R → Option C}
   exact cT2_2_endpoint mt r cand.relStar (Uset O B) (closureC mt idComp es O B cand)
     hP s v h
 
+/-- C-T2.2 (DespawnSources survivor): a source outside the death closure whose
+patched DespawnSources target is set has a target outside the closure, since
+the closure is a fixed point of C-D2.7's operator and would otherwise contain
+the source. The repair therefore keeps that target, and it is live. -/
+theorem cT2_2_despawn_survivor {idComp : C} {alias_of : R → Option C}
+    {es : List (ResolvedEffect R C Prm)} {O : Observation R C} {B : Finset Entity}
+    (cand : Candidate R C) (mt : R → RelMeta)
+    (hw : cand.WF idComp alias_of es O (Uset O B)) {r s t}
+    (hr : despawnRel mt r) (ht : cand.relStar r s = some t)
+    (hs : s ∉ closureC mt idComp es O B cand) :
+    t ∈ liveC mt idComp es O B cand ∧ repairedC mt idComp es O B cand r s = some t := by
+  classical
+  have hsU : s ∈ Uset O B := by
+    by_contra h
+    rw [hw.outside r s h] at ht
+    exact absurd ht (by simp)
+  have htD : t ∉ closureC mt idComp es O B cand := by
+    intro htD
+    apply hs
+    unfold closureC at htD ⊢
+    rw [cT2_1_fix (rsOf mt) cand.relStar (predsOf cand.relStar (Uset O B)) (Uset O B)
+      (fun _ _ _ => mem_predsOf) (D0Of idComp es (Uset O B)) (Finset.filter_subset _ _)]
+    exact mem_closeStep.mpr
+      (Or.inr (Or.inr ⟨t, htD, r, mem_rsOf.mpr hr, mem_predsOf.mpr ⟨hsU, ht⟩⟩))
+  have htL : t ∈ liveC mt idComp es O B cand :=
+    Finset.mem_sdiff.mpr ⟨wf_hP cand hw ht, htD⟩
+  refine ⟨htL, ?_⟩
+  unfold repairedC repairTarget
+  rw [ht]
+  exact ite_pos' htL
+
 /-- Every final target is live (C-T2.3's endpoint safety). -/
 theorem finalRel_some {idComp : C} {alias_of : R → Option C} {controls focus : R}
     {es : List (ResolvedEffect R C Prm)} {O : Observation R C} {B : Finset Entity}
@@ -1214,6 +1245,49 @@ theorem cT2_3_frame_rel {idComp : C} {alias_of : R → Option C} {controls focus
   · rfl
   · exact ite_pos' (hlive t ht)
 
+/-- C-D2.10 (relation frame, Focus row): an unmentioned old Focus slot of a
+survivor keeps its original value unless its original target dies (target
+cascade repair, excluded by `hlive`) or its repaired edge fails C-D2.9
+validity (invalid Focus cleanup, excluded by `hvalid`). -/
+theorem cT2_3_frame_focus {idComp : C} {alias_of : R → Option C} {controls focus : R}
+    {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
+    {O : Observation R C} {B : Finset Entity} {β : Prm → Entity}
+    (cand : Candidate R C)
+    (hv : validC idComp alias_of controls focus es mt O B β cand)
+    {s} (hs : s ∈ O.live)
+    (hd : s ∉ closureC mt idComp es O B cand)
+    (hp : (¬ ∃ t, pinsRelSet es focus s t) ∧ ¬ pinsRelClear es focus s ∧
+      ¬ relByCompSet alias_of es focus s ∧ ¬ relByCompClear alias_of es focus s)
+    (hlive : ∀ t, O.relTarget focus s = some t → t ∈ liveC mt idComp es O B cand)
+    (hvalid : ∀ t, repairedC mt idComp es O B cand focus s = some t →
+      t ≠ s ∧ GraphReach (gCtrlC mt idComp es controls O B cand) t s) :
+    (projC idComp alias_of controls focus es mt O B cand).relTarget focus s =
+      O.relTarget focus s := by
+  obtain ⟨hwf, _, _, _⟩ := hv
+  classical
+  have hl : s ∈ liveC mt idComp es O B cand :=
+    (cT2_3_frame_live mt cand hs).mpr hd
+  have hframe : cand.relStar focus s = O.relTarget focus s := hwf.frameRel s hs focus hp
+  have hrep : repairedC mt idComp es O B cand focus s = O.relTarget focus s := by
+    unfold repairedC repairTarget
+    rw [hframe]
+    rcases ht : O.relTarget focus s with _|t
+    · rfl
+    · exact ite_pos' (hlive t ht)
+  show finalRel idComp alias_of controls focus es mt O B cand focus s = O.relTarget focus s
+  rcases ht : O.relTarget focus s with _|t
+  · rcases hf : finalRel idComp alias_of controls focus es mt O B cand focus s with _|u
+    · rfl
+    · rw [finalRel_focus_live idComp alias_of controls focus es mt O B cand
+        (r := focus) rfl hl] at hf
+      obtain ⟨hru, _⟩ :=
+        (focusSlot_eq_some_iff idComp alias_of controls focus es mt O B cand s u).mp hf
+      rw [hrep, ht] at hru
+      exact absurd hru (by simp)
+  · have hrt : repairedC mt idComp es O B cand focus s = some t := hrep.trans ht
+    obtain ⟨hne, hgr⟩ := hvalid t hrt
+    exact focusRetain cand hrt hl hne hgr
+
 /-- C-D2.10 (component frame): an unmentioned old ordinary component of a
 survivor keeps its value. -/
 theorem cT2_3_frame_comp {idComp : C} {alias_of : R → Option C} {controls focus : R}
@@ -1234,82 +1308,24 @@ theorem cT2_3_frame_comp {idComp : C} {alias_of : R → Option C} {controls focu
   rw [if_pos ((cT2_3_frame_live mt cand hs).mpr hd)]
   exact hwf.frameComp s hs c ho ⟨hn, hn2⟩
 
-/-- Ancestor chains agree when containment targets agree. -/
-theorem ancestor_congr {O₁ O₂ : Observation R C}
-    (hc : ∀ e, O₁.containerOf e = O₂.containerOf e) :
-    ∀ n e, O₁.ancestor n e = O₂.ancestor n e := by
-  intro n
-  induction n with
-  | zero => intro e; rfl
-  | succ n ih =>
-      intro e
-      rw [Observation.ancestor_succ_eq, Observation.ancestor_succ_eq, ih]
-      exact congrArg (Option.bind (O₂.ancestor n e)) (funext hc)
-
-/-- The first marked ancestor transfers between observations that agree on
-the reads the lookup uses (C-D2.10: "Preserving those reads preserves
-locus"). -/
-theorem IFMA_congr {O₁ O₂ : Observation R C}
-    (hc : ∀ e, O₁.containerOf e = O₂.containerOf e)
-    (hm : ∀ e, O₁.componentRead O₁.marker e = O₂.componentRead O₂.marker e) :
-    ∀ {e t}, IsFirstMarkedAncestor O₁ e t → IsFirstMarkedAncestor O₂ e t := by
-  intro e t h
-  obtain ⟨han, hmt, hb⟩ := h
-  exact ⟨ancestor_congr hc _ _ ▸ han, hm t ▸ hmt,
-    fun u m hm1 hu h2 => hb u m hm1 ((ancestor_congr hc _ _).symm ▸ hu)
-      ((hm u).symm ▸ h2)⟩
-
-/--
-C-D2.10 (locus frame): if the final observation agrees with the predecessor
-on the primitive reads the locus lookup uses, the derived locus is unchanged;
-a locus change therefore requires one of those reads to change. The sparse
-form `cT2_3_frame_locus_sparse` below constrains only the reads the lookup
-traverses, which is the documented claim.
--/
-theorem cT2_3_frame_locus {idComp : C} {alias_of : R → Option C} {controls focus : R}
-    {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
-    {O : Observation R C} (hO : O.Valid) {B : Finset Entity} {β : Prm → Entity}
-    (cand : Candidate R C) (hReg : (mt O.containment).acyclic = true)
-    (h : ofCandidate idComp alias_of controls focus es mt O B β cand =
-      some (projC idComp alias_of controls focus es mt O B cand))
-    (hc : ∀ e, (projC idComp alias_of controls focus es mt O B cand).containerOf e =
-      O.containerOf e)
-    (hm : ∀ e, (projC idComp alias_of controls focus es mt O B cand).componentRead
-      O.marker e = O.componentRead O.marker e) :
-    ∀ e, (projC idComp alias_of controls focus es mt O B cand).locus e = O.locus e := by
-  have v2 : (projC idComp alias_of controls focus es mt O B cand).Valid :=
-    cT2_3_valid cand hReg h
-  intro e
-  rcases hl : O.locus e with _|t
-  · rcases hp : (projC idComp alias_of controls focus es mt O B cand).locus e with _|t'
-    · rfl
-    · exfalso
-      have h2 : O.locus e = some t' :=
-        (locus_correct O hO e t').mpr
-          (IFMA_congr hc hm ((locus_correct _ v2 e t').mp hp))
-      exact absurd h2 (by rw [hl]; simp)
-  · apply (locus_correct _ v2 e t).mpr
-    exact IFMA_congr (fun e => (hc e).symm) (fun e => (hm e).symm)
-      ((locus_correct O hO e t).mp hl)
-
-/-- C-D2.10 (locus frame, sparse form): agreement with the predecessor on the
-primitive reads the locus lookup traverses from `e` preserves its derived
-locus. This is the documented sparse claim; the pointwise
-`cT2_3_frame_locus` is the special case with total agreement. -/
+/-- C-D2.10 (locus frame): if the final observation agrees with the predecessor
+on the primitive reads the original locus lookup traverses from `e`, up to its
+first marker, the derived locus of `e` is unchanged. -/
 theorem cT2_3_frame_locus_sparse {idComp : C} {alias_of : R → Option C}
     {controls focus : R} {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
     {O : Observation R C} (hO : O.Valid) {B : Finset Entity} {β : Prm → Entity}
     (cand : Candidate R C) (hReg : (mt O.containment).acyclic = true)
     (h : ofCandidate idComp alias_of controls focus es mt O B β cand =
       some (projC idComp alias_of controls focus es mt O B cand))
-    {e : Entity} (hwalk : O.walkAgrees
+    {e : Entity} (hwalk : O.lookupAgrees
       (projC idComp alias_of controls focus es mt O B cand) e) :
     (projC idComp alias_of controls focus es mt O B cand).locus e = O.locus e :=
   locus_frame_sparse O (projC idComp alias_of controls focus es mt O B cand)
     hO (cT2_3_valid cand hReg h) hwalk
 
-/-- A locus change in the final observation requires a primitive read the
-lookup traverses to have changed (C-T2.3). -/
+/-- C-T2.3 (locus clause): a locus change in the final observation requires a
+change of a primitive read the original lookup traverses before it stops at
+its first marker. -/
 theorem cT2_3_locus_change_read_change {idComp : C} {alias_of : R → Option C}
     {controls focus : R} {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
     {O : Observation R C} (hO : O.Valid) {B : Finset Entity} {β : Prm → Entity}
@@ -1319,10 +1335,10 @@ theorem cT2_3_locus_change_read_change {idComp : C} {alias_of : R → Option C}
     {e : Entity}
     (hdiff : (projC idComp alias_of controls focus es mt O B cand).locus e ≠
       O.locus e) :
-    (∃ v, (∃ k, O.ancestor k e = some v) ∧
+    (∃ k v, O.ancestor k e = some v ∧ O.unmarkedUpTo e k ∧
         (projC idComp alias_of controls focus es mt O B cand).containerOf v ≠
           O.containerOf v) ∨
-      ∃ v, (∃ k, O.ancestor (k + 1) e = some v) ∧
+      ∃ k v, O.ancestor (k + 1) e = some v ∧ O.unmarkedUpTo e k ∧
         (projC idComp alias_of controls focus es mt O B cand).componentRead
           O.marker v ≠ O.componentRead O.marker v :=
   locus_change_read_change O (projC idComp alias_of controls focus es mt O B cand)

@@ -546,57 +546,102 @@ theorem Observation.map_valid (p : Entity ≃ Entity) (O : Observation R C)
     intro e h
     exact hO.acyclic (p.symm e) (contReach_map_inv p O e e h)
 
-/-- The primitive reads the locus lookup uses agree along the containment walk
-from `e` (C-D2.10: the lookup reads containment targets along the traversed
-path and marker presence at each visited strict ancestor; subject liveness
-needs no separate hypothesis because validity makes it a function of the same
-reads). -/
-def Observation.walkAgrees (O O' : Observation R C) (e : Entity) : Prop :=
-  (∀ v, (∃ k, O.ancestor k e = some v) → O'.containerOf v = O.containerOf v) ∧
-    ∀ v, (∃ k, O.ancestor (k + 1) e = some v) →
+/-- No strict containment ancestor of `e` at levels `1` through `n` is marked:
+the lookup has not stopped before level `n + 1`. The third field of
+`IsFirstMarkedAncestor` has exactly this shape. -/
+def Observation.unmarkedUpTo (O : Observation R C) (e : Entity) (n : Nat) : Prop :=
+  ∀ u m, m < n → O.ancestor (m + 1) e = some u → ¬ O.componentRead O.marker u
+
+theorem Observation.unmarkedUpTo_mono (O : Observation R C) {e : Entity} {n k : Nat}
+    (h : O.unmarkedUpTo e n) (hk : k ≤ n) : O.unmarkedUpTo e k :=
+  fun u m hm hu => h u m (by omega) hu
+
+/-- One more unmarked level extends `unmarkedUpTo` by one. -/
+theorem Observation.unmarkedUpTo_succ (O : Observation R C) {e : Entity} {n : Nat}
+    (h : O.unmarkedUpTo e n)
+    (hn : ∀ u, O.ancestor (n + 1) e = some u → ¬ O.componentRead O.marker u) :
+    O.unmarkedUpTo e (n + 1) := by
+  intro u m hm hu
+  rcases Nat.lt_succ_iff_lt_or_eq.mp hm with hlt | rfl
+  · exact h u m hlt hu
+  · exact hn u hu
+
+/-- The primitive reads the locus lookup of `O` traverses from `e` agree in
+`O'` (C-D2.10): the containment target of `e` and of each strict ancestor
+visited before the first marked one, and marker presence at each visited
+strict ancestor up to and including the first marked one. Subject liveness
+needs no separate hypothesis: in a valid observation a nonlive subject has no
+container, so the container read of `e` already decides it. -/
+def Observation.lookupAgrees (O O' : Observation R C) (e : Entity) : Prop :=
+  (∀ k v, O.ancestor k e = some v → O.unmarkedUpTo e k →
+      O'.containerOf v = O.containerOf v) ∧
+    ∀ k v, O.ancestor (k + 1) e = some v → O.unmarkedUpTo e k →
       O'.componentRead O'.marker v = O.componentRead O.marker v
 
-/-- Agreement along the walk makes the two ancestor chains equal. -/
-theorem Observation.ancestor_agree {O O' : Observation R C} {e : Entity}
-    (h : O.walkAgrees O' e) : ∀ k, O'.ancestor k e = O.ancestor k e := by
-  obtain ⟨hcont, _⟩ := h
+/-- Under lookup agreement, the two ancestor chains agree one level past every
+unmarked prefix. -/
+theorem Observation.ancestor_lookupAgrees {O O' : Observation R C} {e : Entity}
+    (h : O.lookupAgrees O' e) :
+    ∀ k, O.unmarkedUpTo e k → O'.ancestor (k + 1) e = O.ancestor (k + 1) e := by
   intro k
   induction k with
-  | zero => rfl
+  | zero =>
+      intro hu
+      exact h.1 0 e rfl hu
   | succ k ih =>
-      rw [Observation.ancestor_succ_eq, Observation.ancestor_succ_eq, ih]
-      rcases hkv : O.ancestor k e with _|v
+      intro hu
+      rw [O'.ancestor_succ_eq (k + 1), O.ancestor_succ_eq (k + 1),
+        ih (O.unmarkedUpTo_mono hu (by omega))]
+      rcases hkv : O.ancestor (k + 1) e with _|v
       · rfl
-      · show O'.containerOf v = O.containerOf v
-        exact hcont v ⟨k, hkv⟩
+      · exact h.1 (k + 1) v hkv hu
 
-/-- C-D2.10 (sparse locus frame): if the primitive reads agree along the
-containment walk from `e`, its derived locus is unchanged. Only the reads the
-lookup traverses are constrained. -/
+/-- Under lookup agreement, the two lookups stop at the same level. -/
+theorem Observation.unmarkedUpTo_lookupAgrees {O O' : Observation R C} {e : Entity}
+    (h : O.lookupAgrees O' e) : ∀ n, O'.unmarkedUpTo e n ↔ O.unmarkedUpTo e n := by
+  intro n
+  induction n with
+  | zero => exact ⟨fun _ u m hm => absurd hm (by omega), fun _ u m hm => absurd hm (by omega)⟩
+  | succ n ih =>
+      constructor
+      · intro h'
+        have hn : O.unmarkedUpTo e n := ih.mp (O'.unmarkedUpTo_mono h' (by omega))
+        refine O.unmarkedUpTo_succ hn fun u hu hmark => h' u n (by omega) ?_ ?_
+        · rw [Observation.ancestor_lookupAgrees h n hn]
+          exact hu
+        · rw [h.2 n u hu hn]
+          exact hmark
+      · intro hO
+        have hn : O.unmarkedUpTo e n := O.unmarkedUpTo_mono hO (by omega)
+        refine O'.unmarkedUpTo_succ (ih.mpr hn) fun u hu hmark => hO u n (by omega) ?_ ?_
+        · rw [← Observation.ancestor_lookupAgrees h n hn]
+          exact hu
+        · have hu' : O.ancestor (n + 1) e = some u := by
+            rw [← Observation.ancestor_lookupAgrees h n hn]
+            exact hu
+          rw [← h.2 n u hu' hn]
+          exact hmark
+
+/-- C-D2.10 (sparse locus frame): if the primitive reads the original lookup
+traverses from `e`, up to its first marker, agree in `O'`, then the derived
+locus of `e` is unchanged. -/
 theorem locus_frame_sparse {R C : Type} (O O' : Observation R C)
-    (hO : O.Valid) (hO' : O'.Valid) {e : Entity} (h : O.walkAgrees O' e) :
+    (hO : O.Valid) (hO' : O'.Valid) {e : Entity} (h : O.lookupAgrees O' e) :
     O'.locus e = O.locus e := by
-  have hchain : ∀ k, O'.ancestor k e = O.ancestor k e := Observation.ancestor_agree h
-  obtain ⟨_, hmark⟩ := h
-  have toO' {t : Entity} (n : Nat) (kt : O.ancestor (n + 1) e = some t) :
-      O'.ancestor (n + 1) e = some t := (hchain (n + 1)).trans kt
-  have toO {t : Entity} (n : Nat) (kt : O'.ancestor (n + 1) e = some t) :
-      O.ancestor (n + 1) e = some t := (hchain (n + 1)).symm.trans kt
   have ifma : ∀ t, IsFirstMarkedAncestor O' e t ↔ IsFirstMarkedAncestor O e t := by
     intro t
     constructor
     · rintro ⟨han, hmt, hb⟩
-      refine ⟨toO _ han, ?_, fun u m hm1 hu hu2 => hb u m hm1 (toO' _ hu) ?_⟩
-      · rw [← hmark t ⟨_, toO _ han⟩]
-        exact hmt
-      · rw [hmark u ⟨_, hu⟩]
-        exact hu2
+      have hn : O.unmarkedUpTo e _ := (Observation.unmarkedUpTo_lookupAgrees h _).mp hb
+      have han' := (Observation.ancestor_lookupAgrees h _ hn).symm.trans han
+      refine ⟨han', ?_, hn⟩
+      rw [← h.2 _ t han' hn]
+      exact hmt
     · rintro ⟨han, hmt, hb⟩
-      refine ⟨toO' _ han, ?_, fun u m hm1 hu hu2 => hb u m hm1 (toO _ hu) ?_⟩
-      · rw [hmark t ⟨_, han⟩]
-        exact hmt
-      · rw [← hmark u ⟨_, toO _ hu⟩]
-        exact hu2
+      refine ⟨(Observation.ancestor_lookupAgrees h _ hb).trans han, ?_,
+        (Observation.unmarkedUpTo_lookupAgrees h _).mpr hb⟩
+      rw [h.2 _ t han hb]
+      exact hmt
   rcases hl : O.locus e with _|t
   · rcases hp : O'.locus e with _|t'
     · rfl
@@ -607,13 +652,14 @@ theorem locus_frame_sparse {R C : Type} (O O' : Observation R C)
   · apply (locus_correct O' hO' e t).mpr
     exact ifma t |>.mpr ((locus_correct O hO e t).mp hl)
 
-/-- C-T2.3 (locus clause): a locus change requires at least one of the
-primitive reads the lookup traverses to change. -/
+/-- C-T2.3 (locus clause): a locus change requires a change of a primitive
+read the original lookup traverses before it stops at its first marker. -/
 theorem locus_change_read_change {R C : Type} (O O' : Observation R C)
     (hO : O.Valid) (hO' : O'.Valid) {e : Entity}
     (h : O'.locus e ≠ O.locus e) :
-    (∃ v, (∃ k, O.ancestor k e = some v) ∧ O'.containerOf v ≠ O.containerOf v) ∨
-      ∃ v, (∃ k, O.ancestor (k + 1) e = some v) ∧
+    (∃ k v, O.ancestor k e = some v ∧ O.unmarkedUpTo e k ∧
+        O'.containerOf v ≠ O.containerOf v) ∨
+      ∃ k v, O.ancestor (k + 1) e = some v ∧ O.unmarkedUpTo e k ∧
         O'.componentRead O'.marker v ≠ O.componentRead O.marker v := by
   by_contra hcon
   push Not at hcon
