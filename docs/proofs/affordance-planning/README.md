@@ -136,7 +136,7 @@ support an arbitrary-size proof but cannot replace it.
 6. A coverage map identifies the production obligations without claiming that
    the specification proves arbitrary Rust handlers or the existing planner.
 7. Formalization coverage maps every required definition and theorem to its Lean
-   counterpart, with matching domains, premises, and conclusion, directly or
+   counterpart ([coverage map](lean-coverage.md)), with matching domains, premises, and conclusion, directly or
    through a proved bridge. A narrower result or a result with stronger premises
    remains partial until that bridge supplies the documented claim.
 

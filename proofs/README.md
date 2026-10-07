@@ -53,8 +53,12 @@ anything for `destroy`.
 observation and language layers, the structural-fact transitions, the nominal
 relation with its C-D2.5 certificate, the allocator and binding store, and the
 trace layer (completed nominal traces, the C-D3.9 successor enumeration, the
-C-T3.5 correspondence). Section 4's planner, Section 5's execution validator,
-and Section 6's composition theorem (C1) are not formalized yet. Ground truth
+C-T3.5 correspondence). `L0/Search.lean` holds Section 4's D4.6 procedure and
+D4.5 meter over a successor interface, with T4.2 through T4.5. The Section 3
+instantiation of that interface (T4.1), Section 5's execution validator, and
+Section 6's composition theorem (C1) are not formalized yet. The
+[coverage map](../docs/proofs/affordance-planning/lean-coverage.md) records
+each specification item's Lean counterpart and verdict. Ground truth
 is the docs, not the Rust; a disagreement is a bug in the Lean.
 
 Build with `lake build L0` (Mathlib required). The C-T3.4 components

@@ -1,0 +1,117 @@
+# Lean coverage map (criterion 7)
+
+> Status: Sections 1 through 3 audited against `proofs/L0/`; open gaps listed
+> below block completion. Sections 4 through 6 in progress.
+
+Criterion 7 and the [Lean completion gate](README.md#lean-completion-gate) define
+completion. Each row maps a specification item to its Lean counterpart with a
+verdict. **Full** means the same domain, premises no stronger, and a conclusion
+no weaker, directly or through a named bridge. **Partial** names what is
+narrower. **Missing** has no counterpart. **Spec gap** means the specification
+is ambiguous or wrong, with a concrete case. Every listed theorem depends only
+on `propext`, `Classical.choice`, and `Quot.sound`.
+
+Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
+`A` Allocation, `T` Traces, `S` Search, all under `proofs/L0/`.
+
+## Section 1
+
+| Item | Lean | Verdict |
+| --- | --- | --- |
+| C-D1.1 values, vocabulary | `Entity`, `identities`, `Context` | Full |
+| C-D1.2 terms, formulas | `Term`, `Formula` | Full |
+| C-D1.2 modes | `Position`, `Term.AdmittedAt` | Partial: no root-goal mode, so a goal reading `Input` is admitted |
+| C-D1.2 `PlanArgument` | `PlanArgument` (A) | Full |
+| C-D1.3 primitive reads | `Observation`, `Observation.Valid` | Partial: `live ⊆ identities` absent from `Valid` |
+| C-D1.3 derived aliases | none on `Observation` | Partial: Id and forward-component reads are slots, not derived; `Valid` admits `live = {1}` with `C_Id(1) = false` |
+| C-D1.3 locus | `locus`, `locus_correct` | Full |
+| C-D1.3 native invariants | `Valid` checks containment only | Spec gap: the invariant set is unnamed (is registered acyclicity of other relations included?) |
+| C-D1.4 atoms | `Atom`, `atomTrue` | Full |
+| C-D1.5 bindings, domains | `Env`, `resolve`, `formulaTrue` | Full (total `Env`; see C-T1.1) |
+| C-D1.6 validation | `Formula.Admitted`, `Env.Admitted` | Partial: required-bindings check vacuous under total `Env`; no root-goal mode; no decision procedure |
+| C-D1.7 affordances | `Schema`, `Effect`, `ResolutionMode` | Partial: guards carry no refusal reasons |
+| C-T1.1 unique resolution | `cT1_1` | Partial: vacuous under total `Env`; no completion-independence lemma |
+| C-T1.2 substitution | `cT1_2` | Full |
+| C-T1.3 evaluation | `evaluate`, `cT1_3` | Full |
+| C-T1.4 renaming | `cT1_4`, `cT1_4_canonical` | Partial: `Env.fixedBy` fixes the whole environment, not only the formula's free terms (forces `p 0 = 0` under `schemaEnv`) |
+| C-T1.5 restriction | `cT1_5_domain_mono` | Partial: truth level only, not assignment level |
+| C-T1.5 knowledge | `cT1_5_knowledge_implies_canonical` | Full |
+| C-T1.5 local renaming | `cT1_5_rename` | Partial: global permutation, not injective on declared locals |
+| C-T1.5 reorderings | `cT1_5_locals_perm`, `cT1_5_atoms_perm` | Full |
+
+## Section 2
+
+| Item | Lean | Verdict |
+| --- | --- | --- |
+| C-D2.1 boundary | `resolveEffects`, `finalClausesC`, `Nominal` | Full |
+| C-D2.2 primitives | `rsOf`, `RelMeta` | Full |
+| C-D2.2 bindings | `NominalBindings` | Partial: `Nodup` over the effect list rejects a repeated `Create(p)` the spec admits |
+| C-D2.3 clauses, Area | `clause`, `InArea` | Full |
+| C-D2.4 normalization | `pinsRel*`, `D0Of`, `compC` | Full |
+| C-D2.5 relation | `Nominal` | Full as a definition; Partial: no error channel for malformed bindings |
+| C-D2.5 read assumptions of `O'` | `nominal_successor_valid` | Partial: omits `live ⊆ identities`, Id and alias coherence (`compC_forward_iff` needs alias uniqueness), registered acyclicity |
+| C-D2.6 candidate | `Candidate`, `Candidate.WF` | Full |
+| C-D2.7 death closure | `closureC` | Full (iterated, not the worklist) |
+| C-D2.8 repair | `repairTarget`, `finalRel`, `validC` | Full |
+| C-D2.9 Focus | `focusSlot` | Partial: reads `relStar`, skipping the C-D2.8 repair the spec applies first |
+| C-D2.9 derived reads | `compC`, `projC` | Full |
+| C-D2.10 liveness, components | `cT2_3_frame_live`, `cT2_3_frame_comp` | Full |
+| C-D2.10 relation targets | `cT2_3_frame_rel` | Partial: no Focus row |
+| C-D2.10 Id, alias rows | none | Missing |
+| C-D2.10 sparse locus | `locus_frame_sparse` | Partial: agreement required along the whole chain, not up to the first marker |
+| C-T2.1 | `cT2_1_fix`, `cT2_1_reach`, `cT2_1_least` | Full (`cT2_1_least` carries an unused premise) |
+| C-T2.2 | `cT2_2_*` | Full, except the DespawnSources survivor step: Missing |
+| C-T2.3 coherence | `cT2_3_valid`, `cT2_3_focusAcyclic` | Partial: as the C-D2.5 read-assumptions row |
+| C-T2.3 frame | C-D2.10 rows | Partial: as those rows |
+| C-T2.3 locus read change | `cT2_3_locus_change_read_change` | Partial: read may lie past the first marker |
+| C-T2.4 soundness | `cT2_4_acceptIff` | Missing: the theorem is `Iff.rfl`; `emits` filters on `NominalBindings` instead of deriving it |
+| C-T2.4 conditional completeness | `cT3_5_complete` | Full for the C-D3.9 choice set |
+
+## Section 3
+
+| Item | Lean | Verdict |
+| --- | --- | --- |
+| C-D3.1 | `PlanArgument`, `ValidRef`, `candidateArgs` | Full |
+| C-D3.2 | `Bnd`, `storeOf`, `resolveAction`, `applicable` | Full |
+| C-D3.3 | `Query.known`, `candidateArgs`, `schemaGuards` | Full |
+| C-D3.4 | `allocate`, `FrontierAt` | Partial: no high-water clause over the allocation history |
+| C-D3.5 | `Certificate`, `NominalCertified` | Full |
+| C-D3.6 | `TraceStep`, `storeOfSteps` | Full |
+| C-D3.7 | `TraceRelabel`, `WFTransport` | Partial: `N`, `E`, `W` and merge conditions undefined; `TraceRelabel` demands `p F = F` |
+| C-D3.8 | `WeightFn`, `Excluded` | Full |
+| C-D3.9 | `SuccChoiceT`, `emits`, `succSetL` | Partial: a set, not a procedure; no error or exhaustion semantics |
+| C-D3.10 | `succSetL_finite` | Partial: per-state finiteness only; no prefix finiteness within `H`, no bound, no frontier counterexample |
+| C-T3.1 | `cT3_1_valid_resolves`, `storeOf_extend` | Partial: no action-level resolution theorem |
+| C-T3.2 | `cT3_2_guard`, `resolveEffect_bindTerms` | Full |
+| C-T3.3 advances | `cT3_3_advance_iff` and helpers | Full |
+| C-T3.3 Create bindings, cross-occurrence freshness | none | Missing |
+| C-T3.4 formulas | `cT3_4_trace_formulas` | Partial: canonical domain only; inherits C-T1.4's whole-environment premise |
+| C-T3.4 transition | `cT3_4_transition`, `cT3_4_traceLift` | Full per step (premise `p F = F` unused) |
+| C-T3.4 provenance, weights | `cT3_4_trace_provenance`, `cT3_4_trace_weights` | Full |
+| C-T3.4 exclusions | `cT3_4_trace_exclusions` | Partial: not tied to the transported resolution |
+| C-T3.4 merge necessity, prefix counterexample | none | Missing |
+| C-T3.5 termination | `succSetL_finite` | Missing: no procedure |
+| C-T3.5 one step | `emits_stepOk`, `cT3_9_step_complete` | Full |
+| C-T3.5 represented to nominal | `cT3_5_trace_sound` | Partial: concludes `NomTrace` only, dropping applicability, schema correspondence, exclusion, scope |
+| C-T3.5 nominal to represented | `cT3_5_trace_complete`, `queryTraceComplete` | Full |
+| C-T3.5 applicability | `registryOf` (guards from `schemaGuards`) | Full; Spec gap: D4.1's authority context has no type or gate signature |
+
+## Section 4
+
+| Item | Lean | Verdict |
+| --- | --- | --- |
+| D4.1 validation | `Iface.validate`, `Sound.validate` (S) | Full over the interface; the typed validator is the instantiation's |
+| D4.2 nodes, edges | `Iface`, `Model`, `Route` (S) | Full over the interface; the Section 3 instantiation is missing (T4.1) |
+| D4.3 routes, cost | `Route`, `Succ`, `cost` (S) | Full |
+| D4.4 results | `SearchResult`, `runResult`, `meterResult` (S) | Full |
+| D4.5 meter | `charge`, `chargeN`, `meterOps` (S) | Full: each call charges its work before running |
+| D4.6 procedure | `visit`, `atNode`, `labelStep`, `search` (S) | Full: one definition run under the uncut and the metered interpretation |
+| T4.1 | none | Missing: needs the C-D3.9 enumeration as the interface's `post` |
+| T4.2 | `t4_2_exists`, `t4_2_min` (S) | Full |
+| T4.3 | `t4_3_complete`, `t4_3_coverage` (S) | Full: termination by structural recursion; coverage over the visit log |
+| T4.4 | `t4_4` (S) | Full over the interface |
+| T4.5 | `t4_5_meter`, `t4_5_outcome`, `t4_5_complete`, `t4_5_work` (S) | Full |
+
+## Sections 5 and 6
+
+Not started.
