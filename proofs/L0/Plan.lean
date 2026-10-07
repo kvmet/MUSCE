@@ -7,7 +7,8 @@
   A disagreement between these definitions and the specification is a bug in
   this file; the specification is ground truth.
 
-  - D4.1 `PlanQuery`, `PlanQuery.Valid`; D4.2 `PNode`, `PlanQuery.model`
+  - D4.1 `PlanQuery`, `PlanQuery.Admitted`, `PlanQuery.Valid`, the procedure
+    `PlanQuery.validB` (`PlanQuery.validB_iff`); D4.2 `PNode`, `PlanQuery.model`
   - T4.1 `t4_1_sound`, `t4_1_noErr`, `t4_1_route_rep`, `t4_1_rep_route`,
     `t4_1_witness`, `t4_1_cover`
   - D5.1 `PlanQuery.dispatch`; T5.1 `t5_1`, `t5_1_faithful`
@@ -67,13 +68,94 @@ variable (Q : PlanQuery R C Prm L A)
 inputs. No formula position admits a result term. -/
 def PlanQuery.goalEnv : Env Prm := ⟨Q.actor, Q.goalInputs, fun _ => Q.actor⟩
 
-/-- Query validity (D4.1): the Section 3 query is valid, the goal is admitted
-in its context under its fixed bindings, and the initial observation is
-coherent (C-D1.3) with a safe frontier (C-D3.4). -/
-def PlanQuery.Valid : Prop :=
+/-- D4.1's structural validation, which reads no state: the Section 3 query
+is valid and the goal is admitted in its context under its fixed bindings. -/
+def PlanQuery.Admitted : Prop :=
   Q.toQuery.Valid ∧ Formula.Admitted Q.goalCtx Q.goal ∧
-    Q.goalEnv.Admitted Q.goalCtx ∧
+    Q.goalEnv.Admitted Q.goalCtx
+
+/-- Query validity (D4.1): structural validation, and the initial observation
+is coherent (C-D1.3) with a safe frontier (C-D3.4). -/
+def PlanQuery.Valid : Prop :=
+  Q.Admitted ∧
     Q.init.Coherent Q.native.idComp Q.native.alias_of ∧ FrontierAt Q.initF Q.init
+
+instance PlanQuery.Admitted.decidable : Decidable Q.Admitted := by
+  unfold PlanQuery.Admitted
+  infer_instance
+
+/-! ## The D4.1 validation procedure
+
+`Coherent` quantifies over every identity through total read functions, so no
+procedure decides it for an arbitrary observation. On a supported observation
+(O1: every read at a nonlive identity is absent) it is equivalent to the same
+checks over the finite live set, which are decided without `Classical`. -/
+
+/-- `Observation.Coherent` over the live set (C-D1.3): live sources have live
+targets, no live identity returns to itself within `live.card` containment
+steps, every live identity lies in `I`, and the Id and forward-component reads
+agree with their primitives at every live identity. -/
+abbrev Observation.CoherentOnLive (idComp : C) (alias_of : R → Option C)
+    (O : Observation R C) : Prop :=
+  (∀ r, ∀ e ∈ O.live, (O.relTarget r e).all (fun t => decide (t ∈ O.live)) = true) ∧
+    (∀ e ∈ O.live, ∀ n ∈ Finset.Icc 1 O.live.card, nth O.containerOf n e ≠ some e) ∧
+    (∀ e ∈ O.live, e ≤ maxIdentity) ∧
+    (∀ i ∈ O.live, O.componentRead idComp i = true) ∧
+    ∀ r c, alias_of r = some c → ∀ i ∈ O.live,
+      O.componentRead c i = (O.relTarget r i).isSome
+
+theorem Observation.coherentOnLive_iff {idComp : C} {alias_of : R → Option C}
+    {O : Observation R C} (hS : O.Supported) :
+    O.CoherentOnLive idComp alias_of ↔ O.Coherent idComp alias_of := by
+  obtain ⟨hds, hdc⟩ := hS
+  have hcont : ∀ s, s ∉ O.live → O.containerOf s = none :=
+    fun s hs => hds O.containment s hs
+  have hacy : O.containmentAcyclic ↔
+      ∀ e ∈ O.live, ∀ n ∈ Finset.Icc 1 O.live.card, nth O.containerOf n e ≠ some e := by
+    rw [← graphAcyclic_iff_bounded hcont]
+    exact forall_congr' fun e => not_congr contReach_iff
+  constructor
+  · rintro ⟨htgt, hcyc, hid, hidr, hfwd⟩
+    refine ⟨⟨fun r e t h => ?_, hds, hdc, hacy.mpr hcyc⟩, fun e he => ?_,
+      fun i => ?_, fun r c i hrc => ?_⟩
+    · by_cases he : e ∈ O.live
+      · have := htgt r e he
+        rw [h] at this
+        simpa using this
+      · rw [hds r e he] at h
+        exact absurd h (by simp)
+    · exact Finset.mem_Icc.mpr ⟨Nat.zero_le e, hid e he⟩
+    · by_cases hi : i ∈ O.live
+      · simp [hidr i hi, hi]
+      · simpa [hi] using hdc idComp i hi
+    · by_cases hi : i ∈ O.live
+      · exact hfwd r c hrc i hi
+      · simp [hds r i hi, hdc c i hi]
+  · intro h
+    refine ⟨fun r e _ => ?_, hacy.mp h.valid.acyclic,
+      fun e he => (Finset.mem_Icc.mp (h.liveIdentities he)).2,
+      fun i hi => by simpa [hi] using h.idRead i,
+      fun r c hrc i _ => h.forwardRead r c i hrc⟩
+    rcases ht : O.relTarget r e with _ | t
+    · rfl
+    · simpa using h.valid.liveTargets r e t ht
+
+/-- D4.1 validation decided over finite data: structural validation,
+coherence over the live set, and the frontier. -/
+abbrev PlanQuery.ValidOnLive : Prop :=
+  Q.Admitted ∧ Q.init.CoherentOnLive Q.native.idComp Q.native.alias_of ∧
+    FrontierAt Q.initF Q.init
+
+/-- The D4.1 validation procedure. -/
+def PlanQuery.validB : Bool := decide Q.ValidOnLive
+
+theorem PlanQuery.validB_iff (hS : Q.init.Supported) : Q.validB = true ↔ Q.Valid := by
+  rw [PlanQuery.validB, decide_eq_true_iff]
+  exact and_congr_right' (and_congr_left' (Observation.coherentOnLive_iff hS))
+
+theorem PlanQuery.Valid.supported {Q : PlanQuery R C Prm L A} (h : Q.Valid) :
+    Q.init.Supported :=
+  h.2.1.supported
 
 noncomputable def PlanQuery.reg : Registry R C Prm A :=
   registryOf Q.actor Q.policy Q.schemas
@@ -205,12 +287,13 @@ noncomputable def PlanQuery.postList (x : PNode R C Prm A)
     fun t => x ++ [Q.stepOf x t]
 
 open Classical in
-/-- The callbacks of D4.6 over the model. `post` charges the C-D3.9
-procedure's counted work as one call (`enumLabel_atomic`); every other call
-charges one unit. -/
+/-- The callbacks of D4.6 over the model. `validate` runs the D4.1 procedure
+`validB`. `post` charges the C-D3.9 procedure's counted work as one call
+(`enumLabel_atomic`); every other call, validation included, charges one
+unit. -/
 noncomputable def PlanQuery.iface :
     Iface PlanErr (PNode R C Prm A) (PlannedAction A Prm) where
-  validate := ⟨1, if Q.Valid then .ok () else .error .invalid⟩
+  validate := ⟨1, if Q.validB then .ok () else .error .invalid⟩
   root := []
   goal x := ⟨1, .ok (Q.evalGoal (Q.curO x))⟩
   labels x := ⟨1, .ok (Q.scope.acts.filter (Q.app x)).toList⟩
@@ -226,15 +309,17 @@ theorem PlanQuery.post_out (x : PNode R C Prm A) (a : PlannedAction A Prm) :
 
 variable {Q}
 
-theorem PlanQuery.valid_of_validate (h : Q.iface.validate.out = .ok ()) :
-    Q.Valid := by
-  classical
+/-- On a supported initial observation, validation succeeds only on a valid
+query. -/
+theorem PlanQuery.valid_of_validate (hS : Q.init.Supported)
+    (h : Q.iface.validate.out = .ok ()) : Q.Valid := by
+  refine (Q.validB_iff hS).mp ?_
   by_contra hn
   simp [PlanQuery.iface, hn] at h
 
 theorem PlanQuery.evalGoal_iff (hQ : Q.Valid) (O : Observation R C) :
     Q.evalGoal O = true ↔ Q.goalAt O :=
-  cT1_3 O Q.goalEnv hQ.2.1.2.1 hQ.2.1.2.2.1 _ _
+  cT1_3 O Q.goalEnv hQ.1.2.1.2.1 hQ.1.2.1.2.2.1 _ _
 
 /-- C-D3.9 at a node: for a label of the query, the procedure's nodes are
 exactly the model's successors. -/
@@ -253,7 +338,7 @@ theorem PlanQuery.mem_postList {x : PNode R C Prm A} {a : PlannedAction A Prm}
 
 /-- T4.1 (callbacks): over a valid query, the interface answers the model. -/
 theorem t4_1_sound (hQ : Q.Valid) : Sound Q.iface Q.model where
-  validate h := PlanQuery.valid_of_validate h
+  validate _ := hQ
   goal x b h := by
     simp only [PlanQuery.iface, Except.ok.injEq] at h
     subst h
@@ -274,7 +359,8 @@ theorem t4_1_sound (hQ : Q.Valid) : Sound Q.iface Q.model where
 
 /-- T4.1 (no operational error): over a valid query, every call returns. -/
 theorem t4_1_noErr (hQ : Q.Valid) : NoErr Q.iface where
-  validate := by classical simp [PlanQuery.iface, hQ]
+  validate := by
+    simp [PlanQuery.iface, (Q.validB_iff hQ.supported).mpr hQ]
   goal _ := ⟨_, rfl⟩
   labels _ := ⟨_, rfl⟩
   post x a := ⟨_, Q.post_out x a⟩
@@ -481,7 +567,7 @@ theorem t4_1_witness (hQ : Q.Valid)
       labelsOf (endOf [] s) = s.map Prod.fst := by
   obtain ⟨hrep, hl⟩ := t4_1_route_rep (x := []) ⟨trivial, fun i h => absurd h
     (Nat.not_lt_zero _)⟩ hs
-  exact ⟨queryTraceSound hQ.1 _ _ _ _ _ hrep, by simpa [labelsOf] using hl⟩
+  exact ⟨queryTraceSound hQ.1.1 _ _ _ _ _ hrep, by simpa [labelsOf] using hl⟩
 
 /-- T4.1 (coverage): every completed nominal trace from the initial state
 within the query scope and horizon, whose labels are candidate tuples of the
@@ -514,7 +600,7 @@ theorem t4_1_cover (hQ : Q.Valid) {steps : List (TraceStep R C Prm A)}
     ∃ s, Route Q.model [] s ∧ s.length ≤ Q.H ∧ endOf [] s = steps ∧
       s.map Prod.fst = labelsOf steps := by
   obtain ⟨s, hr, hend, hl⟩ := t4_1_rep_route
-    (queryTraceComplete hQ.1 _ _ _ _ _ hH htr hmode hβ hFM harity hcand hres happ)
+    (queryTraceComplete hQ.1.1 _ _ _ _ _ hH htr hmode hβ hFM harity hcand hres happ)
   refine ⟨s, hr, ?_, hend, hl⟩
   have := congrArg List.length hl
   simp only [List.length_map, labelsOf] at this
@@ -655,7 +741,7 @@ theorem t5_1 (hQ : Q.Valid) {x : PNode R C Prm A} {a : PlannedAction A Prm}
     Q.dispatch (O, F, b) a = .ok ↔ Q.app x a := by
   classical
   subst hO
-  have hg := PlanQuery.guardsEval_eq (a := a.affordance) (hQ.1.2.2.2.1 _)
+  have hg := PlanQuery.guardsEval_eq (a := a.affordance) (hQ.1.1.2.2.2.1 _)
     (Q.curO x)
   unfold PlanQuery.dispatch PlanQuery.app
   simp only [hb]
@@ -694,8 +780,10 @@ terminal committed observation, (2) the executed labels with the witness
 nodes form a successful route within the horizon of cost `c`, each witness a
 completed nominal trace, and (3) every step dispatched at its committed state
 and its commit was supported by a successor of its witness. Query validity
-follows from the search's own validation. -/
-theorem c1 {w : World (PlanState R C Prm) (PlannedAction A Prm) BlockReason PlanErr}
+follows from the search's own validation on an initial observation meeting
+O1's support clause (D6.1 premise 3). -/
+theorem c1 (hO1 : Q.init.Supported)
+    {w : World (PlanState R C Prm) (PlannedAction A Prm) BlockReason PlanErr}
     {route : Trace (PNode R C Prm A) (PlannedAction A Prm)} {c : Nat}
     (hsearch : (search runOps Q.iface Q.H).out = .ok (some (route, c)))
     {t : PlanState R C Prm} {ys : List (PNode R C Prm A)}
@@ -713,7 +801,7 @@ theorem c1 {w : World (PlanState R C Prm) (PlannedAction A Prm) BlockReason Plan
     rw [search_run] at hsearch
     obtain ⟨⟨⟩, hv, _⟩ := runBind_ok hsearch
     exact hv
-  have hQ := PlanQuery.valid_of_validate hv
+  have hQ := PlanQuery.valid_of_validate hO1 hv
   obtain ⟨hgoal, ⟨hsucc, hlab, hcost⟩, hchain⟩ :=
     t6_1 (t4_1_sound hQ) (t5_1_faithful hQ) PlanQuery.prefixWeights hsearch hexec
   refine ⟨?_, ⟨hsucc, hlab, hcost, (t4_1_witness hQ hsucc.1).1⟩, hchain⟩

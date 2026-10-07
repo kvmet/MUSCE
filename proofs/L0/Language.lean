@@ -12,8 +12,9 @@
   - C-T1.3 `cT1_3` (evaluation agrees with the semantics; termination is
     discharged by the kernel's structural check of `evaluate`)
   - C-T1.4 `cT1_4`, `cT1_4_canonical` (renaming invariance)
-  - C-T1.5 `cT1_5_domain_mono`, `cT1_5_knowledge_implies_canonical`,
-    `cT1_5_locals_perm`, `cT1_5_atoms_perm`, `cT1_5_rename`
+  - C-T1.5 `cT1_5_sat_mono`, `cT1_5_domain_mono`,
+    `cT1_5_knowledge_implies_canonical`, `cT1_5_locals_perm`,
+    `cT1_5_atoms_perm`, `cT1_5_rename`
 -/
 import L0.Observation
 
@@ -582,12 +583,28 @@ section Scope
 
 variable {R C P L : Type} {O : Observation R C} {η : Env P}
 
+/-- A satisfying assignment of C-D1.5 over domain `D`: every declared local
+takes a value in `D` and every atom holds. -/
+def Formula.Sat (O : Observation R C) (η : Env P) (F : Formula P L R C)
+    (D : Finset Entity) (ρ : L → Entity) : Prop :=
+  (∀ x ∈ F.locals, ρ x ∈ D) ∧ ∀ a ∈ F.atoms, atomTrue O η ρ a
+
+theorem formulaTrue_iff_sat {F : Formula P L R C} {D : Finset Entity} :
+    formulaTrue O η F D ↔ ∃ ρ, F.Sat O η D ρ :=
+  Iff.rfl
+
+/-- C-T1.5 (domain restriction, assignment level): every satisfying
+assignment over the restricted domain is a satisfying assignment over the
+original domain. -/
+theorem cT1_5_sat_mono {F : Formula P L R C} {D₁ D₂ : Finset Entity}
+    (h : D₂ ⊆ D₁) {ρ : L → Entity} : F.Sat O η D₂ ρ → F.Sat O η D₁ ρ :=
+  fun ⟨hD, ha⟩ => ⟨fun x hx => h (hD x hx), ha⟩
+
 /-- C-T1.5 (domain restriction): restricting a formula's domain can only
 remove satisfying assignments. -/
 theorem cT1_5_domain_mono {F : Formula P L R C} {D₁ D₂ : Finset Entity}
-    (h : D₂ ⊆ D₁) : formulaTrue O η F D₂ → formulaTrue O η F D₁ := by
-  rintro ⟨ρ, hD, ha⟩
-  exact ⟨ρ, fun x hx => h (hD x hx), ha⟩
+    (h : D₂ ⊆ D₁) : formulaTrue O η F D₂ → formulaTrue O η F D₁ :=
+  fun ⟨ρ, hρ⟩ => ⟨ρ, cT1_5_sat_mono h hρ⟩
 
 /-- C-T1.5: knowledge-scoped truth implies canonical truth (no converse: the
 only satisfying entity may be live but outside knowledge). -/
@@ -625,64 +642,73 @@ theorem cT1_5_atoms_perm (l : List L) {as₁ as₂ : List (Atom P L R C)}
       have h : a' ∈ as₁ := ha'
       exact ha a' (hperm.mem_iff.mp h)⟩
 
-/-- Renaming a formula's locals by a bijection `q` (injective and
-capture-free). -/
-def Term.remap (q : L ≃ L) : Term P L → Term P L
-  | .local x => .local (q x)
-  | t => t
+/-- Rename the locals of a term by `g`. -/
+def Term.mapLocal {L' : Type} (g : L → L') : Term P L → Term P L'
+  | .actor => .actor
+  | .input p => .input p
+  | .result p => .result p
+  | .local x => .local (g x)
+  | .constant i => .constant i
 
-/-- C-T1.5 (consistent local renaming). -/
-theorem cT1_5_rename (q : L ≃ L) (F : Formula P L R C) (D : Finset Entity) :
-    formulaTrue O η { F with locals := F.locals.map q, atoms := F.atoms.map (Atom.reterms (Term.remap q)) } D ↔
-      formulaTrue O η F D := by
-  have hres : ∀ (t : Term P L) (ρ : L → Entity),
-      resolve (Term.remap q t) η ρ = resolve t η (ρ ∘ q) := by
-    intro t ρ
-    cases t <;> rfl
-  have hsub : ∀ (a : Atom P L R C) (σ : Term P L → Term P L) (ρ₁ ρ₂ : L → Entity),
-    (∀ t ∈ a.terms, resolve (σ t) η ρ₁ = resolve t η ρ₂) →
-      (atomTrue O η ρ₁ (a.reterms σ) ↔ atomTrue O η ρ₂ a) := by
-    intro a σ ρ₁ ρ₂ h
-    cases a with
-    | relIs e r t =>
-        simp [atomTrue, Atom.reterms, h e (by simp [Atom.terms]), h t (by simp [Atom.terms])]
-    | relUnset e r => simp [atomTrue, Atom.reterms, h e (by simp [Atom.terms])]
-    | relIsNot e r t =>
-        simp [atomTrue, Atom.reterms, h e (by simp [Atom.terms]), h t (by simp [Atom.terms])]
-    | component e c b => simp [atomTrue, Atom.reterms, h e (by simp [Atom.terms])]
-    | locIs e t =>
-        simp [atomTrue, Atom.reterms, h e (by simp [Atom.terms]), h t (by simp [Atom.terms])]
-    | locUnset e => simp [atomTrue, Atom.reterms, h e (by simp [Atom.terms])]
-    | locIsNot e t =>
-        simp [atomTrue, Atom.reterms, h e (by simp [Atom.terms]), h t (by simp [Atom.terms])]
-    | existsE e b => simp [atomTrue, Atom.reterms, h e (by simp [Atom.terms])]
-    | distinct u v =>
-        simp [atomTrue, Atom.reterms, h u (by simp [Atom.terms]), h v (by simp [Atom.terms])]
-  have hatom : ∀ (a : Atom P L R C) (ρ : L → Entity),
-      atomTrue O η ρ (a.reterms (Term.remap q)) ↔ atomTrue O η (ρ ∘ q) a :=
-    fun a ρ => hsub a (Term.remap q) ρ (ρ ∘ q) fun t _ => hres t ρ
+/-- Rename the locals of an atom by `g`. -/
+def Atom.mapLocals {L' : Type} (g : L → L') : Atom P L R C → Atom P L' R C
+  | .relIs e r t => .relIs (e.mapLocal g) r (t.mapLocal g)
+  | .relUnset e r => .relUnset (e.mapLocal g) r
+  | .relIsNot e r t => .relIsNot (e.mapLocal g) r (t.mapLocal g)
+  | .component e c b => .component (e.mapLocal g) c b
+  | .locIs e t => .locIs (e.mapLocal g) (t.mapLocal g)
+  | .locUnset e => .locUnset (e.mapLocal g)
+  | .locIsNot e t => .locIsNot (e.mapLocal g) (t.mapLocal g)
+  | .existsE e b => .existsE (e.mapLocal g) b
+  | .distinct u v => .distinct (u.mapLocal g) (v.mapLocal g)
+
+/-- Rename a formula's locals by `g`: its declarations become the image list
+and every local it reads is renamed. -/
+def Formula.mapLocals {L' : Type} (g : L → L') (F : Formula P L R C) :
+    Formula P L' R C :=
+  ⟨F.locals.map g, F.atoms.map (Atom.mapLocals g)⟩
+
+theorem resolve_mapLocal {L' : Type} (g : L → L') (t : Term P L)
+    (ρ' : L' → Entity) : resolve (t.mapLocal g) η ρ' = resolve t η (ρ' ∘ g) := by
+  cases t <;> rfl
+
+theorem atomTrue_mapLocals {L' : Type} (g : L → L') (a : Atom P L R C)
+    (ρ' : L' → Entity) :
+    atomTrue O η ρ' (a.mapLocals g) ↔ atomTrue O η (ρ' ∘ g) a := by
+  cases a <;> simp only [Atom.mapLocals, atomTrue, resolve_mapLocal]
+
+/-- C-T1.5 (consistent local renaming): a renaming `g : L → L'` injective on
+the declared locals preserves truth. Validation's local scope makes it
+capture-free: every local the formula reads is declared, so no read local
+merges with another under `g`. -/
+theorem cT1_5_rename {L' : Type} {g : L → L'} {F : Formula P L R C}
+    (hsc : F.WellScoped) (hinj : Set.InjOn g {x | x ∈ F.locals})
+    (D : Finset Entity) :
+    formulaTrue O η (F.mapLocals g) D ↔ formulaTrue O η F D := by
+  classical
   constructor
   · rintro ⟨ρ', hD, ha⟩
-    refine ⟨ρ' ∘ q, ?_, ?_⟩
-    · intro x hx
-      exact hD _ (List.mem_map.mpr ⟨x, hx, rfl⟩)
-    · intro a ha'
-      rw [← hatom a]
-      exact ha _ (List.mem_map.mpr ⟨a, ha', rfl⟩)
+    refine ⟨ρ' ∘ g, fun x hx => hD _ (List.mem_map_of_mem hx), fun a ha' => ?_⟩
+    rw [← atomTrue_mapLocals]
+    exact ha _ (List.mem_map_of_mem ha')
   · rintro ⟨σ, hD, ha⟩
-    refine ⟨σ ∘ q.symm, ?_, ?_⟩
-    · intro y hy
-      rw [List.mem_map] at hy
-      obtain ⟨x, hx, hq⟩ := hy
-      have : q.symm y = x := by rw [← hq, Equiv.symm_apply_apply]
-      rw [Function.comp_apply, this]
+    let ρ' : L' → Entity := fun y =>
+      if h : ∃ x ∈ F.locals, g x = y then σ h.choose else 0
+    have hρ' : ∀ x ∈ F.locals, ρ' (g x) = σ x := by
+      intro x hx
+      have h : ∃ x' ∈ F.locals, g x' = g x := ⟨x, hx, rfl⟩
+      rw [show ρ' (g x) = σ h.choose from dite_eq_left_of_eq_true (eq_true h)]
+      exact congrArg σ (hinj h.choose_spec.1 hx h.choose_spec.2)
+    refine ⟨ρ', fun y hy => ?_, fun a' ha' => ?_⟩
+    · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy
+      rw [hρ' x hx]
       exact hD x hx
-    · intro a ha'
-      obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha'
-      refine ((hatom b (σ ∘ q.symm)).mpr ?_)
-      have hc : (σ ∘ q.symm) ∘ q = σ := by funext x; simp
-      rw [hc]
-      exact ha b hb
+    · obtain ⟨a, hma, rfl⟩ := List.mem_map.mp ha'
+      rw [atomTrue_mapLocals]
+      refine (atomTrue_congr fun t ht => ?_).mpr (ha a hma)
+      cases t with
+      | «local» x => exact hρ' x (hsc a hma _ ht x rfl)
+      | _ => rfl
 
 end Scope
 
@@ -761,6 +787,65 @@ def Formula.Admitted (Γ : Context R C P) (F : Formula P L R C) : Prop :=
     F.locals.Nodup ∧ F.WellScoped ∧
     (∀ a ∈ F.atoms, a.registered Γ) ∧
     (∀ a ∈ F.atoms, ∀ t ∈ a.terms, t.AdmittedAt Γ .formula)
+
+/-! ### The C-D1.6 decision
+
+Each check above is decided without `Classical` and without reading an
+observation, so validation runs before evaluation and independently of state.
+`I` is the interval `[0, M]`, so `U ⊆ I` is a bound check on `U`'s members. -/
+
+theorem subset_identities_iff {U : Finset Entity} :
+    U ⊆ identities ↔ ∀ x ∈ U, x ≤ maxIdentity := by
+  simp [Finset.subset_iff, identities]
+
+instance subsetIdentities.decidable (U : Finset Entity) : Decidable (U ⊆ identities) :=
+  decidable_of_iff _ subset_identities_iff.symm
+
+instance Context.Valid.decidable [DecidableEq P] (Γ : Context R C P) :
+    Decidable Γ.Valid :=
+  inferInstanceAs (Decidable (Disjoint Γ.inputs Γ.results))
+
+instance Term.AdmittedAt.decidable [DecidableEq P] (Γ : Context R C P) :
+    (t : Term P L) → (pos : Position) → Decidable (t.AdmittedAt Γ pos)
+  | .actor, .formula | .actor, .effect => isTrue trivial
+  | .input p, .formula | .input p, .effect => inferInstanceAs (Decidable (p ∈ Γ.inputs))
+  | .result p, .effect => inferInstanceAs (Decidable (p ∈ Γ.results))
+  | .result _, .formula => isFalse id
+  | .«local» _, .formula => isTrue trivial
+  | .«local» _, .effect => isFalse id
+  | .constant i, .formula | .constant i, .effect => inferInstanceAs (Decidable (i ∈ Γ.U))
+
+instance Atom.registered.decidable [DecidableEq R] [DecidableEq C] (Γ : Context R C P) :
+    (a : Atom P L R C) → Decidable (a.registered Γ)
+  | .relIs _ r _ | .relUnset _ r | .relIsNot _ r _ =>
+      inferInstanceAs (Decidable (r ∈ Γ.rels))
+  | .component _ c _ => inferInstanceAs (Decidable (c ∈ Γ.comps))
+  | .locIs _ _ | .locUnset _ | .locIsNot _ _ | .existsE _ _ | .distinct _ _ =>
+      isTrue trivial
+
+/-- The local-scope check of one term: a local must be declared in `l`. -/
+def Term.scopedIn [DecidableEq L] (l : List L) : Term P L → Bool
+  | .«local» x => decide (x ∈ l)
+  | _ => true
+
+instance Formula.WellScoped.decidable [DecidableEq L] (F : Formula P L R C) :
+    Decidable F.WellScoped :=
+  decidable_of_iff (∀ a ∈ F.atoms, ∀ t ∈ a.terms, t.scopedIn F.locals = true) <| by
+    refine forall₂_congr fun a _ => forall₂_congr fun t _ => ?_
+    cases t <;> simp [Term.scopedIn]
+
+/-- C-D1.6: the formula boundary is decided before evaluation. -/
+instance Formula.Admitted.decidable [DecidableEq P] [DecidableEq L] [DecidableEq R]
+    [DecidableEq C] (Γ : Context R C P) (F : Formula P L R C) :
+    Decidable (Formula.Admitted Γ F) := by
+  unfold Formula.Admitted
+  infer_instance
+
+/-- C-D1.6: the binding map's universe check is decided. -/
+instance Env.Admitted.decidable (Γ : Context R C P) (η : Env P) :
+    Decidable (η.Admitted Γ) := by
+  unfold Env.Admitted
+  infer_instance
 
 /-- Every identity an admitted term names, under an admitted environment and an
 assignment whose values lie in `U`, lies in the finite universe `U`. -/

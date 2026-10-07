@@ -30,15 +30,15 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 | C-D1.3 native invariants | `Valid` checks containment only | Spec gap: the invariant set is unnamed (is registered acyclicity of other relations included?). Every nominal successor satisfies registered acyclicity anyway (`nominal_successor_coherent`) |
 | C-D1.4 atoms | `Atom`, `atomTrue` | Full |
 | C-D1.5 bindings, domains | `Env`, `resolve`, `formulaTrue` | Full (total `Env`; see C-T1.1) |
-| C-D1.6 validation | `Formula.Admitted`, `Env.Admitted` | Partial: no decision procedure. Under a total `Env` the required-bindings check is the term-mode check; `cT1_1_complete` shows unread bindings never matter |
-| C-D1.7 affordances | `Schema`, `Effect`, `ResolutionMode` | Partial: guards carry no refusal reasons |
+| C-D1.6 validation | `Formula.Admitted`, `Env.Admitted`, `Formula.Admitted.decidable`, `Env.Admitted.decidable` (Lg); `Schema.Admitted.decidable` (N) | Full: each check (unique declarations, registered identifiers, term modes, local scope, the universe bound) is decided without `Classical` and without reading an observation; the schema admission decision reduces in the kernel (BoundaryTests section 13). Under a total `Env` the required-bindings check is the term-mode check; `cT1_1_complete` shows unread bindings never matter |
+| C-D1.7 affordances | `Schema` (`guards`, `guardMasks`, `guardReasons`), `Schema.Admitted`, `Effect`, `ResolutionMode` (N) | Full for the shape: ordered guards, each with a refusal reason, and admission requires one reason per guard (BoundaryTests section 13). Spec gap: no rule reads a refusal reason. D5.1's `Blocked(reason)` names the first failing condition of items 2 to 5, so with guards `g1` (reason "locked") and `g2` (reason "too heavy") and `g1` false, D5.1 gives `Blocked` at item 4 and says nothing of "locked"; `PlanQuery.dispatch` returns `.blocked .guard` |
 | C-T1.1 unique resolution | `cT1_1`, `cT1_1_complete` | Full: resolution is a total function, and truth reads the environment only at the formula's free terms, so any completion of a partial binding map gives the same truth |
 | C-T1.2 substitution | `cT1_2` | Full |
 | C-T1.3 evaluation | `evaluate`, `cT1_3` | Full |
 | C-T1.4 renaming | `cT1_4`, `cT1_4_canonical`, `Formula.freeFixed` | Full: the premise fixes only the free terms and constants the formula reads |
-| C-T1.5 restriction | `cT1_5_domain_mono` | Partial: truth level only, not assignment level |
+| C-T1.5 restriction | `Formula.Sat`, `cT1_5_sat_mono`, `cT1_5_domain_mono` | Full: every satisfying assignment over the restricted domain is a satisfying assignment over the original; truth follows |
 | C-T1.5 knowledge | `cT1_5_knowledge_implies_canonical` | Full |
-| C-T1.5 local renaming | `cT1_5_rename` | Partial: global permutation, not injective on declared locals |
+| C-T1.5 local renaming | `Formula.mapLocals`, `cT1_5_rename` | Full: a map `L → L'` injective on the declared locals, with the image list as the renamed declarations. Capture freedom comes from validation's local scope (`WellScoped`), part of the statement's validated-formula assumption |
 | C-T1.5 reorderings | `cT1_5_locals_perm`, `cT1_5_atoms_perm` | Full |
 
 ## Section 2
@@ -102,7 +102,7 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 
 | Item | Lean | Verdict |
 | --- | --- | --- |
-| D4.1 validation | `PlanQuery`, `PlanQuery.Valid`, `PlanQuery.iface` (P) | Partial: validation is a classical decision, not a procedure (as C-D1.6); the authority context is the C-T3.5 spec gap |
+| D4.1 validation | `PlanQuery`, `PlanQuery.Admitted`, `PlanQuery.Valid`, `Observation.CoherentOnLive`, `Observation.coherentOnLive_iff`, `PlanQuery.validB`, `PlanQuery.validB_iff`, `PlanQuery.iface` (P); `Query.Valid.decidable` (T) | Partial: `validate` runs `validB`, decided without `Classical`. Structural validation is decided outright; coherence is decided over the live set and equals `Coherent` on an observation whose reads at nonlive identities are absent (`Observation.Supported`, the part of O1 that ranges over all identities, which no procedure can check on total read functions; D4.1 takes the observation's coherence as given, and `c1` carries it as D6.1 premise 3). Narrower: the meter charges validation as one unit (`work = 1`), not one per validation step (D4.5). The authority context is the C-T3.5 spec gap |
 | D4.2 nodes, edges | `PNode`, `PlanQuery.model`, `PlanQuery.tuple_congr` (P) | Full through `tuple_congr`: nodes are represented traces, finer than `(O, F, Bnd, p)`; goal truth, applicability, weights, and the tuples of `Post_Q` read only the tuple |
 | D4.3 routes, cost | `Route`, `Succ`, `cost` (S) | Full |
 | D4.4 results | `SearchResult`, `runResult`, `meterResult` (S) | Full |
@@ -133,6 +133,6 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 
 | Item | Lean | Verdict |
 | --- | --- | --- |
-| D6.1 premises | `Sound`, `Faithful`, `PrefixWeights`, `World` (S, X), `PlanQuery.validator` (P) | Full: premise 2 is `search runOps` with `t4_1_sound`; premise 3 (O1) holds by construction, since each decision reads one `Observation` value; premise 4 is `World`; premise 5 is `PlanQuery.validator` with `t5_1_faithful` |
-| T6.1 (C1) | `t6_1` (X), `c1` (P) | Full: over the model; query validity follows from the search's own validation, and each witness node is also a completed nominal trace |
+| D6.1 premises | `Sound`, `Faithful`, `PrefixWeights`, `World` (S, X), `PlanQuery.validator` (P) | Full: premise 2 is `search runOps` with `t4_1_sound`; premise 3 (O1): stability holds by construction, since each decision reads one `Observation` value, and the support clause at the initial observation is `c1`'s premise `hO1`; premise 4 is `World`; premise 5 is `PlanQuery.validator` with `t5_1_faithful` |
+| T6.1 (C1) | `t6_1` (X), `c1` (P) | Full: over the model; query validity follows from the search's own validation on an initial observation meeting O1's support clause (D6.1 premise 3), and each witness node is also a completed nominal trace |
 | D6.2 (C2) | none | Not required: form only, owed by Extension 1 |

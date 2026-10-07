@@ -86,6 +86,16 @@ structure Observation.Valid (O : Observation R C) where
   deadComponent : O.deadComponentReads
   acyclic : O.containmentAcyclic
 
+/-- Every read at a nonlive identity is absent, so the observation is its
+finite tables over `live`: the part of the read assumptions (O1) that ranges
+over all identities. -/
+def Observation.Supported (O : Observation R C) : Prop :=
+  O.deadSourceReads ∧ O.deadComponentReads
+
+theorem Observation.Valid.supported {O : Observation R C} (h : O.Valid) :
+    O.Supported :=
+  ⟨h.deadSource, h.deadComponent⟩
+
 /-- C-D1.3: `C_Id(i)` equals membership in `L`. -/
 def Observation.idCoherent (O : Observation R C) (idComp : C) : Prop :=
   ∀ i, O.componentRead idComp i = decide (i ∈ O.live)
@@ -107,6 +117,10 @@ structure Observation.Coherent (idComp : C) (alias_of : R → Option C)
   liveIdentities : O.live ⊆ identities
   idRead : O.idCoherent idComp
   forwardRead : O.aliasCoherent alias_of
+
+theorem Observation.Coherent.supported {idComp : C} {alias_of : R → Option C}
+    {O : Observation R C} (h : O.Coherent idComp alias_of) : O.Supported :=
+  h.valid.supported
 
 /-- C-D2.10 (Id row): between Id-coherent observations, the Id read of an
 identity changes exactly when its liveness changes. -/

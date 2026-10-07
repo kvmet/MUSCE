@@ -81,6 +81,7 @@ def α1 : Schema TRel TComp TPrm Unit where
   auth := fun _ => true
   guards := [F1]
   guardMasks := [some {1, 2}]
+  guardReasons := ["c0 holds"]
   effectList := []
 
 /-- The failure the boundary forbids: over the stale stored domain `{1, 2}`,
@@ -180,7 +181,7 @@ def α3 : Schema TRel TComp TPrm TA :=
              comps := {TComp.c0, TComp.marker}, U := {0, 1, 2} },
     inputOrder := [TPrm.in1], resultOrder := [TPrm.res1],
     mode := ResolutionMode.deterministic, auth := fun _ => true,
-    guards := [], guardMasks := [], effectList := [] }
+    guards := [], guardMasks := [], guardReasons := [], effectList := [] }
 
 private theorem u3_subset : ∀ x ∈ ({0, 1, 2} : Finset Entity),
     x ∈ identities := by
@@ -195,7 +196,7 @@ private theorem admissible3 : Schema.Admitted α3 :=
     rw [hx₁] at hx₂
     exact absurd hx₂ (by decide),
     u3_subset, by decide, by decide, by decide, by decide,
-    (fun _ hF => by cases hF), by decide,
+    (fun _ hF => by cases hF), by decide, by decide,
     (fun _ hef => by cases hef)⟩
 
 /-- A guardless schema whose universe leaves the identity space: admission
@@ -311,7 +312,7 @@ def α4 : Schema TRel TComp TPrm Unit :=
              U := {0, 7, 8, 9, 1} },
     inputOrder := [TPrm.in1], resultOrder := [TPrm.res1, TPrm.res2],
     mode := ResolutionMode.deterministic, auth := fun _ => true,
-    guards := [], guardMasks := [],
+    guards := [], guardMasks := [], guardReasons := [],
     effectList := [Effect.setComponent (Term.result TPrm.res1) TComp.c0] }
 
 /-- The occurrence binding: the effect reads `res1` (7); `res2` (8) is the
@@ -391,7 +392,7 @@ private theorem admissible4 : Schema.Admitted α4 :=
       rcases h1 with rfl
       rcases h2 with (h2 | h2) <;> exact absurd h2 (by decide),
     u4_subset, by decide, by decide, by decide, by decide,
-    (fun _ h => by cases h), by decide,
+    (fun _ h => by cases h), by decide, by decide,
     (fun ef hef => by
       rw [show α4.effectList =
         [Effect.setComponent (Term.result TPrm.res1) TComp.c0]
@@ -964,10 +965,10 @@ private theorem goal9_mem {a : Atom TPrm TA TRel TComp} (ha : a ∈ goal9.atoms)
 /-- Positive: with `in1` declared, the goal is admitted and the query is
 valid. -/
 private theorem valid_P9 : (P9 {TPrm.in1}).Valid := by
-  refine ⟨validQ6, ⟨u3_subset, List.nodup_nil, ?_, ?_, ?_⟩,
+  refine ⟨⟨validQ6, ⟨u3_subset, List.nodup_nil, ?_, ?_, ?_⟩,
     ⟨show (1 : Entity) ∈ ({0, 1, 2} : Finset Entity) by decide,
       fun _ _ => show (1 : Entity) ∈ ({0, 1, 2} : Finset Entity) by decide,
-      fun _ h => by simp [P9] at h⟩,
+      fun _ h => by simp [P9] at h⟩⟩,
     coherent_O9, front6⟩
   · intro a ha t ht x hx
     rw [goal9_mem ha] at ht
@@ -985,7 +986,7 @@ private theorem valid_P9 : (P9 {TPrm.in1}).Valid := by
 
 /-- Negative: a root goal, with no declared inputs, reading `Input(in1)`. -/
 example : ¬ (P9 ∅).Valid := by
-  rintro ⟨_, ⟨_, _, _, _, hadm⟩, _⟩
+  rintro ⟨⟨_, ⟨_, _, _, _, hadm⟩, _⟩, _⟩
   have h : (Term.input TPrm.in1 : Term TPrm TA).AdmittedAt (P9 ∅).goalCtx
       Position.formula :=
     hadm (Atom.existsE (Term.input TPrm.in1) true) (by simp [P9, goal9])
@@ -1006,7 +1007,7 @@ example : (P10 O9).Valid := valid_P9
 
 /-- Negative: the Id read disagrees with liveness at 1. -/
 example : ¬ (P10 O6).Valid := by
-  rintro ⟨_, _, _, hc, _⟩
+  rintro ⟨_, hc, _⟩
   have h := hc.idRead 1
   simp [P10, P9, O6] at h
 
@@ -1296,5 +1297,25 @@ theorem prefix12_renamed
   rw [List.map_cons, List.map_nil, List.cons_append, take_succ_cons,
     List.map_cons, ← List.singleton_append, storeOf_append _ _ (by simp)]
   exact h
+
+/-! ## 13. Every guard carries a refusal reason (C-D1.7)
+
+C-D1.7's affordance has ordered guards with refusal reasons. A schema whose
+guard has no reason fails admission; the same schema with one reason per
+guard passes. Both cases run the admission decision in the kernel. -/
+
+/-- `Exists(Input(in1), true)`, with no locals. -/
+def F13 : Formula TPrm TA TRel TComp where
+  locals := []
+  atoms := [Atom.existsE (Term.input TPrm.in1) true]
+
+def α13 (reasons : List String) : Schema TRel TComp TPrm TA :=
+  { α3 with guards := [F13], guardMasks := [none], guardReasons := reasons }
+
+/-- Positive: one guard, one reason. -/
+example : Schema.Admitted (α13 ["in1 is not live"]) := by decide
+
+/-- Negative: one guard, no reason. -/
+example : ¬ Schema.Admitted (α13 []) := by decide
 
 end

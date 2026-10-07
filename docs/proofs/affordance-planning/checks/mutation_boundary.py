@@ -80,10 +80,16 @@ MUTATIONS = [
      "  Q.toQuery.Valid ∧ Formula.Admitted { Q.goalCtx with inputs := "
      "Finset.univ } Q.goal ∧",
      "regression"),
+    # `PlanQuery.validB_iff` decides coherence over the live set, so a
+    # weaker conjunct breaks that proof before BoundaryTests compiles.
     ("M9 initial observation only Valid, not Coherent", PLAN,
      "    Q.init.Coherent Q.native.idComp Q.native.alias_of ∧ "
      "FrontierAt Q.initF Q.init",
      "    Q.init.Valid ∧ FrontierAt Q.initF Q.init",
+     "model"),
+    ("M10 guard admitted without a refusal reason", NOMINAL,
+     "    α.guards.length = α.guardReasons.length ∧",
+     "    True ∧",
      "regression"),
 ]
 

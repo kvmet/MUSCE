@@ -109,6 +109,10 @@ def Effect.Admitted (Γ : Context R C P) : Effect P L R C P → Prop
   | .create p => p ∈ Γ.results
   | .destroy e => e.AdmittedAt Γ .effect
 
+instance Effect.Admitted.decidable [DecidableEq R] [DecidableEq C] [DecidableEq P]
+    (Γ : Context R C P) (ef : Effect P L R C P) : Decidable (Effect.Admitted Γ ef) := by
+  cases ef <;> unfold Effect.Admitted <;> infer_instance
+
 /-- An effect's resolved Entity identities all lie in `U`. -/
 def ResolvedEffect.Mem (U : Finset Entity) : ResolvedEffect R C P → Prop
   | .setRelation e _ t => e ∈ U ∧ t ∈ U
@@ -180,9 +184,11 @@ inductive ResolutionMode where
 
 /-- An affordance schema (C-D1.7, C-D3.3): its validation context, the
 declaration orders of its input and result parameters, its resolution mode,
-the fixed authority context, its validated guards with each guard's witness
-domain mask (`none` is the canonical live domain, `some K` the knowledge-
-scoped `live ∩ K`), and its effect list. -/
+the fixed authority context, its ordered validated guards with each guard's
+witness domain mask (`none` is the canonical live domain, `some K` the
+knowledge-scoped `live ∩ K`) and refusal reason, and its effect list. A
+refusal reason is opaque data: no applicability, dispatch, or transition rule
+reads it. -/
 structure Schema (R C Prm L : Type) where
   ctx : Context R C Prm
   inputOrder : List Prm
@@ -191,12 +197,13 @@ structure Schema (R C Prm L : Type) where
   auth : List Entity → Bool
   guards : List (Formula Prm L R C)
   guardMasks : List (Option (Finset Entity))
+  guardReasons : List String
   effectList : List (Effect Prm L R C Prm)
 
 /-- Schema admission (C-D3.3): a well-formed context whose universe lies in
 the identity space, nodup input and result orders exactly covering the
-context's declared parameters, admitted guards, one mask per guard, and
-admitted effects. -/
+context's declared parameters, admitted guards, one mask and one refusal
+reason per guard (C-D1.7), and admitted effects. -/
 def Schema.Admitted (α : Schema R C Prm L) : Prop :=
   α.ctx.Valid ∧ α.ctx.U ⊆ identities ∧
     α.inputOrder.Nodup ∧ α.resultOrder.Nodup ∧
@@ -204,6 +211,7 @@ def Schema.Admitted (α : Schema R C Prm L) : Prop :=
     α.ctx.results = α.resultOrder.toFinset ∧
     (∀ F ∈ α.guards, Formula.Admitted α.ctx F) ∧
     α.guards.length = α.guardMasks.length ∧
+    α.guards.length = α.guardReasons.length ∧
     (∀ ef ∈ α.effectList, Effect.Admitted α.ctx ef)
 
 /-- The actor/input/result environment of an occurrence (C-D1.7). Inputs are
@@ -264,13 +272,20 @@ theorem schema_sig_covers {α : Schema R C Prm L} (h : Schema.Admitted α) :
         q ∈ α.resultOrder := by
   intro actor vs β q hq
   obtain ⟨ef, hef, rfl⟩ := create_mem_resolveEffects hq
-  obtain ⟨_, _, _, _, _, hres, _, _, hadm⟩ := h
+  obtain ⟨_, _, _, _, _, hres, _, _, _, hadm⟩ := h
   have hqa : q ∈ α.ctx.results := by
     simpa [Effect.Admitted] using hadm _ hef
   rw [← List.mem_toFinset, ← hres]
   exact hqa
 
 end Schema
+
+/-- Schema admission is decided without `Classical`, before any state is
+read (C-D1.6, D4.1). -/
+instance Schema.Admitted.decidable {R C Prm L : Type} [DecidableEq R] [DecidableEq C]
+    [DecidableEq Prm] [DecidableEq L] (α : Schema R C Prm L) : Decidable α.Admitted := by
+  unfold Schema.Admitted
+  infer_instance
 
 /--
 `FreshAt F B` is freshness *eligibility* only: every candidate is at or above

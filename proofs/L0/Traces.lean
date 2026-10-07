@@ -1301,6 +1301,13 @@ def Query.Valid (Q : Query R C Prm L A) : Prop :=
     (∀ a, Q.actor ∈ (Q.schemas a).ctx.U) ∧
     (∀ a q, Q.known a q ⊆ (Q.schemas a).ctx.U)
 
+/-- D4.1's Section 3 query checks are decided without `Classical`: every
+quantifier ranges over a finite vocabulary or a `Finset`. -/
+instance Query.Valid.decidable [DecidableEq L] (Q : Query R C Prm L A) :
+    Decidable Q.Valid := by
+  unfold Query.Valid
+  infer_instance
+
 /-- The query construction supplies the C-D1.1 admitted occurrence binding
 whenever the input values and the declared result values lie in the
 schema's universe. Results outside the universe need no admission: they are
