@@ -1,7 +1,7 @@
 # 2. Successful transition relation (Layer 0)
 
 > Status: rewritten to the Entity-only core; review status is in the
-> [rework register](obligations.md#layer-0-rework-register). This relation
+> [rework register](rework-register.md). This relation
 > describes predicted success, not arbitrary handler executions. Gauge clauses
 > and the gauge frame left with the pre-rewrite language (git `ebce627`) and
 > are Extension 1 obligations.

@@ -1,7 +1,7 @@
 # 3. Argument and representation proof (Layer 0)
 
 > Status: rewritten to the Entity-only core; review status is in the
-> [rework register](obligations.md#layer-0-rework-register). Weighted
+> [rework register](rework-register.md). Weighted
 > correspondence depends on the C-D3.8 app-owned weight interface; production
 > correspondence remains open. These proofs are not machine checked.
 

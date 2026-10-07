@@ -1,7 +1,7 @@
 # 2. Native structural construction (Layer 0)
 
 > Status: rewritten to the Entity-only core; review status is in the
-> [rework register](obligations.md#layer-0-rework-register). Correspondence
+> [rework register](rework-register.md). Correspondence
 > with production mutation traces remains unproved.
 
 This defines the structural part of [C-D2.5](02-transitions.md). It operates on

@@ -1,7 +1,7 @@
 # 1. Evaluation proof (Layer 0)
 
 > Status: written; critical review of C-T1.1 through C-T1.5 is recorded in the
-> [rework register](obligations.md#layer-0-rework-register). Production
+> [rework register](rework-register.md). Production
 > correspondence remains open. These proofs are not machine checked.
 
 These theorems use the [language and domains](01-language-and-domains.md).

@@ -1,7 +1,7 @@
 # 3. Finite representation (Layer 0)
 
 > Status: rewritten to the Entity-only core; review status is in the
-> [rework register](obligations.md#layer-0-rework-register). Production
+> [rework register](rework-register.md). Production
 > correspondence remains open. The pre-rewrite Text equality classes (old D3.7,
 > git `ebce627`) left with the sort; gauge retention and readings left with
 > Section 2 and are Extension 1 obligations.

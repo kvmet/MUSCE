@@ -1,7 +1,7 @@
 # 3. Planning arguments and allocation (Layer 0)
 
 > Status: rewritten to the Entity-only core; review status is in the
-> [rework register](obligations.md#layer-0-rework-register). Weighted
+> [rework register](rework-register.md). Weighted
 > representation and production correspondence have separate obligations. The
 > pre-rewrite Text/Symbol result machinery (git `ebce627`) left with the sorts
 > and is an execution-layer concern, not an Extension 1 obligation.

@@ -5,7 +5,7 @@
 > (execution) and Section 6 (composition: the combined theorem, the deferred C2
 > form, and the implementation correspondence map) as approved new construction
 > (register steps 6 and 7). Track
-> progress in the [rework register](obligations.md#layer-0-rework-register). The
+> progress in the [rework register](rework-register.md). The
 > Layer 0 rework is fully approved; production implementation correspondence is
 > mapped, not met.
 
@@ -48,7 +48,7 @@ tests move to Extension 1 gauge equality atoms.
 - Layer 0 carries no gauge atoms or effects. Ordinal state returns with
   Extension 1: measure chains (direction effects, one-sided goals) and state
   attributes (named states, set-to effects), each with its own obligations in
-  the rework register.
+  the [rework register](rework-register.md).
 - Plans refer to concrete Entity values or results of earlier action
   occurrences through `PlanArgument`. Execution resolves these into the shared
   concrete action interface. Only Create establishes freshness.
@@ -72,7 +72,7 @@ steps 1 through 4), meaning their specification and proofs are approved, not tha
 code exists. Decision 3's
 discharge policy and decision 4 are recorded at and approved with step 5: the core adds no category constructor and the no-disjunction
 grammar is already approved (C-D1.4, step 1), but the reviews never weighed these
-policies. The [rework register](obligations.md#layer-0-rework-register) and the section
+policies. The [rework register](rework-register.md) and the section
 theorems carry the detail.
 
 1. One value sort: Entity. Terms, atoms, and effects are Entity-only
@@ -93,7 +93,7 @@ The gauge-internal design decisions in
 [layered-language-opinion.md](layered-language-opinion.md) (the measure versus
 state-attribute split, conforming readers, and raw-constant exclusion with the
 one-sided interior threshold proof) are Extension 1's to ratify when it is designed;
-they are agreed direction, not approved specification, and are tracked in the register's
+they are agreed direction, not approved specification, and are tracked in the [rework register](rework-register.md)'s
 Extension 1 obligations.
 
 ## Construction plan

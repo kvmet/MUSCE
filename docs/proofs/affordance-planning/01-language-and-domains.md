@@ -1,7 +1,7 @@
 # 1. Language and domains (Layer 0)
 
 > Status: written; review and interim-citation status are in the
-> [rework register](obligations.md#layer-0-rework-register). Production
+> [rework register](rework-register.md). Production
 > correspondence and the complete planning theorem remain open.
 
 Layer 0 is the planning logic with one value sort. It plans over entities,

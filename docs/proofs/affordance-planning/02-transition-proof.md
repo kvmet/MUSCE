@@ -1,7 +1,7 @@
 # 2. Transition proof (Layer 0)
 
 > Status: rewritten to the Entity-only core; review status is in the
-> [rework register](obligations.md#layer-0-rework-register). Section 3 supplies
+> [rework register](rework-register.md). Section 3 supplies
 > complete successor enumeration; production correspondence remains open.
 > The gauge theorems (pre-rewrite T2.4 and T2.5) are Extension 1 obligations.
 
@@ -144,4 +144,4 @@ component normalization, full successor enumeration, or the Rust implementation.
 The pre-rewrite gauge-clause and ordinal-progress checks (old D2.5, T2.4, and
 T2.5) are preserved in [checks/extension1_gauges.py](checks/extension1_gauges.py)
 as starting evidence for the Extension 1 measure obligations; their old
-coverage appears in the [rework register](obligations.md#layer-0-rework-register).
+coverage appears in the [rework register](rework-register.md).
