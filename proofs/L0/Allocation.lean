@@ -1239,7 +1239,8 @@ theorem focusSlot_congr (idComp : C) (alias_of : R → Option C) (controls focus
           if t ≠ s ∧ GraphReach (gCtrlC mt idComp es controls O B c2) t s then some t
           else none
       | none => none)
-  rw [repairedC_congr mt idComp es O B c1 c2 hP, hg]
+  rw [repairedC_congr mt idComp es O B c1 c2 hP]
+  simp only [hg]
 
 theorem finalRel_congr (idComp : C) (alias_of : R → Option C) (controls focus : R)
     (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta) (O : Observation R C)

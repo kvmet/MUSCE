@@ -263,6 +263,14 @@ theorem meterOf_call {α : Type} (c : Call E α) :
   · simp only [h, ↓reduceIte]
   · simp only [h, ↓reduceIte]
 
+/-- D4.5 (atomic call): one call charging an uncut run's work and yielding its
+outcome meters exactly as that run charging each operation in turn, so an
+operation that counts its charges and reports them as one call gives the same
+exhausted or error outcome at every budget. -/
+theorem meterOps_call_run {α : Type} (p : Run E V α) :
+    (meterOps : Ops E V (Meter E)).call ⟨p.work, p.out⟩ = meterOf p :=
+  (meterOf_call (V := V) ⟨p.work, p.out⟩).symm
+
 theorem meterOf_note (v : V) :
     meterOf ((runOps : Ops E V (Run E V)).note v) = (meterOps : Ops E V (Meter E)).note v := by
   funext B; simp [meterOf, runOps, meterOps]

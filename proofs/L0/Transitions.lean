@@ -25,6 +25,10 @@ def despawnRel {R : Type} (mt : R → RelMeta) (r : R) : Prop :=
 def reparentRel {R : Type} (mt : R → RelMeta) (r : R) : Prop :=
   (mt r).cascade = Cascade.reparent
 
+instance reparentRel.decidable {R : Type} (mt : R → RelMeta) (r : R) :
+    Decidable (reparentRel mt r) :=
+  inferInstanceAs (Decidable ((mt r).cascade = Cascade.reparent))
+
 theorem ite_pos' {c : Prop} [inst : Decidable c] (hc : c) {α : Sort u} {t e : α} :
     (if c then t else e) = t := by simp [hc]
 
@@ -555,11 +559,10 @@ cannot fire on the death closure; its `none` keeps the function total.
 repair reads only `P*` and `D`), so its result cannot depend on repair
 iteration order.
 -/
-noncomputable def repairTarget {R : Type} (mt : R → RelMeta)
+def repairTarget {R : Type} (mt : R → RelMeta)
     (P : R → Entity → Option Entity)
-    (D L' : Finset Entity) (r : R) (s : Entity) : Option Entity := by
-  classical
-  exact match P r s with
+    (D L' : Finset Entity) (r : R) (s : Entity) : Option Entity :=
+  match P r s with
     | none => none
     | some t =>
         if t ∈ L' then some t
@@ -692,5 +695,148 @@ theorem cT2_2_acyclic {R : Type} (mt : R → RelMeta) (r : R)
   have : GraphReach (P r) e e :=
     GraphReach.lift (fun a b hh => repairTarget.graphReach mt r P D L' hh) hreach
   exact hP e this
+
+/-! ## Bounded walks: deciding reachability on a finite domain -/
+
+/-- A defined step `n` of a walk has every earlier step defined. -/
+theorem nth_some_of_le {f : Entity → Option Entity} {n : Nat} {a b : Entity}
+    (h : nth f n a = some b) : ∀ i, i ≤ n → ∃ x, nth f i a = some x := by
+  intro i hi
+  obtain ⟨d, rfl⟩ : ∃ d, n = i + d := ⟨n - i, by omega⟩
+  rw [nth_add] at h
+  rcases hx : nth f i a with _ | x
+  · rw [hx] at h
+    exact absurd h (by simp)
+  · exact ⟨x, rfl⟩
+
+/-- Shortest walks: when `f` steps only out of `S`, a walk of `n` steps from
+`a` to `b` whose stops after the start satisfy `P` has a counterpart of at
+most `S.card` steps, positive when `n` is, whose stops after the start also
+satisfy `P`. A longer walk visits some member of `S` twice before its end,
+and cutting the loop between the two visits keeps every remaining stop. -/
+theorem nth_shortcut {f : Entity → Option Entity} {S : Finset Entity}
+    (hS : ∀ s, s ∉ S → f s = none) (P : Entity → Prop) :
+    ∀ n a b, nth f n a = some b →
+      (∀ k u, 0 < k → k ≤ n → nth f k a = some u → P u) →
+      ∃ n', n' ≤ S.card ∧ (0 < n → 0 < n') ∧ nth f n' a = some b ∧
+        ∀ k u, 0 < k → k ≤ n' → nth f k a = some u → P u := by
+  intro n
+  induction n using Nat.strong_induction_on with
+  | _ n ih =>
+  intro a b hn hP
+  by_cases hle : n ≤ S.card
+  · exact ⟨n, hle, id, hn, hP⟩
+  have hstop : ∀ i, i < n → ∃ x, nth f i a = some x ∧ x ∈ S := by
+    intro i hi
+    obtain ⟨x, hx⟩ := nth_some_of_le hn i (by omega)
+    obtain ⟨y, hy⟩ := nth_some_of_le hn (i + 1) (by omega)
+    refine ⟨x, hx, ?_⟩
+    by_contra hxS
+    rw [nth_succ, hx] at hy
+    have hfx : f x = some y := hy
+    rw [hS x hxS] at hfx
+    exact absurd hfx (by simp)
+  have key : ∀ i j, i < j → j < n → nth f i a = nth f j a →
+      ∃ n', n' ≤ S.card ∧ (0 < n → 0 < n') ∧ nth f n' a = some b ∧
+        ∀ k u, 0 < k → k ≤ n' → nth f k a = some u → P u := by
+    intro i j hij hjn heq
+    obtain ⟨x, hx, -⟩ := hstop i (by omega)
+    have hjx : nth f j a = some x := heq ▸ hx
+    have hbn : nth f (n - j) x = some b := by
+      have h0 : nth f (j + (n - j)) a = some b := by
+        rw [Nat.add_sub_cancel' (by omega)]
+        exact hn
+      rw [nth_add, hjx] at h0
+      exact h0
+    have hn'' : nth f (i + (n - j)) a = some b := by
+      rw [nth_add, hx]
+      exact hbn
+    have hP'' : ∀ k u, 0 < k → k ≤ i + (n - j) → nth f k a = some u → P u := by
+      intro k u hk hkn hu
+      by_cases hki : k ≤ i
+      · exact hP k u hk (by omega) hu
+      · have h1 : nth f (i + (k - i)) a = nth f (k - i) x := by
+          rw [nth_add, hx]
+          rfl
+        rw [Nat.add_sub_cancel' (by omega)] at h1
+        have h2 : nth f (j + (k - i)) a = nth f (k - i) x := by
+          rw [nth_add, hjx]
+          rfl
+        exact hP (j + (k - i)) u (by omega) (by omega) (by rw [h2, ← h1]; exact hu)
+    obtain ⟨n', h1, h2, h3, h4⟩ := ih (i + (n - j)) (by omega) a b hn'' hP''
+    exact ⟨n', h1, fun _ => h2 (by omega), h3, h4⟩
+  have hmaps : ∀ i ∈ Finset.range n, (nth f i a).getD 0 ∈ S := by
+    intro i hi
+    obtain ⟨x, hx, hxS⟩ := hstop i (Finset.mem_range.mp hi)
+    rw [hx]
+    exact hxS
+  obtain ⟨i, hi, j, hj, hij, hg⟩ := Finset.exists_ne_map_eq_of_card_lt_of_maps_to
+    (by rw [Finset.card_range]; omega) hmaps
+  have hi' := Finset.mem_range.mp hi
+  have hj' := Finset.mem_range.mp hj
+  obtain ⟨x, hx, -⟩ := hstop i hi'
+  obtain ⟨y, hy, -⟩ := hstop j hj'
+  have hxy : nth f i a = nth f j a := by
+    rw [hx, hy] at hg ⊢
+    exact congrArg some hg
+  rcases Nat.lt_or_gt_of_ne hij with h | h
+  · exact key i j h hj' hxy
+  · exact key j i h hi' hxy.symm
+
+/-- A walk is a positive number of steps of `f`. -/
+theorem graphReach_iff_nth {f : Entity → Option Entity} {a b : Entity} :
+    GraphReach f a b ↔ ∃ n, 0 < n ∧ nth f n a = some b := by
+  constructor
+  · intro h
+    induction h with
+    | edge hab => exact ⟨1, by omega, hab⟩
+    | @trans a b c _ _ ih1 ih2 =>
+        obtain ⟨n1, h1, hn1⟩ := ih1
+        obtain ⟨n2, _, hn2⟩ := ih2
+        refine ⟨n1 + n2, by omega, ?_⟩
+        rw [nth_add, hn1]
+        exact hn2
+  · rintro ⟨n, hn, h⟩
+    induction n generalizing b with
+    | zero => exact absurd hn (by omega)
+    | succ m ih =>
+        obtain ⟨x, hx, hfx⟩ := nth_succ_bind h
+        rcases Nat.eq_zero_or_pos m with rfl | hm
+        · have hax : a = x := Option.some_inj.mp hx
+          subst hax
+          exact GraphReach.edge hfx
+        · exact GraphReach.trans (ih hm hx) (GraphReach.edge hfx)
+
+/-- Reachability on a finite domain: when `f` steps only out of `S`, a walk
+exists exactly when one of between 1 and `S.card` steps does. -/
+theorem graphReach_iff_bounded {f : Entity → Option Entity} {S : Finset Entity}
+    (hS : ∀ s, s ∉ S → f s = none) {a b : Entity} :
+    GraphReach f a b ↔ ∃ n ∈ Finset.Icc 1 S.card, nth f n a = some b := by
+  rw [graphReach_iff_nth]
+  constructor
+  · rintro ⟨n, hn, h⟩
+    obtain ⟨n', h1, h2, h3, -⟩ :=
+      nth_shortcut hS (fun _ => True) n a b h (fun _ _ _ _ _ => trivial)
+    exact ⟨n', Finset.mem_Icc.mpr ⟨h2 hn, h1⟩, h3⟩
+  · rintro ⟨n, hn, h⟩
+    exact ⟨n, (Finset.mem_Icc.mp hn).1, h⟩
+
+/-- Acyclicity on a finite domain: when `f` steps only out of `S`, no member
+of `S` returns to itself within `S.card` steps. -/
+theorem graphAcyclic_iff_bounded {f : Entity → Option Entity} {S : Finset Entity}
+    (hS : ∀ s, s ∉ S → f s = none) :
+    GraphAcyclic f ↔ ∀ e ∈ S, ∀ n ∈ Finset.Icc 1 S.card, nth f n e ≠ some e := by
+  constructor
+  · intro h e _ n hn he
+    exact h e ((graphReach_iff_bounded hS).mpr ⟨n, hn, he⟩)
+  · intro h e hr
+    obtain ⟨n, hn, he⟩ := (graphReach_iff_bounded hS).mp hr
+    have heS : e ∈ S := by
+      by_contra heS
+      obtain ⟨x, hx⟩ := nth_some_of_le he 1 (Finset.mem_Icc.mp hn).1
+      have hfe : f e = some x := hx
+      rw [hS e heS] at hfe
+      exact absurd hfe (by simp)
+    exact h e heS n hn he
 
 end L0

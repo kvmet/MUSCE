@@ -15,6 +15,7 @@
   - T6.1 `c1`
 -/
 import L0.Traces
+import L0.Enumeration
 import L0.Exec
 
 set_option linter.unusedSectionVars false
@@ -175,13 +176,35 @@ def PlanQuery.evalGoal (O : Observation R C) : Bool :=
   evaluate O Q.goalEnv (maskDom O Q.goalMask) Q.goal.atoms Q.goal.locals
     fun _ => 0
 
-/-- `Post_Q(x, a)` listed. -/
+/-- The orders the C-D3.9 procedure iterates in: the vocabularies and the
+query's labels, each listed once. -/
+noncomputable def PlanQuery.ord : Order R C Prm A :=
+  ⟨Finset.univ.toList, Finset.univ.toList, Finset.univ.toList, Q.scope.acts.toList⟩
+
+theorem PlanQuery.ord_covers : Q.ord.Covers Q.scope :=
+  ⟨fun _ => Finset.mem_toList.mpr (Finset.mem_univ _),
+    fun _ => Finset.mem_toList.mpr (Finset.mem_univ _),
+    fun _ => Finset.mem_toList.mpr (Finset.mem_univ _),
+    fun _ => Finset.mem_toList⟩
+
+/-- The C-D3.9 procedure at a node and label, run uncut: its charged work and
+its emitted tuples. -/
+noncomputable def PlanQuery.postRun (x : PNode R C Prm A) (a : PlannedAction A Prm) :
+    Run PlanErr Unit (List (SuccTuple R C Prm A)) :=
+  enumLabel Q.reg Q.scope Q.ord Q.native.idComp Q.native.alias_of Q.native.controls
+    Q.native.focus Q.native.mt (Q.curO x) (Q.curF x) (Q.bnd x) runOps [] a
+
+/-- `Post_Q(x, a)` listed: the nodes the procedure's tuples extend `x` to. -/
 noncomputable def PlanQuery.postList (x : PNode R C Prm A)
     (a : PlannedAction A Prm) : List (PNode R C Prm A) :=
-  (Q.post_finite x a).toFinset.toList
+  (labelOut Q.reg Q.scope Q.ord Q.native.idComp Q.native.alias_of Q.native.controls
+    Q.native.focus Q.native.mt (Q.curO x) (Q.curF x) (Q.bnd x) a).map
+    fun t => x ++ [Q.stepOf x t]
 
 open Classical in
-/-- The callbacks of D4.6 over the model. Each call charges one unit. -/
+/-- The callbacks of D4.6 over the model. `post` charges the C-D3.9
+procedure's counted work as one call (`enumLabel_atomic`); every other call
+charges one unit. -/
 noncomputable def PlanQuery.iface :
     Iface PlanErr (PNode R C Prm A) (PlannedAction A Prm) where
   validate := ⟨1, if Q.Valid then .ok () else .error .invalid⟩
@@ -189,7 +212,14 @@ noncomputable def PlanQuery.iface :
   goal x := ⟨1, .ok (Q.evalGoal (Q.curO x))⟩
   labels x := ⟨1, .ok (Q.scope.acts.filter (Q.app x)).toList⟩
   weight x a := ⟨1, .ok (Q.weight (labelsOf x) a)⟩
-  post x a := ⟨1, .ok (Q.postList x a)⟩
+  post x a := ⟨(Q.postRun x a).work,
+    (Q.postRun x a).out.map (List.map fun t => x ++ [Q.stepOf x t])⟩
+
+theorem PlanQuery.post_out (x : PNode R C Prm A) (a : PlannedAction A Prm) :
+    (Q.iface.post x a).out = .ok (Q.postList x a) := by
+  show Except.map _ (Q.postRun x a).out = _
+  rw [PlanQuery.postRun, enumLabel_out, List.nil_append]
+  rfl
 
 variable {Q}
 
@@ -203,9 +233,20 @@ theorem PlanQuery.evalGoal_iff (hQ : Q.Valid) (O : Observation R C) :
     Q.evalGoal O = true ↔ Q.goalAt O :=
   cT1_3 O Q.goalEnv hQ.2.1.2.1 hQ.2.1.2.2.1 _ _
 
+/-- C-D3.9 at a node: for a label of the query, the procedure's nodes are
+exactly the model's successors. -/
 theorem PlanQuery.mem_postList {x : PNode R C Prm A} {a : PlannedAction A Prm}
-    {y : PNode R C Prm A} : y ∈ Q.postList x a ↔ Q.model.edge x a y := by
-  simp [PlanQuery.postList]
+    (ha : a ∈ Q.scope.acts) {y : PNode R C Prm A} :
+    y ∈ Q.postList x a ↔ Q.model.edge x a y := by
+  unfold PlanQuery.postList
+  rw [List.mem_map]
+  constructor
+  · rintro ⟨t, ht, rfl⟩
+    obtain ⟨hs, hact⟩ := (mem_labelOut _ _ _ _ _ _ _ _ _ _ _ Q.ord_covers ha t).mp ht
+    exact ⟨t, hs, hact, rfl⟩
+  · rintro ⟨t, hs, hact, rfl⟩
+    exact ⟨t, (mem_labelOut _ _ _ _ _ _ _ _ _ _ _ Q.ord_covers ha t).mpr ⟨hs, hact⟩,
+      rfl⟩
 
 /-- T4.1 (callbacks): over a valid query, the interface answers the model. -/
 theorem t4_1_sound (hQ : Q.Valid) : Sound Q.iface Q.model where
@@ -220,10 +261,10 @@ theorem t4_1_sound (hQ : Q.Valid) : Sound Q.iface Q.model where
     subst h
     simp only [Finset.mem_toList, Finset.mem_filter]
     exact ⟨fun h => h.2, fun h => ⟨h.1, h⟩⟩
-  post x a ys _ h y := by
-    simp only [PlanQuery.iface, Except.ok.injEq] at h
+  post x a ys happ h y := by
+    rw [PlanQuery.post_out, Except.ok.injEq] at h
     subst h
-    exact PlanQuery.mem_postList
+    exact PlanQuery.mem_postList happ.1
   weight x a w _ h := by
     simp only [PlanQuery.iface, Except.ok.injEq] at h
     exact h.symm
@@ -233,7 +274,7 @@ theorem t4_1_noErr (hQ : Q.Valid) : NoErr Q.iface where
   validate := by classical simp [PlanQuery.iface, hQ]
   goal _ := ⟨_, rfl⟩
   labels _ := ⟨_, rfl⟩
-  post _ _ := ⟨_, rfl⟩
+  post x a := ⟨_, Q.post_out x a⟩
   weight _ _ := ⟨_, rfl⟩
 
 /-- D4.3's prefix weights: a node's labels are its planned prefix. -/
@@ -305,6 +346,45 @@ theorem repOk_snoc {reg : Registry R C Prm A} {sc : Scope R C Prm A}
       exact hm i hlt
     · rw [getLt_snoc_last x s hi, storeOfSteps_snoc reg x s le_rfl]
       exact ⟨c, hem, he⟩
+
+/-- C-D3.10 (finiteness within `H`): the represented traces from the initial
+state with at most `H` steps form a finite set. Each extends a shorter one by
+a step read off a tuple of the finite successor set at its end
+(`repOk_snoc`, `succSetL_finite`). -/
+theorem cD3_10_traces_finite (reg : Registry R C Prm A) (sc : Scope R C Prm A)
+    (idComp : C) (alias_of : R → Option C) (controls focus : R) (mt : R → RelMeta)
+    (init : Observation R C) (initF : Entity) (H : Nat) :
+    {x : List (TraceStep R C Prm A) |
+      repOk reg sc idComp alias_of controls focus mt init initF x ∧
+        x.length ≤ H}.Finite := by
+  have hlen : ∀ n, {x : List (TraceStep R C Prm A) |
+      repOk reg sc idComp alias_of controls focus mt init initF x ∧
+        x.length = n}.Finite := by
+    intro n
+    induction n with
+    | zero =>
+        exact (Set.finite_singleton []).subset fun x hx =>
+          List.length_eq_zero_iff.mp hx.2
+    | succ n ih =>
+        refine (ih.biUnion fun x _ =>
+          (succSetL_finite reg sc idComp alias_of controls focus mt (lastO init x)
+            (lastF initF x) (storeOfSteps reg x x.length)).image
+            fun t => x ++ [⟨t.2.1, t.1, t.2.2.1, lastO init x, t.2.2.2.1, lastF initF x,
+              t.2.2.2.2⟩]).subset ?_
+        rintro y ⟨hy, hl⟩
+        obtain ⟨x, s, rfl⟩ : ∃ x s, y = x ++ [s] :=
+          ⟨y.dropLast, y.getLast (by rintro rfl; simp at hl),
+            (List.dropLast_append_getLast _).symm⟩
+        obtain ⟨hx, hO, hF, c, hem, he⟩ := repOk_snoc.mp hy
+        obtain ⟨act, es, β, O, O', F, F'⟩ := s
+        dsimp only at hO hF hem he
+        subst hO hF
+        simp only [Set.mem_iUnion, Set.mem_image]
+        exact ⟨x, ⟨hx, by simp at hl; omega⟩, (es, act, β, O', F'),
+          ⟨c, hem, he.symm⟩, rfl⟩
+  refine ((Set.finite_le_nat H).biUnion fun n _ => hlen n).subset ?_
+  rintro x ⟨hx, hl⟩
+  exact Set.mem_biUnion (x := x.length) hl ⟨hx, rfl⟩
 
 /-- An edge of the model extends the node by one represented step. -/
 theorem PlanQuery.edge_iff {x y : PNode R C Prm A} {a : PlannedAction A Prm} :
@@ -589,7 +669,7 @@ theorem t5_1_faithful (hQ : Q.Valid) :
     Faithful Q.validator Q.model Q.labelScope where
   app_scope _ _ h := ⟨h.1, h.2.1⟩
   dispatch x a hsc := t5_1 hQ hsc rfl rfl
-  post _ _ _ _ := PlanQuery.mem_postList
+  post _ _ happ _ := PlanQuery.mem_postList happ.1
   goal x b h := by
     simp only [PlanQuery.validator, Except.ok.injEq] at h
     subst h

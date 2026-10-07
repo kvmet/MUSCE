@@ -58,7 +58,8 @@ D4.5 meter over a successor interface, with T4.2 through T4.5.
 `L0/Exec.lean` holds Section 5's reference validator over the same interface
 (T5.2, T5.3, T5.4) and Section 6's combined theorem `t6_1` (C1).
 `L0/Plan.lean` instantiates both with the Section 1 through 3 model: search
-nodes are represented traces, `Post_Q` is the C-D3.9 successor set, and
+nodes are represented traces, `Post_Q` runs the C-D3.9 procedure of
+`L0/Enumeration.lean` and charges its counted work, and
 dispatch evaluates guards with C-T1.3's procedure. It proves T4.1, T5.1, and
 C1 over the model (`c1`). The
 [coverage map](../docs/proofs/affordance-planning/lean-coverage.md) records
@@ -68,14 +69,16 @@ is the docs, not the Rust; a disagreement is a bug in the Lean.
 Build with `lake build L0` (Mathlib required). The C-T3.4 components
 (`cT3_4_traceLift`, `cT3_4_trace_formulas`, `cT3_4_trace_exclusions`,
 `cT3_4_trace_weights`, `cT3_4_trace_provenance`), the finiteness of the
-successor set (`succSetL_finite`), and the one-step and trace-level
+successor set (`succSetL_finite`), the C-D3.9 procedure's exactness
+(`mem_succOut`) and meter (`enumLabel_atomic`), finiteness of represented
+traces within `H` (`cD3_10_traces_finite`), and the one-step and trace-level
 correspondence theorems (`emits_stepOk`, `cT3_9_step_complete`,
 `cT3_5_trace_sound`, `cT3_5_trace_complete`) are proved as stated with no
 `sorry`; each
 depends only on `[propext, Classical.choice, Quot.sound]`.
 
-Partial against the docs: `succSetL_finite` proves the successor set is
-finite but supplies no terminating enumeration procedure or work-budget
-bridge (C-D3.9's effectivity claim stays open); the authority context is a
+Partial against the docs: the C-D3.9 procedure charges each test and
+construction as one unit, not one per read or atom evaluation, and the
+C-D3.10 state-count bound is not stated; the authority context is a
 fixed per-schema gate (`Schema.auth`), so D4.1's authority context has no
 richer type.

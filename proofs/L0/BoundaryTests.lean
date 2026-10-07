@@ -1010,4 +1010,96 @@ example : ¬ (P10 O6).Valid := by
   have h := hc.idRead 1
   simp [P10, P9, O6] at h
 
+/-! ## 11. The frontier is not bounded by `F + H*R` (C-D3.10)
+
+C-D3.10's counterexample with `F = 2`, `H = 1`, `R = 1`: actor 1 is live and
+the goal is `Exists(Entity(4), true)`. One `Create` binds 4, so the step
+allocates 2, 3, and 4 and retains 4, giving `F' = 5`. The positive case is
+that nominal one-step trace reaching the goal; the negative case shows no
+nominal one-step trace with `F' <= 3` reaches it, whatever the native
+descriptors and effects. -/
+
+def O11 : Observation TRel TComp :=
+  { live := {1},
+    relTarget := fun _ _ => none,
+    componentRead := fun _ _ => false,
+    containment := TRel.containment,
+    marker := TComp.marker }
+
+private def mt11 : TRel → RelMeta :=
+  fun _ => { cascade := Cascade.detach, acyclic := true }
+
+def es11 : List (ResolvedEffect TRel TComp TPrm) := [.create TPrm.res1]
+
+def β11 : TPrm → Entity
+  | TPrm.res1 => 4
+  | _ => 0
+
+def goal11 : Formula TPrm Unit TRel TComp :=
+  ⟨[], [Atom.existsE (Term.constant 4) true]⟩
+
+theorem goal11_iff (O : Observation TRel TComp) (η : Env TPrm) (D : Finset Entity) :
+    formulaTrue O η goal11 D ↔ 4 ∈ O.live := by
+  unfold formulaTrue
+  by_cases h4 : 4 ∈ O.live
+  · simp only [h4, iff_true]
+    exact ⟨fun _ => 0, by simp [goal11], by simp [goal11, atomTrue, resolve, h4]⟩
+  · simp only [h4, iff_false, not_exists]
+    rintro ρ ⟨-, h⟩
+    have := h _ (List.mem_singleton_self _)
+    simp [atomTrue, resolve, h4] at this
+
+def tab11 : Tabulated TRel TComp (Uset O11 (traceBOf es11 β11))
+    (Vset O11 (traceBOf es11 β11) es11) :=
+  { relTab := fun _ _ => none
+    compTab := fun _ _ => false }
+
+def cand11 : Candidate TRel TComp := Tabulated.ofTab _ _ tab11
+
+def O11' : Observation TRel TComp :=
+  projC TComp.c0 nof TRel.containment TRel.containment es11 mt11 O11
+    (traceBOf es11 β11) cand11
+
+def st11 : TraceStep TRel TComp TPrm TA where
+  act := PlannedAction.mk TA.a1 []
+  es := es11
+  β := β11
+  O := O11
+  O' := O11'
+  F := 2
+  F' := 5
+
+theorem stepOk11 :
+    stepOk TComp.c0 nof TRel.containment TRel.containment mt11 st11 :=
+  ⟨cT2_4_sound (by decide)
+    ((ofCandidate_eq_some _ _ _ _ _ _ _ _ _ _ _).mpr
+      ⟨(validTab_iff _ _ _ _ _ _ _ _ _ tab11).mp (by decide), rfl⟩),
+    ⟨by decide, by decide⟩, by decide⟩
+
+/-- Positive: the step with `F' = 5` is a nominal one-step trace from frontier
+2 that reaches the goal. -/
+example : NomTrace TComp.c0 nof TRel.containment TRel.containment mt11 O11 2 [st11] ∧
+    st11.F' = 5 ∧ ∀ η D, formulaTrue st11.O' η goal11 D :=
+  ⟨⟨⟨rfl, rfl, trivial⟩, fun i hi => by
+      obtain rfl : i = 0 := by simpa using hi
+      exact stepOk11⟩,
+    rfl, fun _ _ => (goal11_iff _ _ _).mpr (by decide)⟩
+
+/-- Negative: from frontier 2, a nominal step with `F' <= 3` keeps 4 dead. -/
+example (idComp : TComp) (alias_of : TRel → Option TComp) (controls focus : TRel)
+    (mt : TRel → RelMeta) (s : TraceStep TRel TComp TPrm TA)
+    (hT : NomTrace idComp alias_of controls focus mt O11 2 [s]) (hF' : s.F' ≤ 3)
+    (η : Env TPrm) (D : Finset Entity) : ¬ formulaTrue s.O' η goal11 D := by
+  rw [goal11_iff]
+  intro h4
+  obtain ⟨⟨hO, hF, -⟩, hok⟩ := hT
+  have hs : stepOk idComp alias_of controls focus mt s := hok 0 (by simp)
+  obtain ⟨⟨⟨-, -, hsub⟩, -, -⟩, -, hB⟩ := hs
+  rcases Finset.mem_union.mp (hsub h4) with h | h
+  · rw [hO] at h
+    exact absurd h (by decide)
+  · have hI := hB h
+    rw [Issued, Finset.mem_Ico] at hI
+    exact absurd (lt_of_lt_of_le hI.2 hF') (by decide)
+
 end

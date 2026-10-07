@@ -13,7 +13,7 @@ is ambiguous or wrong, with a concrete case. Every listed theorem depends only
 on `propext`, `Classical.choice`, and `Quot.sound`.
 
 Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
-`A` Allocation, `T` Traces, `S` Search, `X` Exec, `P` Plan, all under
+`A` Allocation, `T` Traces, `E` Enumeration, `S` Search, `X` Exec, `P` Plan, all under
 `proofs/L0/`.
 
 ## Section 1
@@ -81,8 +81,8 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 | C-D3.6 | `TraceStep`, `storeOfSteps` | Full |
 | C-D3.7 | `TraceRelabel`, `WFTransport`, `mapTraceStep` | Partial: `N`, `E`, `W` and merge conditions undefined. Frontier: Full, transport keeps the frontier counter fixed and `WFTransport` keeps each transported live set below it; the identity numbered `F` may move |
 | C-D3.8 | `WeightFn`, `Excluded` | Full |
-| C-D3.9 | `SuccChoiceT`, `emits`, `succSetL` | Partial: a set, not a procedure; no error or exhaustion semantics |
-| C-D3.10 | `succSetL_finite` | Partial: per-state finiteness only; no prefix finiteness within `H`, no bound, no frontier counterexample |
+| C-D3.9 | `SuccChoiceT`, `emits`, `succSetL` (T); `enumLabel`, `enumSucc`, `labelOut`, `succOut`, `mem_labelOut`, `mem_succOut`, `validTab_iff`, `meterOf_enumSucc` (E) | Full: a total procedure in the spec's loop order (label and mode, resolution, applicability and exclusion, `F'`, `β`, schema and Create certificate, tables, validation, emission) whose output as a set is `succSetL` under every iteration order that lists each vocabulary and exactly the scope's labels (`Order.Covers`); every test decides without `Classical`. Errors propagate through `Ops`; the model's tests are total, so none is raised. Every test, iteration, and emission is charged, so a cutoff reports exhaustion (D4.5) |
+| C-D3.10 | `succSetL_finite` (T), `cD3_10_traces_finite` (P), BoundaryTests section 11 | Partial: represented traces from the initial state within `H` form a finite set, effective enumeration is C-D3.9's procedure, and the `F'=5` counterexample is proved (no nominal one-step trace with `F' <= 3` reaches the goal). The bound `M * 2^J * 2^(c*J) * (J+1)^(r*J)` is not stated: `Observation` reads are total functions on all of `Entity`, so the state type is infinite, and the bound counts tables over `I`, which needs a quotient of observations by their reads on `I` that the model does not define |
 | C-T3.1 | `ValidAction`, `cT3_1_action_resolves`, `resolveAction_eq_some`, `cT3_1_action_extend`, `cT3_1_partial` (A) | Full: a validated action resolves against a complete prefix store to the tuple of its per-input values; any later extension keeps that resolution; on a partial store resolution fails exactly when some input names a missing key |
 | C-T3.2 | `cT3_2_guard`, `resolveEffect_bindTerms` | Full |
 | C-T3.3 advances | `cT3_3_advance_iff` and helpers | Full |
@@ -92,7 +92,7 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 | C-T3.4 provenance, weights | `cT3_4_trace_provenance`, `cT3_4_trace_weights` | Full |
 | C-T3.4 exclusions | `resolveAction_map` (A), `cT3_4_trace_resolution`, `cT3_4_trace_exclusions` (T) | Full: at each position the transported label resolves in the transported prefix store to `vs.map p` exactly when the original resolves to `vs`, and the exclusion decision on that tuple agrees |
 | C-T3.4 merge necessity, prefix counterexample | none | Missing |
-| C-T3.5 termination | `succSetL_finite` | Missing: no procedure |
+| C-T3.5 termination | `enumSucc`, `enumSucc_out`, `mem_succOut` (E) | Full: `enumSucc` is a structural fold over finite lists (no `partial`), and its uncut run returns a list that is exactly `succSetL` |
 | C-T3.5 one step | `emits_stepOk`, `cT3_9_step_complete` | Full |
 | C-T3.5 represented to nominal | `cT3_5_trace_sound`, `TraceInScope`, `cT3_5_trace_iff` | Full: concludes `NomTrace` and every per-position premise of `cT3_5_trace_complete`, so the two directions form an iff over the same scope |
 | C-T3.5 nominal to represented | `cT3_5_trace_complete`, `queryTraceComplete` | Full |
@@ -106,7 +106,7 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 | D4.2 nodes, edges | `PNode`, `PlanQuery.model`, `PlanQuery.tuple_congr` (P) | Full through `tuple_congr`: nodes are represented traces, finer than `(O, F, Bnd, p)`; goal truth, applicability, weights, and the tuples of `Post_Q` read only the tuple |
 | D4.3 routes, cost | `Route`, `Succ`, `cost` (S) | Full |
 | D4.4 results | `SearchResult`, `runResult`, `meterResult` (S) | Full |
-| D4.5 meter | `charge`, `chargeN`, `meterOps` (S) | Full: each call charges its work before running |
+| D4.5 meter | `charge`, `chargeN`, `meterOps`, `meterOps_call_run` (S); `meterOf_enumLabel`, `enumLabel_atomic` (E); `PlanQuery.iface` (P) | Partial: each call charges its work before running, and `post` charges the C-D3.9 procedure's counted work as one call with the same exhausted or error outcome as charging step by step (`enumLabel_atomic`). The procedure charges each label, frontier, binding, and table iteration, each test, and each emission, but a test or construction (resolution, validation with closure and repair, projection) is one unit, not one per read, atom evaluation, or closure and repair operation. `validate`, `goal`, `labels`, and `weight` charge one unit per call, so their atom evaluations and reads are not counted |
 | D4.6 procedure | `visit`, `atNode`, `labelStep`, `search` (S) | Full: one definition run under the uncut and the metered interpretation |
 | T4.1 | `t4_1_sound`, `t4_1_noErr`, `t4_1_route_rep`, `t4_1_rep_route`, `t4_1_witness`, `t4_1_cover`, `PlanQuery.prefixWeights` (P) | Full: the interface answers the model; every route ends at a represented trace with a nominal witness and its labels; every in-scope nominal trace within `H` is a route's end; goal truth by `evalGoal_iff`, costs by prefix weights. Inherits the C-T3.5 rows |
 | T4.2 | `t4_2_exists`, `t4_2_min` (S) | Full |

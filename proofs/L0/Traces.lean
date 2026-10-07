@@ -516,10 +516,8 @@ def succSetL {R C Prm A : Type} [Fintype R] [Fintype C] [DecidableEq R]
   { t | ∃ c, emits reg sc idComp alias_of controls focus mt O F bnd c ∧
       succEmit sc idComp alias_of controls focus mt O F c = t }
 
-/-- The enumerated successor set is finite: its range is a finite type. This
-is finiteness of the choice space only. It is not the C-D3.9/C-D3.10
-effectivity claim: no terminating enumeration procedure is constructed here,
-and no correctness bridge to one is proved. -/
+/-- The enumerated successor set is finite: its range is a finite type. The
+procedure that lists it is `succOut` in `L0/Enumeration.lean` (`mem_succOut`). -/
 theorem succSetL_finite {R C Prm A : Type} [Fintype R] [Fintype C]
     [Fintype Prm] [DecidableEq R] [DecidableEq C]
     (reg : Registry R C Prm A) (sc : Scope R C Prm A) (idComp : C)

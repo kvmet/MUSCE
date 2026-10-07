@@ -441,7 +441,7 @@ theorem liveC_subset (mt : R → RelMeta) (idComp : C)
   exact Finset.sdiff_subset
 
 /-- The per-slot repair of C-D2.8 on the patched graph. -/
-noncomputable def repairedC (mt : R → RelMeta) (idComp : C)
+def repairedC (mt : R → RelMeta) (idComp : C)
     (es : List (ResolvedEffect R C Prm))
     (O : Observation R C) (B : Finset Entity) (cand : Candidate R C)
     (r : R) : Entity → Option Entity :=
@@ -454,7 +454,7 @@ noncomputable def repairedC (mt : R → RelMeta) (idComp : C)
 subject has no Controls edge. This makes every Controls walk start at a live
 identity, so a Focus edge kept by C-D2.9 has a live target (C-D1.3: a relation
 read has type `I -> Option L`). -/
-noncomputable def gCtrlC (mt : R → RelMeta) (idComp : C)
+def gCtrlC (mt : R → RelMeta) (idComp : C)
     (es : List (ResolvedEffect R C Prm))
     (controls : R) (O : Observation R C) (B : Finset Entity)
     (cand : Candidate R C) : Entity → Option Entity :=
@@ -478,6 +478,17 @@ theorem gCtrlC_dead (mt : R → RelMeta) (idComp : C)
     gCtrlC mt idComp es controls O B cand s = none :=
   if_neg hs
 
+/-- Controls reachability is decided on the finite survivor set: `gCtrlC`
+steps only out of a survivor (`gCtrlC_dead`), so a walk exists exactly when
+one of at most `card` steps does (`graphReach_iff_bounded`). -/
+instance gCtrlC_reach_decidable (mt : R → RelMeta) (idComp : C)
+    (es : List (ResolvedEffect R C Prm)) (controls : R) (O : Observation R C)
+    (B : Finset Entity) (cand : Candidate R C) (a b : Entity) :
+    Decidable (GraphReach (gCtrlC mt idComp es controls O B cand) a b) :=
+  decidable_of_iff _ (graphReach_iff_bounded
+    (fun _ hs => gCtrlC_dead mt idComp es controls O B cand hs)).symm
+
+set_option linter.unusedVariables false in
 /-- Focus retention (C-D2.9): the Focus target is first repaired by C-D2.8 like
 every other relation, so a Reparent Focus through dead identities is judged at
 its first survivor. The repaired edge `s -> t` is kept exactly when its target
@@ -486,13 +497,12 @@ and following the repaired Controls graph `G_ctl` from `t` reaches `s` along a
 nonempty path. For example, `G_ctl(t) = Some(s)` permits `Focus(s) = Some(t)`.
 A nonempty walk starts at a live identity (`gCtrlC_reach_srcLive`), so the kept
 target is live. -/
-noncomputable def focusSlot (idComp : C) (alias_of : R → Option C)
+def focusSlot (idComp : C) (alias_of : R → Option C)
     (controls focus : R)
     (es : List (ResolvedEffect R C Prm))
     (mt : R → RelMeta) (O : Observation R C) (B : Finset Entity)
-    (cand : Candidate R C) : Entity → Option Entity := by
-  classical
-  exact fun s => match repairedC mt idComp es O B cand focus s with
+    (cand : Candidate R C) : Entity → Option Entity :=
+  fun s => match repairedC mt idComp es O B cand focus s with
     | some t =>
         if t ≠ s ∧ GraphReach (gCtrlC mt idComp es controls O B cand) t s then
           some t
@@ -504,12 +514,11 @@ The final relation slots: survivors take the repaired target, with the Focus
 slot decided by C-D2.9 validity; dead subjects lose every outgoing relation
 (the first sentence of C-D2.8).
 -/
-noncomputable def finalRel (idComp : C) (alias_of : R → Option C) (controls focus : R)
+def finalRel (idComp : C) (alias_of : R → Option C) (controls focus : R)
     (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
     (O : Observation R C) (B : Finset Entity) (cand : Candidate R C) :
-    R → Entity → Option Entity := by
-  classical
-  exact fun r s =>
+    R → Entity → Option Entity :=
+  fun r s =>
     if s ∈ liveC mt idComp es O B cand then
       if r = focus then
         focusSlot idComp alias_of controls focus es mt O B cand s
@@ -792,7 +801,7 @@ reads are the repaired relations, whose component reads are the chosen ones
 over the survivor set, and whose vocabulary is unchanged. Locus is derived by
 C-D1.3; `Id` and relation-component presence stay derived by their
 consumers (C-D2.9). -/
-noncomputable def projC (idComp : C) (alias_of : R → Option C) (controls focus : R)
+def projC (idComp : C) (alias_of : R → Option C) (controls focus : R)
     (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
     (O : Observation R C) (B : Finset Entity) (cand : Candidate R C) :
     Observation R C where
