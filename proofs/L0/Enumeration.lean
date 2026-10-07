@@ -11,6 +11,9 @@
   - the procedure: `enumLabel`, `enumSucc`, run by `runOps` to `labelOut`,
     `succOut` (`enumLabel_out`, `enumSucc_out`)
   - correspondence: `mem_labelOut`, `mem_succOut`
+  - C-D2.5 at supplied bindings: `nominalStep` (`nominalStep_error`,
+    `nominalStep_ok`, `nominalStep_nil`), reached only at certified bindings
+    (`betaOut_nominalStep`)
   - the meter: `meterOf_enumLabel`, `enumLabel_atomic`
 -/
 import L0.Traces
@@ -524,6 +527,108 @@ theorem mem_frontiers {F M F' : Nat} : F' ∈ frontiers F M ↔ F ≤ F' ∧ F' 
 
 end Lists
 
+/-! ## C-D2.5 at supplied bindings
+
+Malformed bindings are a validation error, distinct from the empty successor
+list of an impossible conjunction (C-D2.5). -/
+
+section Checked
+
+variable {R C Prm : Type} [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C]
+  [DecidableEq Prm]
+  (rels : List R) (comps : List C) (idComp : C) (alias_of : R → Option C)
+  (controls focus : R) (mt : R → RelMeta) (O : Observation R C) (F : Entity)
+
+/-- The error C-D2.5 reports instead of a successor list. -/
+inductive NomErr where
+  /-- The supplied `B`, `β`, and frontier fail C-D2.1 and C-D2.2
+  (`NominalInputs`). -/
+  | malformedBindings
+
+/-- `Nominal` at supplied bindings `B`, `β` and frontier `F` (C-D2.5): a
+validation error when the bindings are malformed, and otherwise the
+observations every validating structural choice over `U` and `V` projects
+to. -/
+def nominalStep (es : List (ResolvedEffect R C Prm)) (B : Finset Entity)
+    (β : Prm → Entity) : Except NomErr (List (Observation R C)) :=
+  if NominalInputs es O B β F then
+    .ok ((tabsOn rels comps (Uset O B) (Vset O B es)).filterMap fun t =>
+      if validTab idComp alias_of controls focus es mt O B β
+          (Tabulated.ofTab (Uset O B) (Vset O B es) t) then
+        some (projC idComp alias_of controls focus es mt O B
+          (Tabulated.ofTab (Uset O B) (Vset O B es) t))
+      else none)
+  else .error .malformedBindings
+
+variable {rels comps idComp alias_of controls focus mt O F}
+
+/-- C-D2.5: malformed bindings, and only they, are reported as an error. -/
+theorem nominalStep_error {es : List (ResolvedEffect R C Prm)} {B : Finset Entity}
+    {β : Prm → Entity} {e : NomErr} :
+    nominalStep rels comps idComp alias_of controls focus mt O F es B β = .error e ↔
+      ¬NominalInputs es O B β F := by
+  unfold nominalStep
+  by_cases h : NominalInputs es O B β F
+  · simp [h]
+  · cases e
+    simp [h]
+
+/-- C-D2.5 and C-T2.4 at supplied bindings: on well-formed bindings the list
+holds exactly the nominal successors, given orders that list every relation
+and component. -/
+theorem nominalStep_ok (hr : ∀ r, r ∈ rels) (hc : ∀ c, c ∈ comps)
+    {es : List (ResolvedEffect R C Prm)} {B : Finset Entity} {β : Prm → Entity}
+    {l : List (Observation R C)}
+    (h : nominalStep rels comps idComp alias_of controls focus mt O F es B β = .ok l)
+    (O' : Observation R C) :
+    O' ∈ l ↔ Nominal idComp alias_of controls focus es mt O B β O' F := by
+  unfold nominalStep at h
+  split_ifs at h with hin
+  cases h
+  rw [List.mem_filterMap, cT2_4_acceptIff]
+  constructor
+  · rintro ⟨t, -, ht⟩
+    split_ifs at ht with hv
+    cases ht
+    exact ⟨hin, _, (ofCandidate_eq_some idComp alias_of controls focus es mt O B β _ _).mpr
+      ⟨(validTab_iff idComp alias_of controls focus es mt O B β t).mp hv, rfl⟩⟩
+  · rintro ⟨-, cand, hc0⟩
+    obtain ⟨hv, rfl⟩ :=
+      (ofCandidate_eq_some idComp alias_of controls focus es mt O B β cand _).mp hc0
+    refine ⟨tabOf es O B cand hv.1, mem_tabsOn hr hc _, ?_⟩
+    rw [ite_eq_left ((validTab_iff idComp alias_of controls focus es mt O B β _).mpr
+      (tabOf_valid controls focus mt es O B β cand hv))]
+    refine congrArg some (projC_congr idComp alias_of controls focus es mt O B _ cand
+      (ofTab_tabOf_relStar es O B cand hv.1) fun c s hs => ?_)
+    exact ofTab_tabOf_compStar es O B cand hv.1 c s
+      (Finset.mem_union_left _ (liveC_subset mt idComp es O B cand hs))
+
+/-- C-D2.5: the empty successor list is exactly an impossible conjunction
+at well-formed bindings, never a malformed binding. -/
+theorem nominalStep_nil (hr : ∀ r, r ∈ rels) (hc : ∀ c, c ∈ comps)
+    {es : List (ResolvedEffect R C Prm)} {B : Finset Entity} {β : Prm → Entity} :
+    nominalStep rels comps idComp alias_of controls focus mt O F es B β = .ok [] ↔
+      NominalInputs es O B β F ∧
+        ∀ O', ¬Nominal idComp alias_of controls focus es mt O B β O' F := by
+  constructor
+  · intro h
+    refine ⟨by_contra fun hin => ?_, fun O' hN => ?_⟩
+    · have := (nominalStep_error (rels := rels) (comps := comps) (idComp := idComp)
+        (alias_of := alias_of) (controls := controls) (focus := focus) (mt := mt)
+        (e := .malformedBindings)).mpr hin
+      rw [h] at this
+      cases this
+    · exact absurd ((nominalStep_ok hr hc h O').mpr hN) (List.not_mem_nil)
+  · rintro ⟨hin, hno⟩
+    obtain ⟨l, h⟩ : ∃ l, nominalStep rels comps idComp alias_of controls focus mt O F
+        es B β = .ok l := by
+      unfold nominalStep
+      exact ⟨_, ite_eq_left hin⟩
+    rw [h, List.eq_nil_iff_forall_not_mem.mpr fun O' hO' =>
+      hno O' ((nominalStep_ok hr hc h O').mp hO')]
+
+end Checked
+
 /-! ## The procedure (C-D3.9) -/
 
 section Procedure
@@ -615,6 +720,32 @@ def labelOut (act : PlannedAction A Prm) : List (SuccTuple R C Prm A) :=
 /-- The successors of every label, in the order's label order. -/
 def succOut : List (SuccTuple R C Prm A) :=
   ord.acts.flatMap (labelOut reg sc ord idComp alias_of controls focus mt O F bnd)
+
+omit [DecidableEq A] in
+/-- C-D3.9 applies C-D2.5 only at bindings that pass its schema and Create
+certificate tests: there `nominalStep` returns a list, never an error, and
+the binding emits exactly that list's successors. -/
+theorem betaOut_nominalStep (act : PlannedAction A Prm) (vs : List Entity) (F' : Entity)
+    (β : Prm → Entity)
+    (h : reg.effects act.affordance β vs ∈ sc.schemas ∧
+      NominalInputs (reg.effects act.affordance β vs) O
+        (traceBOf (reg.effects act.affordance β vs) β) β F ∧
+      traceBOf (reg.effects act.affordance β vs) β ⊆ Issued F F') :
+    ∃ l, nominalStep ord.rels ord.comps idComp alias_of controls focus mt O F
+        (reg.effects act.affordance β vs) (traceBOf (reg.effects act.affordance β vs) β)
+        β = .ok l ∧
+      betaOut reg sc ord idComp alias_of controls focus mt O F act vs F' β =
+        l.map fun O' => (reg.effects act.affordance β vs, act, β, O', F') := by
+  refine ⟨_, ite_eq_left h.2.1, ?_⟩
+  unfold betaOut
+  rw [ite_eq_left h]
+  generalize tabsOn ord.rels ord.comps _ _ = ts
+  induction ts with
+  | nil => rfl
+  | cons t ts ih =>
+      rw [List.flatMap_cons, List.filterMap_cons, ih]
+      unfold tabOut
+      split_ifs <;> rfl
 
 /-! ### The charged procedure -/
 

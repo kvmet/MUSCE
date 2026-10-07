@@ -271,17 +271,23 @@ theorem t5_4_sufficient (V : Validator S N L Rsn E) {s₁ s₂ : S} {r₁ r₂ :
   exact ⟨rfl, rfl, rfl⟩
 
 /-- T5.4(2): at a step whose witness has the single successor `y` under the
-label, support holds at `y`'s modeled state and fails at every other state, so
-two states differing on any coordinate flip the support verdict. -/
+label (`Post_Q` is a set, so the enumerated list may repeat `y`), support
+holds at `y`'s modeled state and fails at every other state, so two states
+differing on any coordinate flip the support verdict. -/
 theorem t5_4_flip (V : Validator S N L Rsn E) {r y : N} {a : L}
-    (hpost : V.post r a = [y]) :
+    (hpost : ∀ z, z ∈ V.post r a ↔ z = y) :
     V.support (V.st y) r a = some y ∧
       ∀ s', s' ≠ V.st y → V.support s' r a = none := by
   classical
   unfold Validator.support
-  rw [hpost]
-  refine ⟨by simp, fun s' hs => ?_⟩
-  simp [Ne.symm hs]
+  refine ⟨?_, fun s' hs => ?_⟩
+  · have hsome : ((V.post r a).find? fun z => decide (V.st z = V.st y)).isSome :=
+      List.find?_isSome.mpr ⟨y, (hpost y).mpr rfl, decide_eq_true rfl⟩
+    obtain ⟨z, hz⟩ := Option.isSome_iff_exists.mp hsome
+    rw [hz, (hpost z).mp (List.mem_of_find?_eq_some hz)]
+  · refine List.find?_eq_none.mpr fun z hz => ?_
+    rw [(hpost z).mp hz]
+    simpa using Ne.symm hs
 
 /-- D5.4's invariance condition for a reduced validator that keeps `π s` of
 each committed state: states agreeing under `π` get the same dispatch,

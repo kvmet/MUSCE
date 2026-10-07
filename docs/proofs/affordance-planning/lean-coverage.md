@@ -50,7 +50,7 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 | C-D2.2 bindings | `NominalInputs`, `NominalBindings`, `createParams` | Full: `beta` injective on the declared Create parameters, so a repeated `Create(p)` names one result (BoundaryTests section 8) |
 | C-D2.3 clauses, Area | `clause`, `InArea` | Full |
 | C-D2.4 normalization | `pinsRel*`, `D0Of`, `compC` | Full |
-| C-D2.5 relation | `Nominal` | Full as a definition; Partial: no error channel for malformed bindings |
+| C-D2.5 relation | `Nominal`; `nominalStep`, `nominalStep_error`, `nominalStep_ok`, `nominalStep_nil`, `betaOut_nominalStep` (E) | Full: at supplied `B`, `beta`, and frontier, `nominalStep` reports `malformedBindings` exactly when C-D2.1 and C-D2.2 fail (`NominalInputs`), and otherwise lists exactly the nominal successors; the empty list is exactly an impossible conjunction at well-formed bindings. C-D3.9 applies it only at bindings that pass its Create certificate, where it never errors and the binding emits exactly its list; an enumerated binding that fails the certificate is a rejected choice, not a supplied binding. Exhaustion is the D4.5 meter (C-D3.9 row) |
 | C-D2.5 read assumptions of `O'` | `nominal_successor_coherent`, `cT2_3_coherent`, `AliasesWF` | Full under `AliasesWF`: the successor is `Coherent` and every registered acyclic relation is acyclic. Spec gap: no relation may alias `Id` (with `alias_of r = Id` and `R_r(i)` unset at a live `i`, C-D1.3 demands `C_Id(i)` both true and false), and one forward-component names one relation (with `r1`, `r2` aliasing `c`, a successor setting `R_r1(i)` and clearing `R_r2(i)` reads `C_c(i) = true`, against `r2`'s equation); both are carried as `AliasesWF` |
 | C-D2.6 candidate | `Candidate`, `Candidate.WF` | Full |
 | C-D2.7 death closure | `closureC` | Full (iterated, not the worklist) |
@@ -127,7 +127,7 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 | T5.1 | `t5_1`, `t5_1_faithful` (P) | Full: the store premise is agreement on the label's resolved tuple, weaker than per-key agreement; the frontier is not read |
 | T5.2 | `t5_2_route`, `route_of_chain` (X) | Full over the interface; over the model through `t5_1_faithful` |
 | T5.3 | `t5_3_success_supported`, `t5_3_support`, `t5_3_stop` (X) | Full |
-| T5.4 | `t5_4_sufficient`, `t5_4_flip`, `t5_4_reduce` (X), `t5_4_frontier` (P) | Partial: (1) and (3) Full; (2) proves the flip for every pair of distinct states at a single-candidate step, but no reachable single-candidate step per coordinate is constructed (the bounded check supplies it) |
+| T5.4 | `t5_4_sufficient`, `t5_4_flip`, `t5_4_reduce` (X), `t5_4_frontier` (P); `FlipsAt`, `flip_live₁`, `flip_live₂`, `flip_flag₁`, `flip_flag₂`, `flip_rel`, `post_noop` (`L0/FlipTests.lean`) | Full: (1) and (3) as stated. (2): `t5_4_flip` takes `Post_Q` as a set, since the C-D3.9 list repeats a node once per table choice the projection does not read (the Id component's entries, for example); over the bounded model (identities 1 and 2, `rel` at 1, `flag` at 1 and 2), each of the five coordinates has a valid query, a root step under a guardless effect-free label whose `Post_Q` is one node, and a C-D1.3-coherent pair at frontier `M` differing only there whose support verdicts differ; `t5_4_frontier` makes `L(M)` false at every safe frontier. A single-candidate step needs `F = M`: below it every `F'` in `{F, ..., M}` is a separate successor (C-D3.5) |
 
 ## Section 6
 

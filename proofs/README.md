@@ -61,7 +61,8 @@ D4.5 meter over a successor interface, with T4.2 through T4.5.
 nodes are represented traces, `Post_Q` runs the C-D3.9 procedure of
 `L0/Enumeration.lean` and charges its counted work, and
 dispatch evaluates guards with C-T1.3's procedure. It proves T4.1, T5.1, and
-C1 over the model (`c1`). The
+C1 over the model (`c1`). `L0/FlipTests.lean` builds the T5.4(2) flipping
+steps over that model. The
 [coverage map](../docs/proofs/affordance-planning/lean-coverage.md) records
 each specification item's Lean counterpart and verdict. Ground truth
 is the docs, not the Rust; a disagreement is a bug in the Lean.
