@@ -1,7 +1,7 @@
 # Lean coverage map (criterion 7)
 
-> Status: Sections 1 through 3 audited against `proofs/L0/`; open gaps listed
-> below block completion. Sections 4 through 6 in progress.
+> Status: Sections 1 through 3 audited against `proofs/L0/`; Sections 4
+> through 6 proved over the successor interface. Open rows block completion.
 
 Criterion 7 and the [Lean completion gate](README.md#lean-completion-gate) define
 completion. Each row maps a specification item to its Lean counterpart with a
@@ -12,7 +12,7 @@ is ambiguous or wrong, with a concrete case. Every listed theorem depends only
 on `propext`, `Classical.choice`, and `Quot.sound`.
 
 Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
-`A` Allocation, `T` Traces, `S` Search, all under `proofs/L0/`.
+`A` Allocation, `T` Traces, `S` Search, `X` Exec, all under `proofs/L0/`.
 
 ## Section 1
 
@@ -112,6 +112,25 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 | T4.4 | `t4_4` (S) | Full over the interface |
 | T4.5 | `t4_5_meter`, `t4_5_outcome`, `t4_5_complete`, `t4_5_work` (S) | Full |
 
-## Sections 5 and 6
+## Section 5
 
-Not started.
+| Item | Lean | Verdict |
+| --- | --- | --- |
+| D5.1 dispatch | `Dispatch`, `Validator.dispatch` (X) | Partial: verdict type only; the D5.1 item order lives in the missing instantiation |
+| D5.2 commit boundary | `Commit`, `World` (X) | Full over the interface: the world supplies one outcome per commit interval |
+| D5.3 continuation | `Validator.support`, `execute` (X) | Full over the interface: state equality stands for the three conditions |
+| D5.4 sufficiency | none | Missing: T5.4 needs the instantiation |
+| D5.5 stops | `execute` (X) | Full: every stop discards the suffix |
+| D5.6 taxonomy | `StepResult`, `PlanResult` (X) | Full |
+| T5.1 | `Faithful.dispatch` (X) premise | Missing: proved per instantiation |
+| T5.2 | `t5_2_route`, `route_of_chain` (X) | Full over the interface |
+| T5.3 | `t5_3_success_supported`, `t5_3_support`, `t5_3_stop` (X) | Full |
+| T5.4 | none | Missing |
+
+## Section 6
+
+| Item | Lean | Verdict |
+| --- | --- | --- |
+| D6.1 premises | `Sound`, `Faithful`, `PrefixWeights`, `World` (S, X) | Partial: premises 2, 4, 5 explicit; premise 3 (O1) and the instantiation missing |
+| T6.1 (C1) | `t6_1` (X) | Partial: proved over the interface; the Section 3 instantiation is missing |
+| D6.2 (C2) | none | Not required: form only, owed by Extension 1 |
