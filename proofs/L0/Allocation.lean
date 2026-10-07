@@ -379,7 +379,7 @@ theorem cT3_5_temporaries_absent {idComp : C} {alias_of : R → Option C}
     ∀ a ∈ Issued F F' \ B, a ∉ O'.live := by
   obtain ⟨hN1, _, _⟩ := hN
   obtain ⟨hbind, _, _⟩ := hN1
-  obtain ⟨hfront, _, _, _, _, hsub⟩ := hbind
+  obtain ⟨⟨hfront, _⟩, _, hsub⟩ := hbind
   obtain ⟨_, _, hbelow⟩ := hfront
   simp only [Uset] at hsub
   intro a ha hlive
@@ -465,18 +465,18 @@ theorem toFinset_map (l : List Entity) (f : Entity → Entity) :
 
 /-- C-T3.4 (binding component): C-D2.2's binding clause transports. `B` is
 fixed (a `ResultRef` names each of its members), the frontier clause holds in
-the transported state, and freshness of `B` is unchanged. -/
+the transported state, freshness of `B` is unchanged, and `pi beta` stays
+injective on the `Create` parameters because `pi` is injective. -/
 theorem cT3_4_bindings {O O' : Observation R C} {B : Finset Entity}
     {β : Prm → Entity} {F : Entity} (p : Entity ≃ Entity) (hB : fixes p B)
     (hN : NominalBindings es O B β O' F) (hw : WFTransport p O F) :
     NominalBindings es (Observation.map p O) B (p ∘ β)
       (Observation.map p O') F := by
-  obtain ⟨hfront, hfresh, hbeq, hnodup, hblive, hsub⟩ := hN
-  refine ⟨frontierAt_map hfront hw, hfresh, ?_, ?_, ?_, ?_⟩
+  obtain ⟨⟨hfront, hfresh, hbeq, hinj⟩, hblive, hsub⟩ := hN
+  refine ⟨⟨frontierAt_map hfront hw, hfresh, ?_, ?_⟩, ?_, ?_⟩
   · rw [createVals_comp, toFinset_map, ← hbeq]
     exact (image_fix p B hB).symm
-  · rw [createVals_comp]
-    exact List.Nodup.map p.injective hnodup
+  · exact fun a ha b hb hab => hinj ha hb (p.injective hab)
   · intro b hb
     exact Finset.mem_image.mpr ⟨b, hblive b hb, hB b hb⟩
   · intro a ha
@@ -880,17 +880,17 @@ theorem focusSlot_congr (idComp : C) (alias_of : R → Option C) (controls focus
   classical
   have hg : gCtrlC mt idComp es controls O B c1 = gCtrlC mt idComp es controls O B c2 :=
     gCtrlC_congr mt idComp es controls O B c1 c2 hP
-  show (match c1.relStar focus s with
+  show (match repairedC mt idComp es O B c1 focus s with
       | some t =>
           if t ≠ s ∧ GraphReach (gCtrlC mt idComp es controls O B c1) t s then some t
           else none
       | none => none) =
-      (match c2.relStar focus s with
+      (match repairedC mt idComp es O B c2 focus s with
       | some t =>
           if t ≠ s ∧ GraphReach (gCtrlC mt idComp es controls O B c2) t s then some t
           else none
       | none => none)
-  rw [hP focus s, hg]
+  rw [repairedC_congr mt idComp es O B c1 c2 hP, hg]
 
 theorem finalRel_congr (idComp : C) (alias_of : R → Option C) (controls focus : R)
     (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta) (O : Observation R C)
@@ -968,12 +968,6 @@ theorem projC_congr (idComp : C) (alias_of : R → Option C) (controls focus : R
   exact ObservationEq (liveC_congr mt idComp es O B c1 c2 hP)
     (finalRel_congr idComp alias_of controls focus es mt O B c1 c2 hP)
     (compC_congr idComp alias_of controls focus es mt O B c1 c2 hP hc) rfl rfl
-
-theorem liveC_subset (mt : R → RelMeta) (idComp : C)
-    (es : List (ResolvedEffect R C Prm)) (O : Observation R C) (B : Finset Entity)
-    (cand : Candidate R C) : liveC mt idComp es O B cand ⊆ Uset O B := by
-  show Uset O B \ closureC mt idComp es O B cand ⊆ Uset O B
-  exact Finset.sdiff_subset
 
 /-- Tabulation loses no well-formedness: pins only name effect entities, and
 the frame only reads inside `Uset`. -/

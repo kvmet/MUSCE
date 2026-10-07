@@ -434,6 +434,12 @@ def liveC (mt : R → RelMeta) (idComp : C)
     Finset Entity :=
   live' (Uset O B) (closureC mt idComp es O B cand)
 
+theorem liveC_subset (mt : R → RelMeta) (idComp : C)
+    (es : List (ResolvedEffect R C Prm)) (O : Observation R C) (B : Finset Entity)
+    (cand : Candidate R C) : liveC mt idComp es O B cand ⊆ Uset O B := by
+  show Uset O B \ closureC mt idComp es O B cand ⊆ Uset O B
+  exact Finset.sdiff_subset
+
 /-- The per-slot repair of C-D2.8 on the patched graph. -/
 noncomputable def repairedC (mt : R → RelMeta) (idComp : C)
     (es : List (ResolvedEffect R C Prm))
@@ -472,19 +478,21 @@ theorem gCtrlC_dead (mt : R → RelMeta) (idComp : C)
     gCtrlC mt idComp es controls O B cand s = none :=
   if_neg hs
 
-/-- Focus retention (C-D2.9): a Focus edge `s -> t` is kept exactly when its
-target `t` is a proper Controls descendant of its source `s`, that is, when
-`t ≠ s` and following the repaired Controls graph `G_ctl` from `t` reaches `s`
-along a nonempty path. For example, `G_ctl(t) = Some(s)` permits `Focus(s) =
-Some(t)`. A nonempty walk starts at a live identity (`gCtrlC_reach_srcLive`), so
-the kept target is live. -/
+/-- Focus retention (C-D2.9): the Focus target is first repaired by C-D2.8 like
+every other relation, so a Reparent Focus through dead identities is judged at
+its first survivor. The repaired edge `s -> t` is kept exactly when its target
+`t` is a proper Controls descendant of its source `s`, that is, when `t ≠ s`
+and following the repaired Controls graph `G_ctl` from `t` reaches `s` along a
+nonempty path. For example, `G_ctl(t) = Some(s)` permits `Focus(s) = Some(t)`.
+A nonempty walk starts at a live identity (`gCtrlC_reach_srcLive`), so the kept
+target is live. -/
 noncomputable def focusSlot (idComp : C) (alias_of : R → Option C)
     (controls focus : R)
     (es : List (ResolvedEffect R C Prm))
     (mt : R → RelMeta) (O : Observation R C) (B : Finset Entity)
     (cand : Candidate R C) : Entity → Option Entity := by
   classical
-  exact fun s => match cand.relStar focus s with
+  exact fun s => match repairedC mt idComp es O B cand focus s with
     | some t =>
         if t ≠ s ∧ GraphReach (gCtrlC mt idComp es controls O B cand) t s then
           some t
@@ -554,19 +562,19 @@ theorem finalRel_dead (idComp : C) (alias_of : R → Option C)
         else repairedC mt idComp es O B cand r s) else none : Option Entity) = none
   exact if_neg hs
 
-/-- The guarded focus slot inverts exactly to a live candidate edge whose target
+/-- The guarded focus slot inverts exactly to a repaired Focus edge whose target
 is a proper Controls descendant. -/
 theorem focusSlot_eq_some_iff (idComp : C) (alias_of : R → Option C)
     (controls focus : R) (es : List (ResolvedEffect R C Prm))
     (mt : R → RelMeta) (O : Observation R C) (B : Finset Entity)
     (cand : Candidate R C) (s t : Entity) :
     focusSlot idComp alias_of controls focus es mt O B cand s = some t ↔
-      cand.relStar focus s = some t ∧ t ≠ s ∧
+      repairedC mt idComp es O B cand focus s = some t ∧ t ≠ s ∧
         GraphReach (gCtrlC mt idComp es controls O B cand) t s := by
   classical
   constructor
   · intro h
-    rcases hst : cand.relStar focus s with _|u
+    rcases hst : repairedC mt idComp es O B cand focus s with _|u
     · rw [show focusSlot idComp alias_of controls focus es mt O B cand s = none
           from by unfold focusSlot; rw [hst]] at h
       exact absurd h (by simp)
@@ -943,11 +951,13 @@ theorem focusEdge_targetLive {idComp : C} {alias_of : R → Option C}
     (h : finalRel idComp alias_of controls focus es mt O B cand focus s = some t) :
     t ∈ liveC mt idComp es O B cand := (focusEdge cand h).2.1
 
-/-- Retention of valid Focus edges (C-D2.9: "Retain each valid Focus edge"). -/
+/-- Retention of valid Focus edges (C-D2.9: "Retain each valid Focus edge"),
+read on the C-D2.8 repaired Focus target. -/
 theorem focusRetain {idComp : C} {alias_of : R → Option C} {controls focus : R}
     {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
     {O : Observation R C} {B : Finset Entity} (cand : Candidate R C) {s t}
-    (hf : cand.relStar focus s = some t) (hs : s ∈ liveC mt idComp es O B cand)
+    (hf : repairedC mt idComp es O B cand focus s = some t)
+    (hs : s ∈ liveC mt idComp es O B cand)
     (hne : t ≠ s) (hgr : GraphReach (gCtrlC mt idComp es controls O B cand) t s) :
     finalRel idComp alias_of controls focus es mt O B cand focus s = some t := by
   classical
@@ -1242,16 +1252,36 @@ def createVals (es : List (ResolvedEffect R C Prm)) (β : Prm → Entity) :
     List Entity :=
   es.filterMap fun ef => match ef with | .create p => some (β p) | _ => none
 
-/-- C-D2.1 and C-D2.2: the bindings, the certified fresh results, and the
-live-set condition. `B` is the image of the `Create` results under `beta`,
-pairwise distinct, each eligible (`FreshAt`) at a frontier of `O`
-(`FrontierAt`), and live in the successor; new live identities lie in `B`. -/
+/-- The `Create` result parameters `es` declares. A parameter repeated in `es`
+is one parameter and binds one identity. -/
+def createParams (es : List (ResolvedEffect R C Prm)) : Set Prm :=
+  {p | ResolvedEffect.create p ∈ es}
+
+omit [Fintype R] [DecidableEq R] [DecidableEq C] in
+theorem mem_createVals {es : List (ResolvedEffect R C Prm)} {β : Prm → Entity}
+    {b : Entity} (h : b ∈ createVals es β) :
+    ∃ p, ResolvedEffect.create p ∈ es ∧ β p = b := by
+  obtain ⟨ef, hef, hb⟩ := List.mem_filterMap.mp h
+  cases ef <;> simp at hb
+  exact ⟨_, hef, hb⟩
+
+/-- C-D2.1 and C-D2.2, the conditions on the supplied bindings alone: `B` is
+the image of the `Create` results under `beta`, distinct `Create` parameters
+bind pairwise distinct identities, and each member of `B` is eligible
+(`FreshAt`) at a frontier of `O` (`FrontierAt`). -/
+def NominalInputs (es : List (ResolvedEffect R C Prm))
+    (O : Observation R C) (B : Finset Entity) (β : Prm → Entity)
+    (F : Entity) : Prop :=
+  FrontierAt F O ∧ FreshAt F B ∧ B = (createVals es β).toFinset ∧
+    Set.InjOn β (createParams es)
+
+/-- C-D2.1 and C-D2.2: the supplied bindings, and the live-set condition on
+the successor. Every member of `B` is live in `O'`, and new live identities
+lie in `B`. -/
 def NominalBindings (es : List (ResolvedEffect R C Prm))
     (O : Observation R C) (B : Finset Entity) (β : Prm → Entity)
     (O' : Observation R C) (F : Entity) : Prop :=
-  FrontierAt F O ∧ FreshAt F B ∧ B = (createVals es β).toFinset ∧
-    (createVals es β).Nodup ∧
-    (∀ b ∈ B, b ∈ O'.live) ∧ O'.live ⊆ Uset O B
+  NominalInputs es O B β F ∧ (∀ b ∈ B, b ∈ O'.live) ∧ O'.live ⊆ Uset O B
 
 /-- C-D2.5(2): some structural candidate produces `O'` by the native
 construction. -/
@@ -1279,9 +1309,29 @@ def Nominal (idComp : C) (alias_of : R → Option C) (controls focus : R)
   NominalBindings es O B β O' F ∧ NominalProjection idComp alias_of controls focus es mt O B β O' ∧
     NominalClauses idComp alias_of es O' β
 
-/-- C-T2.4 (acceptance equivalence, per 02-transition-proof.md): for the
-construction-based definition of C-D2.5, construction followed by final
-validation accepts exactly the nominal successors; final validation adds no
+/-- C-T2.4 (soundness): construction followed by final validation, on
+supplied in-domain bindings, yields a nominal successor. The successor-side
+binding conditions follow from the construction: the final live set is
+`U` minus the death closure, and each member of `B` is `beta p` for a
+`Create(p)` whose final clause validation rechecks. -/
+theorem cT2_4_sound {idComp : C} {alias_of : R → Option C} {controls focus : R}
+    {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
+    {O : Observation R C} {B : Finset Entity} {β : Prm → Entity}
+    {O' : Observation R C} {F : Entity} {cand : Candidate R C}
+    (hin : NominalInputs es O B β F)
+    (h : ofCandidate idComp alias_of controls focus es mt O B β cand = some O') :
+    Nominal idComp alias_of controls focus es mt O B β O' F := by
+  obtain ⟨hv, rfl⟩ :=
+    (ofCandidate_eq_some idComp alias_of controls focus es mt O B β cand _).mp h
+  have hcl := hv.2.2.2
+  refine ⟨⟨hin, fun b hb => ?_, liveC_subset mt idComp es O B cand⟩, ⟨cand, h⟩, hcl⟩
+  rw [hin.2.2.1, List.mem_toFinset] at hb
+  obtain ⟨p, hp, rfl⟩ := mem_createVals hb
+  exact hcl _ hp
+
+/-- C-T2.4 (acceptance equivalence): an `O'` is a nominal successor exactly
+when the supplied bindings meet their domains and some candidate passes
+construction and final validation to produce `O'`. Final validation adds no
 restriction beyond its listed clauses. Completeness of the choice
 enumeration is C-T3.5, not this theorem. -/
 theorem cT2_4_acceptIff {idComp : C} {alias_of : R → Option C} {controls focus : R}
@@ -1289,10 +1339,9 @@ theorem cT2_4_acceptIff {idComp : C} {alias_of : R → Option C} {controls focus
     {O : Observation R C} {B : Finset Entity} {β : Prm → Entity}
     (O' : Observation R C) (F : Entity) :
     Nominal idComp alias_of controls focus es mt O B β O' F ↔
-      NominalBindings es O B β O' F ∧
-        NominalProjection idComp alias_of controls focus es mt O B β O' ∧
-        NominalClauses idComp alias_of es O' β :=
-  Iff.rfl
+      NominalInputs es O B β F ∧
+        ∃ cand, ofCandidate idComp alias_of controls focus es mt O B β cand = some O' :=
+  ⟨fun ⟨hb, hp, _⟩ => ⟨hb.1, hp⟩, fun ⟨hin, _, hc⟩ => cT2_4_sound hin hc⟩
 
 /-- C-D2.5: every `O'` related by Nominal satisfies C-D1.3's read
 assumptions; a rejected candidate yields no successor rather than an
@@ -1904,10 +1953,10 @@ theorem focusSlot_map (idComp : C) (alias_of : R → Option C) (controls focus :
     · intro h
       rw [gCtrlC_eq_GraphMap p hEs idComp mt controls O B cand hB]
       exact GraphReach.fmap p h
-  rcases hst : cand.relStar focus s with _|t
+  rcases hst : repairedC mt idComp es O B cand focus s with _|t
   · rw [show focusSlot idComp alias_of controls focus es mt (Observation.map p O) B
         (Candidate.map p cand) (p s) = none from by
-        unfold focusSlot; rw [Candidate.relStar_map, hst]; rfl,
+        unfold focusSlot; rw [repairedC_map p hEs idComp mt O B cand hB focus s, hst]; rfl,
       show focusSlot idComp alias_of controls focus es mt O B cand s = none from by
         unfold focusSlot; rw [hst]]
     rfl
@@ -1915,7 +1964,7 @@ theorem focusSlot_map (idComp : C) (alias_of : R → Option C) (controls focus :
         (Candidate.map p cand) (p s) =
         (if p t ≠ p s ∧ GraphReach (gCtrlC mt idComp es controls (Observation.map p O)
           B (Candidate.map p cand)) (p t) (p s) then some (p t) else none) from by
-        unfold focusSlot; rw [Candidate.relStar_map, hst]; rfl,
+        unfold focusSlot; rw [repairedC_map p hEs idComp mt O B cand hB focus s, hst]; rfl,
       show focusSlot idComp alias_of controls focus es mt O B cand s =
         (if t ≠ s ∧ GraphReach (gCtrlC mt idComp es controls O B cand) t s
           then some t else none) from by unfold focusSlot; rw [hst]]

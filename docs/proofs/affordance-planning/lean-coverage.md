@@ -45,7 +45,7 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 | --- | --- | --- |
 | C-D2.1 boundary | `resolveEffects`, `finalClausesC`, `Nominal` | Full |
 | C-D2.2 primitives | `rsOf`, `RelMeta` | Full |
-| C-D2.2 bindings | `NominalBindings` | Partial: `Nodup` over the effect list rejects a repeated `Create(p)` the spec admits |
+| C-D2.2 bindings | `NominalInputs`, `NominalBindings`, `createParams` | Full: `beta` injective on the declared Create parameters, so a repeated `Create(p)` names one result (BoundaryTests section 8) |
 | C-D2.3 clauses, Area | `clause`, `InArea` | Full |
 | C-D2.4 normalization | `pinsRel*`, `D0Of`, `compC` | Full |
 | C-D2.5 relation | `Nominal` | Full as a definition; Partial: no error channel for malformed bindings |
@@ -53,7 +53,7 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 | C-D2.6 candidate | `Candidate`, `Candidate.WF` | Full |
 | C-D2.7 death closure | `closureC` | Full (iterated, not the worklist) |
 | C-D2.8 repair | `repairTarget`, `finalRel`, `validC` | Full |
-| C-D2.9 Focus | `focusSlot` | Partial: reads `relStar`, skipping the C-D2.8 repair the spec applies first |
+| C-D2.9 Focus | `focusSlot`, `focusSlot_eq_some_iff`, `focusRetain` | Full: validity is judged on the C-D2.8 repaired Focus target (BoundaryTests section 7) |
 | C-D2.9 derived reads | `compC`, `projC` | Full |
 | C-D2.10 liveness, components | `cT2_3_frame_live`, `cT2_3_frame_comp` | Full |
 | C-D2.10 relation targets | `cT2_3_frame_rel` | Partial: no Focus row |
@@ -64,7 +64,7 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 | C-T2.3 coherence | `cT2_3_valid`, `cT2_3_focusAcyclic` | Partial: as the C-D2.5 read-assumptions row |
 | C-T2.3 frame | C-D2.10 rows | Partial: as those rows |
 | C-T2.3 locus read change | `cT2_3_locus_change_read_change` | Partial: read may lie past the first marker |
-| C-T2.4 soundness | `cT2_4_acceptIff` | Missing: the theorem is `Iff.rfl`; `emits` filters on `NominalBindings` instead of deriving it |
+| C-T2.4 soundness | `cT2_4_sound`, `cT2_4_acceptIff` | Full: the successor-side binding conditions follow from construction and validation; `emits` checks only `NominalInputs` |
 | C-T2.4 conditional completeness | `cT3_5_complete` | Full for the C-D3.9 choice set |
 
 ## Section 3

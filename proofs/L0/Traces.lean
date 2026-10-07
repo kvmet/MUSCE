@@ -435,9 +435,10 @@ noncomputable instance frontierSel.fintype (F M : Entity) :
 input in the binding store to a tuple whose registry effects are exactly the
 chosen schema (schema correspondence), modeled applicability holds (live
 actor and inputs, authority, validated guards) and the tuple is not excluded,
-the resolution mode is admitted, the C-D2.2 binding conditions hold of the
-constructed projection at the state's frontier, the Create set lies in the
-issued interval of the chosen `F'`, and the tabulated candidate validates. -/
+the resolution mode is admitted, the supplied bindings meet C-D2.2 at the
+state's frontier, the Create set lies in the issued interval of the chosen
+`F'`, and the tabulated candidate validates. The successor-side binding
+conditions follow from validation (`cT2_4_sound`). -/
 def emits {R C Prm A : Type} [Fintype R] [Fintype C] [DecidableEq R]
     [DecidableEq C]
     (reg : Registry R C Prm A) (sc : Scope R C Prm A) (idComp : C)
@@ -454,8 +455,7 @@ def emits {R C Prm A : Type} [Fintype R] [Fintype C] [DecidableEq R]
     applicable reg O sc.actor act vs ∧
     ¬Excluded sc.X (act.affordance, sc.actor, vs)) ∧
     reg.modeAdmitted c.2.1.1.affordance = true ∧
-    NominalBindings es O B β
-      (projC idComp alias_of controls focus es mt O B cand) F ∧
+    NominalInputs es O B β F ∧
     B ⊆ Issued F c.2.2.2.1.1 ∧
     validC idComp alias_of controls focus es mt O B β cand
 
@@ -520,28 +520,12 @@ theorem emits_stepOk {R C Prm A : Type} [Fintype R] [Fintype C]
     (hβ : s.β = c.2.2.1.1) (hF' : s.F' = c.2.2.2.1.1) (hF : s.F = F)
     (hO' : s.O' = (succEmit sc idComp alias_of controls focus mt O F c).2.2.2.1) :
     stepOk idComp alias_of controls focus mt s := by
-  obtain ⟨hres, _, hbind, hB, hvalid⟩ := hem
+  obtain ⟨_, _, hin, hB, hvalid⟩ := hem
   show NominalCertified idComp alias_of controls focus s.es mt s.O
     (traceBOf s.es s.β) s.β s.O' s.F s.F'
   rw [hes, hβ, hO, hF, hF', hO']
-  have hproj : NominalProjection idComp alias_of controls focus c.1.1 mt O
-      (traceBOf c.1.1 c.2.2.1.1) c.2.2.1.1
-      (projC idComp alias_of controls focus c.1.1 mt O
-        (traceBOf c.1.1 c.2.2.1.1)
-        (Tabulated.ofTab (Uset O (traceBOf c.1.1 c.2.2.1.1))
-          (Vset O (traceBOf c.1.1 c.2.2.1.1) c.1.1) c.2.2.2.2)) :=
-    ⟨Tabulated.ofTab (Uset O (traceBOf c.1.1 c.2.2.1.1))
-      (Vset O (traceBOf c.1.1 c.2.2.1.1) c.1.1) c.2.2.2.2,
-      (ofCandidate_eq_some idComp alias_of controls focus c.1.1 mt O
-        (traceBOf c.1.1 c.2.2.1.1) c.2.2.1.1
-        (Tabulated.ofTab (Uset O (traceBOf c.1.1 c.2.2.1.1))
-          (Vset O (traceBOf c.1.1 c.2.2.1.1) c.1.1) c.2.2.2.2)
-        (projC idComp alias_of controls focus c.1.1 mt O
-          (traceBOf c.1.1 c.2.2.1.1)
-          (Tabulated.ofTab (Uset O (traceBOf c.1.1 c.2.2.1.1))
-            (Vset O (traceBOf c.1.1 c.2.2.1.1) c.1.1) c.2.2.2.2))).mpr
-        ⟨hvalid, rfl⟩⟩
-  refine ⟨⟨hbind, hproj, hvalid.2.2.2⟩,
+  refine ⟨cT2_4_sound hin ((ofCandidate_eq_some idComp alias_of controls focus
+      c.1.1 mt O (traceBOf c.1.1 c.2.2.1.1) c.2.2.1.1 _ _).mpr ⟨hvalid, rfl⟩),
     ⟨c.2.2.2.1.2.1, Nat.le_trans c.2.2.2.1.2.2 hM⟩, hB⟩
 
 /-- C-T3.5 (exhaustiveness, one step): a certified nominal step whose schema,
@@ -594,13 +578,8 @@ theorem cT3_9_step_complete {R C Prm A : Type} [Fintype R] [Fintype C]
   have hE : emits reg sc idComp alias_of controls focus mt s.O s.F bnd
       cterm := by
     unfold emits
-    refine ⟨hres, hmode, ?_, hB,
+    exact ⟨hres, hmode, hbind.1, hB,
       tabOf_valid controls focus mt s.es s.O B s.β cand0 hv⟩
-    · show NominalBindings s.es s.O B s.β
-        (projC idComp alias_of controls focus s.es mt s.O B
-          (Tabulated.ofTab (Uset s.O B) (Vset s.O B s.es) ct)) s.F
-      rw [hproj']
-      exact hbind
   refine ⟨cterm, And.intro hE ?_⟩
   · simp only [succEmit, Prod.mk.injEq]
     exact ⟨rfl, rfl, rfl, hproj'.symm, rfl⟩

@@ -656,7 +656,7 @@ theorem frNone6 :
   classical
   funext s
   unfold focusSlot
-  rw [relStar6]
+  rw [repNone6]
 
 theorem fr6 :
     finalRel TComp.c0 nof TRel.containment TRel.containment
@@ -696,22 +696,10 @@ theorem validC6 :
 private theorem B0 : traceBOf ([] : List (ResolvedEffect TRel TComp TPrm)) β6 = ∅ := by
   simp [traceBOf, createVals]
 
-theorem bindings6 :
-    NominalBindings ([] : List (ResolvedEffect TRel TComp TPrm)) O6 ∅ β6
-      (projC TComp.c0 nof TRel.containment TRel.containment
-        ([] : List (ResolvedEffect TRel TComp TPrm)) mt6 O6 ∅ cand6)
-      3 := by
-  refine ⟨front6, ?_, B0, ?_, ?_, ?_⟩
-  · intro b hb
-    exact absurd hb (by simp)
-  · simp [createVals]
-  · intro b hb
-    exact absurd hb (by simp)
-  · show liveC mt6 TComp.c0 ([] : List (ResolvedEffect TRel TComp TPrm))
-      O6 ∅ cand6 ⊆ Uset O6 ∅
-    rw [liveC6]
-    unfold Uset
-    exact Finset.subset_union_left
+theorem inputs6 :
+    NominalInputs ([] : List (ResolvedEffect TRel TComp TPrm)) O6 ∅ β6 3 :=
+  ⟨front6, fun b hb => absurd hb (by simp), B0,
+    fun a ha => absurd ha (by simp [createParams])⟩
 
 theorem cand6in :
     [PlanArgument.known 1] ∈
@@ -737,7 +725,7 @@ def c6 : SuccChoiceT (queryScope Q6) O6 3 :=
 theorem emits6 :
     emits regQ (queryScope Q6) TComp.c0 nof TRel.containment
       TRel.containment mt6 O6 3 (storeOfSteps regQ [] 0) c6 :=
-  ⟨⟨[1], res6, rfl, appl6, nX6⟩, by decide, bindings6,
+  ⟨⟨[1], res6, rfl, appl6, nX6⟩, by decide, inputs6,
    by
      show traceBOf ([] : List (ResolvedEffect TRel TComp TPrm)) β6 ⊆
         Issued 3 3
@@ -783,5 +771,136 @@ example : (storeOfSteps regQ [st6] 1) 0 TPrm.res1 = some 7 := by
 example : (storeOfSteps regQ [st6] 0) 0 TPrm.res1 = none := by
   show storeOf ([] : List (Occurrence TPrm)) 0 TPrm.res1 = none
   rfl
+
+
+/-! ## 7. Focus is judged on its C-D2.8 repaired target (C-D2.9)
+
+Destroying 2 leaves the patched Focus edge `1 -> 2` with a dead target, and
+`P*_focus(2) = 3` with `G_ctl(3) = 1`. Under Reparent the repaired edge is
+`1 -> 3`, a proper Controls descendant, so Focus is kept. Under Detach the
+repair clears it. Judging the unrepaired edge `1 -> 2` would clear the Reparent
+case, because 2 is dead and has no Controls walk. -/
+
+inductive FRel | containment | controls | focus deriving DecidableEq
+
+instance : Fintype FRel :=
+  ⟨({FRel.containment, FRel.controls, FRel.focus} : Finset FRel), by
+    intro x; cases x <;> decide⟩
+
+def O7 : Observation FRel TComp :=
+  { live := {1, 2, 3},
+    relTarget := fun _ _ => none,
+    componentRead := fun _ _ => false,
+    containment := FRel.containment,
+    marker := TComp.marker }
+
+def es7 : List (ResolvedEffect FRel TComp TPrm) := [ResolvedEffect.destroy 2]
+
+def cand7 : Candidate FRel TComp where
+  relStar := fun r s => match r, s with
+    | FRel.focus, 1 => some 2
+    | FRel.focus, 2 => some 3
+    | FRel.controls, 3 => some 1
+    | _, _ => none
+  compStar := fun _ _ => false
+
+/-- Every kind detaches except Focus, whose cascade is the parameter. -/
+def mt7 (focusCascade : Cascade) : FRel → RelMeta
+  | FRel.focus => { cascade := focusCascade, acyclic := true }
+  | _ => { cascade := Cascade.detach, acyclic := true }
+
+private def nof7 : FRel → Option TComp := fun _ => none
+
+private theorem rs7 {k : Cascade} (hk : k ≠ Cascade.despawnSources) :
+    rsOf (mt7 k) = ∅ :=
+  Finset.filter_eq_empty_iff.mpr fun r _ => by cases r <;> simp [mt7, hk]
+
+private theorem d0_7 : D0Of TComp.c0 es7 (Uset O7 ∅) = {2} := by decide
+
+private theorem closure7 {k : Cascade} (hk : k ≠ Cascade.despawnSources) :
+    closureC (mt7 k) TComp.c0 es7 O7 ∅ cand7 = {2} := by
+  have cs : ∀ D : Finset Entity,
+      closeStep (rsOf (mt7 k)) (predsOf cand7.relStar (Uset O7 ∅))
+        (D0Of TComp.c0 es7 (Uset O7 ∅)) D = {2} ∪ D := by
+    intro D
+    rw [d0_7, rs7 hk]
+    ext x
+    simp [closeStep]
+  unfold closureC
+  rw [show (Uset O7 ∅).card = 3 from by decide]
+  simp only [Function.iterate_succ_apply', Function.iterate_zero_apply, cs]
+  decide
+
+private theorem live7 {k : Cascade} (hk : k ≠ Cascade.despawnSources) :
+    liveC (mt7 k) TComp.c0 es7 O7 ∅ cand7 = {1, 3} := by
+  unfold liveC live'
+  rw [closure7 hk]
+  decide
+
+private theorem ctl7 {k : Cascade} (hk : k ≠ Cascade.despawnSources) :
+    gCtrlC (mt7 k) TComp.c0 es7 FRel.controls O7 ∅ cand7 3 = some 1 := by
+  rw [gCtrlC_live _ _ _ _ _ _ _ (by rw [live7 hk]; decide)]
+  unfold repairedC repairTarget
+  rw [closure7 hk, live7 hk]
+  simp [cand7]
+
+private theorem repFocus7 :
+    repairedC (mt7 Cascade.reparent) TComp.c0 es7 O7 ∅ cand7 FRel.focus 1 =
+      some 3 := by
+  unfold repairedC repairTarget
+  rw [closure7 (by decide), live7 (by decide)]
+  simp [cand7, reparentRel, mt7, reparentWalk]
+
+private theorem detachFocus7 :
+    repairedC (mt7 Cascade.detach) TComp.c0 es7 O7 ∅ cand7 FRel.focus 1 =
+      none := by
+  unfold repairedC repairTarget
+  rw [closure7 (by decide), live7 (by decide)]
+  simp [cand7, reparentRel, mt7]
+
+/-- Positive: under Reparent, Focus(1) is kept at the first survivor 3. -/
+example :
+    finalRel TComp.c0 nof7 FRel.controls FRel.focus es7 (mt7 Cascade.reparent)
+      O7 ∅ cand7 FRel.focus 1 = some 3 :=
+  focusRetain cand7 repFocus7 (by rw [live7 (by decide)]; decide) (by decide)
+    (GraphReach.edge (ctl7 (by decide)))
+
+/-- Negative: under Detach, the dead target clears Focus(1). -/
+example :
+    finalRel TComp.c0 nof7 FRel.controls FRel.focus es7 (mt7 Cascade.detach)
+      O7 ∅ cand7 FRel.focus 1 = none := by
+  rw [finalRel_focus_live _ _ _ _ _ _ _ _ _ rfl (by rw [live7 (by decide)]; decide)]
+  unfold focusSlot
+  rw [detachFocus7]
+
+/-! ## 8. A repeated `Create(p)` names one result (C-D2.2)
+
+`B` is the identities bound to distinct `Create` parameters, so repeating
+`Create(res1)` binds the single result `β6 res1 = 7`. Two distinct parameters
+bound to one identity are rejected. -/
+
+def esRep : List (ResolvedEffect TRel TComp TPrm) :=
+  [ResolvedEffect.create TPrm.res1, ResolvedEffect.create TPrm.res1]
+
+/-- Positive: the repeated parameter is admitted with `B = {7}`. -/
+example : NominalInputs esRep O6 {7} β6 3 :=
+  ⟨front6, fun b hb => by
+      rw [Finset.mem_singleton.mp hb, maxIdentity]
+      decide,
+    by decide,
+    fun a ha b hb _ => by
+      simp only [createParams, esRep, Set.mem_ofPred_eq, List.mem_cons,
+        ResolvedEffect.create.injEq, List.not_mem_nil, or_false, or_self] at ha hb
+      rw [ha, hb]⟩
+
+def esTwo : List (ResolvedEffect TRel TComp TPrm) :=
+  [ResolvedEffect.create TPrm.res1, ResolvedEffect.create TPrm.res2]
+
+/-- Negative: `res1` and `res2` both bound to 7. -/
+example : ¬ NominalInputs esTwo O6 {7} (fun _ => 7) 3 := by
+  intro ⟨_, _, _, hinj⟩
+  have h := hinj (show TPrm.res1 ∈ createParams esTwo by simp [createParams, esTwo])
+    (show TPrm.res2 ∈ createParams esTwo by simp [createParams, esTwo]) rfl
+  cases h
 
 end
