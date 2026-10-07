@@ -310,6 +310,70 @@ instance Schema.Admitted.decidable {R C Prm L : Type} [DecidableEq R] [Decidable
   unfold Schema.Admitted
   infer_instance
 
+section AdmitChecks
+
+variable {R C Prm L : Type} [DecidableEq R] [DecidableEq C] [DecidableEq Prm]
+  [DecidableEq L]
+
+/-- The steps of `Effect.Admitted` (D4.5): the registered-identifier check of
+its relation or component, the declaration check of a `Create` result, and the
+term-mode check per Entity term. -/
+def Effect.admitChecks (Γ : Context R C Prm) :
+    Effect Prm L R C Prm → List Bool
+  | .setRelation e r t => [decide (r ∈ Γ.rels), decide (e.AdmittedAt Γ .effect),
+      decide (t.AdmittedAt Γ .effect)]
+  | .clearRelation e r => [decide (r ∈ Γ.rels), decide (e.AdmittedAt Γ .effect)]
+  | .setComponent e c => [decide (c ∈ Γ.comps), decide (e.AdmittedAt Γ .effect)]
+  | .removeComponent e c => [decide (c ∈ Γ.comps), decide (e.AdmittedAt Γ .effect)]
+  | .setLocus e t => [decide (e.AdmittedAt Γ .effect), decide (t.AdmittedAt Γ .effect)]
+  | .clearLocus e => [decide (e.AdmittedAt Γ .effect)]
+  | .create p => [decide (p ∈ Γ.results)]
+  | .destroy e => [decide (e.AdmittedAt Γ .effect)]
+
+omit [DecidableEq L] in
+theorem Effect.admitChecks_all (Γ : Context R C Prm) (ef : Effect Prm L R C Prm) :
+    (Effect.admitChecks Γ ef).all id = decide (Effect.Admitted Γ ef) := by
+  rw [Bool.eq_iff_iff, decide_eq_true_iff]
+  cases ef <;> simp [Effect.admitChecks, Effect.Admitted]
+
+/-- The steps of `Schema.Admitted` (D4.5), one per instance of its bounded
+quantifiers: uniqueness of each input against the results, the universe bound
+per member of `U`, uniqueness per declaration in each order, each declared
+parameter in its order and each listed parameter declared, each guard's
+formula checks, the two guard-length checks, and each effect's checks
+(`Schema.admitChecks_all`). -/
+noncomputable def Schema.admitChecks (α : Schema R C Prm L) : List Bool :=
+  α.ctx.inputs.toList.map (fun p => decide (p ∉ α.ctx.results)) ++ boundChecks α.ctx.U ++
+    nodupChecks α.inputOrder ++ nodupChecks α.resultOrder ++
+    α.ctx.inputs.toList.map (fun p => decide (p ∈ α.inputOrder)) ++
+    α.inputOrder.map (fun p => decide (p ∈ α.ctx.inputs)) ++
+    α.ctx.results.toList.map (fun p => decide (p ∈ α.resultOrder)) ++
+    α.resultOrder.map (fun p => decide (p ∈ α.ctx.results)) ++
+    α.guards.flatMap (Formula.admitChecks α.ctx) ++
+    decide (α.guards.length = α.guardMasks.length) ::
+    decide (α.guards.length = α.guardReasons.length) ::
+    α.effectList.flatMap (Effect.admitChecks α.ctx)
+
+theorem Schema.admitChecks_all (α : Schema R C Prm L) :
+    α.admitChecks.all id = decide α.Admitted := by
+  rw [Bool.eq_iff_iff, decide_eq_true_iff]
+  simp only [Schema.admitChecks, List.all_append, List.all_cons, List.all_map,
+    List.all_flatMap, boundChecks_all, nodupChecks_all, Formula.admitChecks_all,
+    Effect.admitChecks_all, Bool.and_eq_true, List.all_eq_true, Function.comp_apply, id,
+    decide_eq_true_eq, Finset.mem_toList]
+  unfold Schema.Admitted Context.Valid
+  rw [Finset.disjoint_left, Finset.ext_iff, Finset.ext_iff]
+  simp only [List.mem_toFinset]
+  constructor
+  · rintro ⟨⟨⟨⟨⟨⟨⟨⟨⟨hdis, hU⟩, hni⟩, hnr⟩, hi1⟩, hi2⟩, hr1⟩, hr2⟩, hg⟩, hm, hr, he⟩
+    exact ⟨hdis, hU, hni, hnr, fun p => ⟨hi1 p, hi2 p⟩, fun p => ⟨hr1 p, hr2 p⟩, hg, hm, hr,
+      he⟩
+  · rintro ⟨hdis, hU, hni, hnr, hi, hr, hg, hm, hrs, he⟩
+    exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨hdis, hU⟩, hni⟩, hnr⟩, fun p h => (hi p).mp h⟩, fun p h => (hi p).mpr h⟩,
+      fun p h => (hr p).mp h⟩, fun p h => (hr p).mpr h⟩, hg⟩, hm, hrs, he⟩
+
+end AdmitChecks
+
 /--
 `FreshAt F B` is freshness *eligibility* only: every candidate is at or above
 the frontier and inside the identity space. The allocation certificate,

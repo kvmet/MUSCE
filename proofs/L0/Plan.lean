@@ -155,8 +155,9 @@ theorem PlanQuery.validB_iff (hS : Q.init.Supported) : Q.validB = true ↔ Q.Val
 
 /-- The validation steps of `validB`, one per instance of its bounded
 quantifiers: the policy and the allocator maximum; per affordance, its
-schema's admission, the actor in its universe, and each `Known` domain in it;
-the goal's admission and its bindings'; per live identity, its target in each
+schema's admission checks (`Schema.admitChecks`), the actor in its universe,
+and each `Known` domain in it; the goal's admission checks and its bindings'
+(`Formula.admitChecks`, `Env.admitChecks`); per live identity, its target in each
 relation, each step of its containment walk, its bound, its Id read, and its
 forward-component read in each aliased relation; and the frontier's bounds
 with each live identity below it (`validChecks_all`). -/
@@ -164,10 +165,10 @@ noncomputable def PlanQuery.validChecks : List Bool :=
   [decide (Q.policy ⊆ {ResolutionMode.deterministic, ResolutionMode.contested}),
       decide (Q.M ≤ maxIdentity), decide (Q.M = maxIdentity)] ++
     (Finset.univ : Finset A).toList.flatMap (fun a =>
-      decide (Schema.Admitted (Q.schemas a)) :: decide (Q.actor ∈ (Q.schemas a).ctx.U) ::
+      (Q.schemas a).admitChecks ++ decide (Q.actor ∈ (Q.schemas a).ctx.U) ::
         (Finset.univ : Finset Prm).toList.map fun q =>
           decide (Q.known a q ⊆ (Q.schemas a).ctx.U)) ++
-    [decide (Formula.Admitted Q.goalCtx Q.goal), decide (Q.goalEnv.Admitted Q.goalCtx)] ++
+    Formula.admitChecks Q.goalCtx Q.goal ++ Env.admitChecks Q.goalCtx Q.goalEnv ++
     (Q.init.live.sort (· ≤ ·)).flatMap (fun e =>
       (Finset.univ : Finset R).toList.map (fun r =>
         (Q.init.relTarget r e).all fun t => decide (t ∈ Q.init.live)) ++
@@ -184,13 +185,14 @@ noncomputable def PlanQuery.validChecks : List Bool :=
 theorem PlanQuery.validChecks_all : Q.validChecks.all id = Q.validB := by
   rw [PlanQuery.validB, Bool.eq_iff_iff, decide_eq_true_iff]
   simp only [PlanQuery.validChecks, List.all_append, List.all_cons, List.all_nil,
-    List.all_map, List.all_flatMap, Bool.and_eq_true, Bool.and_true, List.all_eq_true,
+    List.all_map, List.all_flatMap, Schema.admitChecks_all, Formula.admitChecks_all,
+    Env.admitChecks_all, Bool.and_eq_true, Bool.and_true, List.all_eq_true,
     Function.comp_apply, id, decide_eq_true_eq, Finset.mem_toList, Finset.mem_univ,
     true_and, forall_const, Finset.mem_sort, List.mem_filter, List.mem_range'_1]
   unfold PlanQuery.ValidOnLive PlanQuery.Admitted Query.Valid Observation.CoherentOnLive
     FrontierAt
   constructor
-  · rintro ⟨⟨⟨⟨⟨hp, hM1, hM2⟩, hsch⟩, hg, he⟩, hlive⟩, hF1, hF2, hF3⟩
+  · rintro ⟨⟨⟨⟨⟨⟨hp, hM1, hM2⟩, hsch⟩, hg⟩, he⟩, hlive⟩, hF1, hF2, hF3⟩
     refine ⟨⟨⟨hp, hM1, hM2, fun a => (hsch a).1, fun a => (hsch a).2.1,
       fun a q => (hsch a).2.2 q⟩, hg, he⟩, ⟨fun r e h => (hlive e h).1.1 r,
       fun e h n hn => (hlive e h).1.2 n (by have := Finset.mem_Icc.mp hn; omega),
@@ -198,10 +200,22 @@ theorem PlanQuery.validChecks_all : Q.validChecks.all id = Q.validB := by
       fun r c hrc i h => (hlive i h).2.2.2 r (by rw [hrc]; rfl) c hrc⟩, hF1, hF2, hF3⟩
   · rintro ⟨⟨⟨hp, hM1, hM2, hadm, hact, hkn⟩, hg, he⟩, ⟨htgt, hcyc, hid, hidr, hfwd⟩,
       hF1, hF2, hF3⟩
-    exact ⟨⟨⟨⟨⟨hp, hM1, hM2⟩, fun a => ⟨hadm a, hact a, hkn a⟩⟩, hg, he⟩,
+    exact ⟨⟨⟨⟨⟨⟨hp, hM1, hM2⟩, fun a => ⟨hadm a, hact a, hkn a⟩⟩, hg⟩, he⟩,
       fun e h => ⟨⟨fun r => htgt r e h,
         fun n hn => hcyc e h n (Finset.mem_Icc.mpr (by omega))⟩, hid e h, hidr e h,
         fun r _ c hrc => hfwd r c hrc e h⟩⟩, hF1, hF2, hF3⟩
+
+/-- The observation reads of the coherence steps of `validChecks` (D4.5):
+per live identity, its target in each relation and that target's liveness, one
+container read per step of its containment walk, its Id read, and the
+component and relation reads of each aliased relation. -/
+noncomputable def PlanQuery.validReads : Nat :=
+  ((Q.init.live.sort (· ≤ ·)).map fun e =>
+    ((Finset.univ : Finset R).toList.map fun r =>
+        1 + if (Q.init.relTarget r e).isSome then 1 else 0).sum +
+      Q.init.live.card + 1 +
+      2 * ((Finset.univ : Finset R).toList.filter fun r =>
+        (Q.native.alias_of r).isSome).length).sum
 
 theorem PlanQuery.Valid.supported {Q : PlanQuery R C Prm L A} (h : Q.Valid) :
     Q.init.Supported :=
@@ -348,25 +362,26 @@ noncomputable def PlanQuery.postList (x : PNode R C Prm A)
 
 /-- The D4.5 work of testing one label at a node, as C-D3.9 tests it: one
 unit for the iteration and one for the mode test, and, when the mode is
-admitted, one for the resolution and the counted applicability and exclusion
-test of a resolved label (`appC`). -/
+admitted, one per input resolved (`resolveArgsC`) and the counted
+applicability and exclusion test of a resolved label (`appC`). -/
 noncomputable def PlanQuery.appWork (x : PNode R C Prm A) (a : PlannedAction A Prm) :
     Nat :=
-  1 + if Q.reg.modeAdmitted a.affordance = true then
-    1 + (resolveAction a (Q.bnd x)).elim 0 fun vs =>
+  2 + if Q.reg.modeAdmitted a.affordance = true then
+    (resolveArgsC (Q.bnd x) a.inputs).1 + (resolveAction a (Q.bnd x)).elim 0 fun vs =>
       (appC Q.reg (Q.curO x) Q.actor a vs Q.X).1
   else 0
 
 open Classical in
 /-- The callbacks of D4.6 over the model, each charging its D4.5 work.
 `validate` runs the D4.1 procedure `validB` and charges each of its validation
-steps (`validChecks_all`). `goal` charges C-T1.3's counted evaluation
+steps (`validChecks_all`) and each observation read they make (`validReads`). `goal` charges C-T1.3's counted evaluation
 (`evalGoalC_snd`), `labels` the test of each scope label (`appWork`), and
 `weight` one unit per call. `post` charges the C-D3.9 procedure's counted work
 as one call (`enumLabel_atomic`). -/
 noncomputable def PlanQuery.iface :
     Iface PlanErr (PNode R C Prm A) (PlannedAction A Prm) where
-  validate := ⟨Q.validChecks.length, if Q.validB then .ok () else .error .invalid⟩
+  validate := ⟨Q.validChecks.length + Q.validReads,
+    if Q.validB then .ok () else .error .invalid⟩
   root := []
   goal x := ⟨(Q.evalGoalC (Q.curO x)).1, .ok (Q.evalGoalC (Q.curO x)).2⟩
   labels x := ⟨(Q.scope.acts.toList.map (Q.appWork x)).sum,

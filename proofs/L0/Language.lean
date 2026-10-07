@@ -957,6 +957,71 @@ issues `M` (C-D3.4). `M` is a valid ordinary value, not an allocatable one. -/
 theorem maxIdentity_inIdentities : maxIdentity ∈ identities := by
   simp [identities]
 
+/-! ### The C-D1.6 checks as validation steps (D4.5)
+
+`Formula.Admitted` and `Env.Admitted` split into the query-validation steps
+D4.5 charges, one per instance of their bounded quantifiers
+(`Formula.admitChecks_all`, `Env.admitChecks_all`). -/
+
+/-- The universe bound `U ⊆ I`, one check per member of `U`. -/
+def boundChecks (U : Finset Entity) : List Bool :=
+  (U.sort (· ≤ ·)).map fun x => decide (x ≤ maxIdentity)
+
+theorem boundChecks_all (U : Finset Entity) :
+    (boundChecks U).all id = decide (U ⊆ identities) := by
+  rw [Bool.eq_iff_iff, decide_eq_true_iff, subset_identities_iff]
+  simp [boundChecks]
+
+/-- Declaration uniqueness, one check per declaration: it does not recur
+later in the list. -/
+def nodupChecks {α : Type} [DecidableEq α] : List α → List Bool
+  | [] => []
+  | x :: xs => decide (x ∉ xs) :: nodupChecks xs
+
+theorem nodupChecks_all {α : Type} [DecidableEq α] :
+    ∀ l : List α, (nodupChecks l).all id = decide l.Nodup
+  | [] => by simp [nodupChecks]
+  | x :: xs => by simp [nodupChecks, nodupChecks_all xs, List.nodup_cons]
+
+/-- The steps of `Formula.Admitted`: the universe bound per member of `U`,
+uniqueness per local declaration, the scope check per term, the
+registered-identifier check per atom, and the term-mode check per term. -/
+def Formula.admitChecks [DecidableEq P] [DecidableEq L] [DecidableEq R] [DecidableEq C]
+    (Γ : Context R C P) (F : Formula P L R C) : List Bool :=
+  boundChecks Γ.U ++ nodupChecks F.locals ++
+    F.atoms.flatMap (fun a => a.terms.map (Term.scopedIn F.locals)) ++
+    F.atoms.map (fun a => decide (a.registered Γ)) ++
+    F.atoms.flatMap fun a => a.terms.map fun t => decide (t.AdmittedAt Γ .formula)
+
+theorem Formula.admitChecks_all [DecidableEq P] [DecidableEq L] [DecidableEq R]
+    [DecidableEq C] (Γ : Context R C P) (F : Formula P L R C) :
+    (Formula.admitChecks Γ F).all id = decide (Formula.Admitted Γ F) := by
+  have hsc : ∀ t : Term P L, t.scopedIn F.locals = true ↔
+      ∀ x, t = .local x → x ∈ F.locals := by
+    intro t
+    cases t <;> simp [Term.scopedIn]
+  rw [Bool.eq_iff_iff, decide_eq_true_iff]
+  simp only [Formula.admitChecks, List.all_append, List.all_flatMap, List.all_map,
+    boundChecks_all, nodupChecks_all, Bool.and_eq_true, List.all_eq_true,
+    Function.comp_apply, id, decide_eq_true_eq, hsc]
+  unfold Formula.Admitted Formula.WellScoped
+  simp only [and_assoc]
+
+/-- The steps of `Env.Admitted`: the actor, each declared input, and each
+declared result lies in `U`. -/
+noncomputable def Env.admitChecks (Γ : Context R C P) (η : Env P) : List Bool :=
+  decide (η.actor ∈ Γ.U) :: Γ.inputs.toList.map (fun p => decide (η.inputVal p ∈ Γ.U)) ++
+    Γ.results.toList.map fun p => decide (η.resultVal p ∈ Γ.U)
+
+theorem Env.admitChecks_all (Γ : Context R C P) (η : Env P) :
+    (Env.admitChecks Γ η).all id = decide (η.Admitted Γ) := by
+  rw [Bool.eq_iff_iff, decide_eq_true_iff]
+  simp only [Env.admitChecks, List.all_cons, List.all_append, List.all_map,
+    Bool.and_eq_true, List.all_eq_true, Function.comp_apply, id, decide_eq_true_eq,
+    Finset.mem_toList]
+  unfold Env.Admitted
+  simp only [and_assoc]
+
 end Admitted
 
 end L0

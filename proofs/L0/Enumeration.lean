@@ -459,48 +459,272 @@ one operation each. -/
 def closureWork (O : Observation R C) (B : Finset Entity) : Nat :=
   (Uset O B).card
 
-/-- C-D2.8's repair operations: one per survivor slot `(r, s)`. -/
-def repairWork (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
-    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C) : Nat :=
-  Fintype.card R * (liveC mt idComp es O B cand).card
+/-- The test that `g` steps from `u` to `s` within `fuel` steps, with its
+D4.5 reads: one relation-target read per step, stopping at `s` or at a missing
+edge (`reachC_true`). -/
+def reachC (g : Entity → Option Entity) (s : Entity) : Nat → Entity → Nat × Bool
+  | 0, _ => (0, false)
+  | fuel + 1, u =>
+      match g u with
+      | none => (1, false)
+      | some v => if v = s then (1, true) else
+          (1 + (reachC g s fuel v).1, (reachC g s fuel v).2)
 
-/-- The checks of `validTab`, one per instance of its bounded quantifiers over
-the listed vocabularies: each effect's pins, each frame slot of a live
-subject, each step of the acyclicity walk from each survivor in each acyclic
-relation, each survivor's targets in each relation, and each effect's final
-clause (`validTabChecks_all`). -/
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] [DecidableEq Prm] in
+theorem reachC_true (g : Entity → Option Entity) (s : Entity) :
+    ∀ fuel u, (reachC g s fuel u).2 = true ↔
+      ∃ n, 1 ≤ n ∧ n ≤ fuel ∧ nth g n u = some s
+  | 0, u => by
+      simp only [reachC, Bool.false_eq_true, false_iff, not_exists, not_and]
+      intro n h1 h2
+      omega
+  | fuel + 1, u => by
+      rcases hg : g u with _ | v
+      · simp only [reachC, hg, Bool.false_eq_true, false_iff, not_exists, not_and]
+        intro n h1 _ h
+        obtain ⟨m, rfl⟩ : ∃ m, n = 1 + m := ⟨n - 1, by omega⟩
+        rw [nth_add] at h
+        simp [nth, hg] at h
+      · by_cases hvs : v = s
+        · simp only [reachC, hg, hvs, ite_true, true_iff]
+          exact ⟨1, le_refl 1, by omega, by simp [nth, hg, hvs]⟩
+        · simp only [reachC, hg, hvs, ite_false]
+          rw [reachC_true g s fuel v]
+          constructor
+          · rintro ⟨n, h1, h2, h⟩
+            exact ⟨n + 1, by omega, by omega, by rw [nth_step hg]; exact h⟩
+          · rintro ⟨n, h1, h2, h⟩
+            obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
+            rw [nth_step hg] at h
+            rcases Nat.eq_zero_or_pos m with hm | hm
+            · subst hm
+              exact absurd (Option.some_inj.mp h) hvs
+            · exact ⟨m, hm, by omega, h⟩
+
+/-- The Focus slot of C-D2.9 with its D4.5 reads: the reachability test of a
+repaired Focus edge `s -> t` with `t ≠ s` walks the repaired Controls graph
+from `t` for at most `|L'|` steps (`reachC`), the bound
+`graphReach_iff_bounded` gives (`focusSlotC_snd`). -/
+def focusSlotC (controls focus : R) (es : List (ResolvedEffect R C Prm))
+    (mt : R → RelMeta) (O : Observation R C) (B : Finset Entity) (cand : Candidate R C)
+    (s : Entity) : Nat × Option Entity :=
+  match repairedC mt idComp es O B cand focus s with
+  | some t => if t = s then (0, none) else
+      ((reachC (gCtrlC mt idComp es controls O B cand) s
+          (liveC mt idComp es O B cand).card t).1,
+        if (reachC (gCtrlC mt idComp es controls O B cand) s
+          (liveC mt idComp es O B cand).card t).2 then some t else none)
+  | none => (0, none)
+
+omit [Fintype C] [DecidableEq Prm] in
+theorem focusSlotC_snd (controls focus : R) (es : List (ResolvedEffect R C Prm))
+    (mt : R → RelMeta) (O : Observation R C) (B : Finset Entity) (cand : Candidate R C)
+    (s : Entity) :
+    (focusSlotC idComp controls focus es mt O B cand s).2 =
+      focusSlot idComp alias_of controls focus es mt O B cand s := by
+  unfold focusSlotC focusSlot
+  rcases repairedC mt idComp es O B cand focus s with _ | t
+  · rfl
+  · have hr : (reachC (gCtrlC mt idComp es controls O B cand) s
+        (liveC mt idComp es O B cand).card t).2 = true ↔
+        GraphReach (gCtrlC mt idComp es controls O B cand) t s := by
+      rw [reachC_true, graphReach_iff_bounded
+        (fun _ hs => gCtrlC_dead mt idComp es controls O B cand hs)]
+      simp only [Finset.mem_Icc]
+      constructor
+      · rintro ⟨n, h1, h2, h⟩
+        exact ⟨n, ⟨h1, h2⟩, h⟩
+      · rintro ⟨n, ⟨h1, h2⟩, h⟩
+        exact ⟨n, h1, h2, h⟩
+    by_cases hts : t = s
+    · simp [hts]
+    · by_cases hg : GraphReach (gCtrlC mt idComp es controls O B cand) t s
+      · simp [hts, hg, hr.mpr hg]
+      · simp [hts, hg, Bool.eq_false_iff.mpr fun h => hg (hr.mp h)]
+
+/-- C-D2.8's repair operations: one per survivor slot `(r, s)`, and the reads
+of each survivor's Focus reachability test (`focusSlotC`). -/
+def repairWork (controls focus : R) (es : List (ResolvedEffect R C Prm))
+    (mt : R → RelMeta) (O : Observation R C) (B : Finset Entity) (cand : Candidate R C) :
+    Nat :=
+  Fintype.card R * (liveC mt idComp es O B cand).card +
+    ∑ s ∈ liveC mt idComp es O B cand,
+      (focusSlotC idComp controls focus es mt O B cand s).1
+
+/-- The area test `inAreaB` as a walk up the containment chain of `O` from
+`x`, with its D4.5 reads: one container read per visited identity other than
+`e`, and one marker read per container found (`areaC_snd`). -/
+def areaC (O : Observation R C) (e : Entity) : Nat → Entity → Nat × Bool
+  | 0, _ => (0, false)
+  | fuel + 1, x =>
+      if x = e then (0, true) else
+        match O.containerOf x with
+        | none => (1, false)
+        | some c => if O.componentRead O.marker c then (2, false) else
+            (2 + (areaC O e fuel c).1, (areaC O e fuel c).2)
+
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] in
+theorem ancestor_succ_of_container {O : Observation R C} {x c : Entity}
+    (hc : O.containerOf x = some c) (m : Nat) : O.ancestor (m + 1) x = O.ancestor m c := by
+  rw [ancestor_eq_nth, ancestor_eq_nth, nth_step hc]
+
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] in
+theorem areaC_true (O : Observation R C) (e : Entity) :
+    ∀ fuel x, (areaC O e fuel x).2 = true ↔
+      ∃ n, n < fuel ∧ O.ancestor n x = some e ∧ ∀ k, 1 ≤ k → k ≤ n →
+        (O.ancestor k x).all (fun u => !O.componentRead O.marker u) = true
+  | 0, x => by simp [areaC]
+  | fuel + 1, x => by
+      by_cases hx : x = e
+      · simp only [areaC, hx, ite_true, true_iff]
+        exact ⟨0, by omega, rfl, fun k h1 h2 => absurd h2 (by omega)⟩
+      · have h0 : ∀ n, O.ancestor n x = some e → 0 < n := fun n h => by
+          rcases Nat.eq_zero_or_pos n with hn | hn
+          · subst hn
+            exact absurd (Option.some_inj.mp h) hx
+          · exact hn
+        rcases hc : O.containerOf x with _ | c
+        · simp only [areaC, hx, hc, ite_false, Bool.false_eq_true, false_iff, not_exists,
+            not_and]
+          intro n _ h
+          rw [O.ancestor_pos_eq_none hc (h0 n h)] at h
+          exact absurd h (by simp)
+        · by_cases hm : O.componentRead O.marker c = true
+          · simp only [areaC, hx, hc, hm, ite_false, ite_true, Bool.false_eq_true, false_iff,
+              not_exists, not_and]
+            intro n _ h hall
+            have := hall 1 (le_refl 1) (h0 n h)
+            rw [ancestor_succ_of_container hc 0] at this
+            simp [Observation.ancestor, hm] at this
+          · simp only [areaC, hx, hc, hm, ite_false, Bool.false_eq_true]
+            rw [areaC_true O e fuel c]
+            constructor
+            · rintro ⟨n, hn, h, hall⟩
+              refine ⟨n + 1, by omega, by rw [ancestor_succ_of_container hc]; exact h,
+                fun k h1 h2 => ?_⟩
+              obtain ⟨j, rfl⟩ : ∃ j, k = j + 1 := ⟨k - 1, by omega⟩
+              rw [ancestor_succ_of_container hc]
+              rcases Nat.eq_zero_or_pos j with hj | hj
+              · subst hj
+                simp [Observation.ancestor, hm]
+              · exact hall j hj (by omega)
+            · rintro ⟨n, hn, h, hall⟩
+              obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by have := h0 n h; omega⟩
+              refine ⟨m, by omega, by rw [← ancestor_succ_of_container hc]; exact h,
+                fun j h1 h2 => ?_⟩
+              rw [← ancestor_succ_of_container hc]
+              exact hall (j + 1) (by omega) (by omega)
+
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] in
+/-- The counted area walk with fuel `|S| + 1` decides `inAreaB`. -/
+theorem areaC_snd (O : Observation R C) (S : Finset Entity) (e x : Entity) :
+    (areaC O e (S.card + 1) x).2 = inAreaB O S e x := by
+  rw [Bool.eq_iff_iff, areaC_true]
+  simp only [inAreaB, List.any_eq_true, List.mem_range, Bool.and_eq_true,
+    decide_eq_true_eq, List.all_eq_true, List.mem_range'_1]
+  constructor
+  · rintro ⟨n, hn, h, hall⟩
+    exact ⟨n, hn, h, fun k hk => hall k hk.1 (by omega)⟩
+  · rintro ⟨n, hn, h, hall⟩
+    exact ⟨n, hn, h, fun k h1 h2 => hall k ⟨h1, by omega⟩⟩
+
+/-- A locus clause's scan of `insert e S` in increasing order with its D4.5
+work, up to the first failure: one unit per member visited, its area walk's
+reads (`areaC`), and, for a member in the area, the reads of its locus lookup
+(`Observation.locusReads`), whose result `p` tests (`locusScanC_snd`). -/
+def locusScanC (O' : Observation R C) (S : Finset Entity) (e : Entity)
+    (p : Option Entity → Bool) : Nat × Bool :=
+  allC (((insert e S).sort (· ≤ ·)).map fun x =>
+    if (areaC O' e (S.card + 1) x).2 then
+      (1 + (areaC O' e (S.card + 1) x).1 + O'.locusReads O'.live.card x, p (O'.locus x))
+    else (1 + (areaC O' e (S.card + 1) x).1, true))
+
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] in
+theorem locusScanC_snd (O' : Observation R C) (S : Finset Entity) (e : Entity)
+    (p : Option Entity → Bool) :
+    (locusScanC O' S e p).2 =
+      decide (∀ x ∈ insert e S, inAreaB O' S e x = true → p (O'.locus x) = true) := by
+  rw [locusScanC, allC_snd, Bool.eq_iff_iff, decide_eq_true_iff, List.all_map,
+    List.all_eq_true]
+  simp only [Finset.mem_sort, Function.comp_apply]
+  refine forall₂_congr fun x _ => ?_
+  rw [← areaC_snd]
+  split <;> simp_all
+
+/-- The C-D2.3 final clause of one effect with its D4.5 work: one unit for
+the check and one per read of `O'` it makes. A relation, Create, or Destroy
+clause reads one slot; a component clause reads the liveness slot for `Id`,
+the relation slot of each aliased relation in `rels`, and the component slot
+of an ordinary component; a locus clause charges its scan's work
+(`locusScanC`). Its outcome is `clauseB`'s (`clauseC_snd`). -/
+def clauseC (rels : List R) (O' : Observation R C) (S : Finset Entity) (β : Prm → Entity) :
+    ResolvedEffect R C Prm → Nat × Bool
+  | .setComponent e c =>
+      (1 + (if c = idComp then 1 else 0) +
+          (rels.filter fun r => decide (alias_of r = some c)).length +
+          (if ordinaryComp idComp alias_of c then 1 else 0),
+        clauseB idComp alias_of O' S β (.setComponent e c))
+  | .removeComponent e c =>
+      (1 + (if c = idComp then 1 else 0) +
+          (rels.filter fun r => decide (alias_of r = some c)).length +
+          (if ordinaryComp idComp alias_of c then 1 else 0),
+        clauseB idComp alias_of O' S β (.removeComponent e c))
+  | .setLocus e t =>
+      (1 + (locusScanC O' S e fun l => decide (l = some t)).1,
+        (locusScanC O' S e fun l => decide (l = some t)).2)
+  | .clearLocus e =>
+      (1 + (locusScanC O' S e fun l => decide (l = none)).1,
+        (locusScanC O' S e fun l => decide (l = none)).2)
+  | ef => (2, clauseB idComp alias_of O' S β ef)
+
+omit [Fintype C] [DecidableEq R] [DecidableEq Prm] in
+theorem clauseC_snd (rels : List R) (O' : Observation R C) (S : Finset Entity)
+    (β : Prm → Entity) (ef : ResolvedEffect R C Prm) :
+    (clauseC idComp alias_of rels O' S β ef).2 = clauseB idComp alias_of O' S β ef := by
+  cases ef with
+  | setLocus e t => simp [clauseC, clauseB, locusScanC_snd]
+  | clearLocus e => simp [clauseC, clauseB, locusScanC_snd]
+  | _ => rfl
+
+/-- The checks of `validTab` with their D4.5 work, one per instance of its
+bounded quantifiers over the listed vocabularies: one unit for each effect's
+pins, each frame slot of a live subject (its one read of `O`), each step of
+the acyclicity walk from each survivor in each acyclic relation, and each
+survivor's targets in each relation, and each effect's final clause at its
+counted work (`clauseC`). -/
 def validTabChecks (rels : List R) (comps : List C) (controls focus : R)
     (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta) (O : Observation R C)
-    (B : Finset Entity) (β : Prm → Entity) (cand : Candidate R C) : List Bool :=
-  es.map (pinOkB idComp alias_of (Uset O B) cand) ++
+    (B : Finset Entity) (β : Prm → Entity) (cand : Candidate R C) : List (Nat × Bool) :=
+  es.map (fun ef => (1, pinOkB idComp alias_of (Uset O B) cand ef)) ++
     (O.live.sort (· ≤ ·)).flatMap (fun s =>
-      rels.map (fun r => decide (es.any (mentionsRel alias_of r s) = false →
-        cand.relStar r s = O.relTarget r s)) ++
-      comps.map (fun c => decide (ordinaryComp idComp alias_of c →
-        es.any (mentionsComp c s) = false → cand.compStar c s = O.componentRead c s))) ++
+      rels.map (fun r => (1, decide (es.any (mentionsRel alias_of r s) = false →
+        cand.relStar r s = O.relTarget r s))) ++
+      comps.map (fun c => (1, decide (ordinaryComp idComp alias_of c →
+        es.any (mentionsComp c s) = false → cand.compStar c s = O.componentRead c s)))) ++
     (rels.filter fun r => (mt r).acyclic).flatMap (fun r =>
       ((liveC mt idComp es O B cand).sort (· ≤ ·)).flatMap fun e =>
         (List.range' 1 (liveC mt idComp es O B cand).card).map fun n =>
-          decide (nth (finalRel idComp alias_of controls focus es mt O B cand r) n e ≠
-            some e)) ++
+          (1, decide (nth (finalRel idComp alias_of controls focus es mt O B cand r) n e ≠
+            some e))) ++
     rels.flatMap (fun r => ((liveC mt idComp es O B cand).sort (· ≤ ·)).map fun s =>
-      (finalRel idComp alias_of controls focus es mt O B cand r s).all
-        fun t => decide (t ∈ liveC mt idComp es O B cand)) ++
-    es.map (clauseB idComp alias_of (projC idComp alias_of controls focus es mt O B cand)
-      (liveC mt idComp es O B cand) β)
+      (1, (finalRel idComp alias_of controls focus es mt O B cand r s).all
+        fun t => decide (t ∈ liveC mt idComp es O B cand))) ++
+    es.map (clauseC idComp alias_of rels
+      (projC idComp alias_of controls focus es mt O B cand) (liveC mt idComp es O B cand) β)
 
-omit [Fintype C] in
-/-- `validTab` holds exactly when every one of its checks passes, given lists
-holding every relation and component. -/
+omit [DecidableEq Prm] in
+/-- The checks, run in order up to the first failure, decide `validTab`,
+given lists holding every relation and component. -/
 theorem validTabChecks_all {rels : List R} {comps : List C} (hr : ∀ r, r ∈ rels)
     (hc : ∀ c, c ∈ comps) (controls focus : R) (es : List (ResolvedEffect R C Prm))
     (mt : R → RelMeta) (O : Observation R C) (B : Finset Entity) (β : Prm → Entity)
     (cand : Candidate R C) :
-    (validTabChecks idComp alias_of rels comps controls focus es mt O B β cand).all id =
-      true ↔ validTab idComp alias_of controls focus es mt O B β cand := by
+    (allC (validTabChecks idComp alias_of rels comps controls focus es mt O B β cand)).2 =
+      decide (validTab idComp alias_of controls focus es mt O B β cand) := by
+  rw [allC_snd, Bool.eq_iff_iff, decide_eq_true_iff]
   simp only [validTabChecks, List.all_append, List.all_map, List.all_flatMap,
-    Bool.and_eq_true, List.all_eq_true, Function.comp_apply, id, decide_eq_true_eq,
-    Finset.mem_sort, List.mem_filter, List.mem_range'_1]
+    Bool.and_eq_true, List.all_eq_true, Function.comp_apply, clauseC_snd,
+    decide_eq_true_eq, Finset.mem_sort, List.mem_filter, List.mem_range'_1]
   constructor
   · rintro ⟨⟨⟨⟨hpin, hframe⟩, hacy⟩, htgt⟩, hcl⟩
     refine ⟨⟨hpin, fun s hs r h => (hframe s hs).1 r (hr r) h,
@@ -838,18 +1062,18 @@ variable {E V : Type} {m : Type → Type}
 def Call.unit {α : Type} (a : α) : Call E α := ⟨1, .ok a⟩
 
 /-- A table: charge its validation, which is the closure and repair
-operations it runs and then each of its checks, then charge one unit for its
-projection, which reuses that closure and repair, and emit it when it
-validates. -/
+operations it runs and then its checks with their reads up to the first
+failure (`validTabChecks_all`), then charge one unit for its projection, which
+reuses that closure and repair, and emit it when it validates. -/
 def tabStep (o : Ops E V m) (es : List (ResolvedEffect R C Prm))
     (act : PlannedAction A Prm) (β : Prm → Entity) (F' : Entity)
     (acc : List (SuccTuple R C Prm A))
     (t : Tabulated R C (Uset O (traceBOf es β)) (Vset O (traceBOf es β) es)) :
     m (List (SuccTuple R C Prm A)) :=
   o.bind (o.call ⟨closureWork O (traceBOf es β) +
-      repairWork idComp es mt O (traceBOf es β) (Tabulated.ofTab _ _ t) +
-      (validTabChecks idComp alias_of ord.rels ord.comps controls focus es mt O
-        (traceBOf es β) β (Tabulated.ofTab _ _ t)).length,
+      repairWork idComp controls focus es mt O (traceBOf es β) (Tabulated.ofTab _ _ t) +
+      (allC (validTabChecks idComp alias_of ord.rels ord.comps controls focus es mt O
+        (traceBOf es β) β (Tabulated.ofTab _ _ t))).1,
       .ok (decide (validTab idComp alias_of controls focus es mt O
         (traceBOf es β) β (Tabulated.ofTab _ _ t)))⟩) fun ok =>
     if ok = true then
@@ -876,15 +1100,17 @@ def betaStep (o : Ops E V m) (act : PlannedAction A Prm) (vs : List Entity)
             (reg.effects act.affordance β vs))) acc
     else o.ret acc
 
-/-- C-D3.9 at one label: charge the mode test, the resolution, and the
-applicability and exclusion test at its counted work (`appC`), then walk the
+/-- C-D3.9 at one label: charge the mode test, the resolution at one unit
+per input (`resolveArgsC`), and the applicability and exclusion test at its
+counted work (`appC`), then walk the
 frontier choices and the result bindings. Every loop iteration is charged by
 `Ops.foldM`, so no rejected candidate is scanned without a charge. -/
 def enumLabel (o : Ops E V m) (acc : List (SuccTuple R C Prm A))
     (act : PlannedAction A Prm) : m (List (SuccTuple R C Prm A)) :=
   o.bind (o.call (Call.unit (reg.modeAdmitted act.affordance))) fun ok =>
     if ok = true then
-      o.bind (o.call (Call.unit (resolveAction act bnd))) fun r =>
+      o.bind (o.call ⟨(resolveArgsC bnd act.inputs).1, .ok (resolveAction act bnd)⟩)
+          fun r =>
         r.elim (o.ret acc) fun vs =>
           o.bind (o.call ⟨(appC reg O sc.actor act vs sc.X).1,
               .ok (decide (applicable reg O sc.actor act vs ∧
@@ -964,7 +1190,7 @@ theorem enumLabel_out (acc : List (SuccTuple R C Prm A)) (act : PlannedAction A 
   cases hm : reg.modeAdmitted act.affordance
   · rw [ite_eq_right (by simp), ite_eq_right (by simp), List.append_nil]
     rfl
-  · rw [ite_eq_left rfl, ite_eq_left rfl, out_bind_unit]
+  · rw [ite_eq_left rfl, ite_eq_left rfl, out_bind_ok]
     cases resolveAction act bnd with
     | none => simp [Option.elim, runOps]
     | some vs =>

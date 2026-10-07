@@ -79,8 +79,8 @@ correspondence theorems (`emits_stepOk`, `cT3_9_step_complete`,
 `sorry`; each
 depends only on `[propext, Classical.choice, Quot.sound]`.
 
-Partial against the docs: the meter charges a resolution, a certificate
-test, a projection, a validation check's own reads, and a weight call as one
-unit each, not one per read; the authority context is a
-fixed per-schema gate (`Schema.auth`), so D4.1's authority context has no
-richer type.
+Partial against the docs: the meter charges a closure iteration, a survivor
+slot's repair (including a Reparent walk), and a check's scan of the effect
+list or vocabulary as one unit each, not one per step of the scan; the
+authority context is a fixed per-schema gate (`Schema.auth`), so D4.1's
+authority context has no richer type.
