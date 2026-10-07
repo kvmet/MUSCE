@@ -274,9 +274,9 @@ example : ¬ Query.Valid QbadActor := by
   rintro ⟨_, _, _, _, hactor, _⟩
   exact absurd (hactor TA.a1) (by decide)
 
-/-- The horizon is the query's own: `candidateArgs` offers result references
-only into the prefix, so a reference at the horizon position is never a
-candidate. -/
+/-- The reference window is the query's own: `candidateArgs` offers result
+references only below position `j`, so a reference at position `j` is never
+a candidate. -/
 example : [PlanArgument.resultRef 0 TPrm.res1] ∈
     candidateArgs (fun _ _ => ∅) TA.a1 [TPrm.in1] 1 := by
   unfold candidateArgs
@@ -287,29 +287,8 @@ example : [PlanArgument.resultRef 1 TPrm.res1] ∉
   unfold candidateArgs
   decide
 
-/-- A real trace step over `Qok`: an `in1`-valued `a1` occurrence. -/
-private def st0 : TraceStep TRel TComp TPrm TA where
-  act := PlannedAction.mk TA.a1 [PlanArgument.known 1]
-  es := []
-  β := fun _ => 0
-  O := O1
-  O' := O1
-  F := 1
-  F' := 1
-
-/-- A two-step real trace fits the horizon: the completeness premise
-`steps.length ≤ Q.H` holds, and its inputs are horizon candidates. -/
-example : [st0, st0].length ≤ Qok.H := by decide
-
-example : st0.act.inputs ∈ candidateArgs Qok.known st0.act.affordance
-    (Qok.schemas st0.act.affordance).inputOrder Qok.H := by decide
-
-/-- A three-step real trace exceeds the horizon: the length premise itself
-fails, so the completeness theorem simply does not apply. -/
-example : ¬ ([st0, st0, st0].length ≤ Qok.H) := by decide
-
-/-- A real trace step that references the result at the horizon position is
-not a candidate tuple: the horizon closes references as well as length. -/
+/-- A real trace step that references the result at position `Q.H` is not a
+candidate tuple: the reference window closes references at the bound. -/
 private def stRef : TraceStep TRel TComp TPrm TA where
   act := PlannedAction.mk TA.a1 [PlanArgument.resultRef Qok.H TPrm.res1]
   es := []
@@ -450,8 +429,10 @@ example : (7 : Entity) ∉ O1.live := by decide
 example : resolveEffects α4 1 [0] β4 =
     [ResolvedEffect.setComponent 7 TComp.c0] := rfl
 
-/-- The scope still emits the occurrence: ordinary results range over all
-of `I`, not a `Known` set, a live set, or a schema universe. -/
+/-- The scope admits the occurrence's resolved schema: ordinary results
+range over all of `I`, not a `Known` set, a live set, or a schema universe.
+This is membership in the choice space; the full emission test with a stored
+ordinary result is section 5b below. -/
 example : resolveEffects α4 1 [0] β4 ∈ (queryScope Q4).schemas := by
   refine mem_queryScope_schemas (Q := Q4) TA.a1 ?_ [0] β4 ?_ ?_ ?_
   · exact (Finset.mem_singleton (a := ResolutionMode.deterministic)).mpr rfl
@@ -465,11 +446,342 @@ example : resolveEffects α4 1 [0] β4 ∈ (queryScope Q4).schemas := by
     cases q <;> decide
 
 /-- In-universe occurrences get their admitted binding derived from query
-validity (C-D1.1); the emission above needs no such bound for results. -/
+validity (C-D1.1); the emission below needs no such bound for results. -/
 example : Env.Admitted α3.ctx (schemaEnv α3 1 [1] fun _ => 2) :=
   queryEnv_admitted (Q := Qok) validQok TA.a1 (vs := [1]) (β := fun _ => 2)
     (by decide) (by decide)
 
-end
+/-! ## 6. Real successor emission and storage of an ordinary result outside
+    every `Known` domain and `live` (C-D2.5, C-D3.2, C-D3.9)
 
-end L0.BoundaryTests
+The membership example in section 5 shows the choice space admits such a
+schema; this section proves the C-D3.9 emission test itself accepts a
+concrete occurrence whose declared result binds an ordinary identity (7)
+that is known to no one and lives nowhere, and that the prefix store then
+carries it (C-D3.2's full result tuple). -/
+
+private theorem memI (n : Nat) (h : n ≤ maxIdentity) :
+    (n : Entity) ∈ identities := by
+  rw [identities, Finset.mem_Icc]
+  exact ⟨Nat.zero_le _, h⟩
+
+def O6 : Observation TRel TComp :=
+  { live := {1, 2},
+    relTarget := fun _ _ => none,
+    componentRead := fun _ _ => false,
+    containment := TRel.containment,
+    marker := TComp.marker }
+
+private theorem live_O6 : O6.live = ({1, 2} : Finset Entity) := rfl
+private theorem relT_O6 : O6.relTarget = fun _ _ => none := rfl
+private theorem compR_O6 : O6.componentRead = fun _ _ => false := rfl
+
+private def mt6 : TRel → RelMeta :=
+  fun _ => { cascade := Cascade.detach, acyclic := true }
+
+private def nof : TRel → Option TComp := fun _ => none
+
+def act6 : PlannedAction TA TPrm :=
+  PlannedAction.mk TA.a1 [PlanArgument.known 1]
+
+def β6 : TPrm → Entity
+  | TPrm.res1 => 7
+  | _ => 0
+
+private theorem β6mem : ∀ q, β6 q ∈ identities := by
+  intro q
+  cases q
+  · exact memI 0 (by decide)
+  · exact memI 0 (by decide)
+  · exact memI 7 (by decide)
+  · exact memI 0 (by decide)
+
+def Q6 : Query TRel TComp TPrm TA TA :=
+  { actor := 1
+    policy := {ResolutionMode.deterministic}
+    schemas := fun _ => α3
+    known := fun _ q => if q = TPrm.in1 then {1} else ∅
+    H := 1
+    X := ∅
+    M := maxIdentity }
+
+theorem validQ6 : Query.Valid Q6 :=
+  ⟨fun x hx => by
+      simp only [Q6, Finset.mem_singleton] at hx
+      rcases hx with rfl
+      decide,
+    Nat.le_refl _, rfl, fun _ => admissible3,
+    fun _ => show (1 : Entity) ∈ ({0, 1, 2} : Finset Entity) from by decide,
+    fun _ q => by
+      show (if q = TPrm.in1 then ({1} : Finset Entity) else ∅) ⊆
+        ({0, 1, 2} : Finset Entity)
+      split
+      · exact Finset.singleton_subset_iff.mpr (by decide)
+      · exact Finset.empty_subset _⟩
+
+private def regQ : Registry TRel TComp TPrm TA :=
+  registryOf Q6.actor Q6.policy Q6.schemas validQ6.2.2.2.1
+
+/-- Anti-vacuity: 7 is outside every `Known` domain and not live. -/
+example : (7 : Entity) ∉ Q6.known TA.a1 TPrm.res1 := by decide
+
+example : (7 : Entity) ∉ O6.live := by decide
+
+theorem front6 : FrontierAt 3 O6 :=
+  ⟨by decide, by rw [maxIdentity]; decide,
+   fun e he => by
+     rw [live_O6, Finset.mem_insert, Finset.mem_singleton] at he
+     rcases he with (rfl | rfl) <;> decide⟩
+
+theorem res6 : resolveAction act6 (storeOfSteps regQ [] 0) = some [1] := by
+  unfold resolveAction resolveArg
+  rfl
+
+theorem appl6 : applicable regQ O6 1 act6 [1] := by
+  refine ⟨by rw [live_O6]; decide,
+    fun v hv => by
+      rcases List.mem_singleton.mp hv with rfl
+      rw [live_O6]
+      decide,
+    rfl, rfl⟩
+
+theorem nX6 : ¬ Excluded (∅ : Finset (TA × Entity × List Entity))
+    (TA.a1, 1, [1]) := by
+  rw [Excluded]
+  decide
+
+private def V6 : Finset Entity := Vset O6 ∅ ([] : List (ResolvedEffect TRel TComp TPrm))
+
+def tab6 : Tabulated TRel TComp (Uset O6 ∅) V6 :=
+  { relTab := fun _ _ => none
+    compTab := fun _ _ => false }
+
+def cand6 : Candidate TRel TComp :=
+  Tabulated.ofTab (Uset O6 ∅) V6 tab6
+
+theorem relStar6 : ∀ (r : TRel) (s : Entity), cand6.relStar r s = none := by
+  classical
+  intro r s
+  simp only [cand6, Tabulated.ofTab]
+  split <;> rfl
+
+theorem compStar6 : ∀ (c : TComp) (s : Entity), cand6.compStar c s = false := by
+  classical
+  intro c s
+  simp only [cand6, Tabulated.ofTab]
+  split <;> rfl
+
+theorem wf6 :
+    cand6.WF TComp.c0 nof ([] : List (ResolvedEffect TRel TComp TPrm))
+      O6 (Uset O6 ∅) := by
+  refine ⟨fun r s _ => Or.inl (relStar6 r s), fun r s _ => relStar6 r s,
+    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro r s t h
+    obtain ⟨ef, hmem, _⟩ := h
+    exact absurd hmem (by cases hmem)
+  · intro r s h
+    obtain ⟨ef, hmem, _⟩ := h
+    exact absurd hmem (by cases hmem)
+  · intro r s h
+    obtain ⟨ef, hmem, _, _, _⟩ := h
+    exact absurd hmem (by cases hmem)
+  · intro r s h
+    obtain ⟨ef, hmem, _, _, _⟩ := h
+    exact absurd hmem (by cases hmem)
+  · intro c s _ h
+    obtain ⟨ef, hmem, _⟩ := h
+    exact absurd hmem (by cases hmem)
+  · intro c s _ h
+    obtain ⟨ef, hmem, _⟩ := h
+    exact absurd hmem (by cases hmem)
+  · intro s _ r _
+    rw [relStar6, relT_O6]
+  · intro s _ c _ _
+    rw [compStar6, compR_O6]
+
+theorem d0_6 :
+    D0Of TComp.c0 ([] : List (ResolvedEffect TRel TComp TPrm))
+      (Uset O6 ∅) = ∅ := by
+  unfold D0Of
+  simp
+
+theorem rs6 : rsOf mt6 = (∅ : Finset TRel) := by
+  classical
+  decide
+
+theorem cs6 : ∀ D : Finset Entity,
+    closeStep (rsOf mt6) (predsOf cand6.relStar (Uset O6 ∅))
+      (D0Of TComp.c0 ([] : List (ResolvedEffect TRel TComp TPrm))
+        (Uset O6 ∅)) D = D := by
+  intro D
+  rw [d0_6, rs6]
+  unfold closeStep
+  simp
+
+theorem closureC6 :
+    closureC mt6 TComp.c0 ([] : List (ResolvedEffect TRel TComp TPrm))
+      O6 ∅ cand6 = ∅ := by
+  classical
+  unfold closureC
+  suffices h : ∀ n : Nat,
+      Nat.iterate (closeStep (rsOf mt6)
+        (predsOf cand6.relStar (Uset O6 ∅))
+        (D0Of TComp.c0 ([] : List (ResolvedEffect TRel TComp TPrm))
+          (Uset O6 ∅))) n ∅ = ∅ from h _
+  intro n
+  induction n with
+  | zero => rfl
+  | succ n ih => rw [Function.iterate_succ_apply', cs6, ih]
+
+theorem liveC6 :
+    liveC mt6 TComp.c0 ([] : List (ResolvedEffect TRel TComp TPrm))
+      O6 ∅ cand6 = O6.live := by
+  unfold liveC live' Uset
+  rw [closureC6]
+  simp
+
+theorem repNone6 :
+    ∀ (r : TRel) (s : Entity),
+      repairedC mt6 TComp.c0 ([] : List (ResolvedEffect TRel TComp TPrm))
+        O6 ∅ cand6 r s = none := by
+  intro r s
+  classical
+  unfold repairedC repairTarget
+  rw [relStar6]
+
+theorem frNone6 :
+    focusSlot TComp.c0 nof TRel.containment TRel.containment
+      ([] : List (ResolvedEffect TRel TComp TPrm)) mt6 O6 ∅ cand6 =
+      fun _ => none := by
+  classical
+  funext s
+  unfold focusSlot
+  rw [relStar6]
+
+theorem fr6 :
+    finalRel TComp.c0 nof TRel.containment TRel.containment
+      ([] : List (ResolvedEffect TRel TComp TPrm)) mt6 O6 ∅ cand6 =
+      fun _ _ => none := by
+  classical
+  funext r s
+  unfold finalRel
+  by_cases hs : s ∈ liveC mt6 TComp.c0
+    ([] : List (ResolvedEffect TRel TComp TPrm)) O6 ∅ cand6
+  · rw [if_pos hs]
+    by_cases hr : r = TRel.containment
+    · rw [if_pos hr, frNone6]
+    · rw [if_neg hr, repNone6]
+  · rw [if_neg hs]
+
+private def noneFn : Entity → Option Entity := fun _ => none
+
+private theorem noReachNone (a b : Entity) : ¬ GraphReach noneFn a b := by
+  intro h
+  induction h with
+  | edge hab => exact absurd hab (by simp [noneFn])
+  | trans _ _ ih => exact ih
+
+theorem validC6 :
+    validC TComp.c0 nof TRel.containment TRel.containment
+      ([] : List (ResolvedEffect TRel TComp TPrm)) mt6 O6 ∅ β6 cand6 :=
+  ⟨wf6,
+   fun r _ e h => by
+     rw [fr6] at h
+     exact noReachNone e e h,
+   fun r s t h => by
+     rw [fr6] at h
+     exact absurd h (by simp),
+   fun ef hef => absurd hef (by cases hef)⟩
+
+private theorem B0 : traceBOf ([] : List (ResolvedEffect TRel TComp TPrm)) β6 = ∅ := by
+  simp [traceBOf, createVals]
+
+theorem bindings6 :
+    NominalBindings ([] : List (ResolvedEffect TRel TComp TPrm)) O6 ∅ β6
+      (projC TComp.c0 nof TRel.containment TRel.containment
+        ([] : List (ResolvedEffect TRel TComp TPrm)) mt6 O6 ∅ cand6)
+      3 := by
+  refine ⟨front6, ?_, B0, ?_, ?_, ?_⟩
+  · intro b hb
+    exact absurd hb (by simp)
+  · simp [createVals]
+  · intro b hb
+    exact absurd hb (by simp)
+  · show liveC mt6 TComp.c0 ([] : List (ResolvedEffect TRel TComp TPrm))
+      O6 ∅ cand6 ⊆ Uset O6 ∅
+    rw [liveC6]
+    unfold Uset
+    exact Finset.subset_union_left
+
+theorem cand6in :
+    [PlanArgument.known 1] ∈
+      candidateArgs Q6.known TA.a1 [TPrm.in1] Q6.H := by
+  unfold candidateArgs
+  decide
+
+def c6 : SuccChoiceT (queryScope Q6) O6 3 :=
+  ⟨⟨[], mem_queryScope_schemas (Q := Q6) TA.a1
+      ((Finset.mem_singleton (a := ResolutionMode.deterministic)).mpr rfl)
+      [1] β6
+      (fun v hv => by
+        rcases List.mem_singleton.mp hv with rfl
+        exact memI 1 (by rw [maxIdentity]; decide))
+      rfl
+      β6mem⟩,
+    ⟨act6, mem_queryScope_acts (Q := Q6) TA.a1
+      ((Finset.mem_singleton (a := ResolutionMode.deterministic)).mpr rfl)
+      [PlanArgument.known 1] cand6in⟩,
+    ⟨⟨β6, β6mem⟩,
+     ⟨3, by decide, by decide⟩, tab6⟩⟩
+
+theorem emits6 :
+    emits regQ (queryScope Q6) TComp.c0 nof TRel.containment
+      TRel.containment mt6 O6 3 (storeOfSteps regQ [] 0) c6 :=
+  ⟨⟨[1], res6, rfl, appl6, nX6⟩, by decide, bindings6,
+   by
+     show traceBOf ([] : List (ResolvedEffect TRel TComp TPrm)) β6 ⊆
+        Issued 3 3
+     rw [B0]
+     simp [Issued],
+   validC6⟩
+
+example : (([] : List (ResolvedEffect TRel TComp TPrm)), act6, β6,
+    projC TComp.c0 nof TRel.containment TRel.containment
+      ([] : List (ResolvedEffect TRel TComp TPrm)) mt6 O6 ∅ cand6,
+    (3 : Entity)) ∈
+    succSetL regQ (queryScope Q6) TComp.c0 nof TRel.containment
+      TRel.containment mt6 O6 3 (storeOfSteps regQ [] 0) :=
+  ⟨c6, emits6, rfl⟩
+
+example :
+    (projC TComp.c0 nof TRel.containment TRel.containment
+      ([] : List (ResolvedEffect TRel TComp TPrm)) mt6 O6 ∅ cand6).live
+      = O6.live := liveC6
+
+example :
+    ofCandidate TComp.c0 nof TRel.containment TRel.containment
+      ([] : List (ResolvedEffect TRel TComp TPrm)) mt6 O6 ∅ β6 cand6 =
+      some (projC TComp.c0 nof TRel.containment TRel.containment
+        ([] : List (ResolvedEffect TRel TComp TPrm)) mt6 O6 ∅ cand6) := by
+  rw [ofCandidate_eq_some]
+  exact ⟨validC6, rfl⟩
+
+def st6 : TraceStep TRel TComp TPrm TA where
+  act := act6
+  es := []
+  β := β6
+  O := O6
+  O' := O6
+  F := 3
+  F' := 3
+
+example : (storeOfSteps regQ [st6] 1) 0 TPrm.res1 = some 7 := by
+  show storeOf [occOf α3.resultOrder β6] 0 TPrm.res1 = some 7
+  unfold storeOf prefixKeys prefixKeysAux occOf
+  rfl
+
+example : (storeOfSteps regQ [st6] 0) 0 TPrm.res1 = none := by
+  show storeOf ([] : List (Occurrence TPrm)) 0 TPrm.res1 = none
+  rfl
+
+end

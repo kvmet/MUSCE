@@ -28,7 +28,7 @@ PROOFS = ROOT / "proofs"
 NOMINAL = PROOFS / "L0" / "Nominal.lean"
 TRACES = PROOFS / "L0" / "Traces.lean"
 
-MODEL_ERROR = re.compile(r"error: L0/(?:Nominal|Traces|Allocation)\.lean:\d+:\d+")
+MODEL_ERROR = re.compile(r"error: (L0/(?:Nominal|Traces|Allocation)\.lean:\d+):\d+")
 TEST_ERROR = re.compile(r"error: L0/BoundaryTests\.lean:\d+:\d+")
 
 # (name, file, exact original text, mutated text, expected site)
@@ -41,16 +41,20 @@ MUTATIONS = [
      "      (known a (order.get ⟨i, i.isLt⟩)).image PlanArgument.known ∪",
      "      (Finset.univ.biUnion (known a)).image PlanArgument.known ∪",
      "regression"),
+    # The literal superset, not `⊤`: `Finset.top` needs a
+    # `Fintype ResolutionMode` instance the model does not provide, and an
+    # mutation that fails to elaborate reports at the definition, not the tests.
     ("M3 planning policy admits every mode", TRACES,
      "  Q.policy ⊆ {ResolutionMode.deterministic, "
      "ResolutionMode.contested} ∧",
-     "  Q.policy ⊆ ⊤ ∧",
+     "  Q.policy ⊆ {ResolutionMode.deterministic, "
+     "ResolutionMode.contested, ResolutionMode.opaque} ∧",
      "regression"),
     ("M4 admission equality (M = I) dropped", TRACES,
      "    Q.M ≤ maxIdentity ∧ Q.M = maxIdentity ∧",
      "    Q.M ≤ maxIdentity ∧ True ∧",
      "regression"),
-    ("M5 result references offered past the horizon", TRACES,
+    ("M5 result references offered past the reference window", TRACES,
      "        (Finset.range j ×ˢ (Finset.univ : Finset Prm)).image",
      "        (Finset.range (j + 1) ×ˢ (Finset.univ : Finset Prm)).image",
      "regression"),
@@ -64,10 +68,12 @@ MUTATIONS = [
      "    (∀ a q, Q.known a q ⊆ (Q.schemas a).ctx.U)",
      "    True",
      "regression"),
+    # `queryEnv_admitted` consumes the actor conjunct, so the model proof
+    # rejects this mutation before BoundaryTests compiles.
     ("M7b actor unchecked against the universe", TRACES,
      "    (∀ a, Q.actor ∈ (Q.schemas a).ctx.U) ∧",
      "    True ∧",
-     "regression"),
+     "model"),
 ]
 
 
@@ -115,8 +121,7 @@ def run_mutation(name, path, original, mutated, expect):
 
 
 def model_files(out):
-    return ", ".join(sorted({m.group(0)[7:-5]
-                             for m in MODEL_ERROR.finditer(out)}))
+    return ", ".join(sorted({m.group(1) for m in MODEL_ERROR.finditer(out)}))
 
 
 def main():

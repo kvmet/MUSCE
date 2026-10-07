@@ -163,9 +163,13 @@ identities, or rewires a read relation is unsound.
 the exact unreduced representation of C-D3.6 and emits exactly the represented
 successors of the allocation-extended nominal model whose planned action labels
 lie in C-D3.3's query domains and whose resolution modes are admitted by the
-query's planning policy. Within that same scope and a finite horizon, every
-nominal trace has a represented trace and every represented trace has a
-concrete-value nominal trace. No identity reduction is part of this claim: a
+query's planning policy. Within that same scope, every nominal trace has a
+represented trace and every represented trace has a concrete-value nominal
+trace; this correspondence is proved for all finite traces. The query's length
+bound `H` is the scope condition that fixes which traces the query-level
+completeness statement covers, and Section 4 enforces it as the action-count
+limit during search; the bound `H` in the candidate-argument construction is
+separate, a reference window that confines result references. No identity reduction is part of this claim: a
 relabeling is proved over completed traces, whose `B` holds the future Create
 identities a prefix has not yet seen, so canonicalization stays out of the
 enumeration until a prefix transform proves continuation preservation (C-T3.4's

@@ -1,7 +1,7 @@
 /-
   Layer 0 trace lemmas: completed nominal traces and the C-T3.4 covariance
   lift, the terminating C-D3.9 successor enumeration, and the C-T3.5 trace
-  correspondence through a horizon.
+  correspondence.
 
   A disagreement between these definitions and
   `docs/proofs/affordance-planning/03-representation-proof.md` or
@@ -623,7 +623,7 @@ def repOk {R C Prm A : Type} [Fintype R] [Fintype C] [DecidableEq R]
             succEmit sc idComp alias_of controls focus mt
               (getLt steps i h).O (getLt steps i h).F c
 
-/-- C-T3.5 (represented to concrete-value nominal, through any horizon):
+/-- C-T3.5 (represented to concrete-value nominal, every finite length):
 every represented trace is a completed nominal trace. Action labels,
 observations, frontiers, and result bindings are the trace's own data, and
 the C-D3.8 weight reads only the planned labels, so all five are preserved
@@ -645,14 +645,16 @@ theorem cT3_5_trace_sound {R C Prm A : Type} [Fintype R] [Fintype C]
   exact emits_stepOk hM idComp alias_of controls focus mt c hem
     (s := getLt steps i hi) rfl h1 h3 h5 rfl h4
 
-/-- C-T3.5 (concrete-value nominal to represented, through horizon `H`):
-every completed nominal trace of length at most `H` whose schemas, labels,
-result values, and frontier choices lie in the query scope, whose admitted
-resolution modes hold, and whose modeled applicability, schema
-correspondence, and exclusion checks pass at every position against the
-store of that position's prefix, is represented. Labels, observations,
-frontiers, and result bindings are carried by the enumerated tuples
-themselves. -/
+/-- C-T3.5 (concrete-value nominal to represented): every completed nominal
+trace whose schemas, labels, result values, and frontier choices lie in the
+query scope, whose admitted resolution modes hold, and whose modeled
+applicability, schema correspondence, and exclusion checks pass at every
+position against the store of that position's prefix, is represented. This
+correspondence holds for every finite trace meeting the premises; the
+bounded-trace claim of C-T3.5 comes from the query-level scope (its length
+bound `hH`, whose search-time enforcement is the Section 4 planner), not from
+this lemma. Labels, observations, frontiers, and result bindings are carried
+by the enumerated tuples themselves. -/
 theorem cT3_5_trace_complete {R C Prm A : Type} [Fintype R] [Fintype C]
     [DecidableEq R] [DecidableEq C] [DecidableEq Prm]
     {reg : Registry R C Prm A} {sc : Scope R C Prm A}
@@ -660,7 +662,6 @@ theorem cT3_5_trace_complete {R C Prm A : Type} [Fintype R] [Fintype C]
     (idComp : C) (alias_of : R → Option C) (controls focus : R)
     (mt : R → RelMeta) {init : Observation R C} {initF : Entity}
     {steps : List (TraceStep R C Prm A)}
-    (H : Nat) (hH : steps.length ≤ H)
     (htr : NomTrace idComp alias_of controls focus mt init initF steps)
     (hσ : ∀ s ∈ steps, s.es ∈ sc.schemas)
     (hact : ∀ s ∈ steps, s.act ∈ sc.acts)
@@ -772,7 +773,11 @@ noncomputable def registryOf (actor : Entity) (policy : Finset ResolutionMode)
 
 /-- A planning query (C-D3.3, D4.1): the fixed actor, the admitted
 resolution-mode policy, one schema per affordance, the eligible `Known`
-domain per input role of each affordance, the horizon, the exclusion query
+domain per input role of each affordance, the bound `H` (the reference
+window: `candidateArgs` admits result references only into a prefix of
+length `H`, and `queryTraceComplete` scopes its statement to traces of at
+most `H` steps, a bound the Section 4 planner enforces as the action-count
+limit during search), the exclusion query
 data, and the allocator maximum. -/
 structure Query (R C Prm L A : Type) where
   actor : Entity
@@ -854,8 +859,9 @@ def candidateArgs (known : A → Prm → Finset Entity) (a : A)
 /-- The finite query scope of C-D3.9 read off the query: the participation
 schema set over policy-admitted affordances at identity input tuples and
 identity result bindings, the declared labels over candidate argument tuples
-within the query's own horizon, the identity result domain, the exclusions,
-and the allocator maximum. -/
+whose result references lie in the query's reference window `Q.H` (the window
+bounds references, not the trace length; Section 4 limits the action count),
+the identity result domain, the exclusions, and the allocator maximum. -/
 def queryScope (Q : Query R C Prm L A) : Scope R C Prm A :=
   { actor := Q.actor
     schemas :=
@@ -954,13 +960,16 @@ theorem queryTraceSound {Q : Query R C Prm L A} (hQ : Query.Valid Q)
     NomTrace idComp alias_of controls focus mt init initF steps :=
   cT3_5_trace_sound (hM_le hQ) idComp alias_of controls focus mt hr
 
+set_option linter.unusedVariables false in
 /-- C-T3.5 (completeness) at the query boundary: every completed nominal
-trace of length at most the query's own horizon whose steps are
-policy-admitted, whose result values, resolved input values, and frontier
-choices lie in the query's declared domains, whose planned labels are
-candidate tuples of the declared arity, and whose schema correspondence,
-modeled applicability, and exclusion checks pass at every position against
-that position's prefix store, is represented. -/
+trace within the query's scope whose steps are policy-admitted, whose result
+values, resolved input values, and frontier choices lie in the query's
+declared domains, whose planned labels are candidate tuples of the declared
+arity, and whose schema correspondence, modeled applicability, and exclusion
+checks pass at every position against that position's prefix store, is
+represented. The correspondence machinery itself (cT3_5_trace_complete) needs
+no length bound; `hH` is the query's scope condition that fixes which traces
+this statement covers, and the Section 4 planner enforces it during search. -/
 theorem queryTraceComplete {Q : Query R C Prm L A} (hQ : Query.Valid Q)
     (idComp : C) (alias_of : R → Option C) (controls focus : R)
     (mt : R → RelMeta)
@@ -1013,7 +1022,7 @@ theorem queryTraceComplete {Q : Query R C Prm L A} (hQ : Query.Valid Q)
     exact mem_queryScope_acts s.act.affordance (hmode s hs) s.act.inputs
       (hcand s hs)
   refine cT3_5_trace_complete (hM_le hQ)
-    idComp alias_of controls focus mt Q.H hH htr
+    idComp alias_of controls focus mt htr
     hσ hact (fun s hs q => hβ s hs q)
     (fun s hs => hFM s hs) happ
     (fun s hs => decide_eq_true_iff.mpr (hmode s hs))
