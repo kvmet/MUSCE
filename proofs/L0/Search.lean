@@ -309,6 +309,46 @@ theorem meterOf_foldM {α β : Type} (f : β → α → Run E V β) :
   | a :: as, b => by
       simp only [Ops.foldM, meterOf_bind, meterOf_call, meterOf_foldM f as]
 
+/-- D4.5 (an errorless step): a call charging `w` units is exhausted exactly
+at a budget below `w`, and otherwise yields its value with `B - w` left. -/
+theorem meterOps_call_ok {α : Type} (w : Nat) (a : α) (B : Nat) :
+    (meterOps : Ops E V (Meter E)).call (⟨w, .ok a⟩ : Call E α) B =
+      if w ≤ B then .ok (a, B - w) else .error .exhausted := by
+  rw [← meterOf_call (V := V)]
+  rfl
+
+/-- D4.5 (splitting a charge): one call charging `a + b` units meters exactly
+as a call charging `a` units followed by one charging `b` with the outcome, so
+the charges of errorless operations may be grouped into one call. -/
+theorem meterOps_call_add {α : Type} (a b : Nat) (out : Except E α) :
+    (meterOps : Ops E V (Meter E)).call ⟨a + b, out⟩ =
+      (meterOps : Ops E V (Meter E)).bind
+        ((meterOps : Ops E V (Meter E)).call (⟨a, .ok ()⟩ : Call E Unit))
+        fun _ => (meterOps : Ops E V (Meter E)).call ⟨b, out⟩ := by
+  have h := meterOf_bind (V := V) ((runOps : Ops E V (Run E V)).call (⟨a, .ok ()⟩ : Call E Unit))
+    fun _ => (runOps : Ops E V (Run E V)).call ⟨b, out⟩
+  simp only [meterOf_call] at h
+  rw [← h, ← meterOf_call (V := V)]
+  rfl
+
+/-- D4.5 (a cut inside a prefix): a budget below the work of the prefix `p`
+exhausts the run, whatever outcome the later steps `f` would reach. -/
+theorem meterOf_bind_cut {α β : Type} (p : Run E V α) (f : α → Run E V β) {B : Nat}
+    (h : B < p.work) :
+    meterOf ((runOps : Ops E V (Run E V)).bind p f) B = .error .exhausted := by
+  rw [meterOf_bind]
+  show meterBind (meterOf p) (fun a => meterOf (f a)) B = _
+  simp only [meterBind, meterOf, ite_eq_right (show ¬p.work ≤ B by omega)]
+
+/-- D4.5 (past a completed prefix): once the budget covers an errorless
+prefix `p`, the later steps run on the units it leaves. -/
+theorem meterOf_bind_pass {α β : Type} (p : Run E V α) (f : α → Run E V β) {a : α}
+    (hp : p.out = .ok a) {B : Nat} (h : p.work ≤ B) :
+    meterOf ((runOps : Ops E V (Run E V)).bind p f) B = meterOf (f a) (B - p.work) := by
+  rw [meterOf_bind]
+  show meterBind (meterOf p) (fun a => meterOf (f a)) B = _
+  simp only [meterBind, meterOf, ite_eq_left h, hp]
+
 theorem meterOf_atNode (I : Iface E N L) (x : N) (c : Nat) (tr : Trace N L)
     (best : Option (Trace N L × Nat)) (ex : Run E (Trace N L) (Option (Trace N L × Nat))) :
     meterOf (atNode runOps I x c tr best ex) = atNode meterOps I x c tr best (meterOf ex) := by

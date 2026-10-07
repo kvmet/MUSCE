@@ -14,7 +14,10 @@
   - C-D2.5 at supplied bindings: `nominalStep` (`nominalStep_error`,
     `nominalStep_ok`, `nominalStep_nil`), reached only at certified bindings
     (`betaOut_nominalStep`)
-  - the meter: `meterOf_enumLabel`, `enumLabel_atomic`
+  - the meter: `meterOf_enumLabel`, `enumLabel_atomic`; walks and scans
+    charged per visited identity and inspected effect (`closureWork`,
+    `repairWork`, `validTabChecks`, `certChecks`), and step by step
+    (`allC_atomic`, `anyC_atomic`, `repairTarget_atomic`)
 -/
 import L0.Traces
 import L0.Search
@@ -176,6 +179,87 @@ theorem any_mentionsComp_false (es : List (ResolvedEffect R C Prm)) (c : C)
     | clearLocus _ => exact absurd hm (by simp [mentionsComp])
     | create _ => exact absurd hm (by simp [mentionsComp])
     | destroy _ => exact absurd hm (by simp [mentionsComp])
+
+/-- A frame check's mention test of relation slot `(r, s)` with its D4.5
+work: one unit per effect inspected, stopping at the first that names the slot
+(`mentionsRelC_snd`). -/
+def mentionsRelC (es : List (ResolvedEffect R C Prm)) (r : R) (s : Entity) : Nat × Bool :=
+  anyC (es.map fun ef => (1, mentionsRel alias_of r s ef))
+
+omit [Fintype R] [Fintype C] [DecidableEq Prm] in
+theorem mentionsRelC_snd (es : List (ResolvedEffect R C Prm)) (r : R) (s : Entity) :
+    (mentionsRelC alias_of es r s).2 = es.any (mentionsRel alias_of r s) := by
+  rw [mentionsRelC, anyC_snd, List.any_map]
+  rfl
+
+/-- A frame check's mention test of component slot `(c, s)` with its D4.5
+work: one unit per effect inspected, stopping at the first that names the slot
+(`mentionsCompC_snd`). -/
+def mentionsCompC (es : List (ResolvedEffect R C Prm)) (c : C) (s : Entity) : Nat × Bool :=
+  anyC (es.map fun ef => (1, mentionsComp c s ef))
+
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq Prm] in
+theorem mentionsCompC_snd (es : List (ResolvedEffect R C Prm)) (c : C) (s : Entity) :
+    (mentionsCompC es c s).2 = es.any (mentionsComp c s) := by
+  rw [mentionsCompC, anyC_snd, List.any_map]
+  rfl
+
+/-- The ordinary-component test of `c` with its D4.5 work: one unit for the
+`Id` comparison, then one per relation of `rels` inspected for an alias of
+`c`, stopping at the first failure (`ordinaryCompC_snd`). -/
+def ordinaryCompC (rels : List R) (c : C) : Nat × Bool :=
+  allC ((1, decide (c ≠ idComp)) :: rels.map fun r => (1, decide (alias_of r ≠ some c)))
+
+omit [Fintype C] [DecidableEq R] [DecidableEq Prm] in
+theorem ordinaryCompC_snd {rels : List R} (hr : ∀ r, r ∈ rels) (c : C) :
+    (ordinaryCompC idComp alias_of rels c).2 = decide (ordinaryComp idComp alias_of c) := by
+  rw [ordinaryCompC, allC_snd, Bool.eq_iff_iff, decide_eq_true_iff]
+  simp only [List.all_cons, List.all_map, Bool.and_eq_true, decide_eq_true_eq,
+    List.all_eq_true, Function.comp_apply, ordinaryComp]
+  exact and_congr_right fun _ => ⟨fun h r => h r (hr r), fun h r _ => h r⟩
+
+/-- A pin check with its D4.5 work: one read of the candidate for a relation
+or other effect; for a component effect, one unit per relation of `rels`
+inspected for an alias of `c` with its pin, stopping at the first failure,
+then the ordinary-component test (`ordinaryCompC`) and, for an ordinary
+component, one read (`pinC_snd`). -/
+def pinC (rels : List R) (U : Finset Entity) (cand : Candidate R C) :
+    ResolvedEffect R C Prm → Nat × Bool
+  | .setComponent s c => allC (rels.map (fun r =>
+        (1, decide (alias_of r = some c → ∃ t ∈ U, cand.relStar r s = some t))) ++
+      [((ordinaryCompC idComp alias_of rels c).1 +
+          (if (ordinaryCompC idComp alias_of rels c).2 then 1 else 0),
+        decide (ordinaryComp idComp alias_of c → cand.compStar c s = true))])
+  | .removeComponent s c => allC (rels.map (fun r =>
+        (1, decide (alias_of r = some c → cand.relStar r s = none))) ++
+      [((ordinaryCompC idComp alias_of rels c).1 +
+          (if (ordinaryCompC idComp alias_of rels c).2 then 1 else 0),
+        decide (ordinaryComp idComp alias_of c → cand.compStar c s = false))])
+  | ef => (1, pinOkB idComp alias_of U cand ef)
+
+omit [Fintype C] [DecidableEq R] [DecidableEq Prm] in
+theorem pinC_snd {rels : List R} (hr : ∀ r, r ∈ rels) (U : Finset Entity)
+    (cand : Candidate R C) (ef : ResolvedEffect R C Prm) :
+    (pinC idComp alias_of rels U cand ef).2 = pinOkB idComp alias_of U cand ef := by
+  cases ef with
+  | setComponent s c =>
+      rw [pinC, allC_snd, pinOkB, Bool.eq_iff_iff, decide_eq_true_iff]
+      simp only [List.all_append, List.all_map, List.all_cons, List.all_nil,
+        Bool.and_true, Bool.and_eq_true, List.all_eq_true, Function.comp_apply,
+        decide_eq_true_eq]
+      exact and_congr_left fun _ => ⟨fun h r => h r (hr r), fun h r _ => h r⟩
+  | removeComponent s c =>
+      rw [pinC, allC_snd, pinOkB, Bool.eq_iff_iff, decide_eq_true_iff]
+      simp only [List.all_append, List.all_map, List.all_cons, List.all_nil,
+        Bool.and_true, Bool.and_eq_true, List.all_eq_true, Function.comp_apply,
+        decide_eq_true_eq]
+      exact and_congr_left fun _ => ⟨fun h r => h r (hr r), fun h r _ => h r⟩
+  | setRelation _ _ _ => rfl
+  | clearRelation _ _ => rfl
+  | setLocus _ _ => rfl
+  | clearLocus _ => rfl
+  | create _ => rfl
+  | destroy _ => rfl
 
 /-- `Candidate.WF` of a tabulated candidate read off the effect list and the
 finite live set: every effect's pins, and the frame of every unmentioned
@@ -454,10 +538,53 @@ theorem appC_snd {A : Type} [DecidableEq A] (reg : Registry R C Prm A)
   rw [appC, allC_snd, Bool.eq_iff_iff]
   simp [applicable, and_assoc]
 
-/-- C-D2.7's closure operations: `closureC` iterates `closeStep` `|U|` times,
-one operation each. -/
-def closureWork (O : Observation R C) (B : Finset Entity) : Nat :=
-  (Uset O B).card
+/-- Whether `ef` names `s` as a root of C-D2.7: `Destroy(s)` or
+`RemoveComponent(s, Id)`. -/
+def namesRoot (s : Entity) : ResolvedEffect R C Prm → Bool
+  | .destroy e => decide (e = s)
+  | .removeComponent e c => decide (e = s) && decide (c = idComp)
+  | _ => false
+
+/-- The C-D2.7 root test of `s` with its D4.5 work: one unit per effect
+inspected, stopping at the first that names `s` as a root (`rootC_snd`). -/
+def rootC (es : List (ResolvedEffect R C Prm)) (s : Entity) : Nat × Bool :=
+  anyC (es.map fun ef => (1, namesRoot idComp s ef))
+
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq Prm] in
+theorem rootC_snd (es : List (ResolvedEffect R C Prm)) (U : Finset Entity) {s : Entity}
+    (hs : s ∈ U) : (rootC idComp es s).2 = decide (s ∈ D0Of idComp es U) := by
+  rw [rootC, anyC_snd, Bool.eq_iff_iff, decide_eq_true_iff, D0Of, Finset.mem_filter,
+    List.any_map]
+  simp only [hs, true_and, Bool.or_eq_true, List.any_eq_true, Function.comp_apply]
+  constructor
+  · rintro ⟨ef, hef, h⟩
+    cases ef with
+    | destroy e => exact Or.inl ⟨_, hef, h⟩
+    | removeComponent e c => exact Or.inr ⟨_, hef, h⟩
+    | _ => exact absurd h (by simp [namesRoot])
+  · rintro (⟨ef, hef, h⟩ | ⟨ef, hef, h⟩)
+    · cases ef with
+      | destroy e => exact ⟨_, hef, h⟩
+      | _ => exact absurd h (by simp)
+    · cases ef with
+      | removeComponent e c => exact ⟨_, hef, h⟩
+      | _ => exact absurd h (by simp)
+
+/-- C-D2.7's closure operations with their D4.5 work: for each identity of
+`U`, one unit and its root scan of the effect list (`rootC`); then for each of
+the `|U|` rounds of `closeStep` (`closureC`), one unit, and for each member
+`t` of the round's input set, one unit, one per relation of `rels` it tests
+for DespawnSources, and for each DespawnSources relation of `rels` one read
+per identity of `U` that its predecessor scan inspects (`predsOf`). -/
+def closureWork (rels : List R) (mt : R → RelMeta) (es : List (ResolvedEffect R C Prm))
+    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C) : Nat :=
+  ∑ s ∈ Uset O B, (1 + (rootC idComp es s).1) +
+    ∑ i ∈ Finset.range (Uset O B).card,
+      (1 + (Nat.iterate (closeStep (rsOf mt) (predsOf cand.relStar (Uset O B))
+          (D0Of idComp es (Uset O B))) i ∅).card *
+        (1 + rels.length +
+          (rels.filter fun r => decide ((mt r).cascade = Cascade.despawnSources)).length *
+            (Uset O B).card))
 
 /-- The test that `g` steps from `u` to `s` within `fuel` steps, with its
 D4.5 reads: one relation-target read per step, stopping at `s` or at a missing
@@ -542,14 +669,70 @@ theorem focusSlotC_snd (controls focus : R) (es : List (ResolvedEffect R C Prm))
       · simp [hts, hg, hr.mpr hg]
       · simp [hts, hg, Bool.eq_false_iff.mpr fun h => hg (hr.mp h)]
 
-/-- C-D2.8's repair operations: one per survivor slot `(r, s)`, and the reads
-of each survivor's Focus reachability test (`focusSlotC`). -/
-def repairWork (controls focus : R) (es : List (ResolvedEffect R C Prm))
+/-- The C-D2.8 Reparent walk with its D4.5 work: one unit per identity it
+visits, for its membership test in `D`, and one read of `f` at each dead
+identity. A walk through `k` dead identities costs `2k + 1` when it ends at a
+survivor and `2k` when a target is missing (`reparentWalkC_snd`). -/
+def reparentWalkC (f : Entity → Option Entity) (D : Finset Entity) :
+    Nat → Entity → Nat × Option Entity
+  | 0, _ => (0, none)
+  | n + 1, t =>
+      if t ∈ D then
+        match f t with
+        | none => (2, none)
+        | some t' => (2 + (reparentWalkC f D n t').1, (reparentWalkC f D n t').2)
+      else (1, some t)
+
+theorem reparentWalkC_snd (f : Entity → Option Entity) (D : Finset Entity) :
+    ∀ n t, (reparentWalkC f D n t).2 = reparentWalk f D n t
+  | 0, _ => rfl
+  | n + 1, t => by
+      rw [reparentWalk_succ]
+      by_cases ht : t ∈ D
+      · simp only [reparentWalkC, ht, ite_true, not_true_eq_false, ite_false]
+        cases f t with
+        | none => rfl
+        | some t' => exact reparentWalkC_snd f D n t'
+      · simp only [reparentWalkC, ht, ite_false, not_false_eq_true, ite_true]
+
+/-- The C-D2.8 repair of slot `(r, s)` with its D4.5 work: one read of
+`P r s`, one survival test of a target, and the Reparent walk of a dead
+target (`reparentWalkC`) (`repairTargetC_snd`). -/
+def repairTargetC (mt : R → RelMeta) (P : R → Entity → Option Entity)
+    (D L' : Finset Entity) (r : R) (s : Entity) : Nat × Option Entity :=
+  match P r s with
+  | none => (1, none)
+  | some t =>
+      if t ∈ L' then (2, some t)
+      else if reparentRel mt r then
+        (2 + (reparentWalkC (P r) D (D.card + 1) t).1,
+          (reparentWalkC (P r) D (D.card + 1) t).2)
+      else (2, none)
+
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] [DecidableEq Prm] in
+theorem repairTargetC_snd (mt : R → RelMeta) (P : R → Entity → Option Entity)
+    (D L' : Finset Entity) (r : R) (s : Entity) :
+    (repairTargetC mt P D L' r s).2 = repairTarget mt P D L' r s := by
+  unfold repairTargetC repairTarget
+  rcases P r s with _ | t
+  · rfl
+  · simp only
+    split_ifs
+    · rfl
+    · exact reparentWalkC_snd _ _ _ _
+    · rfl
+
+/-- C-D2.8's repair operations with their D4.5 work: for each survivor, one
+unit per relation of `rels` it iterates and that slot's counted repair
+(`repairTargetC`), whose Reparent walk charges each dead identity it visits;
+and the reads of each survivor's Focus reachability test (`focusSlotC`). -/
+def repairWork (rels : List R) (controls focus : R) (es : List (ResolvedEffect R C Prm))
     (mt : R → RelMeta) (O : Observation R C) (B : Finset Entity) (cand : Candidate R C) :
     Nat :=
-  Fintype.card R * (liveC mt idComp es O B cand).card +
-    ∑ s ∈ liveC mt idComp es O B cand,
-      (focusSlotC idComp controls focus es mt O B cand s).1
+  ∑ s ∈ liveC mt idComp es O B cand,
+    ((rels.map fun r => 1 + (repairTargetC mt cand.relStar (closureC mt idComp es O B cand)
+        (liveC mt idComp es O B cand) r s).1).sum +
+      (focusSlotC idComp controls focus es mt O B cand s).1)
 
 /-- The area test `inAreaB` as a walk up the containment chain of `O` from
 `x`, with its D4.5 reads: one container read per visited identity other than
@@ -653,21 +836,29 @@ theorem locusScanC_snd (O' : Observation R C) (S : Finset Entity) (e : Entity)
 
 /-- The C-D2.3 final clause of one effect with its D4.5 work: one unit for
 the check and one per read of `O'` it makes. A relation, Create, or Destroy
-clause reads one slot; a component clause reads the liveness slot for `Id`,
-the relation slot of each aliased relation in `rels`, and the component slot
-of an ordinary component; a locus clause charges its scan's work
-(`locusScanC`). Its outcome is `clauseB`'s (`clauseC_snd`). -/
+clause reads one slot; a component clause runs its parts up to the first
+failure: the liveness read for `Id`, one unit per relation of `rels`
+inspected for an alias of `c` with one read of each alias's slot, and the
+ordinary-component test (`ordinaryCompC`) with the component slot read of an
+ordinary component; a locus clause charges its scan's work (`locusScanC`).
+Its outcome is `clauseB`'s (`clauseC_snd`). -/
 def clauseC (rels : List R) (O' : Observation R C) (S : Finset Entity) (β : Prm → Entity) :
     ResolvedEffect R C Prm → Nat × Bool
   | .setComponent e c =>
-      (1 + (if c = idComp then 1 else 0) +
-          (rels.filter fun r => decide (alias_of r = some c)).length +
-          (if ordinaryComp idComp alias_of c then 1 else 0),
+      (1 + (allC ((if c = idComp then 1 else 0, decide (c = idComp → e ∈ O'.live)) ::
+          rels.map (fun r => (1 + (if alias_of r = some c then 1 else 0),
+            decide (alias_of r = some c → (O'.relTarget r e).isSome = true))) ++
+          [((ordinaryCompC idComp alias_of rels c).1 +
+              (if (ordinaryCompC idComp alias_of rels c).2 then 1 else 0),
+            decide (ordinaryComp idComp alias_of c → O'.componentRead c e = true))])).1,
         clauseB idComp alias_of O' S β (.setComponent e c))
   | .removeComponent e c =>
-      (1 + (if c = idComp then 1 else 0) +
-          (rels.filter fun r => decide (alias_of r = some c)).length +
-          (if ordinaryComp idComp alias_of c then 1 else 0),
+      (1 + (allC ((if c = idComp then 1 else 0, decide (c = idComp → e ∉ O'.live)) ::
+          rels.map (fun r => (1 + (if alias_of r = some c then 1 else 0),
+            decide (alias_of r = some c → O'.relTarget r e = none))) ++
+          [((ordinaryCompC idComp alias_of rels c).1 +
+              (if (ordinaryCompC idComp alias_of rels c).2 then 1 else 0),
+            decide (ordinaryComp idComp alias_of c → O'.componentRead c e = false))])).1,
         clauseB idComp alias_of O' S β (.removeComponent e c))
   | .setLocus e t =>
       (1 + (locusScanC O' S e fun l => decide (l = some t)).1,
@@ -687,20 +878,26 @@ theorem clauseC_snd (rels : List R) (O' : Observation R C) (S : Finset Entity)
   | _ => rfl
 
 /-- The checks of `validTab` with their D4.5 work, one per instance of its
-bounded quantifiers over the listed vocabularies: one unit for each effect's
-pins, each frame slot of a live subject (its one read of `O`), each step of
-the acyclicity walk from each survivor in each acyclic relation, and each
-survivor's targets in each relation, and each effect's final clause at its
+bounded quantifiers over the listed vocabularies: each effect's pins at their
+counted work (`pinC`); each frame slot of a live subject, one unit for the
+slot and its read of `O` plus its mention test, which charges each effect it
+inspects (`mentionsRelC`, `mentionsCompC`), after the ordinary-component test
+of a component slot (`ordinaryCompC`); one unit for each step of the
+acyclicity walk from each survivor in each acyclic relation, and for each
+survivor's targets in each relation; and each effect's final clause at its
 counted work (`clauseC`). -/
 def validTabChecks (rels : List R) (comps : List C) (controls focus : R)
     (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta) (O : Observation R C)
     (B : Finset Entity) (β : Prm → Entity) (cand : Candidate R C) : List (Nat × Bool) :=
-  es.map (fun ef => (1, pinOkB idComp alias_of (Uset O B) cand ef)) ++
+  es.map (pinC idComp alias_of rels (Uset O B) cand) ++
     (O.live.sort (· ≤ ·)).flatMap (fun s =>
-      rels.map (fun r => (1, decide (es.any (mentionsRel alias_of r s) = false →
-        cand.relStar r s = O.relTarget r s))) ++
-      comps.map (fun c => (1, decide (ordinaryComp idComp alias_of c →
-        es.any (mentionsComp c s) = false → cand.compStar c s = O.componentRead c s)))) ++
+      rels.map (fun r => (1 + (mentionsRelC alias_of es r s).1,
+        decide (es.any (mentionsRel alias_of r s) = false →
+          cand.relStar r s = O.relTarget r s))) ++
+      comps.map (fun c => (1 + (ordinaryCompC idComp alias_of rels c).1 +
+          (if (ordinaryCompC idComp alias_of rels c).2 then (mentionsCompC es c s).1 else 0),
+        decide (ordinaryComp idComp alias_of c →
+          es.any (mentionsComp c s) = false → cand.compStar c s = O.componentRead c s)))) ++
     (rels.filter fun r => (mt r).acyclic).flatMap (fun r =>
       ((liveC mt idComp es O B cand).sort (· ≤ ·)).flatMap fun e =>
         (List.range' 1 (liveC mt idComp es O B cand).card).map fun n =>
@@ -723,7 +920,7 @@ theorem validTabChecks_all {rels : List R} {comps : List C} (hr : ∀ r, r ∈ r
       decide (validTab idComp alias_of controls focus es mt O B β cand) := by
   rw [allC_snd, Bool.eq_iff_iff, decide_eq_true_iff]
   simp only [validTabChecks, List.all_append, List.all_map, List.all_flatMap,
-    Bool.and_eq_true, List.all_eq_true, Function.comp_apply, clauseC_snd,
+    Bool.and_eq_true, List.all_eq_true, Function.comp_apply, clauseC_snd, pinC_snd idComp alias_of hr,
     decide_eq_true_eq, Finset.mem_sort, List.mem_filter, List.mem_range'_1]
   constructor
   · rintro ⟨⟨⟨⟨hpin, hframe⟩, hacy⟩, htgt⟩, hcl⟩
@@ -1061,17 +1258,22 @@ variable {E V : Type} {m : Type → Type}
 /-- One charged operation with its outcome (D4.5). -/
 def Call.unit {α : Type} (a : α) : Call E α := ⟨1, .ok a⟩
 
-/-- A table: charge its validation, which is the closure and repair
-operations it runs and then its checks with their reads up to the first
-failure (`validTabChecks_all`), then charge one unit for its projection, which
-reuses that closure and repair, and emit it when it validates. -/
+/-- A table: charge its validation, which is the closure operations it runs
+(`closureWork`), each repair operation and each identity a Reparent walk
+visits (`repairWork`), and then its checks with their reads and scans up to
+the first failure (`validTabChecks_all`), then charge one unit for its
+projection, which reuses that closure and repair, and emit it when it
+validates. The validation is errorless, so its one call meters as those
+operations charged one at a time (`meterOps_call_add`, `repairTarget_atomic`,
+`allC_atomic`, `anyC_atomic`). -/
 def tabStep (o : Ops E V m) (es : List (ResolvedEffect R C Prm))
     (act : PlannedAction A Prm) (β : Prm → Entity) (F' : Entity)
     (acc : List (SuccTuple R C Prm A))
     (t : Tabulated R C (Uset O (traceBOf es β)) (Vset O (traceBOf es β) es)) :
     m (List (SuccTuple R C Prm A)) :=
-  o.bind (o.call ⟨closureWork O (traceBOf es β) +
-      repairWork idComp controls focus es mt O (traceBOf es β) (Tabulated.ofTab _ _ t) +
+  o.bind (o.call ⟨closureWork idComp ord.rels mt es O (traceBOf es β) (Tabulated.ofTab _ _ t) +
+      repairWork idComp ord.rels controls focus es mt O (traceBOf es β)
+        (Tabulated.ofTab _ _ t) +
       (allC (validTabChecks idComp alias_of ord.rels ord.comps controls focus es mt O
         (traceBOf es β) β (Tabulated.ofTab _ _ t))).1,
       .ok (decide (validTab idComp alias_of controls focus es mt O
@@ -1082,15 +1284,50 @@ def tabStep (o : Ops E V m) (es : List (ResolvedEffect R C Prm))
         o.ret (acc ++ [y])
     else o.ret acc
 
-/-- A result binding: charge its schema, binding, and certificate test, then
-walk its tables. -/
+/-- The schema, binding, and certificate test of a result binding with its
+D4.5 work, in test order up to the first failure: one unit for the schema
+lookup and one for the frontier's range; one per live identity compared with
+the frontier and per member of `B` tested fresh; one per effect scanned to
+collect the `Create` values that form `B`; one per pair of effects tested for
+injectivity (`createPair`); and one per member of `B` tested against the
+issued range (`certChecks_all`). -/
+def certChecks (es : List (ResolvedEffect R C Prm)) (β : Prm → Entity) (F' : Entity)
+    (inSchemas : Bool) : List (Nat × Bool) :=
+  (1, inSchemas) :: (1, decide (1 ≤ F ∧ F ≤ maxIdentity)) ::
+    (O.live.sort (· ≤ ·)).map (fun e => (1, decide (e < F))) ++
+    ((traceBOf es β).sort (· ≤ ·)).map (fun b => (1, decide (F ≤ b ∧ b ≤ maxIdentity))) ++
+    [(es.length, decide (traceBOf es β = (createVals es β).toFinset))] ++
+    es.flatMap (fun ef => es.map fun ef' => (1, createPair β ef ef')) ++
+    ((traceBOf es β).sort (· ≤ ·)).map (fun b => (1, decide (b ∈ Issued F F')))
+
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] [DecidableEq A] in
+theorem certChecks_all (es : List (ResolvedEffect R C Prm)) (β : Prm → Entity)
+    (F' : Entity) (inSchemas : Bool) :
+    (allC (certChecks O F es β F' inSchemas)).2 =
+      decide (inSchemas = true ∧ NominalInputs es O (traceBOf es β) β F ∧
+        traceBOf es β ⊆ Issued F F') := by
+  rw [allC_snd, Bool.eq_iff_iff, decide_eq_true_iff]
+  simp only [certChecks, List.all_cons, List.all_append, List.all_map, List.all_flatMap,
+    Bool.and_eq_true, List.all_eq_true, Function.comp_apply, decide_eq_true_eq,
+    Finset.mem_sort, List.all_nil, Bool.and_true]
+  rw [NominalInputs, injOn_iff_createPair, FrontierAt, FreshAt, Finset.subset_iff]
+  constructor
+  · rintro ⟨⟨⟨⟨⟨hs, hf, hl⟩, hb⟩, hB⟩, hp⟩, hi⟩
+    exact ⟨hs, ⟨⟨hf.1, hf.2, hl⟩, hb, hB, hp⟩, fun x hx => hi x hx⟩
+  · rintro ⟨hs, ⟨⟨hf1, hf2, hl⟩, hb, hB, hp⟩, hi⟩
+    exact ⟨⟨⟨⟨⟨hs, ⟨hf1, hf2⟩, hl⟩, hb⟩, hB⟩, hp⟩, fun x hx => hi hx⟩
+
+/-- A result binding: charge its schema, binding, and certificate test at its
+counted work (`certChecks`), then walk its tables. -/
 def betaStep (o : Ops E V m) (act : PlannedAction A Prm) (vs : List Entity)
     (F' : Entity) (acc : List (SuccTuple R C Prm A)) (β : Prm → Entity) :
     m (List (SuccTuple R C Prm A)) :=
-  o.bind (o.call (Call.unit (decide (reg.effects act.affordance β vs ∈ sc.schemas ∧
-      NominalInputs (reg.effects act.affordance β vs) O
-        (traceBOf (reg.effects act.affordance β vs) β) β F ∧
-      traceBOf (reg.effects act.affordance β vs) β ⊆ Issued F F')))) fun ok =>
+  o.bind (o.call ⟨(allC (certChecks O F (reg.effects act.affordance β vs) β F'
+        (decide (reg.effects act.affordance β vs ∈ sc.schemas)))).1,
+      .ok (decide (reg.effects act.affordance β vs ∈ sc.schemas ∧
+        NominalInputs (reg.effects act.affordance β vs) O
+          (traceBOf (reg.effects act.affordance β vs) β) β F ∧
+        traceBOf (reg.effects act.affordance β vs) β ⊆ Issued F F'))⟩) fun ok =>
     if ok = true then
       o.foldM (tabStep ord idComp alias_of controls focus mt O o
           (reg.effects act.affordance β vs) act β F')
@@ -1170,7 +1407,7 @@ theorem betaStep_out (act : PlannedAction A Prm) (vs : List Entity) (F' : Entity
       (runOps : Ops E V (Run E V)) act vs F' acc β).out =
       .ok (acc ++ betaOut reg sc ord idComp alias_of controls focus mt O F act vs F' β) := by
   unfold betaStep betaOut
-  rw [out_bind_unit]
+  rw [out_bind_ok]
   by_cases hv : reg.effects act.affordance β vs ∈ sc.schemas ∧
       NominalInputs (reg.effects act.affordance β vs) O
         (traceBOf (reg.effects act.affordance β vs) β) β F ∧
@@ -1348,5 +1585,159 @@ theorem enumLabel_atomic (acc : List (SuccTuple R C Prm A)) (act : PlannedAction
   rw [meterOps_call_run, meterOf_enumLabel]
 
 end Procedure
+
+/-! ## Stepwise charging of walks and scans (D4.5)
+
+`tabStep` charges a table's validation as one call whose work sums counted
+walks and scans. Each counted walk or scan is also a procedure that charges
+each step before it runs, and the one call charging its count meters exactly
+as that procedure at every budget, so a budget that runs out partway through
+the walk or scan is exhausted (`allC_atomic`, `anyC_atomic`,
+`repairTarget_atomic`). With `meterOps_call_add`, the one validation call
+meters as its parts charged in sequence. -/
+
+section Stepwise
+
+variable {E V : Type} {m : Type → Type}
+
+/-- Charged checks run one call at a time up to the first false one: each
+check charges its work before its test (`allC_atomic`). -/
+def Ops.allM (o : Ops E V m) : List (Nat × Bool) → m Bool
+  | [] => o.ret true
+  | s :: ss => o.bind (o.call ⟨s.1, .ok s.2⟩) fun b =>
+      if b = true then o.allM ss else o.ret false
+
+/-- Charged checks run one call at a time up to the first true one: each
+check charges its work before its test (`anyC_atomic`). -/
+def Ops.anyM (o : Ops E V m) : List (Nat × Bool) → m Bool
+  | [] => o.ret false
+  | s :: ss => o.bind (o.call ⟨s.1, .ok s.2⟩) fun b =>
+      if b = true then o.ret true else o.anyM ss
+
+theorem allM_run : ∀ l : List (Nat × Bool),
+    (runOps : Ops E V (Run E V)).allM l = ⟨(allC l).1, [], .ok (allC l).2⟩
+  | [] => rfl
+  | ⟨w, false⟩ :: ss => by
+      simp [Ops.allM, runOps_bind, runOps_call, runOps_ret, runBind, allC]
+  | ⟨w, true⟩ :: ss => by
+      simp [Ops.allM, runOps_bind, runOps_call, runBind, allC, allM_run ss]
+
+theorem anyM_run : ∀ l : List (Nat × Bool),
+    (runOps : Ops E V (Run E V)).anyM l = ⟨(anyC l).1, [], .ok (anyC l).2⟩
+  | [] => rfl
+  | ⟨w, true⟩ :: ss => by
+      simp [Ops.anyM, runOps_bind, runOps_call, runOps_ret, runBind, anyC]
+  | ⟨w, false⟩ :: ss => by
+      simp [Ops.anyM, runOps_bind, runOps_call, runBind, anyC, anyM_run ss]
+
+theorem meterOf_allM : ∀ l : List (Nat × Bool),
+    meterOf ((runOps : Ops E V (Run E V)).allM l) = (meterOps : Ops E V (Meter E)).allM l
+  | [] => meterOf_ret true
+  | s :: ss => by
+      simp only [Ops.allM, meterOf_bind, meterOf_call, meterOf_ite, meterOf_ret,
+        meterOf_allM ss]
+
+theorem meterOf_anyM : ∀ l : List (Nat × Bool),
+    meterOf ((runOps : Ops E V (Run E V)).anyM l) = (meterOps : Ops E V (Meter E)).anyM l
+  | [] => meterOf_ret false
+  | s :: ss => by
+      simp only [Ops.anyM, meterOf_bind, meterOf_call, meterOf_ite, meterOf_ret,
+        meterOf_anyM ss]
+
+/-- D4.5 at a scan up to the first failure: one call charging the counted
+work meters exactly as the checks charged one at a time. -/
+theorem allC_atomic (l : List (Nat × Bool)) :
+    (meterOps : Ops E V (Meter E)).call ⟨(allC l).1, .ok (allC l).2⟩ =
+      (meterOps : Ops E V (Meter E)).allM l := by
+  rw [← meterOf_allM, ← meterOps_call_run, allM_run]
+
+/-- D4.5 at a scan up to the first success, such as a mention test
+(`mentionsRelC`): one call charging the counted work meters exactly as the
+effects inspected one at a time. -/
+theorem anyC_atomic (l : List (Nat × Bool)) :
+    (meterOps : Ops E V (Meter E)).call ⟨(anyC l).1, .ok (anyC l).2⟩ =
+      (meterOps : Ops E V (Meter E)).anyM l := by
+  rw [← meterOf_anyM, ← meterOps_call_run, anyM_run]
+
+/-- The C-D2.8 Reparent walk charging each step before it runs: one unit for
+each visited identity's membership test in `D`, and one for each read of `f`
+at a dead identity (`reparentWalkM_run`). -/
+def reparentWalkM (o : Ops E V m) (f : Entity → Option Entity) (D : Finset Entity) :
+    Nat → Entity → m (Option Entity)
+  | 0, _ => o.ret none
+  | n + 1, t => o.bind (o.call ⟨1, .ok (decide (t ∈ D))⟩) fun dead =>
+      if dead = true then
+        o.bind (o.call ⟨1, .ok (f t)⟩) fun r => r.elim (o.ret none) (reparentWalkM o f D n)
+      else o.ret (some t)
+
+theorem reparentWalkM_run (f : Entity → Option Entity) (D : Finset Entity) :
+    ∀ n t, reparentWalkM (runOps : Ops E V (Run E V)) f D n t =
+      ⟨(reparentWalkC f D n t).1, [], .ok (reparentWalkC f D n t).2⟩
+  | 0, _ => rfl
+  | n + 1, t => by
+      by_cases ht : t ∈ D
+      · rcases hf : f t with _ | t'
+        · simp [reparentWalkM, runOps_bind, runOps_call, runOps_ret, runBind,
+            reparentWalkC, ht, hf]
+        · simp [reparentWalkM, runOps_bind, runOps_call, runBind, reparentWalkC, ht, hf,
+            reparentWalkM_run f D n t']
+          omega
+      · simp [reparentWalkM, runOps_bind, runOps_call, runOps_ret, runBind, reparentWalkC, ht]
+
+theorem meterOf_reparentWalkM (f : Entity → Option Entity) (D : Finset Entity) :
+    ∀ n t, meterOf (reparentWalkM (runOps : Ops E V (Run E V)) f D n t) =
+      reparentWalkM (meterOps : Ops E V (Meter E)) f D n t
+  | 0, _ => meterOf_ret none
+  | n + 1, t => by
+      simp only [reparentWalkM, meterOf_bind, meterOf_call, meterOf_ite, meterOf_ret,
+        meterOf_optionElim, meterOf_reparentWalkM f D n]
+
+variable {R : Type}
+
+/-- The C-D2.8 repair of slot `(r, s)` charging each step before it runs: the
+read of `P r s`, the survival test of a target, and the Reparent walk of a
+dead target (`repairTargetM_run`). -/
+def repairTargetM (o : Ops E V m) (mt : R → RelMeta) (P : R → Entity → Option Entity)
+    (D L' : Finset Entity) (r : R) (s : Entity) : m (Option Entity) :=
+  o.bind (o.call ⟨1, .ok (P r s)⟩) fun p => p.elim (o.ret none) fun t =>
+    o.bind (o.call ⟨1, .ok (decide (t ∈ L'))⟩) fun live =>
+      if live = true then o.ret (some t)
+      else if decide (reparentRel mt r) = true then reparentWalkM o (P r) D (D.card + 1) t
+      else o.ret none
+
+theorem repairTargetM_run (mt : R → RelMeta) (P : R → Entity → Option Entity)
+    (D L' : Finset Entity) (r : R) (s : Entity) :
+    repairTargetM (runOps : Ops E V (Run E V)) mt P D L' r s =
+      ⟨(repairTargetC mt P D L' r s).1, [], .ok (repairTargetC mt P D L' r s).2⟩ := by
+  unfold repairTargetM repairTargetC
+  rcases hp : P r s with _ | t
+  · rfl
+  · by_cases hL : t ∈ L'
+    · simp [runOps_bind, runOps_call, runOps_ret, runBind, hL]
+    · by_cases hr : reparentRel mt r
+      · simp [runOps_bind, runOps_call, runBind, hL, hr, reparentWalkM_run]
+        omega
+      · simp [runOps_bind, runOps_call, runOps_ret, runBind, hL, hr]
+
+theorem meterOf_repairTargetM (mt : R → RelMeta) (P : R → Entity → Option Entity)
+    (D L' : Finset Entity) (r : R) (s : Entity) :
+    meterOf (repairTargetM (runOps : Ops E V (Run E V)) mt P D L' r s) =
+      repairTargetM (meterOps : Ops E V (Meter E)) mt P D L' r s := by
+  simp only [repairTargetM, meterOf_bind, meterOf_call, meterOf_ite, meterOf_ret,
+    meterOf_optionElim, meterOf_reparentWalkM]
+
+/-- D4.5 at a slot repair: one call charging the counted repair, Reparent
+walk included, meters exactly as the repair charging each read, test, and
+visited identity before it runs. A budget that covers the reads before the
+walk and part of the walk is exhausted, whatever the rest of the walk would
+read. -/
+theorem repairTarget_atomic (mt : R → RelMeta) (P : R → Entity → Option Entity)
+    (D L' : Finset Entity) (r : R) (s : Entity) :
+    (meterOps : Ops E V (Meter E)).call
+        ⟨(repairTargetC mt P D L' r s).1, .ok (repairTargetC mt P D L' r s).2⟩ =
+      repairTargetM (meterOps : Ops E V (Meter E)) mt P D L' r s := by
+  rw [← meterOf_repairTargetM, ← meterOps_call_run, repairTargetM_run]
+
+end Stepwise
 
 end L0

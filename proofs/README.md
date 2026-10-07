@@ -62,7 +62,8 @@ nodes are represented traces, `Post_Q` runs the C-D3.9 procedure of
 `L0/Enumeration.lean` and charges its counted work, and
 dispatch evaluates guards with C-T1.3's procedure. It proves T4.1, T5.1, and
 C1 over the model (`c1`). `L0/FlipTests.lean` builds the T5.4(2) flipping
-steps over that model. The
+steps over that model, and `L0/MeterTests.lean` checks the D4.5 charges on
+walks and scans, including exhaustion partway through. The
 [coverage map](../docs/proofs/affordance-planning/lean-coverage.md) records
 each specification item's Lean counterpart and verdict. Ground truth
 is the docs, not the Rust; a disagreement is a bug in the Lean.
@@ -79,8 +80,5 @@ correspondence theorems (`emits_stepOk`, `cT3_9_step_complete`,
 `sorry`; each
 depends only on `[propext, Classical.choice, Quot.sound]`.
 
-Partial against the docs: the meter charges a closure iteration, a survivor
-slot's repair (including a Reparent walk), and a check's scan of the effect
-list or vocabulary as one unit each, not one per step of the scan; the
-authority context is a fixed per-schema gate (`Schema.auth`), so D4.1's
-authority context has no richer type.
+Partial against the docs: the authority context is a fixed per-schema gate
+(`Schema.auth`), so D4.1's authority context has no richer type.
