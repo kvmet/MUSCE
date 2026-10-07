@@ -77,8 +77,12 @@ structure Registry (R C Prm A : Type) where
   modeAdmitted : A → Bool
   authority : A → List Entity → Bool
   guards : A → Observation R C → List Entity → Bool
-  sig_covers : ∀ (a : A) (β : Prm → Entity) (vs : List Entity) (q : Prm),
-    .create q ∈ effects a β vs → q ∈ resultSig a
+
+/-- Every `Create` a registry's effects name is a declared result (C-D1.7).
+Admitted schemas supply it (`registryOf_sigCovers`). -/
+def Registry.SigCovers {R C Prm A : Type} (reg : Registry R C Prm A) : Prop :=
+  ∀ (a : A) (β : Prm → Entity) (vs : List Entity) (q : Prm),
+    .create q ∈ reg.effects a β vs → q ∈ reg.resultSig a
 
 /-- Modeled applicability (C-D3.2, C-T3.5): a live actor, live Entity inputs,
 authority, and validated guards at the head state. A stored result resolving
@@ -212,12 +216,12 @@ theorem cT3_4_traceLift {R C Prm A : Type} [Fintype R] [Fintype C]
 /-- C-T3.4 (trace formula component): every participating formula has the
 same truth at every trace position, in the transported trace under the fixed
 environment as in the original. -/
-theorem cT3_4_trace_formulas {η : Env Prm} (hη : Env.fixedBy p η)
-    (Fm : Formula Prm L R C) (hconst : Fm.constsFixed p) :
+theorem cT3_4_trace_formulas {η : Env Prm} (Fm : Formula Prm L R C)
+    (hfree : Fm.freeFixed p η) :
     ∀ S : Observation R C,
       formulaTrue (Observation.map p S) η Fm (Observation.map p S).live ↔
         formulaTrue S η Fm S.live :=
-  fun S => cT1_4_canonical p Fm hη hconst
+  fun S => cT1_4_canonical p Fm hfree
 
 /-! ### Provenance, exclusions, and weights at every position -/
 
@@ -741,14 +745,17 @@ theorem resolveEffects_fixes {p : Entity ≃ Entity}
 the declared result signatures, the schemas' resolved effects, the policy's
 mode admission, the authority contexts, and the validated guards. -/
 noncomputable def registryOf (actor : Entity) (policy : Finset ResolutionMode)
-    (α : A → Schema R C Prm L) (hadm : ∀ a, Schema.Admitted (α a)) :
-    Registry R C Prm A :=
+    (α : A → Schema R C Prm L) : Registry R C Prm A :=
   { resultSig := fun a => (α a).resultOrder
     effects := fun a β vs => resolveEffects (α a) actor vs β
     modeAdmitted := fun a => decide ((α a).mode ∈ policy)
     authority := fun a vs => (α a).auth vs
-    guards := fun a O vs => schemaGuards (α a) actor O vs
-    sig_covers := fun a β vs q hq => schema_sig_covers (hadm a) actor vs β q hq }
+    guards := fun a O vs => schemaGuards (α a) actor O vs }
+
+theorem registryOf_sigCovers {actor : Entity} {policy : Finset ResolutionMode}
+    {α : A → Schema R C Prm L} (hadm : ∀ a, Schema.Admitted (α a)) :
+    (registryOf actor policy α).SigCovers :=
+  fun a β vs q hq => schema_sig_covers (hadm a) actor vs β q hq
 
 /-- A planning query (C-D3.3, D4.1): the fixed actor, the admitted
 resolution-mode policy, one schema per affordance, the eligible `Known`
@@ -934,7 +941,7 @@ theorem queryTraceSound {Q : Query R C Prm L A} (hQ : Query.Valid Q)
     (mt : R → RelMeta)
     {init : Observation R C} {initF : Entity}
     {steps : List (TraceStep R C Prm A)}
-    (hr : repOk (registryOf Q.actor Q.policy Q.schemas hQ.2.2.2.1)
+    (hr : repOk (registryOf Q.actor Q.policy Q.schemas)
       (queryScope Q) idComp alias_of controls focus mt init initF steps) :
     NomTrace idComp alias_of controls focus mt init initF steps :=
   cT3_5_trace_sound (hM_le hQ) idComp alias_of controls focus mt hr
@@ -966,24 +973,23 @@ theorem queryTraceComplete {Q : Query R C Prm L A} (hQ : Query.Valid Q)
         (Q.schemas s.act.affordance).inputOrder Q.H)
     (hres : ∀ i (hi : i < steps.length) (vs : List Entity),
       resolveAction (getLt steps i hi).act
-          (storeOfSteps (registryOf Q.actor Q.policy Q.schemas hQ.2.2.2.1)
+          (storeOfSteps (registryOf Q.actor Q.policy Q.schemas)
             steps i) =
         some vs → (∀ v ∈ vs, v ∈ identities))
     (happ : ∀ i (hi : i < steps.length), ∃ vs,
       resolveAction (getLt steps i hi).act
-          (storeOfSteps (registryOf Q.actor Q.policy Q.schemas hQ.2.2.2.1)
+          (storeOfSteps (registryOf Q.actor Q.policy Q.schemas)
             steps i) =
         some vs ∧
         (getLt steps i hi).es =
-          (registryOf Q.actor Q.policy Q.schemas hQ.2.2.2.1).effects
+          (registryOf Q.actor Q.policy Q.schemas).effects
             (getLt steps i hi).act.affordance (getLt steps i hi).β vs ∧
-        applicable (registryOf Q.actor Q.policy Q.schemas hQ.2.2.2.1)
+        applicable (registryOf Q.actor Q.policy Q.schemas)
           (getLt steps i hi).O Q.actor (getLt steps i hi).act vs ∧
         ¬Excluded Q.X
           ((getLt steps i hi).act.affordance, Q.actor, vs)) :
-    repOk (registryOf Q.actor Q.policy Q.schemas hQ.2.2.2.1) (queryScope Q)
+    repOk (registryOf Q.actor Q.policy Q.schemas) (queryScope Q)
       idComp alias_of controls focus mt init initF steps := by
-  have hadm : ∀ a, Schema.Admitted (Q.schemas a) := hQ.2.2.2.1
   have hσ : ∀ s ∈ steps, s.es ∈ (queryScope Q).schemas := by
     intro s hs
     obtain ⟨⟨i, hi⟩, hget⟩ := List.mem_iff_get (l := steps) |>.mp hs

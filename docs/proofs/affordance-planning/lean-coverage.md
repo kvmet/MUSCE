@@ -1,7 +1,8 @@
 # Lean coverage map (criterion 7)
 
 > Status: Sections 1 through 3 audited against `proofs/L0/`; Sections 4
-> through 6 proved over the successor interface. Open rows block completion.
+> through 6 proved over the successor interface and instantiated with the
+> Section 1 through 3 model. Open rows block completion.
 
 Criterion 7 and the [Lean completion gate](README.md#lean-completion-gate) define
 completion. Each row maps a specification item to its Lean counterpart with a
@@ -12,7 +13,8 @@ is ambiguous or wrong, with a concrete case. Every listed theorem depends only
 on `propext`, `Classical.choice`, and `Quot.sound`.
 
 Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
-`A` Allocation, `T` Traces, `S` Search, `X` Exec, all under `proofs/L0/`.
+`A` Allocation, `T` Traces, `S` Search, `X` Exec, `P` Plan, all under
+`proofs/L0/`.
 
 ## Section 1
 
@@ -20,7 +22,7 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 | --- | --- | --- |
 | C-D1.1 values, vocabulary | `Entity`, `identities`, `Context` | Full |
 | C-D1.2 terms, formulas | `Term`, `Formula` | Full |
-| C-D1.2 modes | `Position`, `Term.AdmittedAt` | Partial: no root-goal mode, so a goal reading `Input` is admitted |
+| C-D1.2 modes | `Position`, `Term.AdmittedAt`, `PlanQuery.goalCtx` (P) | Full: a goal is admitted in its own context; a root goal declares no inputs, so `Input(q)` is rejected (BoundaryTests section 9) |
 | C-D1.2 `PlanArgument` | `PlanArgument` (A) | Full |
 | C-D1.3 primitive reads | `Observation`, `Observation.Valid` | Partial: `live ⊆ identities` absent from `Valid` |
 | C-D1.3 derived aliases | none on `Observation` | Partial: Id and forward-component reads are slots, not derived; `Valid` admits `live = {1}` with `C_Id(1) = false` |
@@ -28,12 +30,12 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 | C-D1.3 native invariants | `Valid` checks containment only | Spec gap: the invariant set is unnamed (is registered acyclicity of other relations included?) |
 | C-D1.4 atoms | `Atom`, `atomTrue` | Full |
 | C-D1.5 bindings, domains | `Env`, `resolve`, `formulaTrue` | Full (total `Env`; see C-T1.1) |
-| C-D1.6 validation | `Formula.Admitted`, `Env.Admitted` | Partial: required-bindings check vacuous under total `Env`; no root-goal mode; no decision procedure |
+| C-D1.6 validation | `Formula.Admitted`, `Env.Admitted` | Partial: no decision procedure. Under a total `Env` the required-bindings check is the term-mode check; `cT1_1_complete` shows unread bindings never matter |
 | C-D1.7 affordances | `Schema`, `Effect`, `ResolutionMode` | Partial: guards carry no refusal reasons |
-| C-T1.1 unique resolution | `cT1_1` | Partial: vacuous under total `Env`; no completion-independence lemma |
+| C-T1.1 unique resolution | `cT1_1`, `cT1_1_complete` | Full: resolution is a total function, and truth reads the environment only at the formula's free terms, so any completion of a partial binding map gives the same truth |
 | C-T1.2 substitution | `cT1_2` | Full |
 | C-T1.3 evaluation | `evaluate`, `cT1_3` | Full |
-| C-T1.4 renaming | `cT1_4`, `cT1_4_canonical` | Partial: `Env.fixedBy` fixes the whole environment, not only the formula's free terms (forces `p 0 = 0` under `schemaEnv`) |
+| C-T1.4 renaming | `cT1_4`, `cT1_4_canonical`, `Formula.freeFixed` | Full: the premise fixes only the free terms and constants the formula reads |
 | C-T1.5 restriction | `cT1_5_domain_mono` | Partial: truth level only, not assignment level |
 | C-T1.5 knowledge | `cT1_5_knowledge_implies_canonical` | Full |
 | C-T1.5 local renaming | `cT1_5_rename` | Partial: global permutation, not injective on declared locals |
@@ -85,7 +87,7 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 | C-T3.2 | `cT3_2_guard`, `resolveEffect_bindTerms` | Full |
 | C-T3.3 advances | `cT3_3_advance_iff` and helpers | Full |
 | C-T3.3 Create bindings, cross-occurrence freshness | none | Missing |
-| C-T3.4 formulas | `cT3_4_trace_formulas` | Partial: canonical domain only; inherits C-T1.4's whole-environment premise |
+| C-T3.4 formulas | `cT3_4_trace_formulas` | Partial: canonical domain only (`cT1_4` covers a knowledge-scoped domain per formula) |
 | C-T3.4 transition | `cT3_4_transition`, `cT3_4_traceLift` | Full per step (premise `p F = F` unused) |
 | C-T3.4 provenance, weights | `cT3_4_trace_provenance`, `cT3_4_trace_weights` | Full |
 | C-T3.4 exclusions | `cT3_4_trace_exclusions` | Partial: not tied to the transported resolution |
@@ -100,37 +102,37 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 
 | Item | Lean | Verdict |
 | --- | --- | --- |
-| D4.1 validation | `Iface.validate`, `Sound.validate` (S) | Full over the interface; the typed validator is the instantiation's |
-| D4.2 nodes, edges | `Iface`, `Model`, `Route` (S) | Full over the interface; the Section 3 instantiation is missing (T4.1) |
+| D4.1 validation | `PlanQuery`, `PlanQuery.Valid`, `PlanQuery.iface` (P) | Partial: validation is a classical decision, not a procedure (as C-D1.6); the authority context is the C-T3.5 spec gap |
+| D4.2 nodes, edges | `PNode`, `PlanQuery.model`, `PlanQuery.tuple_congr` (P) | Full through `tuple_congr`: nodes are represented traces, finer than `(O, F, Bnd, p)`; goal truth, applicability, weights, and the tuples of `Post_Q` read only the tuple |
 | D4.3 routes, cost | `Route`, `Succ`, `cost` (S) | Full |
 | D4.4 results | `SearchResult`, `runResult`, `meterResult` (S) | Full |
 | D4.5 meter | `charge`, `chargeN`, `meterOps` (S) | Full: each call charges its work before running |
 | D4.6 procedure | `visit`, `atNode`, `labelStep`, `search` (S) | Full: one definition run under the uncut and the metered interpretation |
-| T4.1 | none | Missing: needs the C-D3.9 enumeration as the interface's `post` |
+| T4.1 | `t4_1_sound`, `t4_1_noErr`, `t4_1_route_rep`, `t4_1_rep_route`, `t4_1_witness`, `t4_1_cover`, `PlanQuery.prefixWeights` (P) | Full: the interface answers the model; every route ends at a represented trace with a nominal witness and its labels; every in-scope nominal trace within `H` is a route's end; goal truth by `evalGoal_iff`, costs by prefix weights. Inherits the C-T3.5 rows |
 | T4.2 | `t4_2_exists`, `t4_2_min` (S) | Full |
 | T4.3 | `t4_3_complete`, `t4_3_coverage` (S) | Full: termination by structural recursion; coverage over the visit log |
-| T4.4 | `t4_4` (S) | Full over the interface |
+| T4.4 | `t4_4` (S) | Full over the interface; over the model through `t4_1_sound` |
 | T4.5 | `t4_5_meter`, `t4_5_outcome`, `t4_5_complete`, `t4_5_work` (S) | Full |
 
 ## Section 5
 
 | Item | Lean | Verdict |
 | --- | --- | --- |
-| D5.1 dispatch | `Dispatch`, `Validator.dispatch` (X) | Partial: verdict type only; the D5.1 item order lives in the missing instantiation |
+| D5.1 dispatch | `Dispatch` (X), `PlanQuery.dispatch`, `PlanQuery.guardsEval_eq` (P) | Full: items in order; a missing key is an error; guards run C-T1.3's procedure; the gate reads the fixed authority context (T5.1's premise) |
 | D5.2 commit boundary | `Commit`, `World` (X) | Full over the interface: the world supplies one outcome per commit interval |
 | D5.3 continuation | `Validator.support`, `execute` (X) | Full over the interface: state equality stands for the three conditions |
-| D5.4 sufficiency | none | Missing: T5.4 needs the instantiation |
+| D5.4 sufficiency | `Invariant`, `t5_4_reduce` (X) | Full |
 | D5.5 stops | `execute` (X) | Full: every stop discards the suffix |
 | D5.6 taxonomy | `StepResult`, `PlanResult` (X) | Full |
-| T5.1 | `Faithful.dispatch` (X) premise | Missing: proved per instantiation |
-| T5.2 | `t5_2_route`, `route_of_chain` (X) | Full over the interface |
+| T5.1 | `t5_1`, `t5_1_faithful` (P) | Full: the store premise is agreement on the label's resolved tuple, weaker than per-key agreement; the frontier is not read |
+| T5.2 | `t5_2_route`, `route_of_chain` (X) | Full over the interface; over the model through `t5_1_faithful` |
 | T5.3 | `t5_3_success_supported`, `t5_3_support`, `t5_3_stop` (X) | Full |
-| T5.4 | none | Missing |
+| T5.4 | `t5_4_sufficient`, `t5_4_flip`, `t5_4_reduce` (X), `t5_4_frontier` (P) | Partial: (1) and (3) Full; (2) proves the flip for every pair of distinct states at a single-candidate step, but no reachable single-candidate step per coordinate is constructed (the bounded check supplies it) |
 
 ## Section 6
 
 | Item | Lean | Verdict |
 | --- | --- | --- |
-| D6.1 premises | `Sound`, `Faithful`, `PrefixWeights`, `World` (S, X) | Partial: premises 2, 4, 5 explicit; premise 3 (O1) and the instantiation missing |
-| T6.1 (C1) | `t6_1` (X) | Partial: proved over the interface; the Section 3 instantiation is missing |
+| D6.1 premises | `Sound`, `Faithful`, `PrefixWeights`, `World` (S, X), `PlanQuery.validator` (P) | Full: premise 2 is `search runOps` with `t4_1_sound`; premise 3 (O1) holds by construction, since each decision reads one `Observation` value; premise 4 is `World`; premise 5 is `PlanQuery.validator` with `t5_1_faithful` |
+| T6.1 (C1) | `t6_1` (X), `c1` (P) | Full: over the model; query validity follows from the search's own validation, and each witness node is also a completed nominal trace |
 | D6.2 (C2) | none | Not required: form only, owed by Extension 1 |

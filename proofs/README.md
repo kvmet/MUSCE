@@ -49,15 +49,18 @@ anything for `destroy`.
 
 ## L0: the affordance-planning formalization
 
-`L0/` encodes `docs/proofs/affordance-planning` Sections 1 through 3:
-observation and language layers, the structural-fact transitions, the nominal
+`L0/` encodes `docs/proofs/affordance-planning` Sections 1 through 6. The
+Section 1 through 3 files hold the observation and language layers, the structural-fact transitions, the nominal
 relation with its C-D2.5 certificate, the allocator and binding store, and the
 trace layer (completed nominal traces, the C-D3.9 successor enumeration, the
 C-T3.5 correspondence). `L0/Search.lean` holds Section 4's D4.6 procedure and
 D4.5 meter over a successor interface, with T4.2 through T4.5.
 `L0/Exec.lean` holds Section 5's reference validator over the same interface
-(T5.2, T5.3) and Section 6's combined theorem `t6_1` (C1). The Section 3
-instantiation of the interface (T4.1, T5.1, T5.4) is not formalized yet. The
+(T5.2, T5.3, T5.4) and Section 6's combined theorem `t6_1` (C1).
+`L0/Plan.lean` instantiates both with the Section 1 through 3 model: search
+nodes are represented traces, `Post_Q` is the C-D3.9 successor set, and
+dispatch evaluates guards with C-T1.3's procedure. It proves T4.1, T5.1, and
+C1 over the model (`c1`). The
 [coverage map](../docs/proofs/affordance-planning/lean-coverage.md) records
 each specification item's Lean counterpart and verdict. Ground truth
 is the docs, not the Rust; a disagreement is a bug in the Lean.
@@ -73,6 +76,6 @@ depends only on `[propext, Classical.choice, Quot.sound]`.
 
 Partial against the docs: `succSetL_finite` proves the successor set is
 finite but supplies no terminating enumeration procedure or work-budget
-bridge (C-D3.9's effectivity claim stays open); modeled applicability is a
-fixed registry decision (`Registry.authority`/`guards`) plus actor/input
-liveness, not a re-derivation from guard formulas and an authority context.
+bridge (C-D3.9's effectivity claim stays open); the authority context is a
+fixed per-schema gate (`Schema.auth`), so D4.1's authority context has no
+richer type.

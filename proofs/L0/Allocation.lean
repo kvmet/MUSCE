@@ -141,6 +141,45 @@ theorem storeOf_extend {occ : List (Occurrence P)} (o : Occurrence P) {i p}
   · rw [h, hnone, Option.or_none]
   · rw [h, hnone, Option.or_none]
 
+omit [DecidableEq P] in
+/-- Every key of `prefixKeysAux occ k` carries an index in `[k, k + |occ|)`. -/
+theorem prefixKeysAux_index : ∀ (occ : List (Occurrence P)) (k : Nat) {j : Nat}
+    {p : P} {v : Entity}, (j, p, v) ∈ prefixKeysAux occ k → k ≤ j ∧ j < k + occ.length
+  | [], _, _, _, _, h => by simp [prefixKeysAux] at h
+  | o :: os, k, j, p, v, h => by
+      simp only [prefixKeysAux, List.mem_append, List.mem_map] at h
+      rcases h with ⟨⟨p', v'⟩, _, he⟩ | h
+      · simp only [Prod.mk.injEq] at he
+        obtain ⟨rfl, -, -⟩ := he
+        simp
+      · have := prefixKeysAux_index os (k + 1) h
+        simp only [List.length_cons]
+        omega
+
+/-- A complete prefix store has no key at or past the prefix length. -/
+theorem storeOf_ge {occ : List (Occurrence P)} {i : Nat} (p : P)
+    (hi : occ.length ≤ i) : storeOf occ i p = none := by
+  unfold storeOf
+  rw [Option.map_eq_none_iff, List.find?_eq_none]
+  rintro ⟨j, q, v⟩ hm
+  have := (prefixKeysAux_index occ 0 hm).2
+  have hne : j ≠ i := by omega
+  simp [hne]
+
+/-- Extending equal stores of equal length by one occurrence gives equal
+stores: the new keys depend only on the occurrence and its index. -/
+theorem storeOf_snoc_congr {l₁ l₂ : List (Occurrence P)}
+    (h : storeOf l₁ = storeOf l₂) (hl : l₁.length = l₂.length)
+    (o : Occurrence P) : storeOf (l₁ ++ [o]) = storeOf (l₂ ++ [o]) := by
+  funext i p
+  by_cases hi : i < l₁.length
+  · rw [storeOf_extend o hi, storeOf_extend o (by omega), h]
+  · have h₁ := storeOf_ge (occ := l₁) (i := i) p (by omega)
+    have h₂ := storeOf_ge (occ := l₂) (i := i) p (by omega)
+    unfold storeOf at h₁ h₂ ⊢
+    rw [Option.map_eq_none_iff] at h₁ h₂
+    rw [prefixKeys_append, prefixKeys_append, List.find?_append,
+      List.find?_append, h₁, h₂, hl]
 /-- The resolution result of C-D3.2: a value, or the named missing producer
 key. -/
 inductive Resolved (P : Type) where

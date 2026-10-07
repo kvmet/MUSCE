@@ -13,6 +13,7 @@
     `StepResult`, `PlanResult`; the validator run `execute`
   - T5.2 `t5_2_route`
   - T5.3 `t5_3_success_supported`, `t5_3_support`, `t5_3_stop`
+  - T5.4 `t5_4_sufficient`, `t5_4_flip`, `t5_4_reduce`
   - T6.1 `t6_1`
 -/
 import L0.Search
@@ -256,6 +257,67 @@ theorem t5_3_stop {V : Validator S N L Rsn E} {w : World S L Rsn E} :
               simp only [hd, hw, hy, hrec, PlanResult.unsupported.injEq] at h
               obtain ⟨rfl, rfl⟩ := h
               exact t5_3_stop as (j + 1) s' y k' r' hrec
+
+/-! ### T5.4: observation sufficiency -/
+
+/-- T5.4(1): every continuation decision is a function of the committed state,
+the witness node, and the label, with query data fixed in `V`. Equal inputs
+give equal dispatch, support, and terminal goal verdicts. -/
+theorem t5_4_sufficient (V : Validator S N L Rsn E) {s₁ s₂ : S} {r₁ r₂ : N}
+    (hs : s₁ = s₂) (hr : r₁ = r₂) (a : L) :
+    V.dispatch s₁ a = V.dispatch s₂ a ∧ V.support s₁ r₁ a = V.support s₂ r₂ a ∧
+      V.goal s₁ = V.goal s₂ := by
+  subst hs hr
+  exact ⟨rfl, rfl, rfl⟩
+
+/-- T5.4(2): at a step whose witness has the single successor `y` under the
+label, support holds at `y`'s modeled state and fails at every other state, so
+two states differing on any coordinate flip the support verdict. -/
+theorem t5_4_flip (V : Validator S N L Rsn E) {r y : N} {a : L}
+    (hpost : V.post r a = [y]) :
+    V.support (V.st y) r a = some y ∧
+      ∀ s', s' ≠ V.st y → V.support s' r a = none := by
+  classical
+  unfold Validator.support
+  rw [hpost]
+  refine ⟨by simp, fun s' hs => ?_⟩
+  simp [Ne.symm hs]
+
+/-- D5.4's invariance condition for a reduced validator that keeps `π s` of
+each committed state: states agreeing under `π` get the same dispatch,
+support, and terminal goal verdicts. -/
+def Invariant {S' : Type} (V : Validator S N L Rsn E) (π : S → S') : Prop :=
+  ∀ s₁ s₂, π s₁ = π s₂ →
+    (∀ a, V.dispatch s₁ a = V.dispatch s₂ a) ∧ V.goal s₁ = V.goal s₂ ∧
+      ∀ r a, V.support s₁ r a = V.support s₂ r a
+
+/-- T5.4(3): decisions computed from the retained slots `π s` alone agree with
+the full validator's at every state exactly when the invariance condition
+holds. -/
+theorem t5_4_reduce {S' : Type} (V : Validator S N L Rsn E) (π : S → S') :
+    (∃ (d : S' → L → Dispatch Rsn E) (g : S' → Except E Bool)
+        (u : S' → N → L → Option N),
+      ∀ s, (∀ a, d (π s) a = V.dispatch s a) ∧ g (π s) = V.goal s ∧
+        ∀ r a, u (π s) r a = V.support s r a) ↔
+      Invariant V π := by
+  classical
+  constructor
+  · rintro ⟨d, g, u, h⟩ s₁ s₂ he
+    refine ⟨fun a => ?_, ?_, fun r a => ?_⟩
+    · rw [← (h s₁).1 a, ← (h s₂).1 a, he]
+    · rw [← (h s₁).2.1, ← (h s₂).2.1, he]
+    · rw [← (h s₁).2.2 r a, ← (h s₂).2.2 r a, he]
+  · intro hI
+    refine ⟨fun s' a => if h : ∃ s, π s = s' then V.dispatch (Classical.choose h) a
+        else .ok,
+      fun s' => if h : ∃ s, π s = s' then V.goal (Classical.choose h) else .ok false,
+      fun s' r a => if h : ∃ s, π s = s' then V.support (Classical.choose h) r a
+        else none,
+      fun s => ?_⟩
+    have hex : ∃ s₀, π s₀ = π s := ⟨s, rfl⟩
+    obtain ⟨hd, hg, hu⟩ := hI _ s (Classical.choose_spec hex)
+    simp only [dif_pos hex]
+    exact ⟨hd, hg, hu⟩
 
 /-- Every label of a route is applicable at some node. -/
 theorem route_app : ∀ {x : N} {s : Trace N L}, Route M x s →

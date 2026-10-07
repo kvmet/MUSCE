@@ -124,13 +124,13 @@ end Language
 
 section Congruence
 
-variable {R C P L : Type} {O : Observation R C} {η : Env P}
+variable {R C P L : Type} {O : Observation R C} {η₁ η₂ : Env P}
   {a : Atom P L R C} {ρ₁ ρ₂ : L → Entity}
 
-/-- Atomic truth depends on an assignment only through the resolution of the
-terms the atom reads. -/
-theorem atomTrue_congr (h : ∀ t ∈ a.terms, resolve t η ρ₁ = resolve t η ρ₂) :
-    atomTrue O η ρ₁ a ↔ atomTrue O η ρ₂ a := by
+/-- Atomic truth depends on the environment and assignment only through the
+resolution of the terms the atom reads. -/
+theorem atomTrue_congr (h : ∀ t ∈ a.terms, resolve t η₁ ρ₁ = resolve t η₂ ρ₂) :
+    atomTrue O η₁ ρ₁ a ↔ atomTrue O η₂ ρ₂ a := by
   cases a with
   | relIs e r t =>
       simp [atomTrue, h e (by simp [Atom.terms]), h t (by simp [Atom.terms])]
@@ -155,6 +155,21 @@ formulas whose free terms the environment binds; resolution itself is a total
 function, which is the formal content of determinacy here. -/
 theorem cT1_1 (t : Term P L) (η : Env P) (ρ : L → Entity) :
     ∃! v, resolve t η ρ = v := ⟨_, rfl, fun _ h => h.symm⟩
+
+/-- C-T1.1 (completion independence): truth reads the environment only at the
+formula's free terms, so environments agreeing there give the same truth. The
+total `Env` completing the specification's partial binding map does not
+change any formula's truth. -/
+theorem cT1_1_complete {R C : Type} {O : Observation R C} {F : Formula P L R C}
+    {η₁ η₂ : Env P} (D : Finset Entity)
+    (h : ∀ a ∈ F.atoms, ∀ t ∈ a.terms, ∀ ρ : L → Entity,
+      resolve t η₁ ρ = resolve t η₂ ρ) :
+    formulaTrue O η₁ F D ↔ formulaTrue O η₂ F D := by
+  constructor
+  · rintro ⟨ρ, hD, ha⟩
+    exact ⟨ρ, hD, fun a hm => (atomTrue_congr fun t ht => h a hm t ht ρ).mp (ha a hm)⟩
+  · rintro ⟨ρ, hD, ha⟩
+    exact ⟨ρ, hD, fun a hm => (atomTrue_congr fun t ht => h a hm t ht ρ).mpr (ha a hm)⟩
 
 /-! ## C-T1.2 Substitution preserves meaning -/
 
@@ -412,17 +427,43 @@ def Env.fixedBy (p : Entity ≃ Entity) (η : Env P) : Prop :=
 def Formula.constsFixed (p : Entity ≃ Entity) (F : Formula P L R C) : Prop :=
   ∀ a ∈ F.atoms, ∀ t ∈ a.terms, ∀ i, t = .constant i → p i = i
 
-/-- Resolution is covariant under a renaming that fixes the environment and
-the term's constants. -/
-theorem resolve_cov (henv : η.fixedBy p) (t : Term P L) (σ : L → Entity)
-    (hconst : ∀ i, t = .constant i → p i = i) :
+/-- The bijection fixes the value of a free term or constant; a local ranges
+over the domain and is not fixed. -/
+def Term.fixedBy (p : Entity ≃ Entity) (η : Env P) : Term P L → Prop
+  | .actor => p η.actor = η.actor
+  | .input q => p (η.inputVal q) = η.inputVal q
+  | .result q => p (η.resultVal q) = η.resultVal q
+  | .local _ => True
+  | .constant i => p i = i
+
+/-- C-T1.4's premise: the bijection fixes the value of every free term and
+every `Constant` occurring in the formula. Bindings the formula never reads
+may move. -/
+def Formula.freeFixed (p : Entity ≃ Entity) (η : Env P)
+    (F : Formula P L R C) : Prop :=
+  ∀ a ∈ F.atoms, ∀ t ∈ a.terms, t.fixedBy p η
+
+/-- Fixing the whole environment and the formula's constants fixes its free
+terms. -/
+theorem Formula.freeFixed_of {F : Formula P L R C} (henv : η.fixedBy p)
+    (hconst : F.constsFixed p) : F.freeFixed p η := by
+  intro a ha t ht
+  match t with
+  | .actor => exact henv.1
+  | .input q => exact henv.2.1 q
+  | .result q => exact henv.2.2 q
+  | .local _ => trivial
+  | .constant i => exact hconst a ha _ ht i rfl
+
+/-- Resolution is covariant under a renaming that fixes the term. -/
+theorem resolve_cov {t : Term P L} (hfix : t.fixedBy p η) (σ : L → Entity) :
     resolve t η (p ∘ σ) = p (resolve t η σ) := by
   match t with
-  | .actor => exact henv.1.symm
-  | .input q => exact (henv.2.1 q).symm
-  | .result q => exact (henv.2.2 q).symm
+  | .actor => exact hfix.symm
+  | .input _ => exact hfix.symm
+  | .result _ => exact hfix.symm
   | .local _ => rfl
-  | .constant i => exact (hconst i rfl).symm
+  | .constant _ => exact hfix.symm
 
 /-- Transported liveliness. -/
 theorem mem_map_live (p : Entity ≃ Entity) (O : Observation R C) (a) :
@@ -493,7 +534,7 @@ formula, so this covers the canonical domain (transported as `p(L)`, which is
 `(O.map p).live`, see `cT1_4_canonical`) and a knowledge-scoped domain
 (`D = L ∩ K`, transported as `p(L) ∩ p(K)`). -/
 theorem cT1_4 (p : Entity ≃ Entity) (F : Formula P L R C) (D : Finset Entity)
-    (henv : η.fixedBy p) (hconst : F.constsFixed p) :
+    (hfree : F.freeFixed p η) :
     formulaTrue (O.map p) η F (D.image p) ↔ formulaTrue O η F D := by
   constructor
   · rintro ⟨ρ', hD, ha⟩
@@ -507,12 +548,13 @@ theorem cT1_4 (p : Entity ≃ Entity) (F : Formula P L R C) (D : Finset Entity)
       have hfix : ∀ t ∈ a.terms,
           resolve t η ρ' = p (resolve t η fun x => p.symm (ρ' x)) := by
         intro t ht
+        have h := hfree a ha' t ht
         match t with
-        | .actor => exact henv.1.symm
-        | .input q => exact (henv.2.1 q).symm
-        | .result q => exact (henv.2.2 q).symm
+        | .actor => exact h.symm
+        | .input _ => exact h.symm
+        | .result _ => exact h.symm
         | .local _ => exact (Equiv.apply_symm_apply p _).symm
-        | .constant i => exact (hconst a ha' (Term.constant i) ht i rfl).symm
+        | .constant _ => exact h.symm
       rw [← atomTrue_map hfix]
       exact ha a ha'
   · rintro ⟨σ, hD, ha⟩
@@ -521,17 +563,16 @@ theorem cT1_4 (p : Entity ≃ Entity) (F : Formula P L R C) (D : Finset Entity)
       exact Finset.mem_image.mpr ⟨σ x, hD x hx, rfl⟩
     · intro a ha'
       show atomTrue (Observation.map p O) η (⇑p ∘ σ) a
-      rw [atomTrue_map (σ := σ) (fun t ht =>
-        resolve_cov henv t σ (hconst a ha' t ht))]
+      rw [atomTrue_map (σ := σ) (fun t ht => resolve_cov (hfree a ha' t ht) σ)]
       exact ha a ha'
 
 /-- C-T1.4 at the canonical domain: truth in `O` over `L` equals truth in
 `O.map p` over `p(L) = L'`. -/
 theorem cT1_4_canonical (p : Entity ≃ Entity) (F : Formula P L R C)
-    (henv : η.fixedBy p) (hconst : F.constsFixed p) :
+    (hfree : F.freeFixed p η) :
     formulaTrue (O.map p) η F (O.map p).live ↔ formulaTrue O η F O.live := by
   have hcard : (O.map p).live = O.live.image p := rfl
-  rw [hcard, ← cT1_4 p F O.live henv hconst]
+  rw [hcard, ← cT1_4 p F O.live hfree]
 
 end Renaming
 

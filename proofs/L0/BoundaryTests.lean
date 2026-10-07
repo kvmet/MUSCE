@@ -11,6 +11,7 @@
 import L0.Allocation
 import L0.Nominal
 import L0.Traces
+import L0.Plan
 
 namespace L0.BoundaryTests
 
@@ -520,7 +521,7 @@ theorem validQ6 : Query.Valid Q6 :=
       · exact Finset.empty_subset _⟩
 
 private def regQ : Registry TRel TComp TPrm TA :=
-  registryOf Q6.actor Q6.policy Q6.schemas validQ6.2.2.2.1
+  registryOf Q6.actor Q6.policy Q6.schemas
 
 /-- Anti-vacuity: 7 is outside every `Known` domain and not live. -/
 example : (7 : Entity) ∉ Q6.known TA.a1 TPrm.res1 := by decide
@@ -902,5 +903,75 @@ example : ¬ NominalInputs esTwo O6 {7} (fun _ => 7) 3 := by
   have h := hinj (show TPrm.res1 ∈ createParams esTwo by simp [createParams, esTwo])
     (show TPrm.res2 ∈ createParams esTwo by simp [createParams, esTwo]) rfl
   cases h
+
+
+/-! ## 9. A root goal reads no undeclared input (C-D1.2, D4.1)
+
+A goal is admitted in its own context (`PlanQuery.goalCtx`). A root goal
+declares no inputs, so a goal reading `Input(in1)` is rejected; declaring
+`in1` in the goal context admits the same goal. -/
+
+/-- `Exists(Input(in1), true)`, with no locals. -/
+def goal9 : Formula TPrm TA TRel TComp where
+  locals := []
+  atoms := [Atom.existsE (Term.input TPrm.in1) true]
+
+def P9 (ins : Finset TPrm) : PlanQuery TRel TComp TPrm TA TA :=
+  { toQuery := Q6
+    native := ⟨TComp.c0, nof, TRel.containment, TRel.containment, mt6⟩
+    goalCtx := { inputs := ins, results := ∅, rels := ∅, comps := ∅,
+                 U := {0, 1, 2} }
+    goal := goal9
+    goalInputs := fun _ => 1
+    goalMask := none
+    weight := fun _ _ => 1
+    init := O6
+    initF := 3 }
+
+private theorem noReach_O6 {a b : Entity} (h : ContReach O6 a b) : False := by
+  induction h with
+  | edge h => simp [Observation.containerOf, O6] at h
+  | trans _ _ ih _ => exact ih
+
+private theorem valid_O6 : O6.Valid where
+  liveTargets _ _ _ h := by simp [O6] at h
+  deadSource _ _ _ := rfl
+  deadComponent _ _ _ h := by simp [O6] at h
+  acyclic _ h := noReach_O6 h
+
+private theorem goal9_mem {a : Atom TPrm TA TRel TComp} (ha : a ∈ goal9.atoms) :
+    a = Atom.existsE (Term.input TPrm.in1) true := by
+  simpa [goal9] using ha
+
+/-- Positive: with `in1` declared, the goal is admitted and the query is
+valid. -/
+example : (P9 {TPrm.in1}).Valid := by
+  refine ⟨validQ6, ⟨u3_subset, List.nodup_nil, ?_, ?_, ?_⟩,
+    ⟨show (1 : Entity) ∈ ({0, 1, 2} : Finset Entity) by decide,
+      fun _ _ => show (1 : Entity) ∈ ({0, 1, 2} : Finset Entity) by decide,
+      fun _ h => by simp [P9] at h⟩,
+    valid_O6, front6⟩
+  · intro a ha t ht x hx
+    rw [goal9_mem ha] at ht
+    simp only [Atom.terms, List.mem_singleton] at ht
+    rw [ht] at hx
+    cases hx
+  · intro a ha
+    rw [goal9_mem ha]
+    trivial
+  · intro a ha t ht
+    rw [goal9_mem ha] at ht
+    simp only [Atom.terms, List.mem_singleton] at ht
+    rw [ht]
+    exact Finset.mem_singleton_self _
+
+/-- Negative: a root goal, with no declared inputs, reading `Input(in1)`. -/
+example : ¬ (P9 ∅).Valid := by
+  rintro ⟨_, ⟨_, _, _, _, hadm⟩, _⟩
+  have h : (Term.input TPrm.in1 : Term TPrm TA).AdmittedAt (P9 ∅).goalCtx
+      Position.formula :=
+    hadm (Atom.existsE (Term.input TPrm.in1) true) (by simp [P9, goal9])
+      (Term.input TPrm.in1) (by simp [Atom.terms])
+  simp [Term.AdmittedAt, P9] at h
 
 end

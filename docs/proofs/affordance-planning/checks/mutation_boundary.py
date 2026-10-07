@@ -27,8 +27,9 @@ ROOT = Path(__file__).resolve().parents[4]
 PROOFS = ROOT / "proofs"
 NOMINAL = PROOFS / "L0" / "Nominal.lean"
 TRACES = PROOFS / "L0" / "Traces.lean"
+PLAN = PROOFS / "L0" / "Plan.lean"
 
-MODEL_ERROR = re.compile(r"error: (L0/(?:Nominal|Traces|Allocation)\.lean:\d+):\d+")
+MODEL_ERROR = re.compile(r"error: (L0/(?:Nominal|Traces|Allocation|Plan)\.lean:\d+):\d+")
 TEST_ERROR = re.compile(r"error: L0/BoundaryTests\.lean:\d+:\d+")
 
 # (name, file, exact original text, mutated text, expected site)
@@ -74,6 +75,11 @@ MUTATIONS = [
      "    (∀ a, Q.actor ∈ (Q.schemas a).ctx.U) ∧",
      "    True ∧",
      "model"),
+    ("M8 goal admitted as if every input were declared", PLAN,
+     "  Q.toQuery.Valid ∧ Formula.Admitted Q.goalCtx Q.goal ∧",
+     "  Q.toQuery.Valid ∧ Formula.Admitted { Q.goalCtx with inputs := "
+     "Finset.univ } Q.goal ∧",
+     "regression"),
 ]
 
 
