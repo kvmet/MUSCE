@@ -253,6 +253,29 @@ noncomputable def schemaGuards (α : Schema R C Prm L) (actor : Entity)
         | none => O.live
         | some K => O.live ∩ K))
 
+/-- `schemaGuards` by C-T1.3's counted evaluator, with its D4.5 work: the
+guards in order up to the first false one, each over its witness domain in
+increasing order (`schemaGuardsC_snd`). -/
+noncomputable def schemaGuardsC (α : Schema R C Prm L) (actor : Entity)
+    (O : Observation R C) (vs : List Entity) : Nat × Bool :=
+  allC ((α.guards.zip α.guardMasks).map fun p =>
+    evaluateC O (schemaEnv α actor vs fun _ => actor)
+      ((match p.2 with
+        | none => O.live
+        | some K => O.live ∩ K).sort (· ≤ ·)) p.1.atoms p.1.locals fun _ => 0)
+
+/-- On an admitted schema the counted guard evaluation decides the guards. -/
+theorem schemaGuardsC_snd {α : Schema R C Prm L} (hadm : α.Admitted) (actor : Entity)
+    (O : Observation R C) (vs : List Entity) :
+    (schemaGuardsC α actor O vs).2 = schemaGuards α actor O vs := by
+  unfold schemaGuardsC schemaGuards
+  rw [allC_snd, List.all_map, Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
+  refine forall_congr' fun p => imp_congr_right fun hp => ?_
+  obtain ⟨F, m⟩ := p
+  obtain ⟨_, hnd, hsc, _⟩ := hadm.2.2.2.2.2.2.1 F (List.of_mem_zip hp).1
+  simp only [Function.comp_apply, evaluateC_sort_snd]
+  rw [cT1_3 O _ hnd hsc, decide_eq_true_iff]
+
 /-- A `Create` in a schema's resolved effects comes from an admitted effect
 of the schema. -/
 theorem create_mem_resolveEffects {α : Schema R C Prm L} {actor : Entity}

@@ -411,6 +411,95 @@ theorem cT1_3 {F : Formula P L R C} (hnd : F.locals.Nodup) (hsc : F.WellScoped)
 
 end Evaluation
 
+/-! ### The counted evaluator (D4.5)
+
+C-T1.3's procedure with the work D4.5 charges: one unit per local witness
+attempt, and one unit per atom evaluation plus one per observation read the
+atom makes. `evaluateC_snd` proves its outcome is `evaluate`'s, so `cT1_3`
+applies to it unchanged. -/
+
+section Counted
+
+variable {R C P L : Type}
+
+/-- Charged checks run in order up to the first false one, as `List.all`
+stops: the summed work of the checks run, and their conjunction. -/
+def allC : List (Nat × Bool) → Nat × Bool
+  | [] => (0, true)
+  | s :: ss => if s.2 then (s.1 + (allC ss).1, (allC ss).2) else (s.1, false)
+
+/-- Charged checks run in order up to the first true one, as `List.any`
+stops: the summed work of the checks run, and their disjunction. -/
+def anyC : List (Nat × Bool) → Nat × Bool
+  | [] => (0, false)
+  | s :: ss => if s.2 then (s.1, true) else (s.1 + (anyC ss).1, (anyC ss).2)
+
+theorem allC_snd : ∀ l : List (Nat × Bool), (allC l).2 = l.all (·.2)
+  | [] => rfl
+  | s :: ss => by
+      rcases s with ⟨w, _ | _⟩ <;> simp [allC, allC_snd ss]
+
+theorem anyC_snd : ∀ l : List (Nat × Bool), (anyC l).2 = l.any (·.2)
+  | [] => rfl
+  | s :: ss => by
+      rcases s with ⟨w, _ | _⟩ <;> simp [anyC, anyC_snd ss]
+
+/-- The observation reads of the locus lookup `locusAt fuel e`: one container
+read per visited identity and one marker read per container it finds. -/
+def Observation.locusReads (O : Observation R C) : Nat → Entity → Nat
+  | 0, _ => 0
+  | fuel + 1, e =>
+      match O.containerOf e with
+      | none => 1
+      | some c => if O.componentRead O.marker c then 2 else 2 + O.locusReads fuel c
+
+/-- The observation reads one atom makes: one relation, component, or
+liveness slot, the locus lookup's reads, and none for `Distinct`. -/
+def atomReads (O : Observation R C) (η : Env P) (ρ : L → Entity) :
+    Atom P L R C → Nat
+  | .relIs _ _ _ | .relUnset _ _ | .relIsNot _ _ _ | .component _ _ _
+  | .existsE _ _ => 1
+  | .locIs e _ | .locUnset e | .locIsNot e _ => O.locusReads O.live.card (resolve e η ρ)
+  | .distinct _ _ => 0
+
+variable [DecidableEq L] (O : Observation R C) (η : Env P)
+
+/-- `evaluate` over a domain listed as `dom`, with its D4.5 work: each witness
+attempt is one unit plus the work below it, the attempts stop at the first
+success, and the atoms are evaluated in order up to the first false one, each
+charging one unit plus its reads (`atomReads`). -/
+def evaluateC (dom : List Entity) (as : List (Atom P L R C)) :
+    List L → (L → Entity) → Nat × Bool
+  | [], ρ => allC (as.map fun a => (1 + atomReads O η ρ a, decide (atomTrue O η ρ a)))
+  | x :: xs, ρ => anyC (dom.map fun v =>
+      (1 + (evaluateC dom as xs (Function.update ρ x v)).1,
+        (evaluateC dom as xs (Function.update ρ x v)).2))
+
+/-- The counted evaluator returns `evaluate`'s outcome over a list holding
+exactly the domain's members. -/
+theorem evaluateC_snd {D : Finset Entity} {dom : List Entity}
+    (hdom : ∀ v, v ∈ dom ↔ v ∈ D) (as : List (Atom P L R C)) :
+    ∀ l ρ, (evaluateC O η dom as l ρ).2 = evaluate O η D as l ρ := by
+  intro l
+  induction l with
+  | nil =>
+      intro ρ
+      rw [evaluateC, evaluate, allC_snd, Bool.eq_iff_iff]
+      simp
+  | cons x xs ih =>
+      intro ρ
+      rw [evaluateC, evaluate, anyC_snd, Bool.eq_iff_iff]
+      simp [ih, hdom]
+
+/-- The counted evaluator over the domain in increasing order returns
+`evaluate`'s outcome. -/
+theorem evaluateC_sort_snd (D : Finset Entity) (as : List (Atom P L R C))
+    (l : List L) (ρ : L → Entity) :
+    (evaluateC O η (D.sort (· ≤ ·)) as l ρ).2 = evaluate O η D as l ρ :=
+  evaluateC_snd O η (fun _ => Finset.mem_sort _) as l ρ
+
+end Counted
+
 /-! ## C-T1.4 Renaming invariance -/
 
 section Renaming

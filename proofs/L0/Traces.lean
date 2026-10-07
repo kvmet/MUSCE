@@ -70,13 +70,15 @@ mode admitted by the query's planning policy. Effects are resolved under the
 actor/input/result environment (C-D1.7): effect terms may be `Result(p)`, so
 the same action and inputs under different `β` resolve to different effects,
 and `β` is an argument. `authority` and `guards` are the fixed authority
-context and validated guards C-T3.5 assumes as modeled applicability. -/
+context and validated guards C-T3.5 assumes as modeled applicability;
+`guardWork` is the D4.5 work the guard evaluation charges. -/
 structure Registry (R C Prm A : Type) where
   resultSig : A → List Prm
   effects : A → (Prm → Entity) → List Entity → List (ResolvedEffect R C Prm)
   modeAdmitted : A → Bool
   authority : A → List Entity → Bool
   guards : A → Observation R C → List Entity → Bool
+  guardWork : A → Observation R C → List Entity → Nat
 
 /-- Every `Create` a registry's effects name is a declared result (C-D1.7).
 Admitted schemas supply it (`registryOf_sigCovers`). -/
@@ -1254,14 +1256,26 @@ theorem resolveEffects_fixes {p : Entity ≃ Entity}
 
 /-- The fixed planning registry of the schema boundary (C-D1.7, C-D3.9):
 the declared result signatures, the schemas' resolved effects, the policy's
-mode admission, the authority contexts, and the validated guards. -/
+mode admission, the authority contexts, and the validated guards, whose
+work is C-T1.3's counted evaluation (`registryOf_guardsC`). -/
 noncomputable def registryOf (actor : Entity) (policy : Finset ResolutionMode)
     (α : A → Schema R C Prm L) : Registry R C Prm A :=
   { resultSig := fun a => (α a).resultOrder
     effects := fun a β vs => resolveEffects (α a) actor vs β
     modeAdmitted := fun a => decide ((α a).mode ∈ policy)
     authority := fun a vs => (α a).auth vs
-    guards := fun a O vs => schemaGuards (α a) actor O vs }
+    guards := fun a O vs => schemaGuards (α a) actor O vs
+    guardWork := fun a O vs => (schemaGuardsC (α a) actor O vs).1 }
+
+/-- The registry's guard work and guard decision are one counted guard
+evaluation on an admitted schema. -/
+theorem registryOf_guardsC {actor : Entity} {policy : Finset ResolutionMode}
+    {α : A → Schema R C Prm L} {a : A} (hadm : Schema.Admitted (α a))
+    (O : Observation R C) (vs : List Entity) :
+    schemaGuardsC (α a) actor O vs =
+      ((registryOf actor policy α).guardWork a O vs,
+        (registryOf actor policy α).guards a O vs) :=
+  Prod.ext rfl (schemaGuardsC_snd hadm actor O vs)
 
 theorem registryOf_sigCovers {actor : Entity} {policy : Finset ResolutionMode}
     {α : A → Schema R C Prm L} (hadm : ∀ a, Schema.Admitted (α a)) :

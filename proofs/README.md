@@ -72,14 +72,15 @@ Build with `lake build L0` (Mathlib required). The C-T3.4 components
 `cT3_4_trace_weights`, `cT3_4_trace_provenance`), the finiteness of the
 successor set (`succSetL_finite`), the C-D3.9 procedure's exactness
 (`mem_succOut`) and meter (`enumLabel_atomic`), finiteness of represented
-traces within `H` (`cD3_10_traces_finite`), and the one-step and trace-level
+traces within `H` (`cD3_10_traces_finite`), the C-D3.10 state-count bound
+(`cD3_10_bound`), and the one-step and trace-level
 correspondence theorems (`emits_stepOk`, `cT3_9_step_complete`,
 `cT3_5_trace_sound`, `cT3_5_trace_complete`) are proved as stated with no
 `sorry`; each
 depends only on `[propext, Classical.choice, Quot.sound]`.
 
-Partial against the docs: the C-D3.9 procedure charges each test and
-construction as one unit, not one per read or atom evaluation, and the
-C-D3.10 state-count bound is not stated; the authority context is a
+Partial against the docs: the meter charges a resolution, a certificate
+test, a projection, a validation check's own reads, and a weight call as one
+unit each, not one per read; the authority context is a
 fixed per-schema gate (`Schema.auth`), so D4.1's authority context has no
 richer type.

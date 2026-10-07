@@ -431,6 +431,89 @@ theorem validTab_iff (controls focus : R) (es : List (ResolvedEffect R C Prm))
     intro s hs
     exact hdead _ s hs
 
+/-! ### The charged work of the tests (D4.5) -/
+
+/-- Modeled applicability and exclusion with their D4.5 work, in test order up
+to the first failure: one read per liveness test of the actor and of each
+input, one unit for the gate, the registry's guard work, and one unit for the
+exclusion comparison (`appC_snd`). -/
+def appC {A : Type} [DecidableEq A] (reg : Registry R C Prm A) (O : Observation R C)
+    (actor : Entity) (act : PlannedAction A Prm) (vs : List Entity)
+    (X : Finset (A × Entity × List Entity)) : Nat × Bool :=
+  allC ((1, decide (actor ∈ O.live)) :: vs.map (fun v => (1, decide (v ∈ O.live))) ++
+    [(1, reg.authority act.affordance vs),
+      (reg.guardWork act.affordance O vs, reg.guards act.affordance O vs),
+      (1, decide (¬Excluded X (act.affordance, actor, vs)))])
+
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] [DecidableEq Prm] in
+theorem appC_snd {A : Type} [DecidableEq A] (reg : Registry R C Prm A)
+    (O : Observation R C) (actor : Entity) (act : PlannedAction A Prm) (vs : List Entity)
+    (X : Finset (A × Entity × List Entity)) :
+    (appC reg O actor act vs X).2 =
+      decide (applicable reg O actor act vs ∧ ¬Excluded X (act.affordance, actor, vs)) := by
+  rw [appC, allC_snd, Bool.eq_iff_iff]
+  simp [applicable, and_assoc]
+
+/-- C-D2.7's closure operations: `closureC` iterates `closeStep` `|U|` times,
+one operation each. -/
+def closureWork (O : Observation R C) (B : Finset Entity) : Nat :=
+  (Uset O B).card
+
+/-- C-D2.8's repair operations: one per survivor slot `(r, s)`. -/
+def repairWork (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
+    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C) : Nat :=
+  Fintype.card R * (liveC mt idComp es O B cand).card
+
+/-- The checks of `validTab`, one per instance of its bounded quantifiers over
+the listed vocabularies: each effect's pins, each frame slot of a live
+subject, each step of the acyclicity walk from each survivor in each acyclic
+relation, each survivor's targets in each relation, and each effect's final
+clause (`validTabChecks_all`). -/
+def validTabChecks (rels : List R) (comps : List C) (controls focus : R)
+    (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta) (O : Observation R C)
+    (B : Finset Entity) (β : Prm → Entity) (cand : Candidate R C) : List Bool :=
+  es.map (pinOkB idComp alias_of (Uset O B) cand) ++
+    (O.live.sort (· ≤ ·)).flatMap (fun s =>
+      rels.map (fun r => decide (es.any (mentionsRel alias_of r s) = false →
+        cand.relStar r s = O.relTarget r s)) ++
+      comps.map (fun c => decide (ordinaryComp idComp alias_of c →
+        es.any (mentionsComp c s) = false → cand.compStar c s = O.componentRead c s))) ++
+    (rels.filter fun r => (mt r).acyclic).flatMap (fun r =>
+      ((liveC mt idComp es O B cand).sort (· ≤ ·)).flatMap fun e =>
+        (List.range' 1 (liveC mt idComp es O B cand).card).map fun n =>
+          decide (nth (finalRel idComp alias_of controls focus es mt O B cand r) n e ≠
+            some e)) ++
+    rels.flatMap (fun r => ((liveC mt idComp es O B cand).sort (· ≤ ·)).map fun s =>
+      (finalRel idComp alias_of controls focus es mt O B cand r s).all
+        fun t => decide (t ∈ liveC mt idComp es O B cand)) ++
+    es.map (clauseB idComp alias_of (projC idComp alias_of controls focus es mt O B cand)
+      (liveC mt idComp es O B cand) β)
+
+omit [Fintype C] in
+/-- `validTab` holds exactly when every one of its checks passes, given lists
+holding every relation and component. -/
+theorem validTabChecks_all {rels : List R} {comps : List C} (hr : ∀ r, r ∈ rels)
+    (hc : ∀ c, c ∈ comps) (controls focus : R) (es : List (ResolvedEffect R C Prm))
+    (mt : R → RelMeta) (O : Observation R C) (B : Finset Entity) (β : Prm → Entity)
+    (cand : Candidate R C) :
+    (validTabChecks idComp alias_of rels comps controls focus es mt O B β cand).all id =
+      true ↔ validTab idComp alias_of controls focus es mt O B β cand := by
+  simp only [validTabChecks, List.all_append, List.all_map, List.all_flatMap,
+    Bool.and_eq_true, List.all_eq_true, Function.comp_apply, id, decide_eq_true_eq,
+    Finset.mem_sort, List.mem_filter, List.mem_range'_1]
+  constructor
+  · rintro ⟨⟨⟨⟨hpin, hframe⟩, hacy⟩, htgt⟩, hcl⟩
+    refine ⟨⟨hpin, fun s hs r h => (hframe s hs).1 r (hr r) h,
+      fun s hs c ho h => (hframe s hs).2 c (hc c) ho h⟩,
+      fun r hra e he n hn => hacy r ⟨hr r, hra⟩ e he n
+        (by have := Finset.mem_Icc.mp hn; omega),
+      fun r s hs => htgt r (hr r) s hs, hcl⟩
+  · rintro ⟨⟨hpin, hfr, hfc⟩, hacy, htgt, hcl⟩
+    exact ⟨⟨⟨⟨hpin, fun s hs => ⟨fun r _ h => hfr s hs r h,
+      fun c _ ho h => hfc s hs c ho h⟩⟩,
+      fun r hr' e he n hn => hacy r hr'.2 e he n (Finset.mem_Icc.mpr (by omega))⟩,
+      fun r _ s hs => htgt r s hs⟩, hcl⟩
+
 end Tests
 
 /-! ## Finite lists for the enumeration's loops -/
@@ -754,15 +837,21 @@ variable {E V : Type} {m : Type → Type}
 /-- One charged operation with its outcome (D4.5). -/
 def Call.unit {α : Type} (a : α) : Call E α := ⟨1, .ok a⟩
 
-/-- A table: charge its validation, then charge its projection and emit it
-when it validates. -/
+/-- A table: charge its validation, which is the closure and repair
+operations it runs and then each of its checks, then charge one unit for its
+projection, which reuses that closure and repair, and emit it when it
+validates. -/
 def tabStep (o : Ops E V m) (es : List (ResolvedEffect R C Prm))
     (act : PlannedAction A Prm) (β : Prm → Entity) (F' : Entity)
     (acc : List (SuccTuple R C Prm A))
     (t : Tabulated R C (Uset O (traceBOf es β)) (Vset O (traceBOf es β) es)) :
     m (List (SuccTuple R C Prm A)) :=
-  o.bind (o.call (Call.unit (decide (validTab idComp alias_of controls focus es mt O
-      (traceBOf es β) β (Tabulated.ofTab _ _ t))))) fun ok =>
+  o.bind (o.call ⟨closureWork O (traceBOf es β) +
+      repairWork idComp es mt O (traceBOf es β) (Tabulated.ofTab _ _ t) +
+      (validTabChecks idComp alias_of ord.rels ord.comps controls focus es mt O
+        (traceBOf es β) β (Tabulated.ofTab _ _ t)).length,
+      .ok (decide (validTab idComp alias_of controls focus es mt O
+        (traceBOf es β) β (Tabulated.ofTab _ _ t)))⟩) fun ok =>
     if ok = true then
       o.bind (o.call (Call.unit (es, act, β, projC idComp alias_of controls focus es mt O
           (traceBOf es β) (Tabulated.ofTab _ _ t), F'))) fun y =>
@@ -779,7 +868,7 @@ def betaStep (o : Ops E V m) (act : PlannedAction A Prm) (vs : List Entity)
         (traceBOf (reg.effects act.affordance β vs) β) β F ∧
       traceBOf (reg.effects act.affordance β vs) β ⊆ Issued F F')))) fun ok =>
     if ok = true then
-      o.foldM (tabStep idComp alias_of controls focus mt O o
+      o.foldM (tabStep ord idComp alias_of controls focus mt O o
           (reg.effects act.affordance β vs) act β F')
         (tabsOn ord.rels ord.comps
           (Uset O (traceBOf (reg.effects act.affordance β vs) β))
@@ -788,17 +877,18 @@ def betaStep (o : Ops E V m) (act : PlannedAction A Prm) (vs : List Entity)
     else o.ret acc
 
 /-- C-D3.9 at one label: charge the mode test, the resolution, and the
-applicability and exclusion test, then walk the frontier choices and the
-result bindings. Every loop iteration is charged by `Ops.foldM`, so no
-rejected candidate is scanned without a charge. -/
+applicability and exclusion test at its counted work (`appC`), then walk the
+frontier choices and the result bindings. Every loop iteration is charged by
+`Ops.foldM`, so no rejected candidate is scanned without a charge. -/
 def enumLabel (o : Ops E V m) (acc : List (SuccTuple R C Prm A))
     (act : PlannedAction A Prm) : m (List (SuccTuple R C Prm A)) :=
   o.bind (o.call (Call.unit (reg.modeAdmitted act.affordance))) fun ok =>
     if ok = true then
       o.bind (o.call (Call.unit (resolveAction act bnd))) fun r =>
         r.elim (o.ret acc) fun vs =>
-          o.bind (o.call (Call.unit (decide (applicable reg O sc.actor act vs ∧
-              ¬Excluded sc.X (act.affordance, sc.actor, vs))))) fun ok' =>
+          o.bind (o.call ⟨(appC reg O sc.actor act vs sc.X).1,
+              .ok (decide (applicable reg O sc.actor act vs ∧
+                ¬Excluded sc.X (act.affordance, sc.actor, vs)))⟩) fun ok' =>
             if ok' = true then
               o.foldM (fun acc F' =>
                   o.foldM (betaStep reg sc ord idComp alias_of controls focus mt O F o
@@ -817,6 +907,10 @@ theorem out_bind_unit {α β : Type} (a : α) (f : α → Run E V β) :
     ((runOps : Ops E V (Run E V)).bind (runOps.call (Call.unit a)) f).out = (f a).out :=
   rfl
 
+theorem out_bind_ok {α β : Type} (w : Nat) (a : α) (f : α → Run E V β) :
+    ((runOps : Ops E V (Run E V)).bind (runOps.call ⟨w, .ok a⟩) f).out = (f a).out :=
+  rfl
+
 theorem foldM_out_append {α β : Type} (f : List β → α → Run E V (List β))
     (h : α → List β) (hf : ∀ acc a, (f acc a).out = .ok (acc ++ h a)) :
     ∀ (l : List α) (acc : List β),
@@ -832,10 +926,10 @@ omit [DecidableEq Prm] [DecidableEq A] in
 theorem tabStep_out (es : List (ResolvedEffect R C Prm)) (act : PlannedAction A Prm)
     (β : Prm → Entity) (F' : Entity) (acc : List (SuccTuple R C Prm A))
     (t : Tabulated R C (Uset O (traceBOf es β)) (Vset O (traceBOf es β) es)) :
-    (tabStep idComp alias_of controls focus mt O (runOps : Ops E V (Run E V)) es act β F'
-      acc t).out = .ok (acc ++ tabOut idComp alias_of controls focus mt O es act β F' t) := by
+    (tabStep ord idComp alias_of controls focus mt O (runOps : Ops E V (Run E V)) es act β
+      F' acc t).out = .ok (acc ++ tabOut idComp alias_of controls focus mt O es act β F' t) := by
   unfold tabStep tabOut
-  rw [out_bind_unit]
+  rw [out_bind_ok]
   by_cases hv : validTab idComp alias_of controls focus es mt O (traceBOf es β) β
       (Tabulated.ofTab _ _ t)
   · rw [ite_eq_left (decide_eq_true hv), ite_eq_left hv, out_bind_unit]
@@ -856,7 +950,7 @@ theorem betaStep_out (act : PlannedAction A Prm) (vs : List Entity) (F' : Entity
         (traceBOf (reg.effects act.affordance β vs) β) β F ∧
       traceBOf (reg.effects act.affordance β vs) β ⊆ Issued F F'
   · rw [ite_eq_left (decide_eq_true hv), ite_eq_left hv]
-    exact foldM_out_append _ _ (tabStep_out idComp alias_of controls focus mt O _ act β F')
+    exact foldM_out_append _ _ (tabStep_out ord idComp alias_of controls focus mt O _ act β F')
       _ acc
   · rw [ite_eq_right (by simpa using hv), ite_eq_right hv, List.append_nil]
     rfl
@@ -875,7 +969,7 @@ theorem enumLabel_out (acc : List (SuccTuple R C Prm A)) (act : PlannedAction A 
     | none => simp [Option.elim, runOps]
     | some vs =>
         simp only [Option.elim]
-        rw [out_bind_unit]
+        rw [out_bind_ok]
         by_cases ha : applicable reg O sc.actor act vs ∧
             ¬Excluded sc.X (act.affordance, sc.actor, vs)
         · rw [ite_eq_left (decide_eq_true ha), ite_eq_left ha]
@@ -982,9 +1076,9 @@ omit [DecidableEq Prm] [DecidableEq A] in
 theorem meterOf_tabStep (es : List (ResolvedEffect R C Prm)) (act : PlannedAction A Prm)
     (β : Prm → Entity) (F' : Entity) (acc : List (SuccTuple R C Prm A))
     (t : Tabulated R C (Uset O (traceBOf es β)) (Vset O (traceBOf es β) es)) :
-    meterOf (tabStep idComp alias_of controls focus mt O (runOps : Ops E V (Run E V))
+    meterOf (tabStep ord idComp alias_of controls focus mt O (runOps : Ops E V (Run E V))
       es act β F' acc t) =
-      tabStep idComp alias_of controls focus mt O (meterOps : Ops E V (Meter E))
+      tabStep ord idComp alias_of controls focus mt O (meterOps : Ops E V (Meter E))
         es act β F' acc t := by
   simp only [tabStep, meterOf_bind, meterOf_call, meterOf_ite, meterOf_ret]
 

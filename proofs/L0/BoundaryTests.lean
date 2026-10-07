@@ -1171,6 +1171,7 @@ def reg12 : Registry TRel TComp TPrm TA where
   modeAdmitted _ := true
   authority _ _ := true
   guards _ _ _ := true
+  guardWork _ _ _ := 0
 
 theorem stepOk12a : stepOk TComp.c0 nof TRel.containment TRel.containment mt11 st12a :=
   ⟨cT2_4_sound (by decide)
