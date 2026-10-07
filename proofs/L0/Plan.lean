@@ -13,6 +13,9 @@
   - D5.1 `PlanQuery.dispatch`; T5.1 `t5_1`, `t5_1_faithful`
   - T5.4 `t5_4_frontier`
   - T6.1 `c1`
+  - C-D3.7 `PlanQuery.N`, `traceB`, `PlanQuery.E`, `PlanQuery.W`,
+    `PlanQuery.Relabeling`, `cD3_7_relabel`; C-T3.4 at a masked domain
+    `cT3_4_formulas_masked`, `PlanQuery.cT3_4_goal`, `PlanQuery.cT3_4_guards`
 -/
 import L0.Traces
 import L0.Enumeration
@@ -716,6 +719,328 @@ theorem c1 {w : World (PlanState R C Prm) (PlannedAction A Prm) BlockReason Plan
   refine ⟨?_, ⟨hsucc, hlab, hcost, (t4_1_witness hQ hsucc.1).1⟩, hchain⟩
   simp only [PlanQuery.validator, Except.ok.injEq] at hgoal
   exact (PlanQuery.evalGoal_iff hQ _).mp hgoal
+
+/-! ## C-D3.7: the reduction sets `N`, `B`, `E`, and `W` -/
+
+/-- The identity a `Constant` term names. -/
+def Term.constVal : Term Prm L → Option Entity
+  | .constant i => some i
+  | _ => none
+
+/-- The value a free term (`Actor`, `Input`, `Result`) takes under `η`; a
+local or a constant is not a free term. -/
+def Term.freeVal (η : Env Prm) : Term Prm L → Option Entity
+  | .actor => some η.actor
+  | .input q => some (η.inputVal q)
+  | .result q => some (η.resultVal q)
+  | .local _ => none
+  | .constant _ => none
+
+/-- `p` fixes the value under `η` of every free term in `ts`. -/
+def FixesFree (p : Entity ≃ Entity) (η : Env Prm) (ts : List (Term Prm L)) : Prop :=
+  ∀ t ∈ ts, ∀ v, t.freeVal η = some v → p v = v
+
+/-- The `Constant` identities a formula names. -/
+def Formula.constants (F : Formula Prm L R C) : Finset Entity :=
+  (F.terms.filterMap Term.constVal).toFinset
+
+/-- The `Constant` identities a schema's guards and effects name. -/
+def Schema.constants (α : Schema R C Prm L) : Finset Entity :=
+  ((α.guards.flatMap Formula.terms ++ α.effectList.flatMap Effect.terms).filterMap
+    Term.constVal).toFinset
+
+/-- The knowledge-set members a witness mask enumerates; the canonical
+domain enumerates none. -/
+def maskMembers : Option (Finset Entity) → Finset Entity
+  | none => ∅
+  | some K => K
+
+/-- The knowledge-set members of a schema's guard masks. -/
+def Schema.maskMembers (α : Schema R C Prm L) : Finset Entity :=
+  α.guardMasks.foldr (fun m acc => L0.maskMembers m ∪ acc) ∅
+
+variable (Q)
+
+/-- The participating affordances: those whose resolution mode the query's
+policy admits (C-D3.9). -/
+def PlanQuery.part : Finset A :=
+  Finset.univ.filter fun a => (Q.schemas a).mode ∈ Q.policy
+
+/-- C-D3.7's named set `N`: the query actor, every `Constant` of the goal and
+of each participating schema's guards and effects, every value of a
+participating `Known` domain, and the members of every knowledge mask of the
+goal and of the participating guards. -/
+def PlanQuery.N : Finset Entity :=
+  insert Q.actor (Q.goal.constants ∪ maskMembers Q.goalMask ∪
+    Q.part.biUnion fun a =>
+      (Q.schemas a).constants ∪ (Q.schemas a).maskMembers ∪
+        Finset.univ.biUnion (Q.known a))
+
+/-- C-D3.7's fresh set `B`: the Create-bound identities across the trace. -/
+def traceB (steps : List (TraceStep R C Prm A)) : Finset Entity :=
+  steps.foldr (fun s acc => traceBOf s.es s.β ∪ acc) ∅
+
+/-- C-D3.7's query-data set `E`: the Entity values of the exclusion tuples.
+The C-D3.8 weight context holds no Entity value here: `WeightFn` reads only
+planned labels, so its fixed data names no identity. -/
+def PlanQuery.E : Finset Entity :=
+  Q.X.biUnion fun t => (t.2.1 :: t.2.2).toFinset
+
+/-- C-D3.7's witness demand `W`: the most locals the goal or any
+participating guard declares. -/
+def PlanQuery.W : Nat :=
+  max Q.goal.locals.length
+    (Q.part.sup fun a => ((Q.schemas a).guards.map fun F => F.locals.length).foldr max 0)
+
+theorem le_foldr_max {l : List Nat} {n : Nat} (h : n ∈ l) : n ≤ l.foldr max 0 := by
+  induction l with
+  | nil => exact absurd h (by simp)
+  | cons a rest ih =>
+      rcases List.mem_cons.mp h with rfl | h
+      · exact le_max_left _ _
+      · exact le_trans (ih h) (le_max_right _ _)
+
+/-- `W` bounds the locals of every participating formula. -/
+theorem PlanQuery.locals_le_W :
+    Q.goal.locals.length ≤ Q.W ∧
+      ∀ a ∈ Q.part, ∀ F ∈ (Q.schemas a).guards, F.locals.length ≤ Q.W := by
+  refine ⟨le_max_left _ _, fun a ha F hF => le_trans ?_ (le_max_right _ _)⟩
+  exact le_trans (le_foldr_max
+    (List.mem_map_of_mem (f := fun F : Formula Prm L R C => F.locals.length) hF))
+    (Finset.le_sup (f := fun a => ((Q.schemas a).guards.map
+      fun F => F.locals.length).foldr max 0) ha)
+
+/-- C-D3.7's trace free-term values: the relabeling fixes the value of every
+free term of the goal under its bindings, and at every position whose label
+resolves, every free term of the schema's effects under the occurrence
+environment and of its guards under the guard environment. -/
+def PlanQuery.FixesTraceFree (p : Entity ≃ Entity)
+    (steps : List (TraceStep R C Prm A)) : Prop :=
+  FixesFree p Q.goalEnv Q.goal.terms ∧
+    ∀ i (hi : i < steps.length) vs,
+      resolveAction (getLt steps i hi).act (storeOfSteps Q.reg steps i) = some vs →
+        FixesFree p (schemaEnv (Q.schemas (getLt steps i hi).act.affordance) Q.actor vs
+            (getLt steps i hi).β)
+          ((Q.schemas (getLt steps i hi).act.affordance).effectList.flatMap Effect.terms) ∧
+        FixesFree p (schemaEnv (Q.schemas (getLt steps i hi).act.affordance) Q.actor vs
+            fun _ => Q.actor)
+          ((Q.schemas (getLt steps i hi).act.affordance).guards.flatMap Formula.terms)
+
+/-- A C-D3.7 relabeling of a completed trace: a bijection that is the identity
+on `N ∪ B ∪ E` and on every trace free-term value, and maps each head state to
+a well-formed state at its frontier. The frontier counter is not an identity;
+`mapTraceStep` leaves it alone. -/
+structure PlanQuery.Relabeling (p : Entity ≃ Entity)
+    (steps : List (TraceStep R C Prm A)) : Prop where
+  named : fixes p Q.N
+  fresh : fixes p (traceB steps)
+  data : fixes p Q.E
+  free : Q.FixesTraceFree p steps
+  wf : ∀ s ∈ steps, WFTransport p s.O s.F
+
+variable {Q}
+
+theorem traceBOf_sub_traceB {steps : List (TraceStep R C Prm A)}
+    {s : TraceStep R C Prm A} (hs : s ∈ steps) :
+    traceBOf s.es s.β ⊆ traceB steps := by
+  induction steps with
+  | nil => exact absurd hs (by simp)
+  | cons a rest ih =>
+      rcases List.mem_cons.mp hs with rfl | h
+      · exact Finset.subset_union_left
+      · exact (ih h).trans Finset.subset_union_right
+
+theorem PlanQuery.sub_N {a : A} (ha : a ∈ Q.part) :
+    (Q.schemas a).constants ⊆ Q.N ∧ (Q.schemas a).maskMembers ⊆ Q.N ∧
+      ∀ q, Q.known a q ⊆ Q.N := by
+  have h : (Q.schemas a).constants ∪ (Q.schemas a).maskMembers ∪
+      Finset.univ.biUnion (Q.known a) ⊆ Q.N := fun x hx =>
+    Finset.mem_insert_of_mem (Finset.mem_union_right _
+      (Finset.mem_biUnion.mpr ⟨a, ha, hx⟩))
+  refine ⟨fun x hx => h ?_, fun x hx => h ?_, fun q x hx => h ?_⟩
+  · simp [hx]
+  · simp [hx]
+  · exact Finset.mem_union_right _ (Finset.mem_biUnion.mpr ⟨q, Finset.mem_univ _, hx⟩)
+
+/-- A formula whose constants and free-term values a relabeling fixes meets
+C-T1.4's premise. -/
+theorem Formula.freeFixed_of_fixes {p : Entity ≃ Entity} {F : Formula Prm L R C}
+    {η : Env Prm} {S : Finset Entity} (hc : ∀ i, Term.constant i ∈ F.terms → i ∈ S)
+    (hS : fixes p S) (hf : FixesFree p η F.terms) : F.freeFixed p η := by
+  intro a ha t ht
+  have hmem : t ∈ F.terms := List.mem_flatMap.mpr ⟨a, ha, ht⟩
+  cases t with
+  | actor => exact hf _ hmem _ rfl
+  | input q => exact hf _ hmem _ rfl
+  | result q => exact hf _ hmem _ rfl
+  | «local» x => trivial
+  | constant i => exact hS i (hc i hmem)
+
+theorem mem_constants_of {ts : List (Term Prm L)} {i : Entity}
+    (h : Term.constant i ∈ ts) : i ∈ (ts.filterMap Term.constVal).toFinset :=
+  List.mem_toFinset.mpr (List.mem_filterMap.mpr ⟨_, h, rfl⟩)
+
+theorem mem_efEntities_resolve {η : Env Prm} {ρ : L → Entity}
+    {ef : Effect Prm L R C Prm} {v : Entity}
+    (hv : v ∈ efEntities (resolveEffect η ρ ef)) :
+    ∃ t ∈ ef.terms, v = resolve t η ρ := by
+  cases ef <;> simp_all [resolveEffect, efEntities, Effect.terms]
+
+/-- The resolved effects of a schema are fixed when the relabeling fixes the
+actor, the schema's constants, and the free-term values of its effects. -/
+theorem fixesEffects_resolveEffects {p : Entity ≃ Entity} {α : Schema R C Prm L}
+    {actor : Entity} {vs : List Entity} {β : Prm → Entity} {S : Finset Entity}
+    (hS : fixes p S) (hact : actor ∈ S) (hc : α.constants ⊆ S)
+    (hf : FixesFree p (schemaEnv α actor vs β) (α.effectList.flatMap Effect.terms)) :
+    FixesEffects p (resolveEffects α actor vs β) := by
+  intro ef hef v hv
+  obtain ⟨ef0, hef0, rfl⟩ := List.mem_map.mp hef
+  obtain ⟨t, ht, rfl⟩ := mem_efEntities_resolve hv
+  have hmem : t ∈ α.effectList.flatMap Effect.terms := List.mem_flatMap.mpr ⟨_, hef0, ht⟩
+  cases t with
+  | actor => exact hf _ hmem _ rfl
+  | input q => exact hf _ hmem _ rfl
+  | result q => exact hf _ hmem _ rfl
+  | «local» x => exact hS _ hact
+  | constant i =>
+      exact hS _ (hc (mem_constants_of (List.mem_append_right _ hmem)))
+
+/-- A label of the query scope takes each `Known` value from a participating
+`Known` domain. -/
+theorem known_of_mem_acts {act : PlannedAction A Prm}
+    (h : act ∈ (queryScope Q.toQuery).acts) :
+    act.affordance ∈ Q.part ∧
+      ∀ v, PlanArgument.known v ∈ act.inputs → ∃ q, v ∈ Q.known act.affordance q := by
+  unfold queryScope at h
+  obtain ⟨⟨a, ha⟩, -, hm⟩ := Finset.mem_biUnion.mp h
+  obtain ⟨tuple, ht, rfl⟩ := Finset.mem_image.mp hm
+  refine ⟨Finset.mem_filter.mpr ⟨Finset.mem_univ _, ha⟩, fun v hv => ?_⟩
+  unfold candidateArgs at ht
+  obtain ⟨f, hf, rfl⟩ := Finset.mem_image.mp ht
+  obtain ⟨i, hi⟩ := List.mem_ofFn.mp hv
+  have hfi := Finset.mem_pi.mp hf i (Finset.mem_univ _)
+  rw [hi] at hfi
+  rcases Finset.mem_union.mp hfi with h1 | h1
+  · obtain ⟨w, hw, hwv⟩ := Finset.mem_image.mp h1
+    cases hwv
+    exact ⟨_, hw⟩
+  · obtain ⟨_, -, hpv⟩ := Finset.mem_image.mp h1
+    cases hpv
+
+/-- C-D3.7 to C-T3.4: a C-D3.7 relabeling of a completed nominal trace in the
+query's scope meets every premise the C-T3.4 theorems take: `TraceRelabel`
+(transition, provenance, weights), the exclusion set's fixity (exclusions),
+and C-T1.4's premise for the goal and for each guard at each position
+(formulas). -/
+theorem cD3_7_relabel {idComp : C} {alias_of : R → Option C} {controls focus : R}
+    {mt : R → RelMeta} {init : Observation R C} {initF : Entity}
+    {steps : List (TraceStep R C Prm A)} {p : Entity ≃ Entity}
+    (htr : NomTrace idComp alias_of controls focus mt init initF steps)
+    (hsc : TraceInScope Q.reg Q.scope steps) (hp : Q.Relabeling p steps) :
+    TraceRelabel p steps ∧ (∀ t ∈ Q.X, ∀ v ∈ t.2.1 :: t.2.2, p v = v) ∧
+      Q.goal.freeFixed p Q.goalEnv ∧
+      ∀ i (hi : i < steps.length) vs,
+        resolveAction (getLt steps i hi).act (storeOfSteps Q.reg steps i) = some vs →
+          ∀ F ∈ (Q.schemas (getLt steps i hi).act.affordance).guards,
+            F.freeFixed p (schemaEnv (Q.schemas (getLt steps i hi).act.affordance)
+              Q.actor vs fun _ => Q.actor) := by
+  have hactor : Q.actor ∈ Q.N := Finset.mem_insert_self _ _
+  have hpart : ∀ s ∈ steps, s.act.affordance ∈ Q.part := fun s hs =>
+    (known_of_mem_acts (hsc.2.1 s hs)).1
+  have hpos : ∀ i (hi : i < steps.length), (getLt steps i hi).act.affordance ∈ Q.part :=
+    fun i hi => hpart _ (getLt_mem steps i hi)
+  refine ⟨⟨?_, ?_, ?_, hp.wf, ?_⟩, ?_, ?_, ?_⟩
+  · refine forall_mem_of_getLt fun i hi => ?_
+    obtain ⟨vs, hres, hes, -, -⟩ := hsc.2.2.2.2.1 i hi
+    rw [hes]
+    exact fixesEffects_resolveEffects hp.named hactor (Q.sub_N (hpos i hi)).1
+      ((hp.free.2 i hi vs hres).1)
+  · exact fun s hs b hb => hp.fresh b (traceBOf_sub_traceB hs hb)
+  · intro s hs
+    obtain ⟨-, hk⟩ := known_of_mem_acts (hsc.2.1 s hs)
+    show { s.act with inputs := s.act.inputs.map (mapPlanArgument p) } = s.act
+    rw [mapArgs_id s.act.inputs p fun a ha v hv => by
+      subst hv
+      obtain ⟨q, hq⟩ := hk v ha
+      exact hp.named v ((Q.sub_N (hpart s hs)).2.2 q hq)]
+  · refine forall_mem_of_getLt fun i hi => ?_
+    have hF : FrontierAt (getLt steps i hi).F (getLt steps i hi).O := (htr.2 i hi).1.1.1.1
+    intro e he
+    obtain ⟨d, hd, rfl⟩ := Finset.mem_image.mp he
+    rw [Equiv.symm_apply_apply]
+    exact hF.2.2 d hd
+  · intro t ht v hv
+    exact hp.data v (Finset.mem_biUnion.mpr ⟨t, ht, List.mem_toFinset.mpr hv⟩)
+  · exact Formula.freeFixed_of_fixes (fun i hi => Finset.mem_insert_of_mem
+      (Finset.mem_union_left _ (Finset.mem_union_left _ (mem_constants_of hi))))
+      hp.named hp.free.1
+  · intro i hi vs hres F hF
+    refine Formula.freeFixed_of_fixes (fun j hj => (Q.sub_N (hpos i hi)).1
+      (mem_constants_of (List.mem_append_left _ (List.mem_flatMap.mpr ⟨F, hF, hj⟩))))
+      hp.named fun t ht => (hp.free.2 i hi vs hres).2 t
+        (List.mem_flatMap.mpr ⟨F, hF, ht⟩)
+
+/-! ## C-T3.4 formulas at a knowledge-scoped domain -/
+
+/-- With the mask's members fixed, the transported domain is the image of the
+original domain. -/
+theorem maskDom_map (p : Entity ≃ Entity) (O : Observation R C)
+    (m : Option (Finset Entity)) (hm : fixes p (maskMembers m)) :
+    maskDom (Observation.map p O) m = (maskDom O m).image p := by
+  cases m with
+  | none => rfl
+  | some K =>
+      show O.live.image p ∩ K = (O.live ∩ K).image p
+      rw [Finset.image_inter _ _ p.injective, image_fix p K hm]
+
+/-- C-T3.4 (formula component) over each formula's own C-D3.3 domain: the
+canonical live domain, or a knowledge-scoped domain whose mask members the
+relabeling fixes (they lie in `N`). -/
+theorem cT3_4_formulas_masked {p : Entity ≃ Entity} {η : Env Prm}
+    (Fm : Formula Prm L R C) (hfree : Fm.freeFixed p η)
+    (m : Option (Finset Entity)) (hm : fixes p (maskMembers m)) (S : Observation R C) :
+    formulaTrue (Observation.map p S) η Fm (maskDom (Observation.map p S) m) ↔
+      formulaTrue S η Fm (maskDom S m) := by
+  rw [maskDom_map p S m hm]
+  exact cT1_4 p Fm _ hfree
+
+/-- C-T3.4 (formula component, goal): under a C-D3.7 relabeling the goal has
+the same truth over its masked domain in every transported state. -/
+theorem PlanQuery.cT3_4_goal {p : Entity ≃ Entity} (hN : fixes p Q.N)
+    (hfree : Q.goal.freeFixed p Q.goalEnv) (S : Observation R C) :
+    Q.goalAt (Observation.map p S) ↔ Q.goalAt S :=
+  cT3_4_formulas_masked Q.goal hfree Q.goalMask
+    (fun x hx => hN x (Finset.mem_insert_of_mem
+      (Finset.mem_union_left _ (Finset.mem_union_right _ hx)))) S
+
+theorem mem_schema_maskMembers {α : Schema R C Prm L} {m : Option (Finset Entity)}
+    (hm : m ∈ α.guardMasks) : maskMembers m ⊆ α.maskMembers := by
+  unfold Schema.maskMembers
+  generalize α.guardMasks = l at hm
+  induction l with
+  | nil => exact absurd hm (by simp)
+  | cons a rest ih =>
+      rcases List.mem_cons.mp hm with rfl | h
+      · exact Finset.subset_union_left
+      · exact (ih h).trans Finset.subset_union_right
+
+/-- C-T3.4 (formula component, guards): under a C-D3.7 relabeling every guard
+of a participating schema, each over its own masked domain, has the same
+truth in every transported state, so the guard decision agrees. -/
+theorem PlanQuery.cT3_4_guards {p : Entity ≃ Entity} (hN : fixes p Q.N) {a : A}
+    (ha : a ∈ Q.part) {vs : List Entity}
+    (hfree : ∀ F ∈ (Q.schemas a).guards,
+      F.freeFixed p (schemaEnv (Q.schemas a) Q.actor vs fun _ => Q.actor))
+    (S : Observation R C) :
+    schemaGuards (Q.schemas a) Q.actor (Observation.map p S) vs =
+      schemaGuards (Q.schemas a) Q.actor S vs := by
+  unfold schemaGuards
+  refine Bool.eq_iff_iff.mpr ?_
+  simp only [List.all_eq_true, decide_eq_true_eq]
+  refine forall₂_congr fun g hg => ?_
+  have hF := List.of_mem_zip hg
+  exact cT3_4_formulas_masked g.1 (hfree g.1 hF.1) g.2
+    (fun x hx => hN x ((Q.sub_N ha).2.1 (mem_schema_maskMembers hF.2 hx))) S
 
 end Plan
 

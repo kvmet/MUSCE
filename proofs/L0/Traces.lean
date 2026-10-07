@@ -410,6 +410,262 @@ theorem cT3_4_trace_provenance {Prm : Type} (p : Entity ≃ Entity)
   rw [resolveArg_map]
   cases resolveArg bnd a <;> simp
 
+section Merge
+
+/-! ### C-T3.4 merge necessity (C-D3.7 quotient conditions)
+
+Merges have no definition in the specification and their sufficiency is open,
+so no merge participates in any theorem above. These are the necessity
+counterexamples of C-T3.4's floor paragraph, stated as formula truth before
+and after one pair is merged. -/
+
+variable {R C P : Type}
+
+/-- The map of a merge of `x` onto `y`: `x` goes to `y`, every other identity
+stays. It is not injective when `x ≠ y`. -/
+def mergeMap (x y e : Entity) : Entity := if e = x then y else e
+
+/-- The merged observation of C-D3.7's quotient for one pair: the live set is
+the image under `mergeMap x y`, the survivor `y` keeps its own reads with
+targets moved by the map, and `x` reads nothing. -/
+def Observation.merge (x y : Entity) (O : Observation R C) : Observation R C where
+  live := O.live.image (mergeMap x y)
+  relTarget r j := if j = x then none else (O.relTarget r j).map (mergeMap x y)
+  componentRead c j := if j = x then false else O.componentRead c j
+  containment := O.containment
+  marker := O.marker
+
+/-- The `Distinct`-chain formula of demand `W`: `W` locals, pairwise
+`Distinct`. -/
+def distinctChain (W : Nat) : Formula P (Fin W) R C where
+  locals := List.finRange W
+  atoms := (List.finRange W).flatMap fun i => (List.finRange W).filterMap fun j =>
+    if i = j then none else some (.distinct (.local i) (.local j))
+
+theorem mem_distinctChain_atoms {W : Nat} {a : Atom P (Fin W) R C} :
+    a ∈ (distinctChain W : Formula P (Fin W) R C).atoms ↔
+      ∃ i j, i ≠ j ∧ a = .distinct (.local i) (.local j) := by
+  simp only [distinctChain, List.mem_flatMap, List.mem_finRange, true_and,
+    List.mem_filterMap]
+  constructor
+  · rintro ⟨i, j, h⟩
+    by_cases hij : i = j
+    · simp [hij] at h
+    · simp only [hij, ↓reduceIte, Option.some.injEq] at h
+      exact ⟨i, j, hij, h.symm⟩
+  · rintro ⟨i, j, hij, rfl⟩
+    exact ⟨i, j, by simp [hij]⟩
+
+/-- The chain of demand `W` holds over a domain exactly when the domain has at
+least `W` members, whatever the observation and bindings. -/
+theorem distinctChain_iff (O : Observation R C) (η : Env P) (W : Nat)
+    (D : Finset Entity) :
+    formulaTrue O η (distinctChain W) D ↔ W ≤ D.card := by
+  constructor
+  · rintro ⟨ρ, hD, ha⟩
+    have hinj : Set.InjOn ρ (Finset.univ : Finset (Fin W)) := by
+      intro i _ j _ hij
+      by_contra hne
+      have := ha _ (mem_distinctChain_atoms.mpr ⟨i, j, hne, rfl⟩)
+      exact this hij
+    have := Finset.card_le_card_of_injOn ρ
+      (fun i _ => hD i (List.mem_finRange i)) hinj
+    simpa using this
+  · intro hW
+    obtain ⟨s, hs, hcard⟩ := Finset.exists_subset_card_eq hW
+    let e := (s.equivFinOfCardEq hcard).symm
+    refine ⟨fun i => (e i).1, fun i _ => hs (e i).2, fun a ha => ?_⟩
+    obtain ⟨i, j, hij, rfl⟩ := mem_distinctChain_atoms.mp ha
+    intro h
+    exact hij (e.injective (Subtype.ext h))
+
+
+/-- C-D3.7 condition 3 (necessity of the floor): for every demand `W`, a merge
+that leaves a domain fewer than `W` witnesses refutes the chain of demand `W`
+that held over a domain of at least `W`. -/
+theorem cD3_7_floor (O O' : Observation R C) (η : Env P) (W : Nat)
+    {D D' : Finset Entity} (hD : W ≤ D.card) (hD' : D'.card < W) :
+    formulaTrue O η (distinctChain W) D ∧
+      ¬ formulaTrue O' η (distinctChain W) D' :=
+  ⟨(distinctChain_iff O η W D).mpr hD,
+    fun h => absurd ((distinctChain_iff O' η W D').mp h) (by omega)⟩
+
+/-- C-D3.7 condition 3: the floor bounds demand across formula sets, not per
+query; three locals over one live witness hold, because locals may alias. -/
+theorem cD3_7_locals_alias (O : Observation R C) (η : Env P) (e : Entity) :
+    formulaTrue O η (⟨[0, 1, 2], []⟩ : Formula P (Fin 3) R C) {e} :=
+  ⟨fun _ => e, fun _ _ => Finset.mem_singleton_self e, fun _ h => absurd h (by simp)⟩
+
+/-- Twins `a` and `b`: the only live identities, with no relation target and
+no component, so no read distinguishes them. -/
+def twins (a b : Entity) : Observation Unit Unit where
+  live := {a, b}
+  relTarget _ _ := none
+  componentRead _ _ := false
+  containment := ()
+  marker := ()
+
+theorem mergeMap_pair {x y : Entity} : ({x, y} : Finset Entity).image (mergeMap x y) = {y} := by
+  ext e
+  simp only [Finset.mem_image, Finset.mem_insert, Finset.mem_singleton, mergeMap]
+  constructor
+  · rintro ⟨d, hd | hd, rfl⟩ <;> by_cases h : d = x <;> simp_all
+  · rintro rfl
+    exact ⟨x, Or.inl rfl, by simp⟩
+
+/-- C-T3.4 floor paragraph: over the canonical domain `{a, b}` of the twins,
+`exists x, y . Distinct(x, y)` holds, and merging `a` onto `b` leaves one live
+witness, where it fails. -/
+theorem cT3_4_floor_twins {a b : Entity} (hab : a ≠ b) (η : Env P) :
+    (∀ r, (twins a b).relTarget r a = (twins a b).relTarget r b) ∧
+      (∀ c, (twins a b).componentRead c a = (twins a b).componentRead c b) ∧
+      formulaTrue (twins a b) η (distinctChain 2) (twins a b).live ∧
+      ¬ formulaTrue ((twins a b).merge a b) η (distinctChain 2)
+        ((twins a b).merge a b).live := by
+  have h1 : (twins a b).live.card = 2 := Finset.card_pair hab
+  have h2 : ((twins a b).merge a b).live.card = 1 := by
+    show (({a, b} : Finset Entity).image (mergeMap a b)).card = 1
+    rw [mergeMap_pair, Finset.card_singleton]
+  obtain ⟨ht, hf⟩ := cD3_7_floor (twins a b) ((twins a b).merge a b) η 2
+    (D := (twins a b).live) (D' := ((twins a b).merge a b).live) (by omega) (by omega)
+  exact ⟨fun _ => rfl, fun _ => rfl, ht, hf⟩
+
+/-- `exists x . Distinct(x, n)` for a named identity `n`. -/
+def namedDistinct (n : Entity) : Formula P Unit R C :=
+  ⟨[()], [.distinct (.local ()) (.constant n)]⟩
+
+/-- C-T3.4 floor paragraph (merge onto named): with live `{n, a}`, merging the
+anonymous `a` onto the named `n` fixes `n` (condition 1) and keeps the floor
+`min(|D|, W)` with `W = 1` (condition 3), yet `exists x . Distinct(x, n)`
+flips. -/
+theorem cT3_4_merge_onto_named (O : Observation R C) {n a : Entity} (hna : a ≠ n)
+    (hlive : O.live = {n, a}) (η : Env P) :
+    mergeMap a n n = n ∧
+      min O.live.card (namedDistinct n : Formula P Unit R C).locals.length ≤
+        (O.merge a n).live.card ∧
+      formulaTrue O η (namedDistinct n) O.live ∧
+      ¬ formulaTrue (O.merge a n) η (namedDistinct n) (O.merge a n).live := by
+  have hm : (O.merge a n).live = {n} := by
+    show O.live.image (mergeMap a n) = {n}
+    rw [hlive, Finset.pair_comm, mergeMap_pair]
+  refine ⟨by simp [mergeMap, hna.symm], ?_, ?_, ?_⟩
+  · rw [hm]
+    simp [namedDistinct]
+  · refine ⟨fun _ => a, fun _ _ => by rw [hlive]; simp, fun x hx => ?_⟩
+    simp only [namedDistinct, List.mem_singleton] at hx
+    subst hx
+    exact hna
+  · rintro ⟨ρ, hD, ha⟩
+    have hρ : ρ () = n := by
+      have := hD () (List.mem_singleton_self _)
+      rwa [hm, Finset.mem_singleton] at this
+    exact ha _ (List.mem_singleton_self _) hρ
+
+/-- Two readers `u` and `v` reading two distinct targets through `r`:
+`exists x, y . R_r(u) = x and R_r(v) = y and Distinct(x, y)`. -/
+def readPair (u v : Entity) (r : R) : Formula P (Fin 2) R C :=
+  ⟨[0, 1], [.relIs (.constant u) r (.local 0), .relIs (.constant v) r (.local 1),
+    .distinct (.local 0) (.local 1)]⟩
+
+/-- C-T3.4 floor paragraph (read disagreement): merging `x` onto `y` when `u`
+reads `x` and `v` reads `y` fixes both readers, yet leaves the two locals no
+pair of distinct read targets. -/
+theorem cT3_4_merge_read_disagreement (O : Observation R C) {u v x y : Entity}
+    {r : R} (hxy : x ≠ y) (hux : u ≠ x) (hvx : v ≠ x) (hx : x ∈ O.live)
+    (hy : y ∈ O.live) (hu : O.relTarget r u = some x) (hv : O.relTarget r v = some y)
+    (η : Env P) :
+    mergeMap x y u = u ∧ mergeMap x y v = v ∧
+      formulaTrue O η (readPair u v r) O.live ∧
+      ¬ formulaTrue (O.merge x y) η (readPair u v r) (O.merge x y).live := by
+  refine ⟨by simp [mergeMap, hux], by simp [mergeMap, hvx], ?_, ?_⟩
+  · refine ⟨![x, y], fun i _ => by fin_cases i <;> simpa, fun a ha => ?_⟩
+    simp only [readPair, List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl | rfl
+    · simpa [atomTrue, resolve] using hu
+    · simpa [atomTrue, resolve] using hv
+    · simpa [atomTrue, resolve] using hxy
+  · rintro ⟨ρ, -, ha⟩
+    have h0 := ha (.relIs (.constant u) r (.local 0)) (by simp [readPair])
+    have h1 := ha (.relIs (.constant v) r (.local 1)) (by simp [readPair])
+    have h2 := ha (.distinct (.local 0) (.local 1)) (by simp [readPair])
+    simp only [atomTrue, resolve, Observation.merge, hux, hvx, ↓reduceIte, hu, hv,
+      Option.map_some, mergeMap, hxy.symm, Option.some.injEq] at h0 h1 h2
+    exact h2 (h0.symm.trans h1)
+
+/-- The C-T3.4 read-disagreement instance: live `{0, 1, 2, 3}`, `0` reads `1`
+and `3` reads `2`. Merging `1` onto `2` fixes the readers and keeps three live
+witnesses, above the floor `min(4, 2)`. -/
+def readObs : Observation Unit Unit where
+  live := {0, 1, 2, 3}
+  relTarget _ e := if e = 0 then some 1 else if e = 3 then some 2 else none
+  componentRead _ _ := false
+  containment := ()
+  marker := ()
+
+theorem cT3_4_read_disagreement_instance (η : Env P) :
+    min readObs.live.card (readPair 0 3 () : Formula P (Fin 2) Unit Unit).locals.length ≤
+        (readObs.merge 1 2).live.card ∧
+      formulaTrue readObs η (readPair 0 3 ()) readObs.live ∧
+      ¬ formulaTrue (readObs.merge 1 2) η (readPair 0 3 ()) (readObs.merge 1 2).live := by
+  obtain ⟨-, -, h1, h2⟩ := cT3_4_merge_read_disagreement readObs (u := 0) (v := 3)
+    (x := 1) (y := 2) (r := ()) (by decide) (by decide) (by decide) (by decide)
+    (by decide) rfl rfl η
+  have hl : readObs.live.card = 4 := by decide
+  have hc : (readObs.merge 1 2).live.card = 3 := by decide
+  refine ⟨?_, h1, h2⟩
+  rw [hl, hc]
+  show min 4 2 ≤ 3
+  decide
+
+end Merge
+
+/-! ### C-T3.4 implementation obligation: `M` is never live -/
+
+section PrefixObligation
+
+/-- C-D3.4: a certified step leaves its successor in frontier form at `F'`:
+every final live identity was live below `F` or lies in the issued interval
+below `F'`. -/
+theorem nominalCertified_frontierAt {R C Prm : Type} [Fintype R] [DecidableEq R]
+    [DecidableEq C] {idComp : C} {alias_of : R → Option C}
+    {controls focus : R} {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
+    {O O' : Observation R C} {B : Finset Entity} {β : Prm → Entity} {F F' : Entity}
+    (hN : NominalCertified idComp alias_of controls focus es mt O B β O' F F') :
+    FrontierAt F' O' := by
+  obtain ⟨⟨⟨⟨hfront, -, -, -⟩, -, hsub⟩, -, -⟩, hc, hB⟩ := hN
+  refine ⟨Nat.le_trans hfront.1 hc.1, hc.2, fun e he => ?_⟩
+  rcases Finset.mem_union.mp (hsub he) with h | h
+  · exact Nat.lt_of_lt_of_le (hfront.2.2 e h) hc.1
+  · exact (Finset.mem_Ico.mp (hB h)).2
+
+/-- C-T3.4 obligation (general half): a state in C-D3.4's frontier form never
+has the allocator maximum `M` live. -/
+theorem maxIdentity_not_live {R C : Type} {O : Observation R C} {F : Entity}
+    (hF : FrontierAt F O) : maxIdentity ∉ O.live :=
+  fun h => absurd (hF.2.2 _ h) (Nat.not_lt.mpr hF.2.1)
+
+/-- C-T3.4 obligation (general half): at every state of a completed nominal
+trace, head and successor alike, `M` is not live, so no step is modeled
+applicable with `M` among its resolved inputs. A stored value `M` is never a
+live input. -/
+theorem cT3_4_maxIdentity_dead {R C Prm A : Type} [Fintype R] [DecidableEq R]
+    [DecidableEq C] {idComp : C} {alias_of : R → Option C}
+    {controls focus : R} {mt : R → RelMeta} {init : Observation R C}
+    {initF : Entity} {steps : List (TraceStep R C Prm A)}
+    (htr : NomTrace idComp alias_of controls focus mt init initF steps) :
+    ∀ s ∈ steps, maxIdentity ∉ s.O.live ∧ maxIdentity ∉ s.O'.live ∧
+      ∀ (reg : Registry R C Prm A) actor act vs, maxIdentity ∈ vs →
+        ¬ applicable reg s.O actor act vs := by
+  intro s hs
+  obtain ⟨⟨i, hi⟩, hget⟩ := List.mem_iff_get.mp hs
+  obtain rfl : getLt steps i hi = s := hget
+  have hok := htr.2 i hi
+  have hF : FrontierAt (getLt steps i hi).F (getLt steps i hi).O := hok.1.1.1.1
+  exact ⟨maxIdentity_not_live hF, maxIdentity_not_live (nominalCertified_frontierAt hok),
+    fun _ _ _ _ hv happ => maxIdentity_not_live hF (happ.2.1 _ hv)⟩
+
+end PrefixObligation
+
 /-! # The C-D3.9 successor enumeration -/
 
 /-- The finite query-scope data one state enumerates against: the query

@@ -1102,4 +1102,199 @@ example (idComp : TComp) (alias_of : TRel → Option TComp) (controls focus : TR
     rw [Issued, Finset.mem_Ico] at hI
     exact absurd (lt_of_lt_of_le hI.2 hF') (by decide)
 
+/-! ## 12. A prefix rename loses a continuation (C-T3.4 obligation)
+
+C-T3.4's implementation obligation with `F = 2`, live `{1}`: the prefix's one
+step stores the unallocated identity 2 as an ordinary result. Swapping 2 and
+the allocator maximum `M` meets every relabeling condition at the prefix, yet
+the original prefix can later Create 2 and resolve the earlier `ResultRef` to
+a live input, while in the renamed prefix the reference holds `M`, which no
+nominal state has live (`cT3_4_maxIdentity_dead`). -/
+
+/-- The first step: from live `{1}` at frontier `2`, affordance `a1` returns
+the unallocated identity `2` as an ordinary result and allocates nothing. -/
+def β12a : TPrm → Entity
+  | TPrm.res1 => 2
+  | _ => 0
+
+def tab12a : Tabulated TRel TComp
+    (Uset O11 (traceBOf ([] : List (ResolvedEffect TRel TComp TPrm)) β12a))
+    (Vset O11 (traceBOf ([] : List (ResolvedEffect TRel TComp TPrm)) β12a)
+      ([] : List (ResolvedEffect TRel TComp TPrm))) :=
+  { relTab := fun _ _ => none
+    compTab := fun _ _ => false }
+
+def O12 : Observation TRel TComp :=
+  projC TComp.c0 nof TRel.containment TRel.containment
+    ([] : List (ResolvedEffect TRel TComp TPrm)) mt11 O11
+    (traceBOf ([] : List (ResolvedEffect TRel TComp TPrm)) β12a)
+    (Tabulated.ofTab _ _ tab12a)
+
+def st12a : TraceStep TRel TComp TPrm TA where
+  act := PlannedAction.mk TA.a1 []
+  es := []
+  β := β12a
+  O := O11
+  O' := O12
+  F := 2
+  F' := 2
+
+/-- The continuation: affordance `a2` Creates `res2` bound to `2`. -/
+def es12b : List (ResolvedEffect TRel TComp TPrm) := [.create TPrm.res2]
+
+def β12b : TPrm → Entity
+  | TPrm.res2 => 2
+  | _ => 0
+
+def tab12b : Tabulated TRel TComp (Uset O12 (traceBOf es12b β12b))
+    (Vset O12 (traceBOf es12b β12b) es12b) :=
+  { relTab := fun _ _ => none
+    compTab := fun _ _ => false }
+
+def st12b : TraceStep TRel TComp TPrm TA where
+  act := PlannedAction.mk TA.a2 []
+  es := es12b
+  β := β12b
+  O := O12
+  O' := projC TComp.c0 nof TRel.containment TRel.containment es12b mt11 O12
+    (traceBOf es12b β12b) (Tabulated.ofTab _ _ tab12b)
+  F := 2
+  F' := 3
+
+/-- The result signatures: `a1` declares `res1`, `a2` declares `res2`. -/
+def reg12 : Registry TRel TComp TPrm TA where
+  resultSig
+    | TA.a1 => [TPrm.res1]
+    | TA.a2 => [TPrm.res2]
+  effects _ _ _ := []
+  modeAdmitted _ := true
+  authority _ _ := true
+  guards _ _ _ := true
+
+theorem stepOk12a : stepOk TComp.c0 nof TRel.containment TRel.containment mt11 st12a :=
+  ⟨cT2_4_sound (by decide)
+    ((ofCandidate_eq_some _ _ _ _ _ _ _ _ _ _ _).mpr
+      ⟨(validTab_iff _ _ _ _ _ _ _ _ _ tab12a).mp (by decide), rfl⟩),
+    ⟨by decide, by decide⟩, by decide⟩
+
+theorem stepOk12b : stepOk TComp.c0 nof TRel.containment TRel.containment mt11 st12b :=
+  ⟨cT2_4_sound (by decide)
+    ((ofCandidate_eq_some _ _ _ _ _ _ _ _ _ _ _).mpr
+      ⟨(validTab_iff _ _ _ _ _ _ _ _ _ tab12b).mp (by decide), rfl⟩),
+    ⟨by decide, by decide⟩, by decide⟩
+
+/-- The reference to the earlier ordinary result. -/
+def ref12 : PlannedAction TA TPrm := PlannedAction.mk TA.a1 [.resultRef 0 TPrm.res1]
+
+/-- The original prefix has a continuation in which its stored value is a live
+input: after `st12b` Creates `2`, the earlier `ResultRef` resolves to `2`, and
+`2` is live. -/
+theorem prefix12_original :
+    NomTrace TComp.c0 nof TRel.containment TRel.containment mt11 O11 2
+        [st12a, st12b] ∧
+      resolveAction ref12 (storeOfSteps reg12 [st12a, st12b] 2) = some [2] ∧
+      (2 : Entity) ∈ st12b.O'.live := by
+  refine ⟨⟨⟨rfl, rfl, rfl, rfl, trivial⟩, fun i hi => ?_⟩, ?_, by decide⟩
+  · match i, hi with
+    | 0, _ => exact stepOk12a
+    | 1, _ => exact stepOk12b
+  · unfold resolveAction resolveArg
+    rfl
+
+/-- The swap of `2` and the allocator maximum `M`. -/
+def σ12 : Entity ≃ Entity := Equiv.swap 2 maxIdentity
+
+theorem σ12_one : σ12 1 = 1 :=
+  Equiv.swap_apply_of_ne_of_ne (by decide) (by rw [maxIdentity]; decide)
+
+theorem σ12_two : σ12 2 = maxIdentity := Equiv.swap_apply_left _ _
+
+/-- The swap meets every relabeling condition at the prefix: it fixes the
+actor `1`, the prefix's empty Create set and effects, and its label; it keeps
+both prefix states well-formed at frontier `2` and leaves their live reads
+unchanged. The renamed prefix is therefore nominal, and its store holds `M`
+where the original holds `2`. -/
+theorem prefix12_swap :
+    σ12 1 = 1 ∧ TraceRelabel σ12 [st12a] ∧ WFTransport σ12 O12 2 ∧
+      Observation.map σ12 O11 = O11 ∧ (Observation.map σ12 O12).live = O12.live ∧
+      NomTrace TComp.c0 nof TRel.containment TRel.containment mt11
+        (Observation.map σ12 O11) 2 ([st12a].map (mapTraceStep σ12)) ∧
+      storeOfSteps reg12 ([st12a].map (mapTraceStep σ12)) 1 0 TPrm.res1 =
+        some maxIdentity := by
+  have hlive : O11.live = {1} := rfl
+  have h12 : O12.live = {1} := by decide
+  have himg : ∀ S : Finset Entity, S = {1} → S.image σ12 = S := by
+    rintro S rfl
+    rw [Finset.image_singleton, σ12_one]
+  have hwf : ∀ O : Observation TRel TComp, O.live = {1} →
+      WFTransport σ12 O 2 ∧ WFTransport σ12.symm (Observation.map σ12 O) 2 := by
+    intro O hO
+    refine ⟨fun e he => ?_, fun e he => ?_⟩
+    · rw [hO, Finset.mem_singleton] at he
+      rw [he, σ12_one]
+      decide
+    · obtain ⟨d, hd, rfl⟩ := Finset.mem_image.mp he
+      rw [Equiv.symm_apply_apply]
+      rw [hO, Finset.mem_singleton] at hd
+      rw [hd]
+      decide
+  have hrel : TraceRelabel σ12 [st12a] := by
+    refine ⟨?_, ?_, ?_, ?_, ?_⟩
+    · intro s hs ef hef
+      rw [List.mem_singleton] at hs
+      subst hs
+      exact absurd hef (by simp [st12a])
+    · intro s hs b hb
+      rw [List.mem_singleton] at hs
+      subst hs
+      exact absurd hb (by simp [st12a, traceBOf, createVals])
+    · intro s hs
+      rw [List.mem_singleton] at hs
+      subst hs
+      rfl
+    · intro s hs
+      rw [List.mem_singleton] at hs
+      subst hs
+      exact (hwf O11 hlive).1
+    · intro s hs
+      rw [List.mem_singleton] at hs
+      subst hs
+      exact (hwf O11 hlive).2
+  have htr : NomTrace TComp.c0 nof TRel.containment TRel.containment mt11 O11 2
+      [st12a] :=
+    ⟨⟨rfl, rfl, trivial⟩, fun i hi => by
+      obtain rfl : i = 0 := by simpa using hi
+      exact stepOk12a⟩
+  refine ⟨σ12_one, hrel, (hwf O12 h12).1, ?_, himg _ h12,
+    cT3_4_traceLift _ _ _ _ _ σ12 htr hrel, ?_⟩
+  · exact Observation.ext (himg _ hlive) rfl rfl rfl rfl
+  · rw [storeOfSteps_map]
+    show (storeOfSteps reg12 [st12a] 1 0 TPrm.res1).map σ12 = some maxIdentity
+    have : storeOfSteps reg12 [st12a] 1 0 TPrm.res1 = some 2 := by
+      unfold storeOfSteps storeOf prefixKeys prefixKeysAux occOf
+      rfl
+    rw [this, Option.map_some, σ12_two]
+
+/-- The renamed prefix has no continuation in which its stored value is live:
+in every extension the earlier `ResultRef` still holds `M`, and in every
+nominal continuation `M` is live at no state and no step is applicable with
+`M` among its inputs. -/
+theorem prefix12_renamed
+    (steps : List (TraceStep TRel TComp TPrm TA)) (idComp : TComp)
+    (alias_of : TRel → Option TComp) (controls focus : TRel) (mt : TRel → RelMeta)
+    (init : Observation TRel TComp) (initF : Entity)
+    (htr : NomTrace idComp alias_of controls focus mt init initF steps) :
+    (∀ n, 1 ≤ n → storeOfSteps reg12 ([st12a].map (mapTraceStep σ12) ++ steps) n 0
+        TPrm.res1 = some maxIdentity) ∧
+      ∀ s ∈ steps, maxIdentity ∉ s.O.live ∧ maxIdentity ∉ s.O'.live ∧
+        ∀ (reg : Registry TRel TComp TPrm TA) actor act vs, maxIdentity ∈ vs →
+          ¬ applicable reg s.O actor act vs := by
+  refine ⟨fun n hn => ?_, cT3_4_maxIdentity_dead htr⟩
+  obtain ⟨k, rfl⟩ : ∃ k, n = k + 1 := ⟨n - 1, by omega⟩
+  have h := (prefix12_swap).2.2.2.2.2.2
+  unfold storeOfSteps at h ⊢
+  rw [List.map_cons, List.map_nil, List.cons_append, take_succ_cons,
+    List.map_cons, ← List.singleton_append, storeOf_append _ _ (by simp)]
+  exact h
+
 end
