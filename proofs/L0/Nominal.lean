@@ -1093,6 +1093,88 @@ theorem cT2_3_valid {idComp : C} {alias_of : R → Option C} {controls focus : R
   · intro e h
     exact hacy O.containment hReg e (contReach_iff.mp h)
 
+/-- Alias well-formedness of the native descriptors (C-D1.3): no relation
+aliases `Id`, and one forward-component names one relation. Without the
+first, `C_Id(i)` and the alias read of an unset relation at a live `i` must
+disagree; without the second, one forward-component read cannot equal the
+set-ness of two relations that differ at `i`. -/
+structure AliasesWF (idComp : C) (alias_of : R → Option C) : Prop where
+  notId : ∀ r, alias_of r ≠ some idComp
+  unique : ∀ r r' c, alias_of r = some c → alias_of r' = some c → r' = r
+
+/-- The structural projection reads `Id` as final liveness (C-D2.9). -/
+theorem projC_idCoherent (idComp : C) (alias_of : R → Option C)
+    (controls focus : R) (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
+    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C) :
+    (projC idComp alias_of controls focus es mt O B cand).idCoherent idComp := by
+  intro i
+  show compC idComp alias_of cand.compStar (liveC mt idComp es O B cand)
+      (finalRel idComp alias_of controls focus es mt O B cand) idComp i = _
+  rw [compC_apply]
+  exact ite_eq_left rfl
+
+/-- The structural projection reads each forward-component as the set-ness of
+its final relation slot (C-D2.9), given alias well-formedness. -/
+theorem projC_aliasCoherent (idComp : C) {alias_of : R → Option C}
+    (controls focus : R) (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
+    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C)
+    (hA : AliasesWF idComp alias_of) :
+    (projC idComp alias_of controls focus es mt O B cand).aliasCoherent alias_of := by
+  intro r c i hr
+  have hc : c ≠ idComp := fun h => hA.notId r (h ▸ hr)
+  show compC idComp alias_of cand.compStar (liveC mt idComp es O B cand)
+      (finalRel idComp alias_of controls focus es mt O B cand) c i =
+    (finalRel idComp alias_of controls focus es mt O B cand r i).isSome
+  rw [Bool.eq_iff_iff, compC_forward_iff idComp hc hr
+    (fun r' hr' => hA.unique r r' c hr hr'), Option.isSome_iff_exists]
+
+/-- C-T2.3 (coherence) and C-D2.5 (read assumptions of `O'`): an accepted
+candidate over a predecessor whose live set and fresh identities lie in `I`
+yields a coherent observation (C-D1.3), and every registered acyclic relation
+is acyclic in it. Id and forward-component reads hold by construction; the
+live set lies in `U`. -/
+theorem cT2_3_coherent {idComp : C} {alias_of : R → Option C} {controls focus : R}
+    {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
+    {O : Observation R C} {B : Finset Entity} {β : Prm → Entity}
+    (cand : Candidate R C) (hReg : (mt O.containment).acyclic = true)
+    (hA : AliasesWF idComp alias_of) (hL : O.live ⊆ identities)
+    (hB : B ⊆ identities) {O' : Observation R C}
+    (h : ofCandidate idComp alias_of controls focus es mt O B β cand = some O') :
+    O'.Coherent idComp alias_of ∧
+      ∀ r, (mt r).acyclic = true → GraphAcyclic (O'.relTarget r) := by
+  have hvalid := cT2_3_valid cand hReg h
+  obtain ⟨hv, rfl⟩ :=
+    (ofCandidate_eq_some idComp alias_of controls focus es mt O B β cand O').mp h
+  refine ⟨⟨hvalid, ?_, projC_idCoherent idComp alias_of controls focus es mt O B cand,
+    projC_aliasCoherent idComp controls focus es mt O B cand hA⟩, hv.2.1⟩
+  exact (liveC_subset mt idComp es O B cand).trans (Finset.union_subset hL hB)
+
+/-- C-D2.10 (Id row): the successor's Id read of an identity changes only
+when its liveness changes. -/
+theorem cT2_3_frame_id {idComp : C} {alias_of : R → Option C} {controls focus : R}
+    {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
+    {O : Observation R C} {B : Finset Entity} (hO : O.idCoherent idComp)
+    (cand : Candidate R C) (i : Entity) :
+    (projC idComp alias_of controls focus es mt O B cand).componentRead idComp i =
+        O.componentRead idComp i ↔
+      (i ∈ (projC idComp alias_of controls focus es mt O B cand).live ↔ i ∈ O.live) :=
+  Observation.idRead_frame hO
+    (projC_idCoherent idComp alias_of controls focus es mt O B cand) i
+
+/-- C-D2.10 (relation-component row): the successor's forward-component read
+of `alias_of r = some c` changes only when the set-ness of `R_r` changes. -/
+theorem cT2_3_frame_alias {idComp : C} {alias_of : R → Option C} {controls focus : R}
+    {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
+    {O : Observation R C} {B : Finset Entity} (hO : O.aliasCoherent alias_of)
+    (hA : AliasesWF idComp alias_of) (cand : Candidate R C)
+    {r : R} {c : C} (hr : alias_of r = some c) (i : Entity) :
+    (projC idComp alias_of controls focus es mt O B cand).componentRead c i =
+        O.componentRead c i ↔
+      ((projC idComp alias_of controls focus es mt O B cand).relTarget r i).isSome =
+        (O.relTarget r i).isSome :=
+  Observation.forwardRead_frame hO
+    (projC_aliasCoherent idComp controls focus es mt O B cand hA) hr i
+
 /-- C-T2.1's role in the frame: an old identity's liveness changes exactly
 through the death closure. -/
 theorem cT2_3_frame_live (mt : R → RelMeta) {idComp : C}
@@ -1354,6 +1436,24 @@ theorem nominal_successor_valid {idComp : C} {alias_of : R → Option C} {contro
   obtain ⟨_, hproj, _⟩ := hN
   obtain ⟨cand, hc⟩ := hproj
   exact cT2_3_valid cand hReg hc
+
+/-- C-D2.5 (read assumptions of `O'`): every `O'` related by Nominal is
+coherent (C-D1.3) with every registered acyclic relation acyclic. The frontier
+of `NominalInputs` puts the predecessor's live set in `I`, and freshness
+eligibility puts `B` there. -/
+theorem nominal_successor_coherent {idComp : C} {alias_of : R → Option C}
+    {controls focus : R} {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
+    {O : Observation R C} {B : Finset Entity} {β : Prm → Entity} {O' : Observation R C}
+    {F : Entity} (hN : Nominal idComp alias_of controls focus es mt O B β O' F)
+    (hReg : (mt O.containment).acyclic = true) (hA : AliasesWF idComp alias_of) :
+    O'.Coherent idComp alias_of ∧
+      ∀ r, (mt r).acyclic = true → GraphAcyclic (O'.relTarget r) := by
+  obtain ⟨⟨⟨⟨_, hFM, hFL⟩, hFresh, _⟩, _⟩, ⟨cand, hc⟩, _⟩ := hN
+  have hL : O.live ⊆ identities := fun e he =>
+    Finset.mem_Icc.mpr ⟨Nat.zero_le e, (hFL e he).le.trans hFM⟩
+  have hB : B ⊆ identities := fun b hb =>
+    Finset.mem_Icc.mpr ⟨Nat.zero_le b, (hFresh b hb).2⟩
+  exact cT2_3_coherent cand hReg hA hL hB hc
 
 end Construction
 

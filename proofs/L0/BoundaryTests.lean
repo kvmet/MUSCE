@@ -916,6 +916,15 @@ def goal9 : Formula TPrm TA TRel TComp where
   locals := []
   atoms := [Atom.existsE (Term.input TPrm.in1) true]
 
+/-- `O6` with `c0` read as the `Id` component: it holds exactly of the live
+identities. -/
+def O9 : Observation TRel TComp :=
+  { live := {1, 2},
+    relTarget := fun _ _ => none,
+    componentRead := fun c e => decide (c = TComp.c0 ∧ e ∈ ({1, 2} : Finset Entity)),
+    containment := TRel.containment,
+    marker := TComp.marker }
+
 def P9 (ins : Finset TPrm) : PlanQuery TRel TComp TPrm TA TA :=
   { toQuery := Q6
     native := ⟨TComp.c0, nof, TRel.containment, TRel.containment, mt6⟩
@@ -925,19 +934,28 @@ def P9 (ins : Finset TPrm) : PlanQuery TRel TComp TPrm TA TA :=
     goalInputs := fun _ => 1
     goalMask := none
     weight := fun _ _ => 1
-    init := O6
+    init := O9
     initF := 3 }
 
-private theorem noReach_O6 {a b : Entity} (h : ContReach O6 a b) : False := by
+private theorem noReach_O9 {a b : Entity} (h : ContReach O9 a b) : False := by
   induction h with
-  | edge h => simp [Observation.containerOf, O6] at h
+  | edge h => simp [Observation.containerOf, O9] at h
   | trans _ _ ih _ => exact ih
 
-private theorem valid_O6 : O6.Valid where
-  liveTargets _ _ _ h := by simp [O6] at h
-  deadSource _ _ _ := rfl
-  deadComponent _ _ _ h := by simp [O6] at h
-  acyclic _ h := noReach_O6 h
+private theorem coherent_O9 : O9.Coherent TComp.c0 nof where
+  valid :=
+    { liveTargets := fun _ _ _ h => by simp [O9] at h
+      deadSource := fun _ _ _ => rfl
+      deadComponent := fun _ _ h => by simp_all [O9]
+      acyclic := fun _ h => noReach_O9 h }
+  liveIdentities := by
+    intro e he
+    have h2 : e ≤ 2 := by
+      simp [O9] at he
+      rcases he with rfl | rfl <;> decide
+    exact Finset.mem_Icc.mpr ⟨Nat.zero_le e, h2.trans (by unfold maxIdentity; decide)⟩
+  idRead _ := by simp [O9]
+  forwardRead _ _ _ h := by simp [nof] at h
 
 private theorem goal9_mem {a : Atom TPrm TA TRel TComp} (ha : a ∈ goal9.atoms) :
     a = Atom.existsE (Term.input TPrm.in1) true := by
@@ -945,12 +963,12 @@ private theorem goal9_mem {a : Atom TPrm TA TRel TComp} (ha : a ∈ goal9.atoms)
 
 /-- Positive: with `in1` declared, the goal is admitted and the query is
 valid. -/
-example : (P9 {TPrm.in1}).Valid := by
+private theorem valid_P9 : (P9 {TPrm.in1}).Valid := by
   refine ⟨validQ6, ⟨u3_subset, List.nodup_nil, ?_, ?_, ?_⟩,
     ⟨show (1 : Entity) ∈ ({0, 1, 2} : Finset Entity) by decide,
       fun _ _ => show (1 : Entity) ∈ ({0, 1, 2} : Finset Entity) by decide,
       fun _ h => by simp [P9] at h⟩,
-    valid_O6, front6⟩
+    coherent_O9, front6⟩
   · intro a ha t ht x hx
     rw [goal9_mem ha] at ht
     simp only [Atom.terms, List.mem_singleton] at ht
@@ -973,5 +991,23 @@ example : ¬ (P9 ∅).Valid := by
     hadm (Atom.existsE (Term.input TPrm.in1) true) (by simp [P9, goal9])
       (Term.input TPrm.in1) (by simp [Atom.terms])
   simp [Term.AdmittedAt, P9] at h
+
+/-! ## 10. The initial observation is coherent (C-D1.3, D4.1)
+
+D4.1 plans over a coherent observation. With `c0` the `Id` component, `O6`
+is `Valid` but reads `C_Id(1) = false` at the live identity 1, so the query
+is rejected; `O9`, which reads `c0` as liveness, is admitted. -/
+
+def P10 (O : Observation TRel TComp) : PlanQuery TRel TComp TPrm TA TA :=
+  { P9 {TPrm.in1} with init := O }
+
+/-- Positive: the Id-coherent observation is admitted. -/
+example : (P10 O9).Valid := valid_P9
+
+/-- Negative: the Id read disagrees with liveness at 1. -/
+example : ¬ (P10 O6).Valid := by
+  rintro ⟨_, _, _, hc, _⟩
+  have h := hc.idRead 1
+  simp [P10, P9, O6] at h
 
 end

@@ -86,6 +86,48 @@ structure Observation.Valid (O : Observation R C) where
   deadComponent : O.deadComponentReads
   acyclic : O.containmentAcyclic
 
+/-- C-D1.3: `C_Id(i)` equals membership in `L`. -/
+def Observation.idCoherent (O : Observation R C) (idComp : C) : Prop :=
+  ∀ i, O.componentRead idComp i = decide (i ∈ O.live)
+
+/-- C-D1.3: a relation forward-component read equals whether its
+corresponding `R_r(i)` is set. -/
+def Observation.aliasCoherent (O : Observation R C) (alias_of : R → Option C) :
+    Prop :=
+  ∀ r c i, alias_of r = some c → O.componentRead c i = (O.relTarget r i).isSome
+
+/-- A coherent observation (C-D1.3, D4.1) for the native descriptors `idComp`
+and `alias_of`: the read assumptions of `Valid`, a live set contained in `I`,
+and the derived Id and forward-component reads. `live ⊆ identities` stays out
+of `Valid` because `map_valid` transports along an arbitrary `Entity ≃ Entity`,
+which need not preserve it. -/
+structure Observation.Coherent (idComp : C) (alias_of : R → Option C)
+    (O : Observation R C) : Prop where
+  valid : O.Valid
+  liveIdentities : O.live ⊆ identities
+  idRead : O.idCoherent idComp
+  forwardRead : O.aliasCoherent alias_of
+
+/-- C-D2.10 (Id row): between Id-coherent observations, the Id read of an
+identity changes exactly when its liveness changes. -/
+theorem Observation.idRead_frame {O O' : Observation R C} {idComp : C}
+    (hO : O.idCoherent idComp) (hO' : O'.idCoherent idComp) (i : Entity) :
+    O'.componentRead idComp i = O.componentRead idComp i ↔
+      (i ∈ O'.live ↔ i ∈ O.live) := by
+  rw [hO i, hO' i]
+  exact decide_eq_decide
+
+/-- C-D2.10 (relation-component row): between alias-coherent observations,
+the forward-component read of `alias_of r = some c` changes exactly when the
+set-ness of `R_r` changes. -/
+theorem Observation.forwardRead_frame {O O' : Observation R C}
+    {alias_of : R → Option C} (hO : O.aliasCoherent alias_of)
+    (hO' : O'.aliasCoherent alias_of) {r : R} {c : C} (hr : alias_of r = some c)
+    (i : Entity) :
+    O'.componentRead c i = O.componentRead c i ↔
+      (O'.relTarget r i).isSome = (O.relTarget r i).isSome := by
+  rw [hO r c i hr, hO' r c i hr]
+
 /--
 The `n`-th strict containment ancestor of `e`, or `none` if the chain ends
 before then. `ancestor 0 e = e`.

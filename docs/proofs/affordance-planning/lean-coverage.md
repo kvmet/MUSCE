@@ -24,10 +24,10 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 | C-D1.2 terms, formulas | `Term`, `Formula` | Full |
 | C-D1.2 modes | `Position`, `Term.AdmittedAt`, `PlanQuery.goalCtx` (P) | Full: a goal is admitted in its own context; a root goal declares no inputs, so `Input(q)` is rejected (BoundaryTests section 9) |
 | C-D1.2 `PlanArgument` | `PlanArgument` (A) | Full |
-| C-D1.3 primitive reads | `Observation`, `Observation.Valid` | Partial: `live ⊆ identities` absent from `Valid` |
-| C-D1.3 derived aliases | none on `Observation` | Partial: Id and forward-component reads are slots, not derived; `Valid` admits `live = {1}` with `C_Id(1) = false` |
+| C-D1.3 primitive reads | `Observation`, `Observation.Valid`, `Observation.Coherent` | Full: `Coherent` adds `live ⊆ identities` to `Valid` |
+| C-D1.3 derived aliases | `Observation.idCoherent`, `Observation.aliasCoherent`, `Observation.Coherent`, `PlanQuery.Valid` (P) | Full: the Id and forward-component reads are slots that `Coherent` fixes to their primitives, so they carry no independent value; D4.1 admits only a coherent initial observation (BoundaryTests section 10) |
 | C-D1.3 locus | `locus`, `locus_correct` | Full |
-| C-D1.3 native invariants | `Valid` checks containment only | Spec gap: the invariant set is unnamed (is registered acyclicity of other relations included?) |
+| C-D1.3 native invariants | `Valid` checks containment only | Spec gap: the invariant set is unnamed (is registered acyclicity of other relations included?). Every nominal successor satisfies registered acyclicity anyway (`nominal_successor_coherent`) |
 | C-D1.4 atoms | `Atom`, `atomTrue` | Full |
 | C-D1.5 bindings, domains | `Env`, `resolve`, `formulaTrue` | Full (total `Env`; see C-T1.1) |
 | C-D1.6 validation | `Formula.Admitted`, `Env.Admitted` | Partial: no decision procedure. Under a total `Env` the required-bindings check is the term-mode check; `cT1_1_complete` shows unread bindings never matter |
@@ -51,7 +51,7 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 | C-D2.3 clauses, Area | `clause`, `InArea` | Full |
 | C-D2.4 normalization | `pinsRel*`, `D0Of`, `compC` | Full |
 | C-D2.5 relation | `Nominal` | Full as a definition; Partial: no error channel for malformed bindings |
-| C-D2.5 read assumptions of `O'` | `nominal_successor_valid` | Partial: omits `live ⊆ identities`, Id and alias coherence (`compC_forward_iff` needs alias uniqueness), registered acyclicity |
+| C-D2.5 read assumptions of `O'` | `nominal_successor_coherent`, `cT2_3_coherent`, `AliasesWF` | Full under `AliasesWF`: the successor is `Coherent` and every registered acyclic relation is acyclic. Spec gap: no relation may alias `Id` (with `alias_of r = Id` and `R_r(i)` unset at a live `i`, C-D1.3 demands `C_Id(i)` both true and false), and one forward-component names one relation (with `r1`, `r2` aliasing `c`, a successor setting `R_r1(i)` and clearing `R_r2(i)` reads `C_c(i) = true`, against `r2`'s equation); both are carried as `AliasesWF` |
 | C-D2.6 candidate | `Candidate`, `Candidate.WF` | Full |
 | C-D2.7 death closure | `closureC` | Full (iterated, not the worklist) |
 | C-D2.8 repair | `repairTarget`, `finalRel`, `validC` | Full |
@@ -59,11 +59,11 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 | C-D2.9 derived reads | `compC`, `projC` | Full |
 | C-D2.10 liveness, components | `cT2_3_frame_live`, `cT2_3_frame_comp` | Full |
 | C-D2.10 relation targets | `cT2_3_frame_rel` | Partial: no Focus row |
-| C-D2.10 Id, alias rows | none | Missing |
+| C-D2.10 Id, alias rows | `cT2_3_frame_id`, `cT2_3_frame_alias`, `Observation.idRead_frame`, `Observation.forwardRead_frame` | Full for Id: the read changes exactly when liveness changes. Full under `AliasesWF` for forward-components (the C-D2.5 spec gap): the read changes exactly when `R_r` set-ness changes |
 | C-D2.10 sparse locus | `locus_frame_sparse` | Partial: agreement required along the whole chain, not up to the first marker |
 | C-T2.1 | `cT2_1_fix`, `cT2_1_reach`, `cT2_1_least` | Full (`cT2_1_least` carries an unused premise) |
 | C-T2.2 | `cT2_2_*` | Full, except the DespawnSources survivor step: Missing |
-| C-T2.3 coherence | `cT2_3_valid`, `cT2_3_focusAcyclic` | Partial: as the C-D2.5 read-assumptions row |
+| C-T2.3 coherence | `cT2_3_coherent`, `cT2_3_valid`, `cT2_3_focusAcyclic`, `locus_correct` | Full under `AliasesWF`, as the C-D2.5 read-assumptions row |
 | C-T2.3 frame | C-D2.10 rows | Partial: as those rows |
 | C-T2.3 locus read change | `cT2_3_locus_change_read_change` | Partial: read may lie past the first marker |
 | C-T2.4 soundness | `cT2_4_sound`, `cT2_4_acceptIff` | Full: the successor-side binding conditions follow from construction and validation; `emits` checks only `NominalInputs` |

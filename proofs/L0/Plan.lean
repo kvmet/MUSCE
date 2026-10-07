@@ -68,7 +68,8 @@ in its context under its fixed bindings, and the initial observation is
 coherent (C-D1.3) with a safe frontier (C-D3.4). -/
 def PlanQuery.Valid : Prop :=
   Q.toQuery.Valid ∧ Formula.Admitted Q.goalCtx Q.goal ∧
-    Q.goalEnv.Admitted Q.goalCtx ∧ Q.init.Valid ∧ FrontierAt Q.initF Q.init
+    Q.goalEnv.Admitted Q.goalCtx ∧
+    Q.init.Coherent Q.native.idComp Q.native.alias_of ∧ FrontierAt Q.initF Q.init
 
 noncomputable def PlanQuery.reg : Registry R C Prm A :=
   registryOf Q.actor Q.policy Q.schemas
