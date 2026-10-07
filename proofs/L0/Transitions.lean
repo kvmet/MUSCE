@@ -1,8 +1,9 @@
 /-
   The freshness-independent core of `docs/proofs/affordance-planning/
   02-native-closure.md` and `docs/proofs/affordance-planning/
-  02-transition-proof.md`: the death-closure operator and its bounded
-  fixed-point characterization (C-T2.1), and the per-slot target repair
+  02-transition-proof.md`: the death-closure operator, its bounded
+  fixed-point characterization, and the C-D2.7 worklist that computes it
+  (C-T2.1), and the per-slot target repair
   with endpoint safety, order independence, and acyclicity preservation
   (C-T2.2).
 
@@ -127,12 +128,11 @@ theorem reach_of_iterate {R : Type} (rs : Finset R)
       · exact Reach.step (ih _ ht) hr hs
 
 /--
-C-T2.1 (termination and fixed point): the worklist iteration of C-D2.7 halts
-after `U.card` steps of the exact operator, returning a fixed point. All
-iterates stay inside `U` (predecessors are bounded by `h_preds` and roots by
-`hD0`), and each unfixed step strictly raises the cardinality, so `U.card`
-steps cannot all be strict. `U.card` is a coarse bound; the worklist halts as
-soon as a step adds nothing.
+C-T2.1 (termination and fixed point): the bounded iteration of C-D2.7's
+operator reaches a fixed point within `U.card` steps. All iterates stay
+inside `U` (predecessors are bounded by `h_preds` and roots by `hD0`), and
+each unfixed step strictly raises the cardinality, so `U.card` steps cannot
+all be strict.
 
 The model-faithfulness parameter `h_rs : ∀ r, r ∈ rs ↔ despawnRel mt r`
 appears nowhere in the closure theorems: C-T2.1 is independent of relation
@@ -225,9 +225,9 @@ theorem cT2_1_reach {R : Type} (rs : Finset R) (P : R → Entity → Option Enti
 /--
 C-T2.1 (minimality, with `cT2_1_reach`): the closure is the least set
 containing `D0` and closed under the despawn-source edges. This uniqueness is
-why root order and worklist order cannot change the result, closing C-T2.1's
-"terminates and returns exactly": the spec's worklist and this bounded
-iteration agree because both equal the least such set.
+why root order and worklist order cannot change the result: the worklist
+returns this set for every order of its pending roots and of each target's
+candidates (`cT2_1_worklist`).
 -/
 theorem cT2_1_least {R : Type} (rs : Finset R)
     (preds : R → Entity → Finset Entity) (D0 D : Finset Entity)
@@ -240,6 +240,188 @@ theorem cT2_1_least {R : Type} (rs : Finset R)
   | step _ hr hs ih =>
       refine hclosed ?_
       exact mem_closeStep.mpr (Or.inr (Or.inr ⟨_, ih, _, hr, hs⟩))
+
+section Worklist
+
+/-- One push of C-D2.7's worklist: `s` joins `D` and the pending list unless
+it is already in `D`. -/
+def pushNew (st : Finset Entity × List Entity) (s : Entity) : Finset Entity × List Entity :=
+  if s ∈ st.1 then st else (insert s st.1, s :: st.2)
+
+/-- The worklist loop of C-D2.7 with fuel: pop a target from the pending list,
+then push each identity of `cands t` not yet in `D`. With exact candidates
+`U.card` pops suffice, since each identity is pushed at most once
+(`cT2_1_worklist`). -/
+def worklist (cands : Entity → List Entity) : Nat → Finset Entity × List Entity → Finset Entity
+  | 0, st => st.1
+  | _ + 1, (D, []) => D
+  | n + 1, (D, t :: pend) => worklist cands n ((cands t).foldl pushNew (D, pend))
+
+/-- Pushing a list adds exactly its members not yet in `D`, each once, ahead
+of the old pending list. -/
+theorem foldl_pushNew : ∀ (l : List Entity) (D : Finset Entity) (pend : List Entity),
+    ∃ new : List Entity, l.foldl pushNew (D, pend) = (D ∪ new.toFinset, new ++ pend) ∧
+      new.Nodup ∧ (∀ x ∈ new, x ∉ D) ∧ (∀ x ∈ new, x ∈ l) ∧
+      ∀ x ∈ l, x ∈ D ∪ new.toFinset
+  | [], D, pend => ⟨[], by simp⟩
+  | s :: l, D, pend => by
+      by_cases hs : s ∈ D
+      · obtain ⟨new, h, hnd, hnD, hnl, hl⟩ := foldl_pushNew l D pend
+        refine ⟨new, ?_, hnd, hnD, fun x hx => List.mem_cons_of_mem s (hnl x hx), ?_⟩
+        · rw [List.foldl_cons, pushNew, ite_eq_left hs]
+          exact h
+        · intro x hx
+          rcases List.mem_cons.mp hx with rfl | hx
+          · exact Finset.mem_union_left _ hs
+          · exact hl x hx
+      · obtain ⟨new, h, hnd, hnD, hnl, hl⟩ := foldl_pushNew l (insert s D) (s :: pend)
+        refine ⟨new ++ [s], ?_, ?_, ?_, ?_, ?_⟩
+        · rw [List.foldl_cons, pushNew, ite_eq_right hs, h]
+          simp only [Prod.mk.injEq, List.append_assoc, List.cons_append, List.nil_append,
+            and_true]
+          ext x
+          simp only [Finset.mem_union, Finset.mem_insert, List.mem_toFinset, List.mem_append,
+            List.mem_singleton]
+          tauto
+        · refine List.nodup_append.mpr ⟨hnd, List.nodup_singleton s, ?_⟩
+          intro x hx y hy
+          rw [List.mem_singleton] at hy
+          subst hy
+          intro hxs
+          subst hxs
+          exact hnD x hx (Finset.mem_insert_self x D)
+        · intro x hx
+          rcases List.mem_append.mp hx with hx | hx
+          · exact fun h => hnD x hx (Finset.mem_insert_of_mem h)
+          · rw [List.mem_singleton.mp hx]; exact hs
+        · intro x hx
+          rcases List.mem_append.mp hx with hx | hx
+          · exact List.mem_cons_of_mem s (hnl x hx)
+          · rw [List.mem_singleton.mp hx]; exact List.mem_cons_self
+        · intro x hx
+          have hx' : x ∈ insert s D ∪ new.toFinset := by
+            rcases List.mem_cons.mp hx with rfl | hx
+            · exact Finset.mem_union_left _ (Finset.mem_insert_self x D)
+            · exact hl x hx
+          simp only [Finset.mem_union, Finset.mem_insert, List.mem_toFinset,
+            List.mem_append, List.mem_singleton] at hx' ⊢
+          tauto
+
+variable {R : Type} (rs : Finset R) (P : R → Entity → Option Entity)
+  (preds : R → Entity → Finset Entity) (U : Finset Entity)
+  (h_preds : ∀ r t s, s ∈ preds r t ↔ s ∈ U ∧ P r s = some t)
+  (D0 : Finset Entity) (hD0 : D0 ⊆ U)
+
+include h_preds hD0 in
+/-- A set between `D0` and the closure that is closed under predecessors is the
+closure. -/
+theorem eq_closure_of_closed {D : Finset Entity} (hroots : D0 ⊆ D)
+    (hsub : D ⊆ Nat.iterate (closeStep rs preds D0) U.card ∅)
+    (hclosed : ∀ t ∈ D, ∀ r ∈ rs, ∀ s ∈ preds r t, s ∈ D) :
+    D = Nat.iterate (closeStep rs preds D0) U.card ∅ := by
+  refine Finset.Subset.antisymm hsub fun s hs => ?_
+  refine cT2_1_least rs preds D0 D hroots (fun x hx => ?_) s
+    ((cT2_1_reach rs P preds U h_preds D0 hD0 s).mp hs)
+  rcases mem_closeStep.mp hx with h | h | ⟨t, ht, r, hr, hx⟩
+  · exact hroots h
+  · exact h
+  · exact hclosed t ht r hr x hx
+
+include h_preds hD0 in
+/-- The loop invariant of C-D2.7's worklist: `D` lies between `D0` and the
+closure, the pending list is duplicate free inside `D`, every popped member of
+`D` has its predecessors in `D`, and the fuel covers one pop per identity of
+`U` not yet popped. -/
+theorem worklist_inv (cands : Entity → List Entity)
+    (h_cands : ∀ t s, s ∈ cands t ↔ ∃ r ∈ rs, s ∈ preds r t) :
+    ∀ (n : Nat) (D : Finset Entity) (pend : List Entity), D0 ⊆ D →
+      D ⊆ Nat.iterate (closeStep rs preds D0) U.card ∅ → pend.Nodup →
+      (∀ x ∈ pend, x ∈ D) → (∀ t ∈ D, t ∉ pend → ∀ r ∈ rs, ∀ s ∈ preds r t, s ∈ D) →
+      U.card + pend.length ≤ n + D.card →
+      worklist cands n (D, pend) = Nat.iterate (closeStep rs preds D0) U.card ∅ := by
+  have hfix := cT2_1_fix rs P preds U h_preds D0 hD0
+  have hXU := close_iterate_subset rs P preds U h_preds D0 hD0 U.card
+  intro n
+  induction n with
+  | zero =>
+      intro D pend hroots hsub hnd hpD hclosed hfuel
+      have hDU : D.card ≤ U.card := Finset.card_le_card (hsub.trans hXU)
+      have hnil : pend = [] := List.eq_nil_of_length_eq_zero (by omega)
+      subst hnil
+      exact eq_closure_of_closed rs P preds U h_preds D0 hD0 hroots hsub
+        fun t ht => hclosed t ht List.not_mem_nil
+  | succ n ih =>
+      intro D pend hroots hsub hnd hpD hclosed hfuel
+      cases pend with
+      | nil =>
+          exact eq_closure_of_closed rs P preds U h_preds D0 hD0 hroots hsub
+            fun t ht => hclosed t ht List.not_mem_nil
+      | cons t pend =>
+          show worklist cands n ((cands t).foldl pushNew (D, pend)) = _
+          obtain ⟨new, h, hnnd, hnD, hnl, hl⟩ := foldl_pushNew (cands t) D pend
+          rw [h]
+          have htD : t ∈ D := hpD t List.mem_cons_self
+          have hpend : pend.Nodup := (List.nodup_cons.mp hnd).2
+          have htp : t ∉ pend := (List.nodup_cons.mp hnd).1
+          have hdisj : Disjoint D new.toFinset := by
+            rw [Finset.disjoint_left]
+            exact fun x hxD hxn => hnD x (List.mem_toFinset.mp hxn) hxD
+          refine ih _ _ (hroots.trans Finset.subset_union_left) ?_ ?_ ?_ ?_ ?_
+          · refine Finset.union_subset hsub fun x hx => ?_
+            obtain ⟨r, hr, hxp⟩ := (h_cands t x).mp (hnl x (List.mem_toFinset.mp hx))
+            rw [hfix]
+            exact mem_closeStep.mpr (Or.inr (Or.inr ⟨t, hsub htD, r, hr, hxp⟩))
+          · refine List.nodup_append.mpr ⟨hnnd, hpend, ?_⟩
+            intro x hx y hy hxy
+            subst hxy
+            exact hnD x hx (hpD x (List.mem_cons_of_mem t hy))
+          · intro x hx
+            rcases List.mem_append.mp hx with hx | hx
+            · exact Finset.mem_union_right _ (List.mem_toFinset.mpr hx)
+            · exact Finset.mem_union_left _ (hpD x (List.mem_cons_of_mem t hx))
+          · intro t' ht' ht'p r hr s hs
+            have ht'D : t' ∈ D := by
+              rcases Finset.mem_union.mp ht' with h | h
+              · exact h
+              · exact absurd (List.mem_append_left pend (List.mem_toFinset.mp h)) ht'p
+            by_cases htt : t' = t
+            · subst htt
+              exact hl s ((h_cands t' s).mpr ⟨r, hr, hs⟩)
+            · refine Finset.mem_union_left _ (hclosed t' ht'D ?_ r hr s hs)
+              rintro (_ | ⟨_, hmem⟩)
+              · exact htt rfl
+              · exact ht'p (List.mem_append_right new hmem)
+          · rw [Finset.card_union_of_disjoint hdisj, List.toFinset_card_of_nodup hnnd,
+              List.length_append]
+            simp only [List.length_cons] at hfuel
+            omega
+
+include h_preds hD0 in
+/--
+C-T2.1 (the worklist): C-D2.7's worklist, started from `D0` with its members
+pending once each and run with exact predecessor candidates, halts within
+`U.card` pops and returns exactly the closure: any fuel from `U.card` on gives
+the same result.
+-/
+theorem cT2_1_worklist (cands : Entity → List Entity)
+    (h_cands : ∀ t s, s ∈ cands t ↔ ∃ r ∈ rs, s ∈ preds r t)
+    (l0 : List Entity) (hl0 : l0.Nodup) (hl0D : ∀ x, x ∈ l0 ↔ x ∈ D0)
+    {n : Nat} (hn : U.card ≤ n) :
+    worklist cands n (D0, l0) = Nat.iterate (closeStep rs preds D0) U.card ∅ := by
+  refine worklist_inv rs P preds U h_preds D0 hD0 cands h_cands n D0 l0 Finset.Subset.rfl
+    ?_ hl0 (fun x hx => (hl0D x).mp hx) (fun t ht htl => absurd ((hl0D t).mpr ht) htl) ?_
+  · intro x hx
+    rw [cT2_1_fix rs P preds U h_preds D0 hD0]
+    exact mem_closeStep.mpr (Or.inl hx)
+  · have : l0.length = D0.card := by
+      rw [← List.toFinset_card_of_nodup hl0]
+      congr 1
+      ext x
+      rw [List.mem_toFinset]
+      exact hl0D x
+    omega
+
+end Worklist
 
 /-- The live set `L' = U minus D` of C-D2.7. -/
 def live' (U D : Finset Entity) : Finset Entity := U \ D

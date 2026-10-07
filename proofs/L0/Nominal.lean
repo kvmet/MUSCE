@@ -517,9 +517,10 @@ def D0Of (idComp : C) (es : List (ResolvedEffect R C Prm)) (U : Finset Entity) :
 
 /--
 The death closure of C-D2.7 as the bounded iteration of `closeStep` over the
-exact predecessor enumeration of the patched graph (agreement with the
-worklist and reachability: `cT2_1_reach`, `cT2_1_least`; termination:
-`cT2_1_fix`).
+exact predecessor enumeration of the patched graph (reachability and
+leastness: `cT2_1_reach`, `cT2_1_least`; termination: `cT2_1_fix`). The
+worklist that the enumeration runs and charges returns this set
+(`cT2_1_worklist`, `closureWL_snd`).
 -/
 def closureC (mt : R → RelMeta) (idComp : C)
     (es : List (ResolvedEffect R C Prm))

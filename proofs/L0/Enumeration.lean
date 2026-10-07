@@ -15,9 +15,10 @@
     `nominalStep_ok`, `nominalStep_nil`), reached only at certified bindings
     (`betaOut_nominalStep`)
   - the meter: `meterOf_enumLabel`, `enumLabel_atomic`; walks and scans
-    charged per visited identity and inspected effect (`closureWork`,
-    `repairWork`, `validTabChecks`, `certChecks`), and step by step
-    (`allC_atomic`, `anyC_atomic`, `repairTarget_atomic`)
+    charged per visited identity and inspected effect, the death closure as
+    C-D2.7's worklist (`closureWork`, `closureWL_snd`, `repairWork`,
+    `validTabChecks`, `certChecks`), and step by step (`allC_atomic`,
+    `anyC_atomic`, `repairTarget_atomic`, `closureWL_atomic`)
 -/
 import L0.Traces
 import L0.Search
@@ -570,21 +571,175 @@ theorem rootC_snd (es : List (ResolvedEffect R C Prm)) (U : Finset Entity) {s : 
       | removeComponent e c => exact ⟨_, hef, h⟩
       | _ => exact absurd h (by simp)
 
-/-- C-D2.7's closure operations with their D4.5 work: for each identity of
-`U`, one unit and its root scan of the effect list (`rootC`); then for each of
-the `|U|` rounds of `closeStep` (`closureC`), one unit, and for each member
-`t` of the round's input set, one unit, one per relation of `rels` it tests
-for DespawnSources, and for each DespawnSources relation of `rels` one read
-per identity of `U` that its predecessor scan inspects (`predsOf`). -/
+/-- C-D2.7's predecessor scan for target `t` along one relation with its
+D4.5 work: one read of `P s` per identity of `us`, and for each predecessor
+one membership test in `D` and, when it is new, one push (`predScanC_snd`). -/
+def predScanC (P : Entity → Option Entity) (t : Entity) :
+    List Entity → Finset Entity × List Entity → Nat × (Finset Entity × List Entity)
+  | [], st => (0, st)
+  | s :: ss, st =>
+      if P s = some t then
+        if s ∈ st.1 then Prod.map (2 + ·) id (predScanC P t ss st)
+        else Prod.map (3 + ·) id (predScanC P t ss (insert s st.1, s :: st.2))
+      else Prod.map (1 + ·) id (predScanC P t ss st)
+
+/-- C-D2.7's predecessor candidates of `t`: for each DespawnSources relation
+of `rels`, the identities of `us` whose `P*` target is `t`. -/
+def predCands (rels : List R) (mt : R → RelMeta) (P : R → Entity → Option Entity)
+    (us : List Entity) (t : Entity) : List Entity :=
+  rels.flatMap fun r =>
+    if (mt r).cascade = Cascade.despawnSources then us.filter fun s => P r s = some t else []
+
+/-- The scan of one popped target `t` with its D4.5 work: one unit per
+relation of `rels` tested for DespawnSources, and the predecessor scan of each
+DespawnSources relation (`predScanC`, `relScanC_snd`). -/
+def relScanC (mt : R → RelMeta) (P : R → Entity → Option Entity) (us : List Entity)
+    (t : Entity) : List R → Finset Entity × List Entity → Nat × (Finset Entity × List Entity)
+  | [], st => (0, st)
+  | r :: rs, st =>
+      if (mt r).cascade = Cascade.despawnSources then
+        Prod.map (1 + (predScanC (P r) t us st).1 + ·) id
+          (relScanC mt P us t rs (predScanC (P r) t us st).2)
+      else Prod.map (1 + ·) id (relScanC mt P us t rs st)
+
+/-- The worklist loop of C-D2.7 with its D4.5 work: one unit per pop and the
+scan of the popped target (`relScanC`), until the pending list is empty or
+the fuel runs out (`closeLoopC_snd`). -/
+def closeLoopC (rels : List R) (mt : R → RelMeta) (P : R → Entity → Option Entity)
+    (us : List Entity) : Nat → Finset Entity × List Entity → Nat × Finset Entity
+  | 0, st => (0, st.1)
+  | _ + 1, (D, []) => (0, D)
+  | n + 1, (D, t :: pend) =>
+      Prod.map (1 + (relScanC mt P us t rels (D, pend)).1 + ·) id
+        (closeLoopC rels mt P us n (relScanC mt P us t rels (D, pend)).2)
+
+/-- The roots of C-D2.7 with their D4.5 work: for each identity of `us`, one
+unit and its root scan of the effect list (`rootC`), and one push for a root
+(`rootsC_snd`). -/
+def rootsC (es : List (ResolvedEffect R C Prm)) :
+    List Entity → Finset Entity × List Entity → Nat × (Finset Entity × List Entity)
+  | [], st => (0, st)
+  | s :: ss, st =>
+      if (rootC idComp es s).2 then
+        Prod.map (2 + (rootC idComp es s).1 + ·) id (rootsC es ss (insert s st.1, s :: st.2))
+      else Prod.map (1 + (rootC idComp es s).1 + ·) id (rootsC es ss st)
+
+/-- C-D2.7's worklist over the identities `us` with its D4.5 work: the roots
+(`rootsC`), then the loop (`closeLoopC`) with one pop per identity of `us` as
+fuel. Over `U` in increasing order its result is the closure
+(`closureWL_snd`). -/
+def closureWL (rels : List R) (mt : R → RelMeta) (es : List (ResolvedEffect R C Prm))
+    (us : List Entity) (P : R → Entity → Option Entity) : Nat × Finset Entity :=
+  Prod.map ((rootsC idComp es us (∅, [])).1 + ·) id
+    (closeLoopC rels mt P us us.length (rootsC idComp es us (∅, [])).2)
+
+theorem predScanC_snd (P : Entity → Option Entity) (t : Entity) :
+    ∀ (us : List Entity) (st : Finset Entity × List Entity),
+      (predScanC P t us st).2 = (us.filter fun s => P s = some t).foldl pushNew st
+  | [], _ => rfl
+  | s :: ss, st => by
+      by_cases hp : P s = some t
+      · rw [List.filter_cons_of_pos (by simpa using hp), List.foldl_cons, pushNew]
+        by_cases hs : s ∈ st.1
+        · simp only [predScanC, hp, hs, ite_true, Prod.map_snd, id, predScanC_snd P t ss st]
+        · simp only [predScanC, hp, hs, ite_true, ite_false, Prod.map_snd, id,
+            predScanC_snd P t ss]
+      · rw [List.filter_cons_of_neg (by simpa using hp)]
+        simp only [predScanC, hp, ite_false, Prod.map_snd, id, predScanC_snd P t ss st]
+
+omit [Fintype R] [DecidableEq R] in
+theorem relScanC_snd (mt : R → RelMeta) (P : R → Entity → Option Entity) (us : List Entity)
+    (t : Entity) : ∀ (rels : List R) (st : Finset Entity × List Entity),
+      (relScanC mt P us t rels st).2 = (predCands rels mt P us t).foldl pushNew st
+  | [], _ => rfl
+  | r :: rs, st => by
+      rw [predCands, List.flatMap_cons, List.foldl_append, ← predCands]
+      by_cases hr : (mt r).cascade = Cascade.despawnSources
+      · simp only [relScanC, hr, ite_true, Prod.map_snd, id, relScanC_snd mt P us t rs,
+          predScanC_snd]
+      · simp only [relScanC, hr, ite_false, Prod.map_snd, id, relScanC_snd mt P us t rs,
+          List.foldl_nil]
+
+omit [Fintype R] [DecidableEq R] in
+theorem closeLoopC_snd (rels : List R) (mt : R → RelMeta) (P : R → Entity → Option Entity)
+    (us : List Entity) : ∀ (n : Nat) (st : Finset Entity × List Entity),
+      (closeLoopC rels mt P us n st).2 = worklist (predCands rels mt P us) n st
+  | 0, _ => rfl
+  | _ + 1, (_, []) => rfl
+  | n + 1, (D, t :: pend) => by
+      simp only [closeLoopC, Prod.map_snd, id, closeLoopC_snd rels mt P us n, relScanC_snd]
+      rfl
+
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq Prm] in
+theorem rootsC_snd (es : List (ResolvedEffect R C Prm)) :
+    ∀ (us : List Entity) (D : Finset Entity) (l : List Entity),
+      (rootsC idComp es us (D, l)).2 =
+        (D ∪ (us.filter fun s => (rootC idComp es s).2).toFinset,
+          (us.filter fun s => (rootC idComp es s).2).reverse ++ l)
+  | [], D, l => by simp [rootsC]
+  | s :: ss, D, l => by
+      rw [List.filter_cons]
+      by_cases hs : (rootC idComp es s).2 = true
+      · simp only [rootsC, hs, ite_true, Prod.map_snd, id, rootsC_snd es ss,
+          List.toFinset_cons, List.reverse_cons, List.append_assoc, List.cons_append,
+          List.nil_append, Prod.mk.injEq, and_true]
+        ext x
+        simp only [Finset.mem_union, Finset.mem_insert]
+        tauto
+      · simp only [rootsC, hs, Bool.false_eq_true, ite_false, Prod.map_snd, id,
+          rootsC_snd es ss]
+
+omit [Fintype C] [DecidableEq R] [DecidableEq Prm] in
+/-- C-D2.7: the worklist over `U` in increasing order returns exactly the
+death closure. -/
+theorem closureWL_snd {rels : List R} (hr : ∀ r, r ∈ rels) (mt : R → RelMeta)
+    (es : List (ResolvedEffect R C Prm)) (O : Observation R C) (B : Finset Entity)
+    (cand : Candidate R C) :
+    (closureWL idComp rels mt es ((Uset O B).sort (· ≤ ·)) cand.relStar).2 =
+      closureC mt idComp es O B cand := by
+  set us := (Uset O B).sort (· ≤ ·) with hus
+  have hmem : ∀ x, x ∈ us ↔ x ∈ Uset O B := fun x => Finset.mem_sort _
+  have hroot : ∀ x, x ∈ us.filter (fun s => (rootC idComp es s).2) ↔
+      x ∈ D0Of idComp es (Uset O B) := by
+    intro x
+    rw [List.mem_filter, hmem]
+    constructor
+    · rintro ⟨hx, h⟩
+      rwa [rootC_snd idComp es _ hx, decide_eq_true_iff] at h
+    · intro h
+      have hx := Finset.mem_of_subset (Finset.filter_subset _ _) h
+      exact ⟨hx, by rw [rootC_snd idComp es _ hx, decide_eq_true_iff]; exact h⟩
+  rw [closureWL, Prod.map_snd, rootsC_snd, Finset.empty_union, List.append_nil,
+    closeLoopC_snd]
+  have hD0 : (us.filter fun s => (rootC idComp es s).2).toFinset =
+      D0Of idComp es (Uset O B) := by
+    ext x; rw [List.mem_toFinset]; exact hroot x
+  rw [hD0]
+  refine cT2_1_worklist (rsOf mt) cand.relStar (predsOf cand.relStar (Uset O B)) (Uset O B)
+    (fun _ _ _ => mem_predsOf) _ (Finset.filter_subset _ _) _ ?_ _
+    (List.nodup_reverse.mpr (List.Nodup.filter _ (Finset.sort_nodup _ _)))
+    (fun x => by rw [List.mem_reverse]; exact hroot x)
+    (by rw [hus, Finset.length_sort])
+  intro t s
+  simp only [predCands, List.mem_flatMap, mem_rsOf, mem_predsOf, despawnRel]
+  constructor
+  · rintro ⟨r, _, hs⟩
+    by_cases hd : (mt r).cascade = Cascade.despawnSources
+    · rw [ite_eq_left hd, List.mem_filter, hmem, decide_eq_true_iff] at hs
+      exact ⟨r, hd, hs⟩
+    · rw [ite_eq_right hd] at hs
+      exact absurd hs List.not_mem_nil
+  · rintro ⟨r, hd, hs⟩
+    refine ⟨r, hr r, ?_⟩
+    rw [ite_eq_left hd, List.mem_filter, hmem, decide_eq_true_iff]
+    exact hs
+
+/-- C-D2.7's death closure with its D4.5 work: the worklist over `U` in
+increasing order (`closureWL`), whose result is the closure
+(`closureWL_snd`). -/
 def closureWork (rels : List R) (mt : R → RelMeta) (es : List (ResolvedEffect R C Prm))
     (O : Observation R C) (B : Finset Entity) (cand : Candidate R C) : Nat :=
-  ∑ s ∈ Uset O B, (1 + (rootC idComp es s).1) +
-    ∑ i ∈ Finset.range (Uset O B).card,
-      (1 + (Nat.iterate (closeStep (rsOf mt) (predsOf cand.relStar (Uset O B))
-          (D0Of idComp es (Uset O B))) i ∅).card *
-        (1 + rels.length +
-          (rels.filter fun r => decide ((mt r).cascade = Cascade.despawnSources)).length *
-            (Uset O B).card))
+  (closureWL idComp rels mt es ((Uset O B).sort (· ≤ ·)) cand.relStar).1
 
 /-- The test that `g` steps from `u` to `s` within `fuel` steps, with its
 D4.5 reads: one relation-target read per step, stopping at `s` or at a missing
@@ -1258,14 +1413,14 @@ variable {E V : Type} {m : Type → Type}
 /-- One charged operation with its outcome (D4.5). -/
 def Call.unit {α : Type} (a : α) : Call E α := ⟨1, .ok a⟩
 
-/-- A table: charge its validation, which is the closure operations it runs
+/-- A table: charge its validation, which is the death closure's worklist
 (`closureWork`), each repair operation and each identity a Reparent walk
 visits (`repairWork`), and then its checks with their reads and scans up to
 the first failure (`validTabChecks_all`), then charge one unit for its
 projection, which reuses that closure and repair, and emit it when it
 validates. The validation is errorless, so its one call meters as those
-operations charged one at a time (`meterOps_call_add`, `repairTarget_atomic`,
-`allC_atomic`, `anyC_atomic`). -/
+operations charged one at a time (`meterOps_call_add`, `closureWL_atomic`,
+`repairTarget_atomic`, `allC_atomic`, `anyC_atomic`). -/
 def tabStep (o : Ops E V m) (es : List (ResolvedEffect R C Prm))
     (act : PlannedAction A Prm) (β : Prm → Entity) (F' : Entity)
     (acc : List (SuccTuple R C Prm A))
@@ -1593,7 +1748,7 @@ walks and scans. Each counted walk or scan is also a procedure that charges
 each step before it runs, and the one call charging its count meters exactly
 as that procedure at every budget, so a budget that runs out partway through
 the walk or scan is exhausted (`allC_atomic`, `anyC_atomic`,
-`repairTarget_atomic`). With `meterOps_call_add`, the one validation call
+`repairTarget_atomic`, `closureWL_atomic`). With `meterOps_call_add`, the one validation call
 meters as its parts charged in sequence. -/
 
 section Stepwise
@@ -1737,6 +1892,183 @@ theorem repairTarget_atomic (mt : R → RelMeta) (P : R → Entity → Option En
         ⟨(repairTargetC mt P D L' r s).1, .ok (repairTargetC mt P D L' r s).2⟩ =
       repairTargetM (meterOps : Ops E V (Meter E)) mt P D L' r s := by
   rw [← meterOf_repairTargetM, ← meterOps_call_run, repairTargetM_run]
+
+/-- C-D2.7's predecessor scan charging each step before it runs: the read of
+`P s` for each identity, the membership test of each predecessor, and the
+push of each new one (`predScanM_run`). -/
+def predScanM (o : Ops E V m) (P : Entity → Option Entity) (t : Entity) :
+    List Entity → Finset Entity × List Entity → m (Finset Entity × List Entity)
+  | [], st => o.ret st
+  | s :: ss, st => o.bind (o.call ⟨1, .ok (decide (P s = some t))⟩) fun pred =>
+      if pred = true then
+        o.bind (o.call ⟨1, .ok (decide (s ∈ st.1))⟩) fun dead =>
+          if dead = true then predScanM o P t ss st
+          else o.bind (o.call Call.tick) fun _ => predScanM o P t ss (insert s st.1, s :: st.2)
+      else predScanM o P t ss st
+
+theorem predScanM_run (P : Entity → Option Entity) (t : Entity) :
+    ∀ us st, predScanM (runOps : Ops E V (Run E V)) P t us st =
+      ⟨(predScanC P t us st).1, [], .ok (predScanC P t us st).2⟩
+  | [], _ => rfl
+  | s :: ss, st => by
+      by_cases hp : P s = some t
+      · by_cases hs : s ∈ st.1
+        · simp [predScanM, runOps_bind, runOps_call, runBind, predScanC, hp, hs,
+            predScanM_run P t ss]
+          omega
+        · simp [predScanM, runOps_bind, runOps_call, runBind, predScanC, hp, hs, Call.tick,
+            predScanM_run P t ss]
+          omega
+      · simp [predScanM, runOps_bind, runOps_call, runBind, predScanC, hp,
+          predScanM_run P t ss]
+
+theorem meterOf_predScanM (P : Entity → Option Entity) (t : Entity) :
+    ∀ us st, meterOf (predScanM (runOps : Ops E V (Run E V)) P t us st) =
+      predScanM (meterOps : Ops E V (Meter E)) P t us st
+  | [], st => meterOf_ret st
+  | s :: ss, st => by
+      simp only [predScanM, meterOf_bind, meterOf_call, meterOf_ite, meterOf_predScanM P t ss]
+
+/-- The scan of one popped target charging each step before it runs: the
+DespawnSources test of each relation, then the predecessor scan of each
+DespawnSources relation (`relScanM_run`). -/
+def relScanM (o : Ops E V m) (mt : R → RelMeta) (P : R → Entity → Option Entity)
+    (us : List Entity) (t : Entity) :
+    List R → Finset Entity × List Entity → m (Finset Entity × List Entity)
+  | [], st => o.ret st
+  | r :: rs, st =>
+      o.bind (o.call ⟨1, .ok (decide ((mt r).cascade = Cascade.despawnSources))⟩) fun ds =>
+        if ds = true then o.bind (predScanM o (P r) t us st) (relScanM o mt P us t rs)
+        else relScanM o mt P us t rs st
+
+theorem relScanM_run (mt : R → RelMeta) (P : R → Entity → Option Entity)
+    (us : List Entity) (t : Entity) :
+    ∀ rels st, relScanM (runOps : Ops E V (Run E V)) mt P us t rels st =
+      ⟨(relScanC mt P us t rels st).1, [], .ok (relScanC mt P us t rels st).2⟩
+  | [], _ => rfl
+  | r :: rs, st => by
+      by_cases hr : (mt r).cascade = Cascade.despawnSources
+      · simp [relScanM, runOps_bind, runOps_call, runBind, relScanC, hr, predScanM_run,
+          relScanM_run mt P us t rs]
+        omega
+      · simp [relScanM, runOps_bind, runOps_call, runBind, relScanC, hr,
+          relScanM_run mt P us t rs]
+
+theorem meterOf_relScanM (mt : R → RelMeta) (P : R → Entity → Option Entity)
+    (us : List Entity) (t : Entity) :
+    ∀ rels st, meterOf (relScanM (runOps : Ops E V (Run E V)) mt P us t rels st) =
+      relScanM (meterOps : Ops E V (Meter E)) mt P us t rels st
+  | [], st => meterOf_ret st
+  | r :: rs, st => by
+      simp only [relScanM, meterOf_bind, meterOf_call, meterOf_ite, meterOf_predScanM,
+        meterOf_relScanM mt P us t rs]
+
+/-- C-D2.7's worklist loop charging each pop before the scan of the popped
+target (`closeLoopM_run`). -/
+def closeLoopM (o : Ops E V m) (rels : List R) (mt : R → RelMeta)
+    (P : R → Entity → Option Entity) (us : List Entity) :
+    Nat → Finset Entity × List Entity → m (Finset Entity)
+  | 0, st => o.ret st.1
+  | _ + 1, (D, []) => o.ret D
+  | n + 1, (D, t :: pend) => o.bind (o.call Call.tick) fun _ =>
+      o.bind (relScanM o mt P us t rels (D, pend)) (closeLoopM o rels mt P us n)
+
+theorem closeLoopM_run (rels : List R) (mt : R → RelMeta) (P : R → Entity → Option Entity)
+    (us : List Entity) : ∀ n st, closeLoopM (runOps : Ops E V (Run E V)) rels mt P us n st =
+      ⟨(closeLoopC rels mt P us n st).1, [], .ok (closeLoopC rels mt P us n st).2⟩
+  | 0, _ => rfl
+  | _ + 1, (_, []) => rfl
+  | n + 1, (D, t :: pend) => by
+      simp [closeLoopM, runOps_bind, runOps_call, runBind, closeLoopC, Call.tick,
+        relScanM_run, closeLoopM_run rels mt P us n]
+      omega
+
+theorem meterOf_closeLoopM (rels : List R) (mt : R → RelMeta)
+    (P : R → Entity → Option Entity) (us : List Entity) :
+    ∀ n st, meterOf (closeLoopM (runOps : Ops E V (Run E V)) rels mt P us n st) =
+      closeLoopM (meterOps : Ops E V (Meter E)) rels mt P us n st
+  | 0, st => meterOf_ret st.1
+  | _ + 1, (D, []) => meterOf_ret D
+  | n + 1, (D, t :: pend) => by
+      simp only [closeLoopM, meterOf_bind, meterOf_call, meterOf_relScanM,
+        meterOf_closeLoopM rels mt P us n]
+
+variable {C Prm : Type} [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C]
+  [DecidableEq Prm]
+
+/-- The roots of C-D2.7 charging each step before it runs: one unit per
+identity, its root scan one effect at a time (`Ops.anyM`), and the push of a
+root (`rootsM_run`). -/
+def rootsM (o : Ops E V m) (idComp : C) (es : List (ResolvedEffect R C Prm)) :
+    List Entity → Finset Entity × List Entity → m (Finset Entity × List Entity)
+  | [], st => o.ret st
+  | s :: ss, st => o.bind (o.call Call.tick) fun _ =>
+      o.bind (o.anyM (es.map fun ef => (1, namesRoot idComp s ef))) fun root =>
+        if root = true then
+          o.bind (o.call Call.tick) fun _ => rootsM o idComp es ss (insert s st.1, s :: st.2)
+        else rootsM o idComp es ss st
+
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq Prm] in
+theorem rootsM_run (idComp : C) (es : List (ResolvedEffect R C Prm)) :
+    ∀ us st, rootsM (runOps : Ops E V (Run E V)) idComp es us st =
+      ⟨(rootsC idComp es us st).1, [], .ok (rootsC idComp es us st).2⟩
+  | [], _ => rfl
+  | s :: ss, st => by
+      by_cases hs : (rootC idComp es s).2 = true
+      · have hs' := hs
+        rw [rootC] at hs'
+        simp [rootsM, runOps_bind, runOps_call, runBind, rootsC, Call.tick, anyM_run, hs, hs',
+          rootsM_run idComp es ss]
+        rw [rootC]
+        omega
+      · have hs' := hs
+        rw [rootC] at hs'
+        simp [rootsM, runOps_bind, runOps_call, runBind, rootsC, Call.tick, anyM_run, hs, hs',
+          rootsM_run idComp es ss]
+        rw [rootC]
+        omega
+
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq Prm] in
+theorem meterOf_rootsM (idComp : C) (es : List (ResolvedEffect R C Prm)) :
+    ∀ us st, meterOf (rootsM (runOps : Ops E V (Run E V)) idComp es us st) =
+      rootsM (meterOps : Ops E V (Meter E)) idComp es us st
+  | [], st => meterOf_ret st
+  | s :: ss, st => by
+      simp only [rootsM, meterOf_bind, meterOf_call, meterOf_ite, meterOf_anyM,
+        meterOf_rootsM idComp es ss]
+
+/-- C-D2.7's worklist charging each step before it runs: the roots, then the
+loop with one pop per identity of `us` as fuel (`closureWLM_run`). -/
+def closureWLM (o : Ops E V m) (idComp : C) (rels : List R) (mt : R → RelMeta)
+    (es : List (ResolvedEffect R C Prm)) (us : List Entity) (P : R → Entity → Option Entity) :
+    m (Finset Entity) :=
+  o.bind (rootsM o idComp es us (∅, [])) (closeLoopM o rels mt P us us.length)
+
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq Prm] in
+theorem closureWLM_run (idComp : C) (rels : List R) (mt : R → RelMeta)
+    (es : List (ResolvedEffect R C Prm)) (us : List Entity) (P : R → Entity → Option Entity) :
+    closureWLM (runOps : Ops E V (Run E V)) idComp rels mt es us P =
+      ⟨(closureWL idComp rels mt es us P).1, [], .ok (closureWL idComp rels mt es us P).2⟩ := by
+  simp [closureWLM, closureWL, runOps_bind, runBind, rootsM_run, closeLoopM_run]
+
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq Prm] in
+theorem meterOf_closureWLM (idComp : C) (rels : List R) (mt : R → RelMeta)
+    (es : List (ResolvedEffect R C Prm)) (us : List Entity) (P : R → Entity → Option Entity) :
+    meterOf (closureWLM (runOps : Ops E V (Run E V)) idComp rels mt es us P) =
+      closureWLM (meterOps : Ops E V (Meter E)) idComp rels mt es us P := by
+  simp only [closureWLM, meterOf_bind, meterOf_rootsM, meterOf_closeLoopM]
+
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq Prm] in
+/-- D4.5 at the death closure: one call charging the worklist's counted work
+meters exactly as the worklist charging each pop, relation test, read,
+membership test, and push before it runs. A budget that runs out partway
+through the worklist is exhausted. -/
+theorem closureWL_atomic (idComp : C) (rels : List R) (mt : R → RelMeta)
+    (es : List (ResolvedEffect R C Prm)) (us : List Entity) (P : R → Entity → Option Entity) :
+    (meterOps : Ops E V (Meter E)).call
+        ⟨(closureWL idComp rels mt es us P).1, .ok (closureWL idComp rels mt es us P).2⟩ =
+      closureWLM (meterOps : Ops E V (Meter E)) idComp rels mt es us P := by
+  rw [← meterOf_closureWLM, ← meterOps_call_run, closureWLM_run]
 
 end Stepwise
 

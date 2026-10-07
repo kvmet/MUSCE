@@ -1,8 +1,9 @@
 /-
   D4.5 meter regressions: Lean examples evaluating the counted work of the
   C-D2.7 and C-D2.8 walks and of the C-D2.6 effect and vocabulary scans, at
-  one unit per visited identity and per inspected effect, and the metered
-  repair at budgets that run out before, inside, and after a Reparent walk.
+  one unit per visited identity and per inspected effect, the metered repair
+  at budgets that run out before, inside, and after a Reparent walk, and the
+  C-D2.7 worklist at budgets that run out inside and after it.
 -/
 import L0.Enumeration
 
@@ -149,5 +150,72 @@ example : ordinaryCompC MComp.idc aliasL chainRels MComp.idc = (1, false) := by 
 example : ordinaryCompC MComp.idc aliasL chainRels MComp.marker = (3, true) := by decide
 
 example : ordinaryCompC MComp.idc aliasL chainRels MComp.c0 = (3, false) := by decide
+
+/-! ## 4. The death closure charges its worklist, linearly in the chain
+
+Identities `1` through `6` are live and `link`, a DespawnSources relation
+here, steps from each of `1` through `5` to the next. Destroying `k + 1`
+kills the chain of its `k` predecessors. The roots cost 13: one unit and a
+one-effect root scan for each of the six identities, and one push. Each of
+the `k + 1` pops costs 9: the pop, two relation tests, and six reads of
+`link`; each of the `k` predecessors found adds a membership test and a
+push. The closure costs `11k + 22`. -/
+
+def dsO : Observation MRel MComp where
+  live := [1, 2, 3, 4, 5, 6].toFinset
+  relTarget := fun r s => if r = MRel.link ∧ 1 ≤ s ∧ s ≤ 5 then some (s + 1) else none
+  componentRead := fun _ _ => false
+  containment := MRel.containment
+  marker := MComp.marker
+
+def dsEs (k : Nat) : List (ResolvedEffect MRel MComp MPrm) := [.destroy (k + 1)]
+
+def dsCand : Candidate MRel MComp := ⟨dsO.relTarget, fun _ _ => false⟩
+
+/-- `link` despawns its sources; Containment detaches. -/
+def dsMt : MRel → RelMeta
+  | MRel.link => { cascade := Cascade.despawnSources, acyclic := true }
+  | MRel.containment => { cascade := Cascade.detach, acyclic := true }
+
+theorem dsSort : (Uset dsO ∅).sort (· ≤ ·) = [1, 2, 3, 4, 5, 6] := by
+  rw [show Uset dsO ∅ = [1, 2, 3, 4, 5, 6].toFinset by decide]
+  exact (List.toFinset_sort _ (by decide)).mpr (by decide)
+
+example : closureC dsMt MComp.idc (dsEs 3) dsO ∅ dsCand = {1, 2, 3, 4} := by decide
+
+/-- Chains of one to four predecessors: 33, 44, 55, 66. -/
+example : closureWork MComp.idc chainRels dsMt (dsEs 1) dsO ∅ dsCand = 33 := by
+  rw [closureWork, dsSort]; decide
+
+example : closureWork MComp.idc chainRels dsMt (dsEs 2) dsO ∅ dsCand = 44 := by
+  rw [closureWork, dsSort]; decide
+
+example : closureWork MComp.idc chainRels dsMt (dsEs 3) dsO ∅ dsCand = 55 := by
+  rw [closureWork, dsSort]; decide
+
+example : closureWork MComp.idc chainRels dsMt (dsEs 4) dsO ∅ dsCand = 66 := by
+  rw [closureWork, dsSort]; decide
+
+/-- The chain of three, charged step by step: the roots and the first pop
+cost 24, so a budget of 30 runs out inside the second pop. -/
+example : closureWLM mOps MComp.idc chainRels dsMt (dsEs 3) [1, 2, 3, 4, 5, 6]
+    dsCand.relStar 30 = .error .exhausted := rfl
+
+/-- One unit short of the full work: exhausted. -/
+example : closureWLM mOps MComp.idc chainRels dsMt (dsEs 3) [1, 2, 3, 4, 5, 6]
+    dsCand.relStar 54 = .error .exhausted := rfl
+
+/-- One unit more than the full work: the closure with one unit left. -/
+example : (closureWLM mOps MComp.idc chainRels dsMt (dsEs 3) [1, 2, 3, 4, 5, 6]
+    dsCand.relStar 56).map (fun p => (decide (p.1 = {1, 2, 3, 4}), p.2)) = .ok (true, 1) :=
+  rfl
+
+/-- The one call `tabStep`'s count makes for the closure meters the same way. -/
+example : mOps.call ⟨closureWork MComp.idc chainRels dsMt (dsEs 3) dsO ∅ dsCand,
+    .ok (closureC dsMt MComp.idc (dsEs 3) dsO ∅ dsCand)⟩ 30 = .error .exhausted := by
+  rw [closureWork, ← closureWL_snd MComp.idc (rels := chainRels) (fun r => by cases r <;> decide),
+    closureWL_atomic,
+    dsSort]
+  rfl
 
 end L0.MeterTests
