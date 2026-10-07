@@ -213,6 +213,155 @@ theorem cT3_1_valid_resolves {occ : List (Occurrence P)} {j i p}
   obtain ⟨v, hv⟩ := storeOf_declared h.2
   exact ⟨v, by rw [resolveArg, hv]⟩
 
+/-- C-D3.1: a planned action at occurrence `j` is validated against a prefix
+when each of its `ResultRef` inputs names a declared result of an earlier
+occurrence. -/
+def ValidAction {A : Type} (occ : List (Occurrence P)) (j : Nat)
+    (act : PlannedAction A P) : Prop :=
+  ∀ i p, PlanArgument.resultRef i p ∈ act.inputs → ValidRef occ j i p
+
+omit [DecidableEq P] in
+/-- `resolveAction` returns exactly the tuple of per-input resolutions, in
+input order. -/
+theorem resolveAction_eq_some {A : Type} {act : PlannedAction A P}
+    {bnd : Bnd P} {vs : List Entity} :
+    resolveAction act bnd = some vs ↔
+      List.Forall₂ (fun a v => resolveArg bnd a = .value v) act.inputs vs := by
+  unfold resolveAction
+  generalize act.inputs = l
+  induction l generalizing vs with
+  | nil => simp [eq_comm]
+  | cons a l ih =>
+      rw [List.foldr_cons, List.forall₂_cons_left_iff]
+      split
+      next v hv =>
+        split
+        next ws hr =>
+          simp only [Option.some.injEq]
+          constructor
+          · rintro rfl
+            exact ⟨v, ws, hv, ih.mp hr, rfl⟩
+          · rintro ⟨v', ws', hv', hl, rfl⟩
+            rw [hv] at hv'
+            cases hv'
+            rw [ih.mpr hl] at hr
+            cases hr
+            rfl
+        next hr =>
+          simp only [reduceCtorEq, false_iff, not_exists, not_and]
+          intro v' ws' _ hl _
+          rw [ih.mpr hl] at hr
+          cases hr
+      next i q hm =>
+        simp only [reduceCtorEq, false_iff, not_exists, not_and]
+        intro v' ws' hv'
+        rw [hm] at hv'
+        cases hv'
+
+theorem forall₂_of_forall_exists {α β : Type} {R : α → β → Prop} :
+    ∀ {l : List α}, (∀ a ∈ l, ∃ b, R a b) → ∃ l', List.Forall₂ R l l'
+  | [], _ => ⟨[], .nil⟩
+  | a :: l, h => by
+      obtain ⟨b, hb⟩ := h a List.mem_cons_self
+      obtain ⟨l', hl⟩ :=
+        forall₂_of_forall_exists fun x hx => h x (List.mem_cons_of_mem a hx)
+      exact ⟨b :: l', .cons hb hl⟩
+
+theorem forall₂_exists_of_mem {α β : Type} {R : α → β → Prop} :
+    ∀ {l : List α} {u : List β}, List.Forall₂ R l u → ∀ {a}, a ∈ l → ∃ b, R a b
+  | _, _, .nil, _, h => absurd h List.not_mem_nil
+  | _, _, .cons hab hl, _, h => by
+      rcases List.mem_cons.mp h with rfl | h
+      · exact ⟨_, hab⟩
+      · exact forall₂_exists_of_mem hl h
+
+omit [DecidableEq P] in
+/-- C-T3.1 (partial store): resolution of a planned action fails exactly when
+some input names a missing producer key; otherwise it returns the tuple. -/
+theorem cT3_1_partial {A : Type} (act : PlannedAction A P) (bnd : Bnd P) :
+    resolveAction act bnd = none ↔
+      ∃ a ∈ act.inputs, ∃ i p, resolveArg bnd a = .missing i p := by
+  constructor
+  · intro hn
+    by_contra h
+    have hv : ∀ a ∈ act.inputs, ∃ v, resolveArg bnd a = .value v := by
+      intro a ha
+      rcases hr : resolveArg bnd a with v | ⟨i, p⟩
+      · exact ⟨v, rfl⟩
+      · exact absurd ⟨a, ha, i, p, hr⟩ h
+    obtain ⟨vs, hvs⟩ := forall₂_of_forall_exists hv
+    rw [resolveAction_eq_some.mpr hvs] at hn
+    cases hn
+  · rintro ⟨a, ha, i, p, hm⟩
+    rcases h : resolveAction act bnd with _ | vs
+    · rfl
+    · obtain ⟨v, hav⟩ := forall₂_exists_of_mem (resolveAction_eq_some.mp h) ha
+      rw [hm] at hav
+      cases hav
+
+omit [DecidableEq P] in
+/-- A declared key indexes a completed occurrence. -/
+theorem declared_lt {occ : List (Occurrence P)} {i : Nat} {p : P}
+    (h : declared occ i p) : i < occ.length := by
+  obtain ⟨v, hv⟩ := h
+  have := (prefixKeysAux_index occ 0 hv).2
+  omega
+
+/-- C-T3.1 (action level): a planned action validated against a complete
+prefix store resolves to a value tuple; `resolveAction_eq_some` makes that
+tuple the per-input resolutions, so it is unique. -/
+theorem cT3_1_action_resolves {A : Type} {occ : List (Occurrence P)} {j : Nat}
+    {act : PlannedAction A P} (h : ValidAction occ j act) :
+    ∃ vs, resolveAction act (storeOf occ) = some vs := by
+  rcases h' : resolveAction act (storeOf occ) with _ | vs
+  · obtain ⟨a, ha, i, p, hm⟩ := (cT3_1_partial act (storeOf occ)).mp h'
+    cases a with
+    | known v => cases hm
+    | resultRef i' p' =>
+        obtain ⟨v, hv⟩ := cT3_1_valid_resolves (h i' p' ha)
+        rw [hv] at hm
+        cases hm
+  · exact ⟨vs, rfl⟩
+
+omit [DecidableEq P] in
+/-- Resolution reads the store only at the action's `ResultRef` keys. -/
+theorem resolveAction_congr {A : Type} {act : PlannedAction A P} {b₁ b₂ : Bnd P}
+    (h : ∀ i p, PlanArgument.resultRef i p ∈ act.inputs → b₁ i p = b₂ i p) :
+    resolveAction act b₁ = resolveAction act b₂ := by
+  unfold resolveAction
+  have key : ∀ a ∈ act.inputs, resolveArg b₁ a = resolveArg b₂ a := by
+    intro a ha
+    cases a with
+    | known v => rfl
+    | resultRef i p => simp only [resolveArg, h i p ha]
+  generalize act.inputs = l at key
+  induction l with
+  | nil => rfl
+  | cons a l ih =>
+      rw [List.foldr_cons, List.foldr_cons, key a List.mem_cons_self,
+        ih fun x hx => key x (List.mem_cons_of_mem a hx)]
+
+/-- C-D3.2: extending a complete prefix store by any later occurrences keeps
+every earlier key's binding. -/
+theorem storeOf_append {occ : List (Occurrence P)} :
+    ∀ (more : List (Occurrence P)) {i : Nat} (p : P), i < occ.length →
+      storeOf (occ ++ more) i p = storeOf occ i p := by
+  intro more
+  induction more using List.reverseRecOn with
+  | nil => intro i p _; rw [List.append_nil]
+  | append_singleton ms o ih =>
+      intro i p hi
+      rw [← List.append_assoc, storeOf_extend o (by simp; omega), ih p hi]
+
+/-- C-T3.1 (stable provenance, action level): extending the store with later
+results leaves a validated action's resolution unchanged. -/
+theorem cT3_1_action_extend {A : Type} {occ : List (Occurrence P)} {j : Nat}
+    {act : PlannedAction A P} (h : ValidAction occ j act)
+    (more : List (Occurrence P)) :
+    resolveAction act (storeOf (occ ++ more)) = resolveAction act (storeOf occ) :=
+  resolveAction_congr fun i p hm =>
+    storeOf_append more p (declared_lt (h i p hm).2)
+
 end Store
 
 /-! # Substitution across action occurrences (C-T3.2) -/
@@ -339,9 +488,9 @@ theorem cT3_3_iterate : ∀ (k F : Entity), F + k ≤ maxIdentity →
       rw [allocStep_eq, if_neg (Nat.ne_of_lt (Nat.lt_of_succ_le hF'))]
       exact (Nat.add_assoc F k 1).symm
 
-/-- C-T3.3: the identities issued by `k` allocations are exactly the
-certificate interval; each is distinct, at or above the starting frontier, and
-previously unallocated by the high-water premise (C-D3.4). -/
+/-- C-T3.3: the offsets `F + i` for `i < k` are exactly the certificate
+interval `Issued F (F + k)`; `cT3_3_run` ties this interval to the
+allocator. -/
 theorem cT3_3_issued (F k : Entity) :
     (Finset.range k).image (fun i => F + i) = Issued F (F + k) := by
   ext a
@@ -373,6 +522,135 @@ theorem cT3_3_advance_iff {F F' : Entity} :
   · rintro ⟨h1, h2⟩
     have hsum : F + (F' - F) = F' := Nat.add_sub_of_le h1
     exact ⟨F' - F, by rw [hsum]; exact h2, hsum.symm⟩
+
+/-- C-D3.4: `k` successive calls of `allocate` from frontier `F`: the issued
+identities in order and the final frontier, or `none` when the allocator
+exhausts first. -/
+def allocRun : Nat → Entity → Option (List Entity × Entity)
+  | 0, F => some ([], F)
+  | k + 1, F => (allocate F).bind fun r =>
+      (allocRun k r.2).map fun t => (r.1 :: t.1, t.2)
+
+/-- C-T3.3 (forward, by induction on `k`): from a frontier in the identity
+space, `k` allocations succeed exactly when `F + k <= M`; they issue
+`F, ..., F+k-1` in order and end at `F + k`. -/
+theorem allocRun_eq_some : ∀ (k : Nat) {F : Entity} {l : List Entity} {F' : Entity},
+    F ≤ maxIdentity →
+      (allocRun k F = some (l, F') ↔
+        F + k ≤ maxIdentity ∧ l = List.range' F k ∧ F' = F + k)
+  | 0, F, l, F', hF => by
+      simp only [allocRun, Option.some.injEq, Prod.mk.injEq, List.range'_zero,
+        Nat.add_zero]
+      exact ⟨fun ⟨h1, h2⟩ => ⟨hF, h1.symm, h2.symm⟩,
+        fun ⟨_, h1, h2⟩ => ⟨h1.symm, h2.symm⟩⟩
+  | k + 1, F, l, F', hF => by
+      by_cases hM : F = maxIdentity
+      · subst hM
+        simp only [allocRun, allocate_exhausted, Option.bind_none, reduceCtorEq,
+          false_iff, not_and]
+        intro h
+        simp only [Entity] at *
+        omega
+      · have hlt : F < maxIdentity := Nat.lt_of_le_of_ne hF hM
+        simp only [allocRun, allocate_lt hlt, Option.bind_some]
+        constructor
+        · intro h
+          obtain ⟨⟨l₀, F₀⟩, h₀, he⟩ := Option.map_eq_some_iff.mp h
+          simp only [Prod.mk.injEq] at he
+          obtain ⟨rfl, rfl⟩ := he
+          obtain ⟨h1, h2, h3⟩ := (allocRun_eq_some k (Nat.succ_le_of_lt hlt)).mp h₀
+          refine ⟨by simp only [Entity] at *; omega, ?_,
+            by simp only [Entity] at *; omega⟩
+          rw [h2, List.range'_succ]
+        · rintro ⟨h1, rfl, rfl⟩
+          rw [List.range'_succ]
+          have := (allocRun_eq_some k (F := F + 1) (l := List.range' (F + 1) k)
+            (F' := F + 1 + k) (Nat.succ_le_of_lt hlt)).mpr
+            ⟨by simp only [Entity] at *; omega, rfl, rfl⟩
+          rw [this]
+          simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq, true_and]
+          simp only [Entity] at *
+          omega
+
+/-- The identities an occurrence advancing the frontier from `F` to `F'`
+issues, in allocation order. -/
+def issuedList (F F' : Entity) : List Entity := List.range' F (F' - F)
+
+theorem mem_issuedList {F F' a : Entity} :
+    a ∈ issuedList F F' ↔ a ∈ Issued F F' := by
+  unfold issuedList Issued
+  rw [List.mem_range'_1, Finset.mem_Ico]
+  simp only [Entity] at *
+  constructor
+  · rintro ⟨h1, h2⟩
+    exact ⟨h1, by omega⟩
+  · rintro ⟨h1, h2⟩
+    exact ⟨h1, by omega⟩
+
+/-- C-T3.3 (forward): a successful run of allocations from a frontier in the
+identity space certifies its advance and issues exactly the certificate
+interval, each identity once. -/
+theorem cT3_3_run {k : Nat} {F F' : Entity} {l : List Entity}
+    (hF : F ≤ maxIdentity) (h : allocRun k F = some (l, F')) :
+    Certificate F F' ∧ l = issuedList F F' ∧ l.Nodup ∧
+      l.toFinset = Issued F F' := by
+  obtain ⟨h1, rfl, rfl⟩ := (allocRun_eq_some k hF).mp h
+  have hl : List.range' F k = issuedList F (F + k) := by
+    unfold issuedList
+    rw [Nat.add_sub_cancel_left]
+  refine ⟨⟨Nat.le_add_right F k, h1⟩, hl, List.nodup_range', ?_⟩
+  ext a
+  rw [List.mem_toFinset, hl, mem_issuedList]
+
+/-- C-T3.3 (converse): a certificate is realized by `F' - F` allocations,
+which issue exactly its interval. -/
+theorem cT3_3_run_realize {F F' : Entity} (hc : Certificate F F') :
+    allocRun (F' - F) F = some (issuedList F F', F') :=
+  (allocRun_eq_some (F' - F) (Nat.le_trans hc.1 hc.2)).mpr
+    ⟨by have := hc.1; have := hc.2; simp only [Entity] at *; omega, rfl,
+      by have := hc.1; simp only [Entity] at *; omega⟩
+
+/-- C-T3.3 (exactness with the Create set): a certificate with its Create
+set inside the issued interval is exactly an allocator run that issues every
+Create identity. -/
+theorem cT3_3_certificate_iff {F F' : Entity} {B : Finset Entity}
+    (hF : F ≤ maxIdentity) :
+    (Certificate F F' ∧ B ⊆ Issued F F') ↔
+      ∃ k l, allocRun k F = some (l, F') ∧ B ⊆ l.toFinset := by
+  constructor
+  · rintro ⟨hc, hB⟩
+    refine ⟨F' - F, issuedList F F', cT3_3_run_realize hc, fun b hb => ?_⟩
+    rw [List.mem_toFinset, mem_issuedList]
+    exact hB hb
+  · rintro ⟨k, l, h, hB⟩
+    obtain ⟨hc, -, -, hl⟩ := cT3_3_run hF h
+    exact ⟨hc, hl ▸ hB⟩
+
+/-- C-D3.4's high-water clause over an allocation history `hist`, the
+identities issued so far: none lies at or above the frontier `F`. Values
+below `F` need not appear in `hist`. -/
+def HighWater (hist : List Entity) (F : Entity) : Prop := ∀ a ∈ hist, a < F
+
+/-- C-D3.4 (one occurrence): a certified advance keeps the high-water clause
+at the next frontier, issues no identity already in the history, and keeps a
+history without repeats free of repeats. -/
+theorem highWater_step {hist : List Entity} {F F' : Entity}
+    (hw : HighWater hist F) (hc : Certificate F F') :
+    HighWater (hist ++ issuedList F F') F' ∧
+      (∀ a ∈ issuedList F F', a ∉ hist) ∧
+      (hist.Nodup → (hist ++ issuedList F F').Nodup) := by
+  have hfresh : ∀ a ∈ issuedList F F', a ∉ hist := by
+    intro a ha hh
+    have := (Finset.mem_Ico.mp (mem_issuedList.mp ha)).1
+    have := hw a hh
+    simp only [Entity] at *
+    omega
+  refine ⟨fun a ha => ?_, hfresh, fun hn => ?_⟩
+  · rcases List.mem_append.mp ha with ha | ha
+    · exact Nat.lt_of_lt_of_le (hw a ha) hc.1
+    · exact (Finset.mem_Ico.mp (mem_issuedList.mp ha)).2
+  · exact List.nodup_append.mpr ⟨hn, List.nodup_range',
+      fun a ha b hb hab => hfresh b hb (hab ▸ ha)⟩
 
 /-- Section 2's freshness eligibility (C-D2.2) follows from the certificate:
 every issued identity lies at or above the frontier and inside the identity
@@ -428,6 +706,20 @@ theorem cT3_5_temporaries_absent {idComp : C} {alias_of : R → Option C}
   have hle := hbelow a hl
   have hge := (Finset.mem_Ico.mp (Finset.mem_sdiff.mp ha).1).1
   exact absurd hge (Nat.not_le_of_lt hle)
+
+/-- C-T3.3 (Create bindings): in a certified transition every Create
+parameter binds a member of the issued interval, and distinct Create
+parameters bind distinct members (C-D2.2). -/
+theorem cT3_3_create_bindings {idComp : C} {alias_of : R → Option C}
+    {controls focus : R} {es : List (ResolvedEffect R C Prm)}
+    {mt : R → RelMeta} {O : Observation R C} {B : Finset Entity}
+    {β : Prm → Entity} {O' : Observation R C} {F F' : Entity}
+    (hN : NominalCertified idComp alias_of controls focus es mt O B β O' F F') :
+    (∀ q ∈ createParams es, β q ∈ Issued F F') ∧ Set.InjOn β (createParams es) := by
+  obtain ⟨⟨⟨⟨_, _, hB, hinj⟩, _, _⟩, _, _⟩, _, hsub⟩ := hN
+  refine ⟨fun q hq => hsub ?_, hinj⟩
+  rw [hB, List.mem_toFinset]
+  exact List.mem_filterMap.mpr ⟨_, hq, rfl⟩
 
 /-- C-D3.5: with `F = M`, only `F' = F` is possible and a nonempty Create set
 has no certified successor. -/
@@ -567,6 +859,24 @@ def WeightFn (A P : Type) : Type :=
 def mapPlannedAction (p : Entity ≃ Entity) (act : PlannedAction A P) :
     PlannedAction A P :=
   { act with inputs := act.inputs.map (mapPlanArgument p) }
+
+/-- C-T3.4 (resolution transport): the transported action resolved in the
+transported store gives the transported tuple, and fails exactly when the
+original fails. -/
+theorem resolveAction_map (p : Entity ≃ Entity) (act : PlannedAction A P)
+    (bnd : Bnd P) :
+    resolveAction (mapPlannedAction p act) (mapBnd p bnd) =
+      (resolveAction act bnd).map (List.map p) := by
+  rcases h : resolveAction act bnd with _ | vs
+  · obtain ⟨a, ha, i, q, hm⟩ := (cT3_1_partial act bnd).mp h
+    refine (cT3_1_partial _ _).mpr ⟨mapPlanArgument p a,
+      List.mem_map_of_mem ha, i, q, ?_⟩
+    rw [resolveArg_map, hm]
+  · rw [Option.map_some, resolveAction_eq_some]
+    show List.Forall₂ _ (act.inputs.map (mapPlanArgument p)) (vs.map p)
+    rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
+    refine (resolveAction_eq_some.mp h).imp fun a v hv => ?_
+    rw [resolveArg_map, hv]
 
 theorem mapArgs_id (l : List (PlanArgument P)) (p : Entity ≃ Entity)
     (h : ∀ a ∈ l, ∀ v, a = PlanArgument.known v → p v = v) :

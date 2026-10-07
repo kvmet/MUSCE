@@ -76,25 +76,25 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 | C-D3.1 | `PlanArgument`, `ValidRef`, `candidateArgs` | Full |
 | C-D3.2 | `Bnd`, `storeOf`, `resolveAction`, `applicable` | Full |
 | C-D3.3 | `Query.known`, `candidateArgs`, `schemaGuards` | Full |
-| C-D3.4 | `allocate`, `FrontierAt` | Partial: no high-water clause over the allocation history |
+| C-D3.4 | `allocate`, `allocRun`, `FrontierAt`, `HighWater`, `highWater_step`, `highWater_trace` (A, T) | Full: the allocation history is the list of identities issued so far; one certified advance and a whole chain keep the high-water clause at the next frontier, issue nothing already in the history, and keep it free of repeats. Values below `F` need not be in the history. The initial clause is the premise C-T3.3 names |
 | C-D3.5 | `Certificate`, `NominalCertified` | Full |
 | C-D3.6 | `TraceStep`, `storeOfSteps` | Full |
-| C-D3.7 | `TraceRelabel`, `WFTransport` | Partial: `N`, `E`, `W` and merge conditions undefined; `TraceRelabel` demands `p F = F` |
+| C-D3.7 | `TraceRelabel`, `WFTransport`, `mapTraceStep` | Partial: `N`, `E`, `W` and merge conditions undefined. Frontier: Full, transport keeps the frontier counter fixed and `WFTransport` keeps each transported live set below it; the identity numbered `F` may move |
 | C-D3.8 | `WeightFn`, `Excluded` | Full |
 | C-D3.9 | `SuccChoiceT`, `emits`, `succSetL` | Partial: a set, not a procedure; no error or exhaustion semantics |
 | C-D3.10 | `succSetL_finite` | Partial: per-state finiteness only; no prefix finiteness within `H`, no bound, no frontier counterexample |
-| C-T3.1 | `cT3_1_valid_resolves`, `storeOf_extend` | Partial: no action-level resolution theorem |
+| C-T3.1 | `ValidAction`, `cT3_1_action_resolves`, `resolveAction_eq_some`, `cT3_1_action_extend`, `cT3_1_partial` (A) | Full: a validated action resolves against a complete prefix store to the tuple of its per-input values; any later extension keeps that resolution; on a partial store resolution fails exactly when some input names a missing key |
 | C-T3.2 | `cT3_2_guard`, `resolveEffect_bindTerms` | Full |
 | C-T3.3 advances | `cT3_3_advance_iff` and helpers | Full |
-| C-T3.3 Create bindings, cross-occurrence freshness | none | Missing |
+| C-T3.3 Create bindings, cross-occurrence freshness | `allocRun_eq_some`, `cT3_3_run`, `cT3_3_run_realize`, `cT3_3_certificate_iff`, `cT3_3_create_bindings` (A), `cT3_3_issued_disjoint`, `cT3_3_issued_fresh`, `highWater_trace` (T) | Full: `k` allocations issue exactly `Issued F (F+k)` without repeats and every certificate with its Create set in the interval is a run of `F'-F` allocations; Create parameters bind distinct interval members; in a nominal trace (and a represented one, through `cT3_5_trace_sound`) issued intervals of distinct steps are disjoint, and each issued identity is not live at any earlier head state and not in the earlier history |
 | C-T3.4 formulas | `cT3_4_trace_formulas` | Partial: canonical domain only (`cT1_4` covers a knowledge-scoped domain per formula) |
-| C-T3.4 transition | `cT3_4_transition`, `cT3_4_traceLift` | Full per step (premise `p F = F` unused) |
+| C-T3.4 transition | `cT3_4_transition`, `cT3_4_traceLift` | Full per step and over a trace |
 | C-T3.4 provenance, weights | `cT3_4_trace_provenance`, `cT3_4_trace_weights` | Full |
-| C-T3.4 exclusions | `cT3_4_trace_exclusions` | Partial: not tied to the transported resolution |
+| C-T3.4 exclusions | `resolveAction_map` (A), `cT3_4_trace_resolution`, `cT3_4_trace_exclusions` (T) | Full: at each position the transported label resolves in the transported prefix store to `vs.map p` exactly when the original resolves to `vs`, and the exclusion decision on that tuple agrees |
 | C-T3.4 merge necessity, prefix counterexample | none | Missing |
 | C-T3.5 termination | `succSetL_finite` | Missing: no procedure |
 | C-T3.5 one step | `emits_stepOk`, `cT3_9_step_complete` | Full |
-| C-T3.5 represented to nominal | `cT3_5_trace_sound` | Partial: concludes `NomTrace` only, dropping applicability, schema correspondence, exclusion, scope |
+| C-T3.5 represented to nominal | `cT3_5_trace_sound`, `TraceInScope`, `cT3_5_trace_iff` | Full: concludes `NomTrace` and every per-position premise of `cT3_5_trace_complete`, so the two directions form an iff over the same scope |
 | C-T3.5 nominal to represented | `cT3_5_trace_complete`, `queryTraceComplete` | Full |
 | C-T3.5 applicability | `registryOf` (guards from `schemaGuards`) | Full; Spec gap: D4.1's authority context has no type or gate signature |
 

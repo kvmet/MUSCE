@@ -138,14 +138,14 @@ def storeOfSteps {R C Prm A : Type} [DecidableEq Prm]
 /-! ## C-T3.4: the covariance lift over a completed trace -/
 
 /-- The relabeling acts as the identity on everything the trace names: the
-effect-named identities (`N`), each step's Create set (`B`), each step's
-frontiers, and each step's planned labels; and it maps every step's head
-state to a well-formed state at the step's frontier. -/
+effect-named identities (`N`), each step's Create set (`B`), and each step's
+planned labels; and it maps every step's head state to a well-formed state at
+the step's frontier. The frontier is a counter, not an identity: transport
+keeps it fixed (`mapTraceStep`). -/
 def TraceRelabel {R C Prm A : Type} [Fintype R] [DecidableEq R] [DecidableEq C]
     (p : Entity ≃ Entity) (steps : List (TraceStep R C Prm A)) : Prop :=
   (∀ s ∈ steps, FixesEffects p s.es) ∧
     (∀ s ∈ steps, fixes p (traceBOf s.es s.β)) ∧
-    (∀ s ∈ steps, p s.F = s.F ∧ p s.F' = s.F') ∧
     (∀ s ∈ steps, mapPlannedAction p s.act = s.act) ∧
     (∀ s ∈ steps, WFTransport p s.O s.F) ∧
     (∀ s ∈ steps, WFTransport p.symm (Observation.map p s.O) s.F)
@@ -203,8 +203,8 @@ theorem cT3_4_traceLift {R C Prm A : Type} [Fintype R] [Fintype C]
   have hi' : i < steps.length := by simpa using hi
   rw [get_map (mapTraceStep p) steps i hi hi']
   have hs : getLt steps i hi' ∈ steps := getLt_mem steps i hi'
-  have key := (cT3_4_certified p (h.1 _ hs) (h.2.1 _ hs) (h.2.2.2.2.1 _ hs)
-    (h.2.2.2.2.2 _ hs)).mpr (hok i hi')
+  have key := (cT3_4_certified p (h.1 _ hs) (h.2.1 _ hs) (h.2.2.2.1 _ hs)
+    (h.2.2.2.2 _ hs)).mpr (hok i hi')
   show NominalCertified idComp alias_of controls focus (getLt steps i hi').es mt
       (Observation.map p (getLt steps i hi').O)
       (traceBOf (getLt steps i hi').es (p ∘ (getLt steps i hi').β))
@@ -316,15 +316,40 @@ theorem storeOfSteps_map {R C Prm A : Type} [DecidableEq Prm]
   funext s
   exact (mapOccurrence_occOf p (reg.resultSig s.act.affordance) s.β).symm
 
-/-- C-T3.4 (trace exclusion component): every exclusion decision agrees at
-every position. -/
-theorem cT3_4_trace_exclusions {R C Prm A : Type} [DecidableEq R] [DecidableEq C]
+/-- C-T3.4 (trace resolution component): at every position, the transported
+label resolved in the transported prefix store gives the transported tuple,
+and fails exactly when the original fails. -/
+theorem cT3_4_trace_resolution {R C Prm A : Type} [DecidableEq Prm]
+    (reg : Registry R C Prm A) (p : Entity ≃ Entity)
+    (steps : List (TraceStep R C Prm A)) (i : Nat) (hi : i < steps.length)
+    (hi' : i < (steps.map (mapTraceStep p)).length) :
+    resolveAction (getLt (steps.map (mapTraceStep p)) i hi').act
+        (storeOfSteps reg (steps.map (mapTraceStep p)) i) =
+      (resolveAction (getLt steps i hi).act (storeOfSteps reg steps i)).map
+        (List.map p) := by
+  rw [get_map (mapTraceStep p) steps i hi' hi, storeOfSteps_map]
+  exact resolveAction_map p _ _
+
+/-- C-T3.4 (trace exclusion component): at every position where the original
+label resolves in its prefix store to `vs`, the transported label resolves in
+the transported store to `vs.map p`, and the exclusion decision on the
+transported resolution agrees with the original. -/
+theorem cT3_4_trace_exclusions {R C Prm A : Type} [DecidableEq Prm]
     {X : Finset (A × Entity × List Entity)}
-    (hE : ∀ t ∈ X, ∀ v ∈ t.2.1 :: t.2.2, p v = v) (actor : Entity)
-    (s : TraceStep R C Prm A) (vs : List Entity) :
-    Excluded X (s.act.affordance, actor, vs.map p) ↔
-      Excluded X (s.act.affordance, actor, vs) :=
-  excluded_map_iff p hE _ _ _
+    (hE : ∀ t ∈ X, ∀ v ∈ t.2.1 :: t.2.2, p v = v)
+    (reg : Registry R C Prm A) (actor : Entity)
+    (steps : List (TraceStep R C Prm A)) (i : Nat) (hi : i < steps.length)
+    (hi' : i < (steps.map (mapTraceStep p)).length) {vs : List Entity}
+    (hvs : resolveAction (getLt steps i hi).act (storeOfSteps reg steps i) =
+      some vs) :
+    resolveAction (getLt (steps.map (mapTraceStep p)) i hi').act
+        (storeOfSteps reg (steps.map (mapTraceStep p)) i) = some (vs.map p) ∧
+      (Excluded X ((getLt (steps.map (mapTraceStep p)) i hi').act.affordance,
+          actor, vs.map p) ↔
+        Excluded X ((getLt steps i hi).act.affordance, actor, vs)) := by
+  refine ⟨by rw [cT3_4_trace_resolution reg p steps i hi hi', hvs]; rfl, ?_⟩
+  rw [get_map (mapTraceStep p) steps i hi' hi]
+  exact excluded_map_iff p hE _ _ _
 
 theorem traceActs_take_map {R C Prm A : Type} (p : Entity ≃ Entity) :
     ∀ (steps : List (TraceStep R C Prm A)) (i : Nat),
@@ -606,11 +631,45 @@ def repOk {R C Prm A : Type} [Fintype R] [Fintype C] [DecidableEq R]
             succEmit sc idComp alias_of controls focus mt
               (getLt steps i h).O (getLt steps i h).F c
 
+/-- C-T3.5's query scope over a trace, position by position: the schema,
+label, result values, and frontier choice lie in the scope; the label
+resolves against the store of that position's prefix to a tuple whose
+registry effects are the step's schema, which is modeled applicable and not
+excluded; and the resolution mode is admitted. -/
+def TraceInScope {R C Prm A : Type} [DecidableEq Prm]
+    (reg : Registry R C Prm A) (sc : Scope R C Prm A)
+    (steps : List (TraceStep R C Prm A)) : Prop :=
+  (∀ s ∈ steps, s.es ∈ sc.schemas) ∧
+    (∀ s ∈ steps, s.act ∈ sc.acts) ∧
+    (∀ s ∈ steps, ∀ q, s.β q ∈ sc.resultDom) ∧
+    (∀ s ∈ steps, s.F' ≤ sc.M) ∧
+    (∀ i (hi : i < steps.length),
+      ∃ vs, resolveAction (getLt steps i hi).act
+          (storeOfSteps reg steps i) = some vs ∧
+        (getLt steps i hi).es =
+          reg.effects (getLt steps i hi).act.affordance
+            (getLt steps i hi).β vs ∧
+        applicable reg (getLt steps i hi).O sc.actor
+          (getLt steps i hi).act vs ∧
+        ¬Excluded sc.X ((getLt steps i hi).act.affordance, sc.actor, vs)) ∧
+    (∀ s ∈ steps, reg.modeAdmitted s.act.affordance = true)
+
+/-- A statement about every member of a list holds when it holds at every
+position. -/
+theorem forall_mem_of_getLt {α : Type} {l : List α} {Q : α → Prop}
+    (h : ∀ i (hi : i < l.length), Q (getLt l i hi)) : ∀ x ∈ l, Q x := by
+  intro x hx
+  obtain ⟨⟨i, hi⟩, hget⟩ := List.mem_iff_get.mp hx
+  obtain rfl : getLt l i hi = x := hget
+  exact h i hi
+
 /-- C-T3.5 (represented to concrete-value nominal, every finite length):
-every represented trace is a completed nominal trace. Action labels,
-observations, frontiers, and result bindings are the trace's own data, and
-the C-D3.8 weight reads only the planned labels, so all five are preserved
-stepwise by the one-step soundness of `emits_stepOk`. -/
+every represented trace is a completed nominal trace within the query scope:
+at every position its schema, label, result values, and frontier choice lie
+in the scope, its resolution mode is admitted, and its label resolves
+against the prefix store to a tuple with schema correspondence, modeled
+applicability, and no exclusion. These are exactly the premises of
+`cT3_5_trace_complete` (`cT3_5_trace_iff`). -/
 theorem cT3_5_trace_sound {R C Prm A : Type} [Fintype R] [Fintype C]
     [DecidableEq R] [DecidableEq C] [DecidableEq Prm]
     {reg : Registry R C Prm A} {sc : Scope R C Prm A}
@@ -619,14 +678,43 @@ theorem cT3_5_trace_sound {R C Prm A : Type} [Fintype R] [Fintype C]
     (mt : R → RelMeta) {init : Observation R C} {initF : Entity}
     {steps : List (TraceStep R C Prm A)}
     (hr : repOk reg sc idComp alias_of controls focus mt init initF steps) :
-    NomTrace idComp alias_of controls focus mt init initF steps := by
+    NomTrace idComp alias_of controls focus mt init initF steps ∧
+      TraceInScope reg sc steps := by
   obtain ⟨hchain, hm⟩ := hr
-  refine ⟨hchain, fun i hi => ?_⟩
-  obtain ⟨c, hem, htup⟩ := hm i hi
-  simp only [succEmit, Prod.mk.injEq] at htup
-  obtain ⟨h1, h2, h3, h4, h5⟩ := htup
-  exact emits_stepOk hM idComp alias_of controls focus mt c hem
-    (s := getLt steps i hi) rfl h1 h3 h5 rfl h4
+  have hpos : ∀ i (hi : i < steps.length),
+      stepOk idComp alias_of controls focus mt (getLt steps i hi) ∧
+        (getLt steps i hi).es ∈ sc.schemas ∧
+        (getLt steps i hi).act ∈ sc.acts ∧
+        (∀ q, (getLt steps i hi).β q ∈ sc.resultDom) ∧
+        (getLt steps i hi).F' ≤ sc.M ∧
+        reg.modeAdmitted (getLt steps i hi).act.affordance = true ∧
+        ∃ vs, resolveAction (getLt steps i hi).act
+            (storeOfSteps reg steps i) = some vs ∧
+          (getLt steps i hi).es =
+            reg.effects (getLt steps i hi).act.affordance
+              (getLt steps i hi).β vs ∧
+          applicable reg (getLt steps i hi).O sc.actor
+            (getLt steps i hi).act vs ∧
+          ¬Excluded sc.X ((getLt steps i hi).act.affordance, sc.actor, vs) := by
+    intro i hi
+    obtain ⟨c, hem, htup⟩ := hm i hi
+    simp only [succEmit, Prod.mk.injEq] at htup
+    obtain ⟨h1, h2, h3, h4, h5⟩ := htup
+    have hok := emits_stepOk hM idComp alias_of controls focus mt c hem
+      (s := getLt steps i hi) rfl h1 h3 h5 rfl h4
+    obtain ⟨⟨vs, hres, hes, happ, hex⟩, hmode, -⟩ := hem
+    refine ⟨hok, by rw [h1]; exact c.1.2, by rw [h2]; exact c.2.1.2,
+      by rw [h3]; exact c.2.2.1.2, by rw [h5]; exact c.2.2.2.1.2.2,
+      by rw [h2]; exact hmode, vs, by rw [h2]; exact hres,
+      by rw [h1, h2, h3]; exact hes, by rw [h2]; exact happ,
+      by rw [h2]; exact hex⟩
+  exact ⟨⟨hchain, fun i hi => (hpos i hi).1⟩,
+    forall_mem_of_getLt fun i hi => (hpos i hi).2.1,
+    forall_mem_of_getLt fun i hi => (hpos i hi).2.2.1,
+    forall_mem_of_getLt fun i hi => (hpos i hi).2.2.2.1,
+    forall_mem_of_getLt fun i hi => (hpos i hi).2.2.2.2.1,
+    fun i hi => (hpos i hi).2.2.2.2.2.2,
+    forall_mem_of_getLt fun i hi => (hpos i hi).2.2.2.2.2.1⟩
 
 /-- C-T3.5 (concrete-value nominal to represented): every completed nominal
 trace whose schemas, labels, result values, and frontier choices lie in the
@@ -669,6 +757,175 @@ theorem cT3_5_trace_complete {R C Prm A : Type} [Fintype R] [Fintype C]
     (hβ _ (getLt_mem steps i hi)) (hFM _ (getLt_mem steps i hi))
     rfl rfl rfl rfl rfl (happ i hi)
     (hmode _ (getLt_mem steps i hi))
+
+/-- C-T3.5 (trace correspondence): a trace is represented exactly when it is
+a completed nominal trace within the query scope. -/
+theorem cT3_5_trace_iff {R C Prm A : Type} [Fintype R] [Fintype C]
+    [DecidableEq R] [DecidableEq C] [DecidableEq Prm]
+    {reg : Registry R C Prm A} {sc : Scope R C Prm A}
+    (hM : sc.M ≤ maxIdentity)
+    (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (mt : R → RelMeta) {init : Observation R C} {initF : Entity}
+    {steps : List (TraceStep R C Prm A)} :
+    repOk reg sc idComp alias_of controls focus mt init initF steps ↔
+      NomTrace idComp alias_of controls focus mt init initF steps ∧
+        TraceInScope reg sc steps :=
+  ⟨cT3_5_trace_sound hM idComp alias_of controls focus mt,
+    fun ⟨htr, hσ, hact, hβ, hFM, happ, hmode⟩ =>
+      cT3_5_trace_complete hM idComp alias_of controls focus mt htr hσ hact hβ
+        hFM happ hmode⟩
+
+/-! ## C-T3.3 and C-D3.4 across a trace -/
+
+/-- Every step of a completed nominal trace carries an allocation
+certificate. -/
+theorem nomTrace_certificate {R C Prm A : Type} [Fintype R] [DecidableEq R]
+    [DecidableEq C] {idComp : C} {alias_of : R → Option C} {controls focus : R}
+    {mt : R → RelMeta} {init : Observation R C} {initF : Entity}
+    {steps : List (TraceStep R C Prm A)}
+    (htr : NomTrace idComp alias_of controls focus mt init initF steps) :
+    ∀ s ∈ steps, Certificate s.F s.F' :=
+  forall_mem_of_getLt fun i hi => (htr.2 i hi).2.1
+
+/-- Along a chain of certified advances every step starts at or above the
+initial frontier: the frontier never decreases (C-D3.4). -/
+theorem chain_initF_le {R C Prm A : Type} :
+    ∀ {steps : List (TraceStep R C Prm A)} {init : Observation R C}
+      {initF : Entity}, chain init initF steps →
+      (∀ s ∈ steps, Certificate s.F s.F') → ∀ t ∈ steps, initF ≤ t.F
+  | [], _, _, _, _, t, ht => absurd ht List.not_mem_nil
+  | s :: rest, _, _, hc, hcert, t, ht => by
+      obtain ⟨_, hF, hc⟩ := hc
+      have hrest := chain_initF_le hc
+        (fun x hx => hcert x (List.mem_cons_of_mem s hx))
+      rcases List.mem_cons.mp ht with rfl | ht
+      · exact Nat.le_of_eq hF.symm
+      · rw [← hF]
+        exact Nat.le_trans (hcert s List.mem_cons_self).1 (hrest t ht)
+
+/-- Frontiers are monotone along a chain: an earlier step ends at or below a
+later step's start. -/
+theorem chain_frontier_mono {R C Prm A : Type} :
+    ∀ {steps : List (TraceStep R C Prm A)} {init : Observation R C}
+      {initF : Entity}, chain init initF steps →
+      (∀ s ∈ steps, Certificate s.F s.F') →
+      ∀ i j (hi : i < steps.length) (hj : j < steps.length), i < j →
+        (getLt steps i hi).F' ≤ (getLt steps j hj).F
+  | [], _, _, _, _, _, _, hi, _, _ => absurd hi (Nat.not_lt_zero _)
+  | s :: rest, _, _, hc, hcert, i, j, hi, hj, hij => by
+      obtain ⟨_, _, hc⟩ := hc
+      have hcert' : ∀ x ∈ rest, Certificate x.F x.F' :=
+        fun x hx => hcert x (List.mem_cons_of_mem s hx)
+      match i, j, hi, hj, hij with
+      | 0, j + 1, _, hj, _ =>
+          exact chain_initF_le hc hcert' _ (getLt_mem rest j (by simpa using hj))
+      | i + 1, j + 1, hi, hj, hij =>
+          exact chain_frontier_mono hc hcert' i j (by simpa using hi)
+            (by simpa using hj) (by omega)
+
+/-- C-T3.3 (cross-occurrence freshness): distinct steps of a completed
+nominal trace issue disjoint intervals. Represented traces inherit this
+through `cT3_5_trace_sound`. -/
+theorem cT3_3_issued_disjoint {R C Prm A : Type} [Fintype R] [DecidableEq R]
+    [DecidableEq C] {idComp : C} {alias_of : R → Option C} {controls focus : R}
+    {mt : R → RelMeta} {init : Observation R C} {initF : Entity}
+    {steps : List (TraceStep R C Prm A)}
+    (htr : NomTrace idComp alias_of controls focus mt init initF steps)
+    {i j : Nat} (hi : i < steps.length) (hj : j < steps.length) (hij : i ≠ j) :
+    Disjoint (Issued (getLt steps i hi).F (getLt steps i hi).F')
+      (Issued (getLt steps j hj).F (getLt steps j hj).F') := by
+  have hmono := chain_frontier_mono htr.1 (nomTrace_certificate htr)
+  have key : ∀ i j (hi : i < steps.length) (hj : j < steps.length), i < j →
+      Disjoint (Issued (getLt steps i hi).F (getLt steps i hi).F')
+        (Issued (getLt steps j hj).F (getLt steps j hj).F') := by
+    intro i j hi hj hlt
+    rw [Finset.disjoint_left]
+    intro a ha hb
+    have h1 := (Finset.mem_Ico.mp ha).2
+    have h2 := (Finset.mem_Ico.mp hb).1
+    have h3 := hmono i j hi hj hlt
+    simp only [Entity] at *
+    omega
+  rcases Nat.lt_or_gt_of_ne hij with h | h
+  · exact key i j hi hj h
+  · exact (key j i hj hi h).symm
+
+/-- C-T3.3 (cross-occurrence freshness): every identity a step of a completed
+nominal trace issues was not live at that step's head state or at any
+earlier head state; by `chain`, each earlier successor state is the next
+step's head state. -/
+theorem cT3_3_issued_fresh {R C Prm A : Type} [Fintype R] [DecidableEq R]
+    [DecidableEq C] {idComp : C} {alias_of : R → Option C} {controls focus : R}
+    {mt : R → RelMeta} {init : Observation R C} {initF : Entity}
+    {steps : List (TraceStep R C Prm A)}
+    (htr : NomTrace idComp alias_of controls focus mt init initF steps)
+    {i j : Nat} (hi : i < steps.length) (hj : j < steps.length) (hij : i ≤ j)
+    {a : Entity} (ha : a ∈ Issued (getLt steps j hj).F (getLt steps j hj).F') :
+    a ∉ (getLt steps i hi).O.live := by
+  intro hl
+  have hfront := (htr.2 i hi).1.1.1.1
+  have hlt := hfront.2.2 a hl
+  have hge := (Finset.mem_Ico.mp ha).1
+  have hFF : (getLt steps i hi).F ≤ (getLt steps j hj).F := by
+    rcases Nat.lt_or_eq_of_le hij with h | rfl
+    · exact Nat.le_trans (nomTrace_certificate htr _ (getLt_mem steps i hi)).1
+        (chain_frontier_mono htr.1 (nomTrace_certificate htr) i j hi hj h)
+    · exact le_rfl
+  simp only [Entity] at *
+  omega
+
+/-- The allocation history after the first `n` steps: `hist` extended by each
+step's issued identities in allocation order. -/
+def histAfter {R C Prm A : Type} (hist : List Entity)
+    (steps : List (TraceStep R C Prm A)) (n : Nat) : List Entity :=
+  hist ++ ((steps.take n).map fun s => issuedList s.F s.F').flatten
+
+theorem histAfter_zero {R C Prm A : Type} (hist : List Entity)
+    (steps : List (TraceStep R C Prm A)) : histAfter hist steps 0 = hist := by
+  simp [histAfter]
+
+theorem histAfter_cons_succ {R C Prm A : Type} (hist : List Entity)
+    (s : TraceStep R C Prm A) (rest : List (TraceStep R C Prm A)) (n : Nat) :
+    histAfter hist (s :: rest) (n + 1) =
+      histAfter (hist ++ issuedList s.F s.F') rest n := by
+  simp [histAfter, List.append_assoc]
+
+/-- C-D3.4 (whole trace): along a chain of certified advances from a
+high-water frontier, every step starts at a high-water frontier of the
+history so far, ends at one of the history extended by its issued
+identities, issues no identity already in the history, and keeps a history
+without repeats free of repeats. A completed nominal trace supplies both
+premises (`NomTrace`, `nomTrace_certificate`). -/
+theorem highWater_trace {R C Prm A : Type} :
+    ∀ {steps : List (TraceStep R C Prm A)} {init : Observation R C}
+      {initF : Entity} {hist : List Entity}, chain init initF steps →
+      (∀ s ∈ steps, Certificate s.F s.F') → HighWater hist initF →
+      ∀ j (hj : j < steps.length),
+        HighWater (histAfter hist steps j) (getLt steps j hj).F ∧
+        HighWater (histAfter hist steps (j + 1)) (getLt steps j hj).F' ∧
+        (∀ a ∈ issuedList (getLt steps j hj).F (getLt steps j hj).F',
+          a ∉ histAfter hist steps j) ∧
+        (hist.Nodup → (histAfter hist steps (j + 1)).Nodup)
+  | [], _, _, _, _, _, _, _, hj => absurd hj (Nat.not_lt_zero _)
+  | s :: rest, _, _, hist, hc, hcert, hw, j, hj => by
+      obtain ⟨_, hF, hc⟩ := hc
+      have hcs := hcert s List.mem_cons_self
+      have hw0 : HighWater hist s.F := hF ▸ hw
+      obtain ⟨hw1, hfresh, hnd⟩ := highWater_step hw0 hcs
+      match j, hj with
+      | 0, _ =>
+          refine ⟨by rw [histAfter_zero]; exact hw0, ?_,
+            by rw [histAfter_zero]; exact hfresh, ?_⟩
+          · rw [histAfter_cons_succ, histAfter_zero]
+            exact hw1
+          · rw [histAfter_cons_succ, histAfter_zero]
+            exact hnd
+      | j + 1, hj =>
+          have ih := highWater_trace hc
+            (fun x hx => hcert x (List.mem_cons_of_mem s hx)) hw1 j
+            (by simpa using hj)
+          rw [histAfter_cons_succ, histAfter_cons_succ]
+          exact ⟨ih.1, ih.2.1, ih.2.2.1, fun hn => ih.2.2.2 (hnd hn)⟩
 
 /-! # The schema/query boundary in the representation machinery
     (C-D3.3, C-D3.9)
@@ -944,7 +1201,7 @@ theorem queryTraceSound {Q : Query R C Prm L A} (hQ : Query.Valid Q)
     (hr : repOk (registryOf Q.actor Q.policy Q.schemas)
       (queryScope Q) idComp alias_of controls focus mt init initF steps) :
     NomTrace idComp alias_of controls focus mt init initF steps :=
-  cT3_5_trace_sound (hM_le hQ) idComp alias_of controls focus mt hr
+  (cT3_5_trace_sound (hM_le hQ) idComp alias_of controls focus mt hr).1
 
 set_option linter.unusedVariables false in
 /-- C-T3.5 (completeness) at the query boundary: every completed nominal
