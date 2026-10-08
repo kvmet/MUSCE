@@ -1190,20 +1190,6 @@ theorem cT2_3_focusAcyclic {idComp : C} {alias_of : R → Option C} {controls fo
     exact hflip
   exact hgc e hfinal
 
-/-- `ContReach` and functional reachability along the containment slot
-coincide. -/
-theorem contReach_iff {O : Observation R C} {a b} :
-    ContReach O a b ↔ GraphReach O.containerOf a b := by
-  constructor
-  · intro h
-    induction h with
-    | edge hab => exact GraphReach.edge hab
-    | trans _ _ ih1 ih2 => exact GraphReach.trans ih1 ih2
-  · intro h
-    induction h with
-    | edge hab => exact ContReach.edge hab
-    | trans _ _ ih1 ih2 => exact ContReach.trans ih1 ih2
-
 /-- C-T2.3 (coherence): every accepted candidate has a coherent observation
 satisfying C-D1.3's read assumptions. The construction validates the native
 invariants and computes every derived read from validated primitives, which
@@ -1245,6 +1231,14 @@ structure AliasesWF (idComp : C) (alias_of : R → Option C) : Prop where
   notId : ∀ r, alias_of r ≠ some idComp
   unique : ∀ r r' c, alias_of r = some c → alias_of r' = some c → r' = r
 
+/-- Alias well-formedness is decided over the finite vocabularies, without
+`Classical`. -/
+instance AliasesWF.decidable [Fintype C] (idComp : C) (alias_of : R → Option C) :
+    Decidable (AliasesWF idComp alias_of) :=
+  decidable_of_iff ((∀ r, alias_of r ≠ some idComp) ∧
+      ∀ r r' c, alias_of r = some c → alias_of r' = some c → r' = r)
+    ⟨fun h => ⟨h.1, h.2⟩, fun h => ⟨h.notId, h.unique⟩⟩
+
 /-- The structural projection reads `Id` as final liveness (C-D2.9). -/
 theorem projC_idCoherent (idComp : C) (alias_of : R → Option C)
     (controls focus : R) (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
@@ -1271,11 +1265,73 @@ theorem projC_aliasCoherent (idComp : C) {alias_of : R → Option C}
   rw [Bool.eq_iff_iff, compC_forward_iff idComp hc hr
     (fun r' hr' => hA.unique r r' c hr hr'), Option.isSome_iff_exists]
 
+/-- C-D2.9 Focus validity of the final slots: each final Focus edge `s -> t`
+has `t ≠ s` and a final Controls walk from `t` to `s`. When Controls is not
+Focus, the final Controls slot is the repaired Controls graph. When they are
+one relation, every edge of the repaired walk from `t` to `s` lies on the cycle
+that `s -> t` closes, so Focus cleanup keeps it. -/
+theorem finalRel_focusValid {idComp : C} {alias_of : R → Option C} {controls focus : R}
+    {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
+    {O : Observation R C} {B : Finset Entity} (cand : Candidate R C) {s t}
+    (h : finalRel idComp alias_of controls focus es mt O B cand focus s = some t) :
+    t ≠ s ∧ GraphReach (finalRel idComp alias_of controls focus es mt O B cand controls) t s := by
+  classical
+  obtain ⟨hs, -, hne, hgr⟩ := focusEdge cand h
+  refine ⟨hne, ?_⟩
+  by_cases hCF : controls = focus
+  · subst hCF
+    set g := gCtrlC mt idComp es controls O B cand
+    have hrep : ∀ {a b}, g a = some b →
+        a ∈ liveC mt idComp es O B cand ∧ repairedC mt idComp es O B cand controls a = some b :=
+      fun {a b} hab =>
+        have ha := gCtrlC_edge_srcLive mt idComp es controls O B cand hab
+        ⟨ha, (gCtrlC_live mt idComp es controls O B cand ha).symm.trans hab⟩
+    have hst : g s = some t := by
+      refine (gCtrlC_live mt idComp es controls O B cand hs).trans ?_
+      exact ((focusSlot_eq_some_iff idComp alias_of controls controls es mt O B cand s t).mp
+        (finalRel_focus_live idComp alias_of controls controls es mt O B cand rfl hs ▸ h)).1
+    -- The walk's stops: each reaches `s` (or is `s`) and is reached from `s`.
+    let S : Entity → Prop := fun a => (GraphReach g a s ∨ a = s) ∧ GraphReach g s a
+    have hnext : ∀ {a b}, g a = some b → S a → (GraphReach g b s ∨ b = s) := by
+      rintro a b hab ⟨ha | rfl, -⟩
+      · rcases ha.step_inv hab with rfl | hb
+        · exact Or.inr rfl
+        · exact Or.inl hb
+      · obtain rfl : b = t := Option.some_inj.mp (hab.symm.trans hst)
+        exact Or.inl hgr
+    have hS : ∀ {a b}, g a = some b → S a → S b := fun hab ha =>
+      ⟨hnext hab ha, GraphReach.trans ha.2 (GraphReach.edge hab)⟩
+    have hkeep : ∀ {a b}, S a → g a = some b →
+        finalRel idComp alias_of controls controls es mt O B cand controls a = some b := by
+      intro a b ha hab
+      obtain ⟨hal, hra⟩ := hrep hab
+      have hba : GraphReach g b a := by
+        rcases hnext hab ha with hb | rfl
+        · exact hb.trans ha.2
+        · exact ha.2
+      have hne' : b ≠ a := by
+        intro hba
+        rw [hba] at hab
+        have has : a = s := by
+          rcases ha.1 with has | has
+          · exact (GraphReach.eq_of_fixed hab has).symm
+          · exact has
+        subst has
+        exact hne (Option.some_inj.mp (hst.symm.trans hab))
+      rw [finalRel_focus_live idComp alias_of controls controls es mt O B cand rfl hal]
+      exact (focusSlot_eq_some_iff idComp alias_of controls controls es mt O B cand a b).mpr
+        ⟨hra, hne', hba⟩
+    exact (GraphReach.congr_closed (S := S) hkeep hS hgr
+      ⟨Or.inl hgr, GraphReach.edge hst⟩).1
+  · rw [← gCtrlC_eq_finalRel_controls idComp alias_of controls focus es mt O B cand hCF]
+    exact hgr
+
 /-- C-T2.3 (coherence) and C-D2.5 (read assumptions of `O'`): an accepted
 candidate over a predecessor whose live set and fresh identities lie in `I`
-yields a coherent observation (C-D1.3), and every registered acyclic relation
-is acyclic in it. Id and forward-component reads hold by construction; the
-live set lies in `U`. -/
+yields an observation coherent for its native descriptors (C-D1.3): the five
+native invariants hold, with Id and forward-component reads by construction,
+registered acyclicity by final validation, and Focus validity by Focus
+cleanup. The live set lies in `U`. -/
 theorem cT2_3_coherent {idComp : C} {alias_of : R → Option C} {controls focus : R}
     {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
     {O : Observation R C} {B : Finset Entity} {β : Prm → Entity}
@@ -1283,14 +1339,14 @@ theorem cT2_3_coherent {idComp : C} {alias_of : R → Option C} {controls focus 
     (hA : AliasesWF idComp alias_of) (hL : O.live ⊆ identities)
     (hB : B ⊆ identities) {O' : Observation R C}
     (h : ofCandidate idComp alias_of controls focus es mt O B β cand = some O') :
-    O'.Coherent idComp alias_of ∧
-      ∀ r, (mt r).acyclic = true → GraphAcyclic (O'.relTarget r) := by
+    O'.Coherent ⟨idComp, alias_of, controls, focus, mt⟩ := by
   have hvalid := cT2_3_valid cand hReg h
   obtain ⟨hv, rfl⟩ :=
     (ofCandidate_eq_some idComp alias_of controls focus es mt O B β cand O').mp h
-  refine ⟨⟨hvalid, ?_, projC_idCoherent idComp alias_of controls focus es mt O B cand,
-    projC_aliasCoherent idComp controls focus es mt O B cand hA⟩, hv.2.1⟩
-  exact (liveC_subset mt idComp es O B cand).trans (Finset.union_subset hL hB)
+  exact ⟨hvalid, (liveC_subset mt idComp es O B cand).trans (Finset.union_subset hL hB),
+    projC_idCoherent idComp alias_of controls focus es mt O B cand,
+    projC_aliasCoherent idComp controls focus es mt O B cand hA,
+    fun r hr _ => hv.2.1 r hr, fun _ _ hf => finalRel_focusValid cand hf⟩
 
 /-- C-D2.10 (Id row): the successor's Id read of an identity changes only
 when its liveness changes. -/
@@ -1566,16 +1622,15 @@ theorem nominal_successor_valid {idComp : C} {alias_of : R → Option C} {contro
   exact cT2_3_valid cand hReg hc
 
 /-- C-D2.5 (read assumptions of `O'`): every `O'` related by Nominal is
-coherent (C-D1.3) with every registered acyclic relation acyclic. The frontier
-of `NominalInputs` puts the predecessor's live set in `I`, and freshness
-eligibility puts `B` there. -/
+coherent (C-D1.3) for its native descriptors. The frontier of `NominalInputs`
+puts the predecessor's live set in `I`, and freshness eligibility puts `B`
+there. -/
 theorem nominal_successor_coherent {idComp : C} {alias_of : R → Option C}
     {controls focus : R} {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
     {O : Observation R C} {B : Finset Entity} {β : Prm → Entity} {O' : Observation R C}
     {F : Entity} (hN : Nominal idComp alias_of controls focus es mt O B β O' F)
     (hReg : (mt O.containment).acyclic = true) (hA : AliasesWF idComp alias_of) :
-    O'.Coherent idComp alias_of ∧
-      ∀ r, (mt r).acyclic = true → GraphAcyclic (O'.relTarget r) := by
+    O'.Coherent ⟨idComp, alias_of, controls, focus, mt⟩ := by
   obtain ⟨⟨⟨⟨_, hFM, hFL⟩, hFresh, _⟩, _⟩, ⟨cand, hc⟩, _⟩ := hN
   have hL : O.live ⊆ identities := fun e he =>
     Finset.mem_Icc.mpr ⟨Nat.zero_le e, (hFL e he).le.trans hFM⟩

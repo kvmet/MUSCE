@@ -83,14 +83,22 @@ MUTATIONS = [
     # `PlanQuery.validB_iff` decides coherence over the live set, so a
     # weaker conjunct breaks that proof before BoundaryTests compiles.
     ("M9 initial observation only Valid, not Coherent", PLAN,
-     "    Q.init.Coherent Q.native.idComp Q.native.alias_of ∧ "
-     "FrontierAt Q.initF Q.init",
+     "    Q.init.Coherent Q.native ∧ FrontierAt Q.initF Q.init",
      "    Q.init.Valid ∧ FrontierAt Q.initF Q.init",
      "model"),
     ("M10 guard admitted without a refusal reason", NOMINAL,
      "    α.guards.length = α.guardReasons.length ∧",
      "    True ∧",
      "regression"),
+    # `PlanQuery.validChecks_all` charges one validation step per alias
+    # check, so dropping the conjunct breaks that proof before
+    # BoundaryTests compiles; section 14 holds the regressions.
+    ("M11 registry admitted without alias admission", PLAN,
+     "    Q.goalEnv.Admitted Q.goalCtx ∧\n"
+     "    AliasesWF Q.native.idComp Q.native.alias_of\n",
+     "    Q.goalEnv.Admitted Q.goalCtx ∧\n"
+     "    True\n",
+     "model"),
 ]
 
 

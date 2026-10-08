@@ -28,14 +28,6 @@ variable {R C Prm : Type} [Fintype R] [DecidableEq R] [DecidableEq C]
   {idComp : C} {alias_of : R → Option C} {controls focus : R} {mt : R → RelMeta}
   {O : Observation R C} {es : List (ResolvedEffect R C Prm)} {B : Finset Entity}
 
-theorem graphAcyclic_none : GraphAcyclic (fun _ : Entity => (none : Option Entity)) := by
-  have h : ∀ a b, GraphReach (fun _ : Entity => (none : Option Entity)) a b → False := by
-    intro a b h
-    induction h with
-    | edge h => cases h
-    | trans _ _ ih _ => exact ih
-  exact fun e => h e e
-
 theorem traceBOf_nil (β : Prm → Entity) :
     traceBOf ([] : List (ResolvedEffect R C Prm)) β = ∅ := by
   simp [traceBOf, createVals]
@@ -90,7 +82,8 @@ theorem finalRel_effectFree (hes : es = []) (hB : B = ∅) (hO : O.Valid)
 
 /-- With no effects and no fresh identity, a well-formed candidate projects to
 the predecessor itself when it is coherent with an empty Focus relation. -/
-theorem projC_effectFree (hes : es = []) (hB : B = ∅) (hO : O.Coherent idComp alias_of)
+theorem projC_effectFree (hes : es = []) (hB : B = ∅)
+    (hO : O.Coherent ⟨idComp, alias_of, controls, focus, mt⟩)
     (hfocus : ∀ s, O.relTarget focus s = none) {cand : Candidate R C}
     (hw : cand.WF idComp alias_of es O (Uset O B)) :
     projC idComp alias_of controls focus es mt O B cand = O := by
@@ -154,17 +147,16 @@ theorem keepCand_wf (hes : es = []) (hB : B = ∅) (hO : O.Valid) :
     cases hef
 
 /-- The kept candidate validates (C-D2.9) at an effect-free step. -/
-theorem keepCand_valid (hes : es = []) (hB : B = ∅) (hO : O.Coherent idComp alias_of)
-    (hfocus : ∀ s, O.relTarget focus s = none)
-    (hacyc : ∀ r, (mt r).acyclic = true → GraphAcyclic (O.relTarget r))
-    (β : Prm → Entity) :
+theorem keepCand_valid (hes : es = []) (hB : B = ∅)
+    (hO : O.Coherent ⟨idComp, alias_of, controls, focus, mt⟩)
+    (hfocus : ∀ s, O.relTarget focus s = none) (β : Prm → Entity) :
     validC idComp alias_of controls focus es mt O B β (keepCand O) := by
   have hw := keepCand_wf (idComp := idComp) (alias_of := alias_of) hes hB hO.valid
   have hR := finalRel_effectFree (controls := controls) (mt := mt) hes hB hO.valid
     hfocus hw
   refine ⟨hw, fun r hr => ?_, fun r s t h => ?_, ?_⟩
   · rw [hR]
-    exact hacyc r hr
+    exact hO.regAcyclic hr
   · rw [hR] at h
     rw [liveC_effectFree hes hB]
     exact hO.valid.liveTargets r s t h
@@ -196,6 +188,9 @@ def noAlias : XRel → Option XComp := fun _ => none
 
 /-- Only containment is registered acyclic; `rel` admits the self-target `1`. -/
 def mtX (r : XRel) : RelMeta := ⟨Cascade.detach, decide (r = XRel.containment)⟩
+
+/-- The bounded model's native descriptors. -/
+def nX : Native XRel XComp := ⟨XComp.id, noAlias, XRel.controls, XRel.focus, mtX⟩
 
 /-- The bounded model's state: liveness `l₁`, `l₂` of identities 1 and 2,
 `flag` at 1 and 2, and the target `t` of `rel` at 1. -/
@@ -231,7 +226,7 @@ def qOf (o : Observation XRel XComp) : PlanQuery XRel XComp Empty Empty XA where
   H := 1
   X := ∅
   M := maxIdentity
-  native := ⟨XComp.id, noAlias, XRel.controls, XRel.focus, mtX⟩
+  native := nX
   goalCtx := { inputs := ∅, results := ∅, rels := ∅, comps := ∅, U := {1, 2} }
   goal := ⟨[], []⟩
   goalInputs := fun p => nomatch p
@@ -265,9 +260,8 @@ theorem noop_mem_acts (o : Observation XRel XComp) : noopAct ∈ (qOf o).scope.a
     nil_mem_candidateArgs
 
 /-- The root's `Post_Q` under `noopAct` is the single node `yOf o`. -/
-theorem post_noop {o : Observation XRel XComp} (hO : o.Coherent XComp.id noAlias)
+theorem post_noop {o : Observation XRel XComp} (hO : o.Coherent nX)
     (hfocus : ∀ s, o.relTarget XRel.focus s = none)
-    (hacyc : ∀ r, (mtX r).acyclic = true → GraphAcyclic (o.relTarget r))
     (hactor : (1 : Entity) ∈ o.live) (hF : FrontierAt maxIdentity o) :
     ∀ z, z ∈ (qOf o).validator.post [] noopAct ↔ z = yOf o := by
   have hB₀ : traceBOf ([] : List (ResolvedEffect XRel XComp Empty)) β₀ = ∅ := traceBOf_nil β₀
@@ -291,7 +285,7 @@ theorem post_noop {o : Observation XRel XComp} (hO : o.Coherent XComp.id noAlias
     have hw : (keepCand o).WF XComp.id noAlias ([] : List (ResolvedEffect XRel XComp Empty))
         o (Uset o (traceBOf [] β₀)) := keepCand_wf rfl hB₀ hO.valid
     have hv := tabOf_valid XRel.controls XRel.focus mtX [] o _ β₀ (keepCand o)
-      (keepCand_valid rfl hB₀ hO hfocus hacyc β₀)
+      (keepCand_valid rfl hB₀ hO hfocus β₀)
     let c : SuccChoiceT (qOf o).scope ((qOf o).curO []) ((qOf o).curF []) :=
       ⟨⟨[], mem_queryScope_schemas (Q := (qOf o).toQuery) XA.noop
           (Finset.mem_singleton_self _) [] β₀ (fun _ h => by cases h) rfl
@@ -327,7 +321,7 @@ safe frontier `M`), and a valid query has a root step whose `Post_Q` is the
 single node `y`. With equal store, frontier, witness node, and query data,
 the D5.3 support test accepts `o₁` with witness `y` and rejects `o₂`. -/
 def FlipsAt (o₁ o₂ : Observation XRel XComp) : Prop :=
-  o₁.Coherent XComp.id noAlias ∧ o₂.Coherent XComp.id noAlias ∧
+  o₁.Coherent nX ∧ o₂.Coherent nX ∧
     FrontierAt maxIdentity o₁ ∧ FrontierAt maxIdentity o₂ ∧
     ∃ (Q : PlanQuery XRel XComp Empty Empty XA) (a : PlannedAction XA Empty)
       (y : PNode XRel XComp Empty XA),
@@ -336,12 +330,11 @@ def FlipsAt (o₁ o₂ : Observation XRel XComp) : Prop :=
         Q.validator.support (o₁, maxIdentity, Q.bnd y) [] a = some y ∧
         Q.validator.support (o₂, maxIdentity, Q.bnd y) [] a = none
 
-theorem flipsAt_of {o₁ o₂ : Observation XRel XComp} (h₁ : o₁.Coherent XComp.id noAlias)
-    (h₂ : o₂.Coherent XComp.id noAlias) (hF₁ : FrontierAt maxIdentity o₁)
+theorem flipsAt_of {o₁ o₂ : Observation XRel XComp} (h₁ : o₁.Coherent nX)
+    (h₂ : o₂.Coherent nX) (hF₁ : FrontierAt maxIdentity o₁)
     (hF₂ : FrontierAt maxIdentity o₂) (hfocus : ∀ s, o₁.relTarget XRel.focus s = none)
-    (hacyc : ∀ r, (mtX r).acyclic = true → GraphAcyclic (o₁.relTarget r))
     (hactor : (1 : Entity) ∈ o₁.live) (hne : o₂ ≠ o₁) : FlipsAt o₁ o₂ := by
-  have hpost := post_noop h₁ hfocus hacyc hactor hF₁
+  have hpost := post_noop h₁ hfocus hactor hF₁
   obtain ⟨hs, hn⟩ := t5_4_flip (qOf o₁).validator hpost
   exact ⟨h₁, h₂, hF₁, hF₂, qOf o₁, noopAct, yOf o₁, ⟨admitted_qOf o₁, h₁, hF₁⟩, hpost,
     rfl, hs, hn _ fun h => hne (congrArg Prod.fst h)⟩
@@ -350,16 +343,6 @@ theorem obs_focus (l₁ l₂ c₁ c₂ : Bool) (t : Option Entity) :
     ∀ s, (obs l₁ l₂ c₁ c₂ t).relTarget XRel.focus s = none := by
   intro s
   simp [obs]
-
-theorem obs_acyclic (l₁ l₂ c₁ c₂ : Bool) (t : Option Entity) :
-    ∀ r, (mtX r).acyclic = true → GraphAcyclic ((obs l₁ l₂ c₁ c₂ t).relTarget r) := by
-  intro r hr
-  obtain rfl : r = XRel.containment := by simpa [mtX] using hr
-  have h : (obs l₁ l₂ c₁ c₂ t).relTarget XRel.containment = fun _ => none := by
-    funext e
-    simp [obs]
-  rw [h]
-  exact graphAcyclic_none
 
 theorem obs_frontier (l₁ l₂ c₁ c₂ : Bool) (t : Option Entity) :
     FrontierAt maxIdentity (obs l₁ l₂ c₁ c₂ t) := by
@@ -374,8 +357,8 @@ target needs a live subject (the dead reads of `Observation.Supported`). -/
 theorem obs_coherent {l₁ l₂ c₁ c₂ : Bool} {t : Option Entity}
     (hc₁ : c₁ = true → l₁ = true) (hc₂ : c₂ = true → l₂ = true)
     (ht : t ≠ none → l₁ = true)
-    (hlive : (obs l₁ l₂ c₁ c₂ t).CoherentOnLive XComp.id noAlias) :
-    (obs l₁ l₂ c₁ c₂ t).Coherent XComp.id noAlias := by
+    (hlive : (obs l₁ l₂ c₁ c₂ t).CoherentOnLive nX) :
+    (obs l₁ l₂ c₁ c₂ t).Coherent nX := by
   refine (Observation.coherentOnLive_iff ⟨fun r e he => ?_, fun c e he => ?_⟩).mp hlive
   · simp only [obs, Finset.mem_union] at he ⊢
     split_ifs with h
@@ -392,20 +375,20 @@ theorem obs_coherent {l₁ l₂ c₁ c₂ : Bool} {t : Option Entity}
 theorem flip_live₁ : FlipsAt (obs true true false false none) (obs false true false false none) :=
   flipsAt_of (obs_coherent (by decide) (by decide) (by decide) (by decide))
     (obs_coherent (by decide) (by decide) (by decide) (by decide))
-    (obs_frontier ..) (obs_frontier ..) (obs_focus _ _ _ _ _) (obs_acyclic _ _ _ _ _) (by decide)
+    (obs_frontier ..) (obs_frontier ..) (obs_focus _ _ _ _ _) (by decide)
     fun h => absurd (congrArg Observation.live h) (by decide)
 
 theorem flip_live₂ : FlipsAt (obs true true false false none) (obs true false false false none) :=
   flipsAt_of (obs_coherent (by decide) (by decide) (by decide) (by decide))
     (obs_coherent (by decide) (by decide) (by decide) (by decide))
-    (obs_frontier ..) (obs_frontier ..) (obs_focus _ _ _ _ _) (obs_acyclic _ _ _ _ _) (by decide)
+    (obs_frontier ..) (obs_frontier ..) (obs_focus _ _ _ _ _) (by decide)
     fun h => absurd (congrArg Observation.live h) (by decide)
 
 theorem flip_flag₁ :
     FlipsAt (obs true true true true (some 1)) (obs true true false true (some 1)) :=
   flipsAt_of (obs_coherent (by decide) (by decide) (by decide) (by decide))
     (obs_coherent (by decide) (by decide) (by decide) (by decide))
-    (obs_frontier ..) (obs_frontier ..) (obs_focus _ _ _ _ _) (obs_acyclic _ _ _ _ _) (by decide)
+    (obs_frontier ..) (obs_frontier ..) (obs_focus _ _ _ _ _) (by decide)
     fun h => absurd (congrFun (congrFun (congrArg Observation.componentRead h) XComp.flag) 1)
       (by decide)
 
@@ -413,7 +396,7 @@ theorem flip_flag₂ :
     FlipsAt (obs true true true true (some 1)) (obs true true true false (some 1)) :=
   flipsAt_of (obs_coherent (by decide) (by decide) (by decide) (by decide))
     (obs_coherent (by decide) (by decide) (by decide) (by decide))
-    (obs_frontier ..) (obs_frontier ..) (obs_focus _ _ _ _ _) (obs_acyclic _ _ _ _ _) (by decide)
+    (obs_frontier ..) (obs_frontier ..) (obs_focus _ _ _ _ _) (by decide)
     fun h => absurd (congrFun (congrFun (congrArg Observation.componentRead h) XComp.flag) 2)
       (by decide)
 
@@ -421,7 +404,7 @@ theorem flip_rel :
     FlipsAt (obs true true true true (some 1)) (obs true true true true none) :=
   flipsAt_of (obs_coherent (by decide) (by decide) (by decide) (by decide))
     (obs_coherent (by decide) (by decide) (by decide) (by decide))
-    (obs_frontier ..) (obs_frontier ..) (obs_focus _ _ _ _ _) (obs_acyclic _ _ _ _ _) (by decide)
+    (obs_frontier ..) (obs_frontier ..) (obs_focus _ _ _ _ _) (by decide)
     fun h => absurd (congrFun (congrFun (congrArg Observation.relTarget h) XRel.rel) 1)
       (by decide)
 

@@ -39,6 +39,16 @@ structure RelMeta where
   acyclic : Bool
   deriving BEq
 
+/-- The native descriptors (C-D2.2): the identity component, each relation's
+alias component, the Controls and Focus relations, and each relation's
+metadata. -/
+structure Native (R C : Type) where
+  idComp : C
+  alias_of : R → Option C
+  controls : R
+  focus : R
+  mt : R → RelMeta
+
 /--
 The observation `O` of C-D1.3. Relation targets and component reads are total
 functions on all identities; `Valid` below restricts them: a nonlive source has
@@ -79,6 +89,28 @@ inductive ContReach {R C : Type} (O : Observation R C) : Entity → Entity → P
 def Observation.containmentAcyclic (O : Observation R C) : Prop :=
   ∀ e, ¬ ContReach O e e
 
+/-- Reachability along a functional target map: a nonempty directed walk. -/
+inductive GraphReach (f : Entity → Option Entity) : Entity → Entity → Prop where
+  | edge {a b} (h : f a = some b) : GraphReach f a b
+  | trans {a b c} (hab : GraphReach f a b) (hbc : GraphReach f b c) : GraphReach f a c
+
+/-- A functional graph is acyclic when no identity reaches itself. -/
+def GraphAcyclic (f : Entity → Option Entity) : Prop := ∀ e, ¬ GraphReach f e e
+
+/-- `ContReach` and functional reachability along the containment slot
+coincide. -/
+theorem contReach_iff {O : Observation R C} {a b} :
+    ContReach O a b ↔ GraphReach O.containerOf a b := by
+  constructor
+  · intro h
+    induction h with
+    | edge hab => exact GraphReach.edge hab
+    | trans _ _ ih1 ih2 => exact GraphReach.trans ih1 ih2
+  · intro h
+    induction h with
+    | edge hab => exact ContReach.edge hab
+    | trans _ _ ih1 ih2 => exact ContReach.trans ih1 ih2
+
 /-- The read assumptions of C-D1.3 (owned by the World, premise O1). -/
 structure Observation.Valid (O : Observation R C) where
   liveTargets : O.liveTargets
@@ -106,21 +138,49 @@ def Observation.aliasCoherent (O : Observation R C) (alias_of : R → Option C) 
     Prop :=
   ∀ r c i, alias_of r = some c → O.componentRead c i = (O.relTarget r i).isSome
 
-/-- A coherent observation (C-D1.3, D4.1) for the native descriptors `idComp`
-and `alias_of`: the read assumptions of `Valid`, a live set contained in `I`,
-and the derived Id and forward-component reads. `live ⊆ identities` stays out
-of `Valid` because `map_valid` transports along an arbitrary `Entity ≃ Entity`,
-which need not preserve it. -/
-structure Observation.Coherent (idComp : C) (alias_of : R → Option C)
-    (O : Observation R C) : Prop where
+/-- C-D1.3 registered acyclicity, for every relation other than containment:
+each relation `mt` declares acyclic has no cycle among its targets.
+Containment's acyclicity is `Valid.acyclic`, which holds whether or not `mt`
+declares it. -/
+def Observation.registeredAcyclic (O : Observation R C) (mt : R → RelMeta) : Prop :=
+  ∀ r, (mt r).acyclic = true → r ≠ O.containment → GraphAcyclic (O.relTarget r)
+
+/-- C-D1.3 Focus validity (C-D2.9): every set `Focus(s) = Some t` has `t ≠ s`
+and Controls reaches `s` from `t` along a nonempty path, so `t` is a proper
+Controls descendant of `s`. -/
+def Observation.focusValid (O : Observation R C) (controls focus : R) : Prop :=
+  ∀ s t, O.relTarget focus s = some t → t ≠ s ∧ GraphReach (O.relTarget controls) t s
+
+/-- A coherent observation (C-D1.3, D4.1) for the native descriptors `N`: a
+live set contained in `I` and the five native invariants. Live endpoints and
+absent dead reads are `valid`'s `liveTargets`, `deadSource`, and
+`deadComponent` (a nonlive subject has no locus by `locus`); derived-read
+coherence is `idRead` and `forwardRead` (`locus` computes `Loc`); registered
+acyclicity is `valid.acyclic` for containment and `acyclic` for the rest; Focus
+validity is `focusValid`. `live ⊆ identities` stays out of `Valid` because
+`map_valid` transports along an arbitrary `Entity ≃ Entity`, which need not
+preserve it. -/
+structure Observation.Coherent (N : Native R C) (O : Observation R C) : Prop where
   valid : O.Valid
   liveIdentities : O.live ⊆ identities
-  idRead : O.idCoherent idComp
-  forwardRead : O.aliasCoherent alias_of
+  idRead : O.idCoherent N.idComp
+  forwardRead : O.aliasCoherent N.alias_of
+  acyclic : O.registeredAcyclic N.mt
+  focusValid : O.focusValid N.controls N.focus
 
-theorem Observation.Coherent.supported {idComp : C} {alias_of : R → Option C}
-    {O : Observation R C} (h : O.Coherent idComp alias_of) : O.Supported :=
+theorem Observation.Coherent.supported {N : Native R C} {O : Observation R C}
+    (h : O.Coherent N) : O.Supported :=
   h.valid.supported
+
+/-- Every relation `N.mt` declares acyclic, containment included, has no
+cycle in a coherent observation (C-D1.3 invariant 4). -/
+theorem Observation.Coherent.regAcyclic {N : Native R C} {O : Observation R C}
+    (h : O.Coherent N) {r : R} (hr : (N.mt r).acyclic = true) :
+    GraphAcyclic (O.relTarget r) := by
+  by_cases hc : r = O.containment
+  · subst hc
+    exact fun e he => h.valid.acyclic e (contReach_iff.mpr he)
+  · exact h.acyclic r hr hc
 
 /-- C-D2.10 (Id row): between Id-coherent observations, the Id read of an
 identity changes exactly when its liveness changes. -/

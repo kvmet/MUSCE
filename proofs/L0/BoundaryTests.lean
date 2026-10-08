@@ -943,7 +943,8 @@ private theorem noReach_O9 {a b : Entity} (h : ContReach O9 a b) : False := by
   | edge h => simp [Observation.containerOf, O9] at h
   | trans _ _ ih _ => exact ih
 
-private theorem coherent_O9 : O9.Coherent TComp.c0 nof where
+private theorem coherent_O9 :
+    O9.Coherent ⟨TComp.c0, nof, TRel.containment, TRel.containment, mt6⟩ where
   valid :=
     { liveTargets := fun _ _ _ h => by simp [O9] at h
       deadSource := fun _ _ _ => rfl
@@ -957,6 +958,12 @@ private theorem coherent_O9 : O9.Coherent TComp.c0 nof where
     exact Finset.mem_Icc.mpr ⟨Nat.zero_le e, h2.trans (by unfold maxIdentity; decide)⟩
   idRead _ := by simp [O9]
   forwardRead _ _ _ h := by simp [nof] at h
+  acyclic r _ hc := by cases r; exact absurd rfl hc
+  focusValid _ _ h := by simp [O9] at h
+
+/-- No relation aliases a component: alias admission holds vacuously. -/
+private theorem aliasesWF_nof : AliasesWF TComp.c0 nof :=
+  ⟨(fun _ h => nomatch h), fun _ _ _ h => nomatch h⟩
 
 private theorem goal9_mem {a : Atom TPrm TA TRel TComp} (ha : a ∈ goal9.atoms) :
     a = Atom.existsE (Term.input TPrm.in1) true := by
@@ -968,7 +975,7 @@ private theorem valid_P9 : (P9 {TPrm.in1}).Valid := by
   refine ⟨⟨validQ6, ⟨u3_subset, List.nodup_nil, ?_, ?_, ?_⟩,
     ⟨show (1 : Entity) ∈ ({0, 1, 2} : Finset Entity) by decide,
       fun _ _ => show (1 : Entity) ∈ ({0, 1, 2} : Finset Entity) by decide,
-      fun _ h => by simp [P9] at h⟩⟩,
+      fun _ h => by simp [P9] at h⟩, aliasesWF_nof⟩,
     coherent_O9, front6⟩
   · intro a ha t ht x hx
     rw [goal9_mem ha] at ht
@@ -1318,5 +1325,65 @@ example : Schema.Admitted (α13 ["in1 is not live"]) := by decide
 
 /-- Negative: one guard, no reason. -/
 example : ¬ Schema.Admitted (α13 []) := by decide
+
+/-! ## 14. Registry alias admission (C-D1.3, D4.1)
+
+D4.1 validates the registry's alias admission: no relation forward-component
+is `Id`, and distinct relations have distinct forward-components. A relation
+aliasing `Id` (`c0`) and two relations sharing `marker` are each rejected; a
+single relation aliasing the non-`Id` `marker` is admitted. -/
+
+/-- `P9` with `in1` declared and the alias map `alias_of`. -/
+def P14 (alias_of : TRel → Option TComp) : PlanQuery TRel TComp TPrm TA TA :=
+  { P9 {TPrm.in1} with
+    native := ⟨TComp.c0, alias_of, TRel.containment, TRel.containment, mt6⟩ }
+
+/-- Positive: one relation aliasing `marker`, which is not `Id`. -/
+example : (P14 fun _ => some TComp.marker).Admitted := by
+  refine ⟨valid_P9.1.1, valid_P9.1.2.1, valid_P9.1.2.2.1, ⟨fun _ h => ?_, fun r r' _ _ _ => ?_⟩⟩
+  · cases h
+  · cases r; cases r'; rfl
+
+/-- Negative: the relation's forward-component is `Id`. -/
+example : ¬ (P14 fun _ => some TComp.c0).Admitted := by
+  rintro ⟨-, -, -, hA⟩
+  exact hA.notId TRel.containment rfl
+
+/-- The section 3 schema over the vocabulary of section 7. -/
+def αF : Schema FRel TComp TPrm TA :=
+  { ctx := { inputs := {TPrm.in1}, results := {TPrm.res1}, rels := ∅,
+             comps := {TComp.c0, TComp.marker}, U := {0, 1, 2} },
+    inputOrder := [TPrm.in1], resultOrder := [TPrm.res1],
+    mode := ResolutionMode.deterministic, auth := fun _ => true,
+    guards := [], guardMasks := [], guardReasons := [], effectList := [] }
+
+/-- Controls and Focus share the forward-component `marker`. -/
+def sharedAlias : FRel → Option TComp
+  | FRel.controls => some TComp.marker
+  | FRel.focus => some TComp.marker
+  | _ => none
+
+def P14F : PlanQuery FRel TComp TPrm TA TA :=
+  { actor := 1
+    policy := {ResolutionMode.deterministic}
+    schemas := fun _ => αF
+    known := fun _ q => if q = TPrm.in1 then {1} else ∅
+    H := 1
+    X := ∅
+    M := maxIdentity
+    native := ⟨TComp.c0, sharedAlias, FRel.controls, FRel.focus, mt7 Cascade.detach⟩
+    goalCtx := { inputs := ∅, results := ∅, rels := ∅, comps := ∅, U := {0, 1, 2} }
+    goal := ⟨[], []⟩
+    goalInputs := fun _ => 1
+    goalMask := none
+    weight := fun _ _ => 1
+    init := O7
+    initF := 4 }
+
+/-- Negative: two relations share one forward-component, though neither
+aliases `Id`. -/
+example : ¬ P14F.Admitted := by
+  rintro ⟨-, -, -, hA⟩
+  exact absurd (hA.unique FRel.controls FRel.focus TComp.marker rfl rfl) (by decide)
 
 end

@@ -804,15 +804,6 @@ theorem cT2_2_congr {R : Type} (mt : R → RelMeta) (r : R)
         exact congrArg (fun g => reparentWalk g D (D.card + 1) t) (funext h)
       · rw [ite_neg' hrr, ite_neg' hrr]
 
-/-- Reachability along a functional target map: the directed walks of the
-C-T2.2 acyclicity argument. -/
-inductive GraphReach (f : Entity → Option Entity) : Entity → Entity → Prop where
-  | edge {a b} (h : f a = some b) : GraphReach f a b
-  | trans {a b c} (hab : GraphReach f a b) (hbc : GraphReach f b c) : GraphReach f a c
-
-/-- A functional graph is acyclic when no identity reaches itself. -/
-def GraphAcyclic (f : Entity → Option Entity) : Prop := ∀ e, ¬ GraphReach f e e
-
 /-- Any map sending each `f`-edge to a `g`-walk sends each `f`-walk to a
 `g`-walk. -/
 theorem GraphReach.lift {f g : Entity → Option Entity}
@@ -988,6 +979,28 @@ theorem graphReach_iff_nth {f : Entity → Option Entity} {a b : Entity} :
           subst hax
           exact GraphReach.edge hfx
         · exact GraphReach.trans (ih hm hx) (GraphReach.edge hfx)
+
+/-- A walk from `a` whose first step is `a -> c` ends at `c` or continues
+from `c`: `f` is functional. -/
+theorem GraphReach.step_inv {f : Entity → Option Entity} {a b c : Entity}
+    (hr : GraphReach f a b) (hc : f a = some c) : c = b ∨ GraphReach f c b := by
+  obtain ⟨n, hn, h⟩ := graphReach_iff_nth.mp hr
+  obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
+  rw [nth_step hc m] at h
+  rcases Nat.eq_zero_or_pos m with rfl | hm
+  · exact Or.inl (Option.some_inj.mp h)
+  · exact Or.inr (graphReach_iff_nth.mpr ⟨m, hm, h⟩)
+
+/-- A walk from a fixed point of `f` stays there. -/
+theorem GraphReach.eq_of_fixed {f : Entity → Option Entity} {a b : Entity}
+    (hf : f a = some a) (hr : GraphReach f a b) : b = a := by
+  obtain ⟨n, -, h⟩ := graphReach_iff_nth.mp hr
+  have hfix : ∀ k, nth f k a = some a := by
+    intro k
+    induction k with
+    | zero => rfl
+    | succ k ih => rw [nth_step hf k, ih]
+  exact Option.some_inj.mp (h.symm.trans (hfix n))
 
 /-- Reachability on a finite domain: when `f` steps only out of `S`, a walk
 exists exactly when one of between 1 and `S.card` steps does. -/

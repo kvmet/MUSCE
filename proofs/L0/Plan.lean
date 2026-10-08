@@ -31,16 +31,6 @@ section Plan
 variable {R C Prm L A : Type} [Fintype R] [Fintype C] [Fintype Prm] [Fintype A]
   [DecidableEq R] [DecidableEq C] [DecidableEq Prm] [DecidableEq L] [DecidableEq A]
 
-/-- The native descriptors the transition model reads (C-D2.2): the identity
-component, each relation's alias component, the control and focus relations,
-and each relation's metadata. -/
-structure Native (R C : Type) where
-  idComp : C
-  alias_of : R → Option C
-  controls : R
-  focus : R
-  mt : R → RelMeta
-
 /-- A planning query (D4.1): the Section 3 query, the native descriptors, the
 goal with its context, fixed input bindings, and witness mask, the C-D3.8
 weight function, and the initial observation and frontier. A root goal
@@ -69,16 +59,19 @@ inputs. No formula position admits a result term. -/
 def PlanQuery.goalEnv : Env Prm := ⟨Q.actor, Q.goalInputs, fun _ => Q.actor⟩
 
 /-- D4.1's structural validation, which reads no state: the Section 3 query
-is valid and the goal is admitted in its context under its fixed bindings. -/
+is valid, the goal is admitted in its context under its fixed bindings, and
+the registry's aliases pass C-D1.3 admission: no relation forward-component is
+`Id`, and distinct relations have distinct forward-components. -/
 def PlanQuery.Admitted : Prop :=
   Q.toQuery.Valid ∧ Formula.Admitted Q.goalCtx Q.goal ∧
-    Q.goalEnv.Admitted Q.goalCtx
+    Q.goalEnv.Admitted Q.goalCtx ∧
+    AliasesWF Q.native.idComp Q.native.alias_of
 
 /-- Query validity (D4.1): structural validation, and the initial observation
 is coherent (C-D1.3) with a safe frontier (C-D3.4). -/
 def PlanQuery.Valid : Prop :=
   Q.Admitted ∧
-    Q.init.Coherent Q.native.idComp Q.native.alias_of ∧ FrontierAt Q.initF Q.init
+    Q.init.Coherent Q.native ∧ FrontierAt Q.initF Q.init
 
 instance PlanQuery.Admitted.decidable : Decidable Q.Admitted := by
   unfold PlanQuery.Admitted
@@ -93,20 +86,26 @@ checks over the finite live set, which are decided without `Classical`. -/
 
 /-- `Observation.Coherent` over the live set (C-D1.3): live sources have live
 targets, no live identity returns to itself within `live.card` containment
-steps, every live identity lies in `I`, and the Id and forward-component reads
-agree with their primitives at every live identity. -/
-abbrev Observation.CoherentOnLive (idComp : C) (alias_of : R → Option C)
-    (O : Observation R C) : Prop :=
+steps, every live identity lies in `I`, the Id and forward-component reads
+agree with their primitives at every live identity, no live identity returns
+to itself within `live.card` steps of another registered acyclic relation, and
+each live Focus source `s` with target `t` has `t ≠ s` and a Controls walk of
+between 1 and `live.card` steps from `t` to `s`. -/
+abbrev Observation.CoherentOnLive (N : Native R C) (O : Observation R C) : Prop :=
   (∀ r, ∀ e ∈ O.live, (O.relTarget r e).all (fun t => decide (t ∈ O.live)) = true) ∧
     (∀ e ∈ O.live, ∀ n ∈ Finset.Icc 1 O.live.card, nth O.containerOf n e ≠ some e) ∧
     (∀ e ∈ O.live, e ≤ maxIdentity) ∧
-    (∀ i ∈ O.live, O.componentRead idComp i = true) ∧
-    ∀ r c, alias_of r = some c → ∀ i ∈ O.live,
-      O.componentRead c i = (O.relTarget r i).isSome
+    (∀ i ∈ O.live, O.componentRead N.idComp i = true) ∧
+    (∀ r c, N.alias_of r = some c → ∀ i ∈ O.live,
+      O.componentRead c i = (O.relTarget r i).isSome) ∧
+    (∀ r, (N.mt r).acyclic = true → r ≠ O.containment → ∀ e ∈ O.live,
+      ∀ n ∈ Finset.Icc 1 O.live.card, nth (O.relTarget r) n e ≠ some e) ∧
+    ∀ s ∈ O.live, (O.relTarget N.focus s).all (fun (t : Entity) => decide (t ≠ s ∧
+      ∃ n ∈ Finset.Icc (1 : Nat) O.live.card, nth (O.relTarget N.controls) n t = some s)) =
+      true
 
-theorem Observation.coherentOnLive_iff {idComp : C} {alias_of : R → Option C}
-    {O : Observation R C} (hS : O.Supported) :
-    O.CoherentOnLive idComp alias_of ↔ O.Coherent idComp alias_of := by
+theorem Observation.coherentOnLive_iff {N : Native R C} {O : Observation R C}
+    (hS : O.Supported) : O.CoherentOnLive N ↔ O.Coherent N := by
   obtain ⟨hds, hdc⟩ := hS
   have hcont : ∀ s, s ∉ O.live → O.containerOf s = none :=
     fun s hs => hds O.containment s hs
@@ -115,9 +114,11 @@ theorem Observation.coherentOnLive_iff {idComp : C} {alias_of : R → Option C}
     rw [← graphAcyclic_iff_bounded hcont]
     exact forall_congr' fun e => not_congr contReach_iff
   constructor
-  · rintro ⟨htgt, hcyc, hid, hidr, hfwd⟩
+  · rintro ⟨htgt, hcyc, hid, hidr, hfwd, hreg, hfoc⟩
     refine ⟨⟨fun r e t h => ?_, hds, hdc, hacy.mpr hcyc⟩, fun e he => ?_,
-      fun i => ?_, fun r c i hrc => ?_⟩
+      fun i => ?_, fun r c i hrc => ?_,
+      fun r hr hc => (graphAcyclic_iff_bounded (hds r)).mpr (hreg r hr hc),
+      fun s t h => ?_⟩
     · by_cases he : e ∈ O.live
       · have := htgt r e he
         rw [h] at this
@@ -127,23 +128,36 @@ theorem Observation.coherentOnLive_iff {idComp : C} {alias_of : R → Option C}
     · exact Finset.mem_Icc.mpr ⟨Nat.zero_le e, hid e he⟩
     · by_cases hi : i ∈ O.live
       · simp [hidr i hi, hi]
-      · simpa [hi] using hdc idComp i hi
+      · simpa [hi] using hdc N.idComp i hi
     · by_cases hi : i ∈ O.live
       · exact hfwd r c hrc i hi
       · simp [hds r i hi, hdc c i hi]
+    · by_cases hs : s ∈ O.live
+      · have hst := hfoc s hs
+        rw [h, Option.all_some, decide_eq_true_iff] at hst
+        exact ⟨hst.1, (graphReach_iff_bounded (hds N.controls)).mpr hst.2⟩
+      · rw [hds N.focus s hs] at h
+        exact absurd h (by simp)
   · intro h
     refine ⟨fun r e _ => ?_, hacy.mp h.valid.acyclic,
       fun e he => (Finset.mem_Icc.mp (h.liveIdentities he)).2,
       fun i hi => by simpa [hi] using h.idRead i,
-      fun r c hrc i _ => h.forwardRead r c i hrc⟩
-    rcases ht : O.relTarget r e with _ | t
-    · rfl
-    · simpa using h.valid.liveTargets r e t ht
+      fun r c hrc i _ => h.forwardRead r c i hrc,
+      fun r hr hc => (graphAcyclic_iff_bounded (hds r)).mp (h.acyclic r hr hc),
+      fun s _ => ?_⟩
+    · rcases ht : O.relTarget r e with _ | t
+      · rfl
+      · simpa using h.valid.liveTargets r e t ht
+    · rcases ht : O.relTarget N.focus s with _ | t
+      · rfl
+      · obtain ⟨hne, hgr⟩ := h.focusValid s t ht
+        rw [Option.all_some, decide_eq_true_iff]
+        exact ⟨hne, (graphReach_iff_bounded (hds N.controls)).mp hgr⟩
 
 /-- D4.1 validation decided over finite data: structural validation,
 coherence over the live set, and the frontier. -/
 abbrev PlanQuery.ValidOnLive : Prop :=
-  Q.Admitted ∧ Q.init.CoherentOnLive Q.native.idComp Q.native.alias_of ∧
+  Q.Admitted ∧ Q.init.CoherentOnLive Q.native ∧
     FrontierAt Q.initF Q.init
 
 /-- The D4.1 validation procedure. -/
@@ -157,10 +171,13 @@ theorem PlanQuery.validB_iff (hS : Q.init.Supported) : Q.validB = true ↔ Q.Val
 quantifiers: the policy and the allocator maximum; per affordance, its
 schema's admission checks (`Schema.admitChecks`), the actor in its universe,
 and each `Known` domain in it; the goal's admission checks and its bindings'
-(`Formula.admitChecks`, `Env.admitChecks`); per live identity, its target in each
-relation, each step of its containment walk, its bound, its Id read, and its
-forward-component read in each aliased relation; and the frontier's bounds
-with each live identity below it (`validChecks_all`). -/
+(`Formula.admitChecks`, `Env.admitChecks`); per relation, its alias against
+`Id`, and per pair of relations, their aliases' distinctness; per live
+identity, its target in each relation, each step of its containment walk, its
+bound, its Id read, its forward-component read in each aliased relation, each
+step of its walk in each other registered acyclic relation, and its Focus
+validity; and the frontier's bounds with each live identity below it
+(`validChecks_all`). -/
 noncomputable def PlanQuery.validChecks : List Bool :=
   [decide (Q.policy ⊆ {ResolutionMode.deterministic, ResolutionMode.contested}),
       decide (Q.M ≤ maxIdentity), decide (Q.M = maxIdentity)] ++
@@ -169,15 +186,27 @@ noncomputable def PlanQuery.validChecks : List Bool :=
         (Finset.univ : Finset Prm).toList.map fun q =>
           decide (Q.known a q ⊆ (Q.schemas a).ctx.U)) ++
     Formula.admitChecks Q.goalCtx Q.goal ++ Env.admitChecks Q.goalCtx Q.goalEnv ++
+    (Finset.univ : Finset R).toList.map (fun r =>
+      decide (Q.native.alias_of r ≠ some Q.native.idComp)) ++
+    (Finset.univ : Finset R).toList.flatMap (fun r =>
+      (Finset.univ : Finset R).toList.map fun r' => decide (∀ c,
+        Q.native.alias_of r = some c → Q.native.alias_of r' = some c → r' = r)) ++
     (Q.init.live.sort (· ≤ ·)).flatMap (fun e =>
       (Finset.univ : Finset R).toList.map (fun r =>
         (Q.init.relTarget r e).all fun t => decide (t ∈ Q.init.live)) ++
       (List.range' 1 Q.init.live.card).map (fun n =>
         decide (nth Q.init.containerOf n e ≠ some e)) ++
       decide (e ≤ maxIdentity) :: Q.init.componentRead Q.native.idComp e ::
-        ((Finset.univ : Finset R).toList.filter fun r => (Q.native.alias_of r).isSome).map
-          fun r => decide (∀ c, Q.native.alias_of r = some c →
+        (((Finset.univ : Finset R).toList.filter fun r => (Q.native.alias_of r).isSome).map
+          (fun r => decide (∀ c, Q.native.alias_of r = some c →
             Q.init.componentRead c e = (Q.init.relTarget r e).isSome)) ++
+        ((Finset.univ : Finset R).toList.filter fun r =>
+            (Q.native.mt r).acyclic && decide (r ≠ Q.init.containment)).flatMap
+          (fun r => (List.range' 1 Q.init.live.card).map fun n =>
+            decide (nth (Q.init.relTarget r) n e ≠ some e)) ++
+        [(Q.init.relTarget Q.native.focus e).all fun (t : Entity) => decide (t ≠ e ∧
+          ∃ n ∈ Finset.Icc (1 : Nat) Q.init.live.card,
+            nth (Q.init.relTarget Q.native.controls) n t = some e)])) ++
     decide (1 ≤ Q.initF) :: decide (Q.initF ≤ maxIdentity) ::
       (Q.init.live.sort (· ≤ ·)).map fun e => decide (e < Q.initF)
 
@@ -192,30 +221,41 @@ theorem PlanQuery.validChecks_all : Q.validChecks.all id = Q.validB := by
   unfold PlanQuery.ValidOnLive PlanQuery.Admitted Query.Valid Observation.CoherentOnLive
     FrontierAt
   constructor
-  · rintro ⟨⟨⟨⟨⟨⟨hp, hM1, hM2⟩, hsch⟩, hg⟩, he⟩, hlive⟩, hF1, hF2, hF3⟩
+  · rintro ⟨⟨⟨⟨⟨⟨⟨⟨hp, hM1, hM2⟩, hsch⟩, hg⟩, he⟩, hnid⟩, huniq⟩, hlive⟩, hF1, hF2, hF3⟩
     refine ⟨⟨⟨hp, hM1, hM2, fun a => (hsch a).1, fun a => (hsch a).2.1,
-      fun a q => (hsch a).2.2 q⟩, hg, he⟩, ⟨fun r e h => (hlive e h).1.1 r,
+      fun a q => (hsch a).2.2 q⟩, hg, he, ⟨hnid, huniq⟩⟩, ⟨fun r e h => (hlive e h).1.1 r,
       fun e h n hn => (hlive e h).1.2 n (by have := Finset.mem_Icc.mp hn; omega),
       fun e h => (hlive e h).2.1, fun i h => (hlive i h).2.2.1,
-      fun r c hrc i h => (hlive i h).2.2.2 r (by rw [hrc]; rfl) c hrc⟩, hF1, hF2, hF3⟩
-  · rintro ⟨⟨⟨hp, hM1, hM2, hadm, hact, hkn⟩, hg, he⟩, ⟨htgt, hcyc, hid, hidr, hfwd⟩,
-      hF1, hF2, hF3⟩
-    exact ⟨⟨⟨⟨⟨⟨hp, hM1, hM2⟩, fun a => ⟨hadm a, hact a, hkn a⟩⟩, hg⟩, he⟩,
-      fun e h => ⟨⟨fun r => htgt r e h,
+      fun r c hrc i h => (hlive i h).2.2.2.1.1 r (by rw [hrc]; rfl) c hrc,
+      fun r hr hc e h n hn => (hlive e h).2.2.2.1.2 r ⟨hr, hc⟩ n
+        (by have := Finset.mem_Icc.mp hn; omega),
+      fun s h => (hlive s h).2.2.2.2⟩, hF1, hF2, hF3⟩
+  · rintro ⟨⟨⟨hp, hM1, hM2, hadm, hact, hkn⟩, hg, he, hA⟩,
+      ⟨htgt, hcyc, hid, hidr, hfwd, hreg, hfoc⟩, hF1, hF2, hF3⟩
+    exact ⟨⟨⟨⟨⟨⟨⟨⟨hp, hM1, hM2⟩, fun a => ⟨hadm a, hact a, hkn a⟩⟩, hg⟩, he⟩, hA.notId⟩,
+      hA.unique⟩, fun e h => ⟨⟨fun r => htgt r e h,
         fun n hn => hcyc e h n (Finset.mem_Icc.mpr (by omega))⟩, hid e h, hidr e h,
-        fun r _ c hrc => hfwd r c hrc e h⟩⟩, hF1, hF2, hF3⟩
+        ⟨fun r _ c hrc => hfwd r c hrc e h,
+          fun r hr n hn => hreg r hr.1 hr.2 e h n (Finset.mem_Icc.mpr (by omega))⟩,
+        hfoc e h⟩⟩, hF1, hF2, hF3⟩
 
 /-- The observation reads of the coherence steps of `validChecks` (D4.5):
 per live identity, its target in each relation and that target's liveness, one
-container read per step of its containment walk, its Id read, and the
-component and relation reads of each aliased relation. -/
+container read per step of its containment walk, its Id read, the component
+and relation reads of each aliased relation, one target read per step of its
+walk in each other registered acyclic relation, and its Focus read with, when
+it is set, one Controls read per step of the walk from the target. -/
 noncomputable def PlanQuery.validReads : Nat :=
   ((Q.init.live.sort (· ≤ ·)).map fun e =>
     ((Finset.univ : Finset R).toList.map fun r =>
         1 + if (Q.init.relTarget r e).isSome then 1 else 0).sum +
       Q.init.live.card + 1 +
       2 * ((Finset.univ : Finset R).toList.filter fun r =>
-        (Q.native.alias_of r).isSome).length).sum
+        (Q.native.alias_of r).isSome).length +
+      ((Finset.univ : Finset R).toList.filter fun r =>
+        (Q.native.mt r).acyclic && decide (r ≠ Q.init.containment)).length *
+        Q.init.live.card +
+      1 + if (Q.init.relTarget Q.native.focus e).isSome then Q.init.live.card else 0).sum
 
 theorem PlanQuery.Valid.supported {Q : PlanQuery R C Prm L A} (h : Q.Valid) :
     Q.init.Supported :=
@@ -584,11 +624,12 @@ def Observation.restrict (idComp : C) (alias_of : R → Option C) (O : Observati
 `I` and its distinguished containment relation and locus marker. Every read at
 an identity outside the live set is absent, every target is live, hence in
 `I`, and the Id and forward-component reads follow from liveness and targets. -/
-theorem Observation.eq_of_restrict_eq {idComp : C} {alias_of : R → Option C}
-    {O₁ O₂ : Observation R C} (h₁ : O₁.Coherent idComp alias_of)
-    (h₂ : O₂.Coherent idComp alias_of) (hc : O₁.containment = O₂.containment)
+theorem Observation.eq_of_restrict_eq {N : Native R C}
+    {O₁ O₂ : Observation R C} (h₁ : O₁.Coherent N)
+    (h₂ : O₂.Coherent N) (hc : O₁.containment = O₂.containment)
     (hm : O₁.marker = O₂.marker)
-    (h : O₁.restrict idComp alias_of = O₂.restrict idComp alias_of) : O₁ = O₂ := by
+    (h : O₁.restrict N.idComp N.alias_of = O₂.restrict N.idComp N.alias_of) :
+    O₁ = O₂ := by
   simp only [Observation.restrict, Prod.mk.injEq] at h
   obtain ⟨hl, hcomp, hrel⟩ := h
   have hlive : O₁.live = O₂.live := by
@@ -601,7 +642,7 @@ theorem Observation.eq_of_restrict_eq {idComp : C} {alias_of : R → Option C}
     funext r e
     by_cases he : e ∈ O₁.live
     · have hb := congrFun (congrFun hrel r) ⟨e, h₁.liveIdentities he⟩
-      have hin : ∀ (O : Observation R C), O.Coherent idComp alias_of →
+      have hin : ∀ (O : Observation R C), O.Coherent N →
           ∀ t, O.relTarget r e = some t → t ∈ identities :=
         fun O hO t ht => hO.liveIdentities (hO.valid.liveTargets r e t ht)
       rcases ht₁ : O₁.relTarget r e with _ | t₁ <;>
@@ -614,7 +655,7 @@ theorem Observation.eq_of_restrict_eq {idComp : C} {alias_of : R → Option C}
     · rw [h₁.valid.deadSource r e he, h₂.valid.deadSource r e (hlive ▸ he)]
   refine Observation.ext hlive htgt ?_ hc hm
   funext c e
-  by_cases hord : ordinaryComp idComp alias_of c
+  by_cases hord : ordinaryComp N.idComp N.alias_of c
   · by_cases he : e ∈ O₁.live
     · exact congrFun (congrFun hcomp ⟨c, hord⟩) ⟨e, h₁.liveIdentities he⟩
     · have h1 := h₁.valid.deadComponent c e he
@@ -622,7 +663,7 @@ theorem Observation.eq_of_restrict_eq {idComp : C} {alias_of : R → Option C}
       simp only [Bool.not_eq_true] at h1 h2
       rw [h1, h2]
   · simp only [ordinaryComp, not_and, not_forall, not_not] at hord
-    by_cases hid : c = idComp
+    by_cases hid : c = N.idComp
     · subst hid
       rw [h₁.idRead, h₂.idRead, hlive]
     · obtain ⟨r, hr⟩ := hord hid
@@ -631,26 +672,27 @@ theorem Observation.eq_of_restrict_eq {idComp : C} {alias_of : R → Option C}
 /-- C-D3.10 (state bound) at a bound `N` named apart from `maxIdentity`, so the
 kernel compares the bound's terms with `N` free: on the closed literal it would
 evaluate `2 ^ (maxIdentity + 1)`. -/
-private theorem cD3_10_bound_at (N : Entity) (hN : N = maxIdentity) (idComp : C)
-    (alias_of : R → Option C) (cont : R) (mark : C) :
-    {p : Observation R C × Entity | p.1.Coherent idComp alias_of ∧ FrontierAt p.2 p.1 ∧
+private theorem cD3_10_bound_at (N : Entity) (hN : N = maxIdentity) (nd : Native R C)
+    (cont : R) (mark : C) :
+    {p : Observation R C × Entity | p.1.Coherent nd ∧ FrontierAt p.2 p.1 ∧
         p.1.containment = cont ∧ p.1.marker = mark}.Finite ∧
-      {p : Observation R C × Entity | p.1.Coherent idComp alias_of ∧ FrontierAt p.2 p.1 ∧
+      {p : Observation R C × Entity | p.1.Coherent nd ∧ FrontierAt p.2 p.1 ∧
           p.1.containment = cont ∧ p.1.marker = mark}.ncard ≤
         N * 2 ^ (N + 1) *
-          2 ^ (Fintype.card {c // ordinaryComp idComp alias_of c} * (N + 1)) *
+          2 ^ (Fintype.card {c // ordinaryComp nd.idComp nd.alias_of c} * (N + 1)) *
           (N + 1 + 1) ^ (Fintype.card R * (N + 1)) := by
-  set S := {p : Observation R C × Entity | p.1.Coherent idComp alias_of ∧
+  set S := {p : Observation R C × Entity | p.1.Coherent nd ∧
     FrontierAt p.2 p.1 ∧ p.1.containment = cont ∧ p.1.marker = mark}
-  set K := {c // ordinaryComp idComp alias_of c}
+  set K := {c // ordinaryComp nd.idComp nd.alias_of c}
   set T : Set (Entity × Observation.Tables R K) := Set.Icc 1 N ×ˢ Set.univ with hTdef
   let g : Observation R C × Entity → Entity × Observation.Tables R K :=
-    fun p => (p.2, p.1.restrict idComp alias_of)
+    fun p => (p.2, p.1.restrict nd.idComp nd.alias_of)
   have hmaps : ∀ p ∈ S, g p ∈ T := fun p hp =>
     ⟨⟨hp.2.1.1, hN ▸ hp.2.1.2.1⟩, Set.mem_univ _⟩
   have hinj : Set.InjOn g S := by
     intro p₁ hp₁ p₂ hp₂ he
-    have he' : p₁.2 = p₂.2 ∧ p₁.1.restrict idComp alias_of = p₂.1.restrict idComp alias_of :=
+    have he' : p₁.2 = p₂.2 ∧
+        p₁.1.restrict nd.idComp nd.alias_of = p₂.1.restrict nd.idComp nd.alias_of :=
       Prod.mk.inj he
     exact Prod.ext (Observation.eq_of_restrict_eq hp₁.1 hp₂.1
       (hp₁.2.2.1.trans hp₂.2.2.1.symm) (hp₁.2.2.2.trans hp₂.2.2.2.symm) he'.2) he'.1
@@ -677,15 +719,15 @@ private theorem cD3_10_bound_at (N : Entity) (hN : N = maxIdentity) (idComp : C)
 the ordinary components, and `r = |R|`. The distinguished containment relation
 and locus marker are fixed: they are the native relation and component of
 C-D1.3, not reads. -/
-theorem cD3_10_bound (idComp : C) (alias_of : R → Option C) (cont : R) (mark : C) :
-    {p : Observation R C × Entity | p.1.Coherent idComp alias_of ∧ FrontierAt p.2 p.1 ∧
+theorem cD3_10_bound (nd : Native R C) (cont : R) (mark : C) :
+    {p : Observation R C × Entity | p.1.Coherent nd ∧ FrontierAt p.2 p.1 ∧
         p.1.containment = cont ∧ p.1.marker = mark}.Finite ∧
-      {p : Observation R C × Entity | p.1.Coherent idComp alias_of ∧ FrontierAt p.2 p.1 ∧
+      {p : Observation R C × Entity | p.1.Coherent nd ∧ FrontierAt p.2 p.1 ∧
           p.1.containment = cont ∧ p.1.marker = mark}.ncard ≤
         maxIdentity * 2 ^ (maxIdentity + 1) *
-          2 ^ (Fintype.card {c // ordinaryComp idComp alias_of c} * (maxIdentity + 1)) *
+          2 ^ (Fintype.card {c // ordinaryComp nd.idComp nd.alias_of c} * (maxIdentity + 1)) *
           (maxIdentity + 1 + 1) ^ (Fintype.card R * (maxIdentity + 1)) :=
-  cD3_10_bound_at maxIdentity rfl idComp alias_of cont mark
+  cD3_10_bound_at maxIdentity rfl nd cont mark
 
 /-- An edge of the model extends the node by one represented step. -/
 theorem PlanQuery.edge_iff {x y : PNode R C Prm A} {a : PlannedAction A Prm} :
