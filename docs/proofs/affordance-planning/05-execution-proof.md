@@ -8,17 +8,17 @@
 
 Fix `Q`, a route, and an execution as in Section 5. Write `Dec(j, O, F, Bnd, V,
 r)` for any continuation decision taken at step `j` by D5.1 through D5.3: the
-dispatch verdict (under the current authority verdict `V`), the support verdict
-(against the current witness node `r`, whose `Post_Q` candidates the test
-quantifies over), and the terminal goal verdict.
+dispatch verdict (under the current authority context `V`), the support
+verdict (against the current witness node `r`, whose `Post_Q` candidates
+the test quantifies over), and the terminal goal verdict.
 
 ## T5.1 Dispatch agreement
 
 **Theorem.** Suppose the actual `(O, F, Bnd)` agrees with a modeled node
 `x = (O.model, F.model, Bnd.model, p)` on every read, the frontier, and every
 store lookup that occurrence `|p|` resolves (equal values for present keys and
-equal absence otherwise), and the authority verdict equals the query's fixed
-authority context for the gate. Then D5.1 dispatch of occurrence `|p|` returns
+equal absence otherwise), and the current authority context equals the
+query's fixed context `auth` (C-D1.7). Then D5.1 dispatch of occurrence `|p|` returns
 `Dispatchable` exactly when D4.2 applicability holds at `x` for that label; it
 returns `Blocked` or a store/evaluation `Error` exactly when the D4.2 decision
 fails on a named condition or cannot complete.
@@ -71,7 +71,7 @@ witness's own store, not the annotation chain's.
 (2) Support of step `j` gives, by conditions 2 and 3, `O` equal to `r_{j+1}`'s
 observation on every read and `F` equal to `r_{j+1}`'s frontier, and by (1) the
 store keys occurrence `j+1` resolves are equal to `r_{j+1}`'s. D5.1's dispatch
-decision reads exactly these plus the current authority verdict; under T5.1's
+decision reads exactly these plus the current authority context; under T5.1's
 authority premise, T5.1 transfers the verdict.
 
 (3) Each executed step was applicable at its witness node by (2); each
@@ -121,12 +121,13 @@ collapses. ∎
 
 1. For every step `j` and every continuation decision `Dec(j, O, F, Bnd, V, r)`,
    if two executions reach step `j` with equal full observations, frontiers,
-   stores, authority verdicts, and witness nodes under the same query, their
+   stores, authority contexts, and witness nodes under the same query, their
    decisions coincide.
 2. In the bounded model of Evidence, for each coordinate that admits two legal
    model states differing only there (the check enumerates five: liveness of
-   either identity, each component flag, the relation target), there exist a
-   query and a reachable single-candidate support step whose support verdict
+   either identity, the ordinary flag at either identity, the relation target),
+   there exist a query and a reachable single-candidate support step (one
+   distinct successor as a set) whose support verdict
    flips between the pair, with identical stores, witness nodes, and query
    data. Coordinates that legality or derivation fixes admit no such pair:
    `L(M)` is always false, since C-D3.4 requires live `< F <= M`, and presence
@@ -145,15 +146,18 @@ collapses. ∎
 lookups (equal stores), liveness and atom truth for guards and support
 (C-D1.3: each read is a function of the observation; equal observations give
 equal atom values, and C-D1.5 with the recomputed live domain gives equal
-formula truth), gate truth (equal verdict `V`), the support candidate set (equal
-witness node `r` and action), exclusion comparison (a fixed finite set and equal
+formula truth), gate truth (equal context `V`, C-D1.7), the support candidate
+set (equal witness node `r` and action), exclusion comparison (a fixed finite set and equal
 resolved identities, C-D3.8), tuple equality (equal stores), frontier equality,
 and the terminal goal (equal observation and store plus the same recomputation
 rule). Every constituent depends on the stated inputs alone.
 
 (2) Fix a query whose remaining step is dispatch with no guards, whose support
 candidate is one node `m` with observation `m.O` and frontier `F.m`, and whose
-terminal test is out of scope. Take a coordinate with two legal model states
+terminal test is out of scope. The Lean fixture takes an effect-free label at
+frontier `F = M`: below `M` each `F'` in `{F, ..., M}` is a separate successor
+(C-D3.5). `F = M` is a property of that fixture, not a requirement for every
+singleton successor construction. Take a coordinate with two legal model states
 `o1`, `o2` differing only there, as the check enumerates. Let `m.O = o1`; both
 states are legal, agree elsewhere, and carry the same frontier `F.m`, so
 condition 3 of D5.3 holds in both. No support candidate other than `m` exists,
@@ -164,7 +168,8 @@ at `o2` by condition 2. ∎
 
 Run `python3 docs/proofs/affordance-planning/checks/execution.py`. Bounded
 models (one commit step, component values over one subject; read-set states over
-two entities, one relation with target `None | e1 | e2`, two components, 19
+two entities, one relation with target `None | e1 | e2`, one ordinary flag
+read at each entity, 19
 C-D1.3-legal states) check: (a) all 6 commits of two successors that share a
 result tuple and disagree on one component read: the D5.3 validator always names
 the observation-agreeing successor, and the tuple-only mutant errs on 3; (b) all
@@ -176,7 +181,7 @@ differ, and T5.4(1)-style invariance for one dispatch decision over all 32
 retained-slot sets: exactly the sets containing its decision-essential slots
 (liveness of the dispatch subject, the guard component, the relation read) are
 invariant, 28 flipping pairs witness the rest. Check (c) models one dispatch
-decision, not the whole `Dec` family; the model holds the authority verdict and
+decision, not the whole `Dec` family; the model holds the authority context and
 witness node fixed and omits derived reads (locus, presence), which are
 functions of the primitive slots (C-D1.3). One mutant (tuple-only support) is
 detected. These finite checks support the arguments over the shown

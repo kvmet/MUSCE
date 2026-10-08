@@ -84,7 +84,7 @@ An observation `O` supplies the following reads. `Option(X)` means a value in
 
 - A finite live set `L` contained in `I`.
 - For each relation `r`, a function `R_r : I -> Option(L)`. A nonlive source
-  has no target. Native relation invariants constrain the live graph.
+  has no target. The native invariants below constrain the live graph.
 - For each component `c`, a Boolean read `C_c(i)`. A nonlive subject has no
   component. `C_Id(i)` equals membership in `L`; a relation forward-component
   read equals whether its corresponding `R_r(i)` is set.
@@ -96,7 +96,27 @@ An observation `O` supplies the following reads. `Option(X)` means a value in
 is an error, not a false formula. Containment is a native functional relation
 among the `R_r` reads and the locus marker a component among the `C_c` reads;
 `Loc`, the native component aliases, and relation forward-components are
-derived reads computed from the primitive reads, not independent slots. The
+derived reads computed from the primitive reads, not independent slots.
+
+The native invariants of a coherent observation are exactly these:
+
+1. Live endpoints: every set target `R_r(i)` is live.
+2. Absent dead reads: a nonlive identity has no target, no component, and no
+   locus.
+3. Derived-read coherence: `C_Id`, each relation forward-component, and `Loc`
+   equal their derivations from the primitive reads.
+4. Registered acyclicity: every relation the registry declares acyclic,
+   containment included, has no cycle among its targets.
+5. Focus validity: every set `Focus(s) = Some(t)` makes `t` a proper Controls
+   descendant of `s`, as C-D2.9 defines.
+
+D4.1 requires them of the initial observation, and C-T2.3 proves them of every
+nominal successor. Registry admission requires that no relation
+forward-component be `Id` and that distinct relations have distinct
+forward-components. Otherwise invariant 3 asks one component read to equal two
+derivations: an alias of `Id` at a live identity whose relation is unset, or a
+component shared by two relations of which a successor sets one and clears the
+other. A registry failing this check is rejected, not repaired. The
 proofs assume all needed reads terminate and remain stable during evaluation;
 the World owns native coherence (O1), including containment acyclicity. An
 invalid world does not meet these assumptions; C-D2.5 discharges the account
@@ -183,7 +203,14 @@ proven only after successful validation and under C-D1.3's read assumptions.
 An affordance has a typed input/result signature, ordered guards with refusal
 reasons, a finite effect list, an authority gate, and a resolution mode in
 `{Deterministic, Contested, Opaque}`. Costs are supplied separately by the
-app. The Entity-only signature rule in the preamble of this document governs
+app. A guard's refusal reason is reported by D5.1 and read by nothing else;
+planning reads only guard truth.
+
+The authority context is an opaque value of a type `Auth` that the app supplies.
+The gate is a function `gate(auth, actor, GroundAction) -> Bool`. It is stable,
+so equal arguments give equal answers, and it terminates. It reads no
+observation, store, or other state. Planning evaluates it at the query's fixed
+context (D4.1); dispatch evaluates it at the current context (D5.1). The Entity-only signature rule in the preamble of this document governs
 planner grounding: every declared input and every declared result must have sort
 Entity.
 

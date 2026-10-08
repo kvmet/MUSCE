@@ -13,14 +13,16 @@ specifies (D5.2, D5.3).
 
 A query fixes the registry, actor, goal and its binding context, initial
 observation and allocator frontier, C-D3.3 input domains and formula witness
-domains, finite resolved exclusions, authority context, C-D3.8 weight function,
+domains, finite resolved exclusions, fixed authority context `auth` (C-D1.7),
+C-D3.8 weight function,
 and a nonnegative integer horizon `H`. Its declared resolution policy selects a subset
 of {Deterministic, Contested}. Opaque is execution-only. Within that
 policy every registered schema participates, including actions with no direct
 goal effect. No probability or failure branch is needed for this nominal search.
 
-Before evaluating goal truth, validate the entire goal and context, participating
-schemas, supplied values, exclusions, domain descriptors, horizon, and policy.
+Before evaluating goal truth, validate the entire goal and context, the
+registry's alias admission (C-D1.3), participating schemas, supplied values,
+exclusions, domain descriptors, horizon, and policy.
 Entity is the only value sort, so a supplied identity carries no sort to check.
 Known eligibility is not query validity: C-D3.3 applies the eligible Known sets
 when selecting input candidates, not to every supplied identity. An exclusion
@@ -49,7 +51,8 @@ identity information; nodes carry the exact unreduced representation.
 
 At `x`, an action label `a` has the next occurrence identifier `|p|` and typed
 input arguments from C-D3.3. It is applicable exactly when its resolved actor and
-Entity inputs are live, its gate permits the fixed authority context, all guards
+Entity inputs are live, `gate(auth, actor, GroundAction)` holds at the query's
+fixed `auth`, all guards
 hold in `O` with their selected witness domains, and its resolved GroundAction
 identity is not excluded. C-D3.8's exclusion comparison decides Entity equality
 outright.

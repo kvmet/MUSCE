@@ -49,6 +49,13 @@ while pending is not empty:
 L' = U minus D
 ```
 
+This worklist is the reference procedure for D4.5's charges: it finds each
+target's DespawnSources predecessors by scanning `U`. Exhaustion depends on the
+chosen procedure, so equal budgets need not give equal completion outcomes
+across implementations. An indexed alternative must enumerate the patched `P*`
+predecessors exactly and charge its index construction, maintenance, lookup,
+and iteration.
+
 Use the patched graph. An explicit detach can therefore rescue a source before
 its old target is removed in this nominal prediction. Multiple destruction roots
 are processed together. This is not a claim that all orders of actual World calls

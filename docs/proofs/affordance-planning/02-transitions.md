@@ -101,8 +101,11 @@ are checked after all repairs; a repair cannot silently weaken an advertised eff
    the native construction.
 3. Every final effect clause in C-D2.3 holds.
 
-An impossible conjunction has no successor. Malformed bindings are validation
-errors; failure to finish successor enumeration is exhaustion. Neither is the
+An impossible conjunction has no successor. Malformed bindings supplied to
+this relation are validation errors. Bindings that C-D3.9 generates and that
+fail the C-D3.5 certificate are rejected choices: each is charged and
+enumeration continues. Other operational errors propagate. Failure to finish
+successor enumeration is exhaustion. Neither is the
 empty-successor result. Every `O'` related by Nominal satisfies C-D1.3's read
 assumptions: the construction validates the native invariants and computes every
 derived read from validated primitives (C-T2.3), so a rejected candidate yields

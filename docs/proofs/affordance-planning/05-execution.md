@@ -26,15 +26,18 @@ step is `Dispatchable` exactly when all of the following hold:
 
 1. Every input resolves to a value. A `Missing(i,p)` reference is a store error.
 2. The actor and every resolved Entity input are live in `O`.
-3. The gate permits the current authority verdict.
+3. `gate(auth_j, actor, GroundAction)` holds, where `auth_j` is the current
+   authority context at step `j` (C-D1.7). It need not equal the query's fixed
+   context: authority may change during execution.
 4. Every guard is true in `O` under its selected witness domain (C-D3.3, live
    domain recomputed in `O`).
 5. The resolved `GroundAction` identity is not excluded.
 
 Evaluation failure is an error, not a refusal and not falsehood (C-D1.6). A step
 that is not `Dispatchable` is `Blocked(reason)`, where `reason` names the first
-failing condition of 2 to 5 above; a `Missing(i,p)` reference (item 1) is
-instead an `Error`. The step is not executed; `Blocked` stops execution per
+failing condition of 2 to 5 above; for item 4 it also carries the index and
+declared refusal reason of the first false guard in declaration order. A
+`Missing(i,p)` reference (item 1) is instead an `Error`. The step is not executed; `Blocked` stops execution per
 D5.5. Production calls this outcome `Refused(Gate)` or `Refused(Guard)`; the
 distinction to the `Refused` below is that no handler ran and nothing committed.
 Pre-handler gate/guard blocking (`Blocked`) and a post-handler Contested/Opaque
@@ -117,7 +120,7 @@ same way; true is observed success, false is a mismatch.
 
 Full agreement (D5.3) is sufficient: every continuation decision (dispatch,
 support, terminal goal) is a function of the committed observation, the
-frontier, the binding store, the current authority verdict, the current witness
+frontier, the binding store, the current authority context, the current witness
 node, and fixed query data (validated guards, witness domains, exclusions,
 signature arity). The support test quantifies over `Post_Q(r_j, a)`, so the
 witness node is a carried input, like the store. Formula truth is determined by
