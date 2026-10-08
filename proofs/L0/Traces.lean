@@ -1257,7 +1257,7 @@ theorem resolveEffects_fixes {p : Entity ≃ Entity}
 /-- The fixed planning registry of the schema boundary (C-D1.7, C-D3.9):
 the declared result signatures, the schemas' resolved effects, the policy's
 mode admission, the authority contexts, and the validated guards, whose
-work is C-T1.3's counted evaluation (`registryOf_guardsC`). -/
+work is C-T1.3's counted evaluation (`schemaGuardWork`). -/
 noncomputable def registryOf (actor : Entity) (policy : Finset ResolutionMode)
     (α : A → Schema R C Prm L) : Registry R C Prm A :=
   { resultSig := fun a => (α a).resultOrder
@@ -1265,19 +1265,10 @@ noncomputable def registryOf (actor : Entity) (policy : Finset ResolutionMode)
     modeAdmitted := fun a => decide ((α a).mode ∈ policy)
     authority := fun a vs => (α a).auth vs
     guards := fun a O vs => schemaGuards (α a) actor O vs
-    guardWork := fun a O vs => (schemaGuardsC (α a) actor O vs).1 }
+    guardWork := fun a O vs => schemaGuardWork (α a) actor O vs }
 
-/-- The registry's guard work and guard decision are one counted guard
-evaluation on an admitted schema. -/
-theorem registryOf_guardsC {actor : Entity} {policy : Finset ResolutionMode}
-    {α : A → Schema R C Prm L} {a : A} (hadm : Schema.Admitted (α a))
-    (O : Observation R C) (vs : List Entity) :
-    schemaGuardsC (α a) actor O vs =
-      ((registryOf actor policy α).guardWork a O vs,
-        (registryOf actor policy α).guards a O vs) :=
-  Prod.ext rfl (schemaGuardsC_snd hadm actor O vs)
-
-theorem registryOf_sigCovers {actor : Entity} {policy : Finset ResolutionMode}
+theorem registryOf_sigCovers [DecidableEq L] {actor : Entity}
+    {policy : Finset ResolutionMode}
     {α : A → Schema R C Prm L} (hadm : ∀ a, Schema.Admitted (α a)) :
     (registryOf actor policy α).SigCovers :=
   fun a β vs q hq => schema_sig_covers (hadm a) actor vs β q hq
@@ -1299,41 +1290,60 @@ structure Query (R C Prm L A : Type) where
   X : Finset (A × Entity × List Entity)
   M : Entity
 
-/-- Query validity (D4.1): the declared policy is a subset of
+/-- The steps of query validity (D4.1): the declared policy is a subset of
 `{Deterministic, Contested}` (Opaque is execution-only), the allocator
-maximum lies in and is admitted as the identity space `I` (C-D3.4: the
-bound is what the trace lemmas consume, the equality is the admission
-rule), every schema is admitted, the
-actor lies in every schema universe, and every per-role `Known` domain lies
-in that schema's universe (C-D1.1, C-D3.2). The schema conjunct already
-confines each universe to the identity space, so it holds of guardless
-schemas too. -/
-def Query.Valid (Q : Query R C Prm L A) : Prop :=
-  Q.policy ⊆ {ResolutionMode.deterministic, ResolutionMode.contested} ∧
-    Q.M ≤ maxIdentity ∧ Q.M = maxIdentity ∧
-    (∀ a, Schema.Admitted (Q.schemas a)) ∧
-    (∀ a, Q.actor ∈ (Q.schemas a).ctx.U) ∧
-    (∀ a q, Q.known a q ⊆ (Q.schemas a).ctx.U)
+maximum lies in and is admitted as the identity space `I` (C-D3.4: the bound
+is what the trace lemmas consume, the equality is the admission rule), and,
+per affordance, its schema's admission steps (`Schema.admitConds`), the actor
+in its universe, and each per-role `Known` domain in that universe (C-D1.1,
+C-D3.2). The schema steps already confine each universe to the identity
+space, so they bound guardless schemas too. -/
+def Query.validConds [DecidableEq L] (Q : Query R C Prm L A) : Multiset Check :=
+  ⟨Q.policy ⊆ {ResolutionMode.deterministic, ResolutionMode.contested}⟩ ::ₘ
+    ⟨Q.M ≤ maxIdentity⟩ ::ₘ ⟨Q.M = maxIdentity⟩ ::ₘ
+    (Finset.univ : Finset A).val.bind fun a =>
+      (Q.schemas a).admitConds + ⟨Q.actor ∈ (Q.schemas a).ctx.U⟩ ::ₘ
+        (Finset.univ : Finset Prm).val.map fun q => ⟨Q.known a q ⊆ (Q.schemas a).ctx.U⟩
+
+/-- Query validity (D4.1): every step of `Query.validConds` passes. -/
+def Query.Valid [DecidableEq L] (Q : Query R C Prm L A) : Prop :=
+  Check.All Q.validConds
 
 /-- D4.1's Section 3 query checks are decided without `Classical`: every
-quantifier ranges over a finite vocabulary or a `Finset`. -/
+step ranges over a finite vocabulary or a `Finset`. -/
 instance Query.Valid.decidable [DecidableEq L] (Q : Query R C Prm L A) :
-    Decidable Q.Valid := by
-  unfold Query.Valid
-  infer_instance
+    Decidable Q.Valid :=
+  inferInstanceAs (Decidable (Check.All _))
+
+section QueryValid
+
+variable [DecidableEq L] {Q : Query R C Prm L A}
+
+theorem Query.Valid.maxLe (hQ : Q.Valid) : Q.M ≤ maxIdentity :=
+  (Check.all_cons.mp (Check.all_cons.mp hQ).2).1
+
+theorem Query.Valid.schemas (hQ : Q.Valid) (a : A) : (Q.schemas a).Admitted :=
+  (Check.all_add.mp (Check.all_bind.mp (Check.all_cons.mp (Check.all_cons.mp
+    (Check.all_cons.mp hQ).2).2).2 a (Finset.mem_univ a))).1
+
+theorem Query.Valid.actor (hQ : Q.Valid) (a : A) : Q.actor ∈ (Q.schemas a).ctx.U :=
+  (Check.all_cons.mp (Check.all_add.mp (Check.all_bind.mp (Check.all_cons.mp
+    (Check.all_cons.mp (Check.all_cons.mp hQ).2).2).2 a (Finset.mem_univ a))).2).1
+
+end QueryValid
 
 /-- The query construction supplies the C-D1.1 admitted occurrence binding
 whenever the input values and the declared result values lie in the
 schema's universe. Results outside the universe need no admission: they are
 ordinary identities ranging over all of `I`. -/
-theorem queryEnv_admitted {Q : Query R C Prm L A} (hQ : Query.Valid Q)
+theorem queryEnv_admitted [DecidableEq L] {Q : Query R C Prm L A} (hQ : Query.Valid Q)
     (a : A) {vs : List Entity} {β : Prm → Entity}
     (hvs : ∀ q ∈ (Q.schemas a).ctx.inputs,
       vs.getD (List.idxOf q (Q.schemas a).inputOrder) 0 ∈ (Q.schemas a).ctx.U)
     (hβ : ∀ q ∈ (Q.schemas a).ctx.results, β q ∈ (Q.schemas a).ctx.U) :
     Env.Admitted (Q.schemas a).ctx
       (schemaEnv (Q.schemas a) Q.actor vs β) :=
-  ⟨hQ.2.2.2.2.1 a, hvs, hβ⟩
+  Env.Admitted.intro (hQ.actor a) hvs hβ
 
 /-- Every identity tuple of length `n` over the finite identity space.
 Irreducible: unification must not evaluate the enumeration (its identity
@@ -1361,6 +1371,20 @@ theorem mem_βFuns {β : Prm → Entity} (hβ : ∀ q, β q ∈ identities) :
   rw [βFuns]
   exact Finset.mem_image.mpr ⟨fun q => ⟨β q, hβ q⟩, Finset.mem_univ _, rfl⟩
 
+/-- The eligible `Known` domain at position `i` of affordance `a`'s declared
+input order: the domain of the input role declared there (C-D3.3). -/
+def knownAt (known : A → Prm → Finset Entity) (a : A) (order : List Prm)
+    (i : Fin order.length) : Finset Entity :=
+  known a (order.get i)
+
+/-- A value of a position's eligible domain is a `Known` value of some input
+role of the affordance. -/
+theorem exists_known_of_mem_knownAt {known : A → Prm → Finset Entity} {a : A}
+    {order : List Prm} {i : Fin order.length} {v : Entity}
+    (h : v ∈ knownAt known a order i) : ∃ q, v ∈ known a q := by
+  simp only [knownAt] at h
+  aesop
+
 /-- The candidate input tuples of an occurrence of affordance `a` with
 declared input order `order` at prefix length `j`: each position takes a
 `Known` value from the eligible domain of the input role declared at that
@@ -1369,7 +1393,7 @@ C-D3.1). -/
 def candidateArgs (known : A → Prm → Finset Entity) (a : A)
     (order : List Prm) (j : Nat) : Finset (List (PlanArgument Prm)) :=
   ((Finset.univ : Finset (Fin order.length)).pi fun i =>
-      (known a (order.get ⟨i, i.isLt⟩)).image PlanArgument.known ∪
+      (knownAt known a order i).image PlanArgument.known ∪
         (Finset.range j ×ˢ (Finset.univ : Finset Prm)).image
           (fun p => PlanArgument.resultRef p.1 p.2)).image
     fun f => List.ofFn (fun i => f i (Finset.mem_univ i))
@@ -1420,8 +1444,8 @@ theorem mem_queryScope_acts {Q : Query R C Prm L A} (a : A)
 
 /-- A valid query's allocator maximum is the identity space `I` (C-D3.4),
 so the scope maximum needs only the bound. -/
-theorem hM_le {Q : Query R C Prm L A} (hQ : Query.Valid Q) :
-    (queryScope Q).M ≤ maxIdentity := hQ.2.1
+theorem hM_le [DecidableEq L] {Q : Query R C Prm L A} (hQ : Query.Valid Q) :
+    (queryScope Q).M ≤ maxIdentity := hQ.maxLe
 
 /-- A resolved input tuple is exactly as long as the action's argument list. -/
 theorem foldr_values_length (bnd : Bnd Prm) :
@@ -1468,7 +1492,7 @@ theorem resolveAction_length {act : PlannedAction A Prm} {bnd : Bnd Prm}
 
 /-- C-T3.5 (soundness) at the query boundary: every trace the valid query's
 schema-built registry and scope represent is a completed nominal trace. -/
-theorem queryTraceSound {Q : Query R C Prm L A} (hQ : Query.Valid Q)
+theorem queryTraceSound [DecidableEq L] {Q : Query R C Prm L A} (hQ : Query.Valid Q)
     (idComp : C) (alias_of : R → Option C) (controls focus : R)
     (mt : R → RelMeta)
     {init : Observation R C} {initF : Entity}
@@ -1488,7 +1512,7 @@ checks pass at every position against that position's prefix store, is
 represented. The correspondence machinery itself (cT3_5_trace_complete) needs
 no length bound; `hH` is the query's scope condition that fixes which traces
 this statement covers, and the Section 4 planner enforces it during search. -/
-theorem queryTraceComplete {Q : Query R C Prm L A} (hQ : Query.Valid Q)
+theorem queryTraceComplete [DecidableEq L] {Q : Query R C Prm L A} (hQ : Query.Valid Q)
     (idComp : C) (alias_of : R → Option C) (controls focus : R)
     (mt : R → RelMeta)
     {init : Observation R C} {initF : Entity}

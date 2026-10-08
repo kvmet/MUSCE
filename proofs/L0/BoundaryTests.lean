@@ -98,18 +98,9 @@ example : formulaTrue O2 (schemaEnv α1 1 [] fun _ => 1) F1 {1, 2} :=
 /-- Positive: with both identities live, the guard holds over the recomputed
 domain `O1.live ∩ {1, 2}`. -/
 example : schemaGuards α1 1 O1 [] = true := by
-  show (((((⟨F1, some ({1, 2} : Finset Entity)⟩ :
-      Formula TPrm Unit TRel TComp × Option (Finset Entity)) :: []) :
-      List (Formula TPrm Unit TRel TComp × Option (Finset Entity))).all
-      fun p => decide (formulaTrue O1 (schemaEnv α1 1 [] fun _ => 1) p.1
-        (match p.2 with
-          | none => O1.live
-          | some K => O1.live ∩ K))) = true)
-  rw [List.all_cons, List.all_nil, Bool.and_true]
-  show decide (formulaTrue O1 (schemaEnv α1 1 [] fun _ => 1) F1
-    (O1.live ∩ ({1, 2} : Finset Entity))) = true
-  rw [decide_eq_true_iff]
-  refine ⟨fun _ => 2, fun _ _ => show (2 : Entity) ∈ ({1, 2} : Finset Entity) ∩ {1, 2}
+  rw [schemaGuards, show α1.guards.zip α1.guardMasks = [(F1, some {1, 2})] from rfl,
+    List.all_cons, List.all_nil, Bool.and_true, decide_eq_true_iff]
+  refine ⟨fun _ => 2, fun _ _ => show (2 : Entity) ∈ maskDom O1 (some {1, 2})
     from by decide, fun a ha => ?_⟩
   rw [atoms_F1] at ha
   have hat : a = Atom.component (Term.local ()) TComp.c0 false :=
@@ -121,23 +112,13 @@ example : schemaGuards α1 1 O1 [] = true := by
 recomputed as `O2.live ∩ {1, 2} = {1}`, where `c0` holds; the dead witness
 2 is out of the live domain. -/
 example : schemaGuards α1 1 O2 [] = false := by
-  show (((((⟨F1, some ({1, 2} : Finset Entity)⟩ :
-      Formula TPrm Unit TRel TComp × Option (Finset Entity)) :: []) :
-      List (Formula TPrm Unit TRel TComp × Option (Finset Entity))).all
-      fun p => decide (formulaTrue O2 (schemaEnv α1 1 [] fun _ => 1) p.1
-        (match p.2 with
-          | none => O2.live
-          | some K => O2.live ∩ K))) = false)
-  rw [List.all_cons, List.all_nil, Bool.and_true]
-  show decide (formulaTrue O2 (schemaEnv α1 1 [] fun _ => 1) F1
-    (O2.live ∩ ({1, 2} : Finset Entity))) = false
-  rw [decide_eq_false_iff_not]
+  rw [schemaGuards, show α1.guards.zip α1.guardMasks = [(F1, some {1, 2})] from rfl,
+    List.all_cons, List.all_nil, Bool.and_true, decide_eq_false_iff_not]
   intro ⟨ρ, hρ, ha⟩
   rw [locals_F1] at hρ
   have h1 : ρ () = 1 := by
-    have hmem : ρ () ∈ O2.live :=
-      (Finset.mem_inter.mp (hρ () (by simp))).1
-    rwa [show O2.live = ({1} : Finset Entity) from rfl,
+    have hmem : ρ () ∈ O2.live ∩ {1, 2} := hρ () (by simp)
+    rwa [show O2.live ∩ {1, 2} = ({1} : Finset Entity) by decide,
       Finset.mem_singleton] at hmem
   rw [atoms_F1] at ha
   have hfalse := ha (Atom.component (Term.local ()) TComp.c0 false)
@@ -183,34 +164,14 @@ def α3 : Schema TRel TComp TPrm TA :=
     mode := ResolutionMode.deterministic, auth := fun _ => true,
     guards := [], guardMasks := [], guardReasons := [], effectList := [] }
 
-private theorem u3_subset : ∀ x ∈ ({0, 1, 2} : Finset Entity),
-    x ∈ identities := by
-  intro x hx
-  rw [identities, Finset.mem_Icc, maxIdentity]
-  simp only [Finset.mem_insert, Finset.mem_singleton] at hx
-  rcases hx with (rfl | rfl | rfl) <;> norm_num
-
-private theorem admissible3 : Schema.Admitted α3 :=
-  ⟨Finset.disjoint_left.mpr fun x hx₁ hx₂ => by
-    simp only [α3, Finset.mem_singleton] at hx₁ hx₂
-    rw [hx₁] at hx₂
-    exact absurd hx₂ (by decide),
-    u3_subset, by decide, by decide, by decide, by decide,
-    (fun _ hF => by cases hF), by decide, by decide,
-    (fun _ hef => by cases hef)⟩
+private theorem admissible3 : Schema.Admitted α3 := by decide
 
 /-- A guardless schema whose universe leaves the identity space: admission
 must catch it even though the guard conjuncts are vacuous. -/
 def αBadU : Schema TRel TComp TPrm TA :=
   { α3 with ctx.U := {2^64} }
 
-example : ¬ Schema.Admitted αBadU := by
-  rintro ⟨_, hU, _, _, _, _, _, _, _⟩
-  have hmem : (2^64 : Entity) ∈ ({2^64} : Finset Entity) :=
-    Finset.mem_singleton_self _
-  have h := hU hmem
-  rw [identities, Finset.mem_Icc, maxIdentity] at h
-  norm_num at h
+example : ¬ Schema.Admitted αBadU := by decide
 
 def Qok : Query TRel TComp TPrm TA TA :=
   { actor := 1
@@ -222,59 +183,32 @@ def Qok : Query TRel TComp TPrm TA TA :=
     M := maxIdentity }
 
 /-- Positive: the well-formed query passes admission. -/
-private theorem validQok : Query.Valid Qok := by
-  refine ⟨fun x hx => ?_, Nat.le_refl _, rfl, fun a => admissible3,
-    fun a => ?_, fun a q => ?_⟩
-  · simp only [Qok, Finset.mem_insert, Finset.mem_singleton] at hx
-    rcases hx with (rfl | rfl) <;> decide
-  · show (1 : Entity) ∈ ({0, 1, 2} : Finset Entity)
-    decide
-  · show (if q = TPrm.in1 then ({1} : Finset Entity) else ∅) ⊆
-      ({0, 1, 2} : Finset Entity)
-    split
-    · intro x hx
-      rw [Finset.mem_singleton] at hx
-      subst hx
-      decide
-    · intro x hx
-      exact absurd hx (by simp)
+private theorem validQok : Query.Valid Qok := by decide
 
 /-- A policy admitting Opaque is not a planning policy (execution-only). -/
 def Qopaque : Query TRel TComp TPrm TA TA :=
   { Qok with policy := {ResolutionMode.deterministic,
       ResolutionMode.contested, ResolutionMode.opaque} }
 
-example : ¬ Query.Valid Qopaque := by
-  rintro ⟨hp, _, _, _, _, _⟩
-  have h : ResolutionMode.opaque ∈ Qopaque.policy := by decide
-  exact absurd (hp h) (by decide)
+example : ¬ Query.Valid Qopaque := by decide
 
 /-- A query with a reduced allocator maximum. -/
 def QreducedM : Query TRel TComp TPrm TA TA := { Qok with M := 5 }
 
 /-- Admission rejects a reduced allocator maximum: C-D3.4 fixes `I` at `M`.
 The bound conjunct alone does not admit `M := 5`. -/
-example : ¬ Query.Valid QreducedM := by
-  rintro ⟨_, _, hM, _, _, _⟩
-  rw [maxIdentity] at hM
-  exact absurd hM (by decide)
+example : ¬ Query.Valid QreducedM := by decide
 
 /-- A `Known` value outside the schema universe is rejected. -/
 def QbadKnown : Query TRel TComp TPrm TA TA :=
   { Qok with known := fun _ q => if q = TPrm.in1 then {9} else ∅ }
 
-example : ¬ Query.Valid QbadKnown := by
-  rintro ⟨_, _, _, _, _, hknown⟩
-  have h9 : (9 : Entity) ∈ (QbadKnown.schemas TA.a1).ctx.U :=
-    hknown TA.a1 TPrm.in1 (by decide)
-  exact absurd h9 (by decide)
+example : ¬ Query.Valid QbadKnown := by decide
 
 /-- The actor outside every schema universe is rejected. -/
 def QbadActor : Query TRel TComp TPrm TA TA := { Qok with actor := 9 }
 
-example : ¬ Query.Valid QbadActor := by
-  rintro ⟨_, _, _, _, hactor, _⟩
-  exact absurd (hactor TA.a1) (by decide)
+example : ¬ Query.Valid QbadActor := by decide
 
 /-- The reference window is the query's own: `candidateArgs` offers result
 references only below position `j`, so a reference at position `j` is never
@@ -379,28 +313,7 @@ example : ¬ FixesEffects qm (resolveEffects α4 1 [] β4) := by
 /-! ## 5. Ordinary results range over all of `I`, not `Known` or `live`
     (C-D3.2, C-D3.10) -/
 
-private theorem u4_subset :
-    ∀ x ∈ ({0, 7, 8, 9, 1} : Finset Entity), x ∈ identities := by
-  intro x hx
-  rw [identities, Finset.mem_Icc, maxIdentity]
-  simp only [Finset.mem_insert, Finset.mem_singleton] at hx
-  rcases hx with (rfl | rfl | rfl | rfl | rfl) <;> norm_num
-
-private theorem admissible4 : Schema.Admitted α4 :=
-  ⟨Finset.disjoint_left.mpr fun x h1 h2 => by
-      simp only [α4, Finset.mem_insert, Finset.mem_singleton] at h1 h2
-      rcases h1 with rfl
-      rcases h2 with (h2 | h2) <;> exact absurd h2 (by decide),
-    u4_subset, by decide, by decide, by decide, by decide,
-    (fun _ h => by cases h), by decide, by decide,
-    (fun ef hef => by
-      rw [show α4.effectList =
-        [Effect.setComponent (Term.result TPrm.res1) TComp.c0]
-        from rfl] at hef
-      have her : ef = Effect.setComponent (Term.result TPrm.res1)
-          TComp.c0 := by simpa using hef
-      subst her
-      exact ⟨by decide, show TPrm.res1 ∈ α4.ctx.results from by decide⟩)⟩
+private theorem admissible4 : Schema.Admitted α4 := by decide
 
 /-- The query over schema `α4`, with no `Known` values at all. -/
 def Q4 : Query TRel TComp TPrm Unit TA :=
@@ -412,15 +325,7 @@ def Q4 : Query TRel TComp TPrm Unit TA :=
     X := ∅
     M := maxIdentity }
 
-private theorem validQ4 : Query.Valid Q4 :=
-  ⟨fun x hx => by
-      simp only [Q4, Finset.mem_singleton] at hx
-      rcases hx with rfl
-      decide,
-    Nat.le_refl _, rfl, fun _ => admissible4,
-    fun _ => show (1 : Entity) ∈ ({0, 7, 8, 9, 1} : Finset Entity)
-      from by decide,
-    fun _ _ => Finset.empty_subset _⟩
+private theorem validQ4 : Query.Valid Q4 := by decide
 
 /-- The ordinary-result identity 7 the effect writes is in no `Known`
 domain and is not live in `O1`. -/
@@ -507,19 +412,7 @@ def Q6 : Query TRel TComp TPrm TA TA :=
     X := ∅
     M := maxIdentity }
 
-theorem validQ6 : Query.Valid Q6 :=
-  ⟨fun x hx => by
-      simp only [Q6, Finset.mem_singleton] at hx
-      rcases hx with rfl
-      decide,
-    Nat.le_refl _, rfl, fun _ => admissible3,
-    fun _ => show (1 : Entity) ∈ ({0, 1, 2} : Finset Entity) from by decide,
-    fun _ q => by
-      show (if q = TPrm.in1 then ({1} : Finset Entity) else ∅) ⊆
-        ({0, 1, 2} : Finset Entity)
-      split
-      · exact Finset.singleton_subset_iff.mpr (by decide)
-      · exact Finset.empty_subset _⟩
+theorem validQ6 : Query.Valid Q6 := by decide
 
 private def regQ : Registry TRel TComp TPrm TA :=
   registryOf Q6.actor Q6.policy Q6.schemas
@@ -961,44 +854,13 @@ private theorem coherent_O9 :
   acyclic r _ hc := by cases r; exact absurd rfl hc
   focusValid _ _ h := by simp [O9] at h
 
-/-- No relation aliases a component: alias admission holds vacuously. -/
-private theorem aliasesWF_nof : AliasesWF TComp.c0 nof :=
-  ⟨(fun _ h => nomatch h), fun _ _ _ h => nomatch h⟩
-
-private theorem goal9_mem {a : Atom TPrm TA TRel TComp} (ha : a ∈ goal9.atoms) :
-    a = Atom.existsE (Term.input TPrm.in1) true := by
-  simpa [goal9] using ha
-
 /-- Positive: with `in1` declared, the goal is admitted and the query is
 valid. -/
-private theorem valid_P9 : (P9 {TPrm.in1}).Valid := by
-  refine ⟨⟨validQ6, ⟨u3_subset, List.nodup_nil, ?_, ?_, ?_⟩,
-    ⟨show (1 : Entity) ∈ ({0, 1, 2} : Finset Entity) by decide,
-      fun _ _ => show (1 : Entity) ∈ ({0, 1, 2} : Finset Entity) by decide,
-      fun _ h => by simp [P9] at h⟩, aliasesWF_nof⟩,
-    coherent_O9, front6⟩
-  · intro a ha t ht x hx
-    rw [goal9_mem ha] at ht
-    simp only [Atom.terms, List.mem_singleton] at ht
-    rw [ht] at hx
-    cases hx
-  · intro a ha
-    rw [goal9_mem ha]
-    trivial
-  · intro a ha t ht
-    rw [goal9_mem ha] at ht
-    simp only [Atom.terms, List.mem_singleton] at ht
-    rw [ht]
-    exact Finset.mem_singleton_self _
+private theorem valid_P9 : (P9 {TPrm.in1}).Valid :=
+  ⟨by decide, coherent_O9, front6⟩
 
 /-- Negative: a root goal, with no declared inputs, reading `Input(in1)`. -/
-example : ¬ (P9 ∅).Valid := by
-  rintro ⟨⟨_, ⟨_, _, _, _, hadm⟩, _⟩, _⟩
-  have h : (Term.input TPrm.in1 : Term TPrm TA).AdmittedAt (P9 ∅).goalCtx
-      Position.formula :=
-    hadm (Atom.existsE (Term.input TPrm.in1) true) (by simp [P9, goal9])
-      (Term.input TPrm.in1) (by simp [Atom.terms])
-  simp [Term.AdmittedAt, P9] at h
+example : ¬ (P9 ∅).Valid := fun h => absurd h.1 (by decide)
 
 /-! ## 10. The initial observation is coherent (C-D1.3, D4.1)
 
@@ -1339,15 +1201,10 @@ def P14 (alias_of : TRel → Option TComp) : PlanQuery TRel TComp TPrm TA TA :=
     native := ⟨TComp.c0, alias_of, TRel.containment, TRel.containment, mt6⟩ }
 
 /-- Positive: one relation aliasing `marker`, which is not `Id`. -/
-example : (P14 fun _ => some TComp.marker).Admitted := by
-  refine ⟨valid_P9.1.1, valid_P9.1.2.1, valid_P9.1.2.2.1, ⟨fun _ h => ?_, fun r r' _ _ _ => ?_⟩⟩
-  · cases h
-  · cases r; cases r'; rfl
+example : (P14 fun _ => some TComp.marker).Admitted := by decide
 
 /-- Negative: the relation's forward-component is `Id`. -/
-example : ¬ (P14 fun _ => some TComp.c0).Admitted := by
-  rintro ⟨-, -, -, hA⟩
-  exact hA.notId TRel.containment rfl
+example : ¬ (P14 fun _ => some TComp.c0).Admitted := by decide
 
 /-- The section 3 schema over the vocabulary of section 7. -/
 def αF : Schema FRel TComp TPrm TA :=
@@ -1382,8 +1239,6 @@ def P14F : PlanQuery FRel TComp TPrm TA TA :=
 
 /-- Negative: two relations share one forward-component, though neither
 aliases `Id`. -/
-example : ¬ P14F.Admitted := by
-  rintro ⟨-, -, -, hA⟩
-  exact absurd (hA.unique FRel.controls FRel.focus TComp.marker rfl rfl) (by decide)
+example : ¬ P14F.Admitted := by decide
 
 end

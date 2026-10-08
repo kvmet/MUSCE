@@ -13,6 +13,14 @@ that is what establishes regression coverage.
 Expectations are per mutation and explicit: `regression` (rejected by the
 tests in BoundaryTests) or `model` (the mutated definition breaks a model
 proof, so no test could compile against it; rejected at the definition).
+A decision procedure, check list, or counted (metered) variant reaches each
+boundary definition through that one definition, never through a
+restatement beside an agreement lemma: a counted variant returns the
+uncounted function as its outcome, and an admission or validity condition is
+the conjunction of its named steps, which the procedure decides and the meter
+counts. A restatement would turn every boundary mutation into a failure of
+the agreement proof inside the model, so the regressions could never fire.
+
 Supplements, never replaces, the Lean regressions themselves. Each rebuild
 recompiles the mutated module and its dependents; the full run takes tens of
 minutes.
@@ -35,25 +43,25 @@ TEST_ERROR = re.compile(r"error: L0/BoundaryTests\.lean:\d+:\d+")
 # (name, file, exact original text, mutated text, expected site)
 MUTATIONS = [
     ("M1 stale guard domain (no live intersection)", NOMINAL,
-     "        | some K => O.live ∩ K))",
-     "        | some K => K))",
+     "  | some K => O.live ∩ K\n",
+     "  | some K => K\n",
      "regression"),
     ("M2 known domain collapsed across input roles", TRACES,
-     "      (known a (order.get ⟨i, i.isLt⟩)).image PlanArgument.known ∪",
-     "      (Finset.univ.biUnion (known a)).image PlanArgument.known ∪",
+     "  known a (order.get i)\n",
+     "  Finset.univ.biUnion (known a)\n",
      "regression"),
     # The literal superset, not `⊤`: `Finset.top` needs a
     # `Fintype ResolutionMode` instance the model does not provide, and an
     # mutation that fails to elaborate reports at the definition, not the tests.
     ("M3 planning policy admits every mode", TRACES,
-     "  Q.policy ⊆ {ResolutionMode.deterministic, "
-     "ResolutionMode.contested} ∧",
-     "  Q.policy ⊆ {ResolutionMode.deterministic, "
-     "ResolutionMode.contested, ResolutionMode.opaque} ∧",
+     "  ⟨Q.policy ⊆ {ResolutionMode.deterministic, "
+     "ResolutionMode.contested}⟩ ::ₘ",
+     "  ⟨Q.policy ⊆ {ResolutionMode.deterministic, "
+     "ResolutionMode.contested, ResolutionMode.opaque}⟩ ::ₘ",
      "regression"),
     ("M4 admission equality (M = I) dropped", TRACES,
-     "    Q.M ≤ maxIdentity ∧ Q.M = maxIdentity ∧",
-     "    Q.M ≤ maxIdentity ∧ True ∧",
+     "⟨Q.M = maxIdentity⟩ ::ₘ",
+     "⟨True⟩ ::ₘ",
      "regression"),
     ("M5 result references offered past the reference window", TRACES,
      "        (Finset.range j ×ˢ (Finset.univ : Finset Prm)).image",
@@ -66,39 +74,36 @@ MUTATIONS = [
      "  True",
      "model"),
     ("M7a Known values unchecked against the universe", TRACES,
-     "    (∀ a q, Q.known a q ⊆ (Q.schemas a).ctx.U)",
-     "    True",
+     "⟨Q.known a q ⊆ (Q.schemas a).ctx.U⟩",
+     "⟨True⟩",
      "regression"),
-    # `queryEnv_admitted` consumes the actor conjunct, so the model proof
+    # `queryEnv_admitted` consumes the actor step, so the model proof
     # rejects this mutation before BoundaryTests compiles.
     ("M7b actor unchecked against the universe", TRACES,
-     "    (∀ a, Q.actor ∈ (Q.schemas a).ctx.U) ∧",
-     "    True ∧",
+     "⟨Q.actor ∈ (Q.schemas a).ctx.U⟩",
+     "⟨True⟩",
      "model"),
     ("M8 goal admitted as if every input were declared", PLAN,
-     "  Q.toQuery.Valid ∧ Formula.Admitted Q.goalCtx Q.goal ∧",
-     "  Q.toQuery.Valid ∧ Formula.Admitted { Q.goalCtx with inputs := "
-     "Finset.univ } Q.goal ∧",
+     "  Q.toQuery.validConds + Formula.admitConds Q.goalCtx Q.goal +",
+     "  Q.toQuery.validConds + Formula.admitConds { Q.goalCtx with inputs := "
+     "Finset.univ } Q.goal +",
      "regression"),
-    # `PlanQuery.validB_iff` decides coherence over the live set, so a
-    # weaker conjunct breaks that proof before BoundaryTests compiles.
+    # `PlanQuery.validB_iff` is the D4.1 decision theorem: validation decides
+    # coherence over the live set, so a weaker conjunct breaks that proof
+    # before BoundaryTests compiles.
     ("M9 initial observation only Valid, not Coherent", PLAN,
      "    Q.init.Coherent Q.native ∧ FrontierAt Q.initF Q.init",
      "    Q.init.Valid ∧ FrontierAt Q.initF Q.init",
      "model"),
     ("M10 guard admitted without a refusal reason", NOMINAL,
-     "    α.guards.length = α.guardReasons.length ∧",
-     "    True ∧",
+     "      ⟨α.guards.length = α.guardReasons.length⟩ ::ₘ",
+     "      ⟨True⟩ ::ₘ",
      "regression"),
-    # `PlanQuery.validChecks_all` charges one validation step per alias
-    # check, so dropping the conjunct breaks that proof before
-    # BoundaryTests compiles; section 14 holds the regressions.
     ("M11 registry admitted without alias admission", PLAN,
-     "    Q.goalEnv.Admitted Q.goalCtx ∧\n"
-     "    AliasesWF Q.native.idComp Q.native.alias_of\n",
-     "    Q.goalEnv.Admitted Q.goalCtx ∧\n"
-     "    True\n",
-     "model"),
+     "    Env.admitConds Q.goalCtx Q.goalEnv + "
+     "aliasConds Q.native.idComp Q.native.alias_of\n",
+     "    Env.admitConds Q.goalCtx Q.goalEnv + 0\n",
+     "regression"),
 ]
 
 

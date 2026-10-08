@@ -415,8 +415,8 @@ end Evaluation
 
 C-T1.3's procedure with the work D4.5 charges: one unit per local witness
 attempt, and one unit per atom evaluation plus one per observation read the
-atom makes. `evaluateC_snd` proves its outcome is `evaluate`'s, so `cT1_3`
-applies to it unchanged. -/
+atom makes. The outcome is `evaluate`'s own, so `cT1_3` applies to it as it
+stands. -/
 
 section Counted
 
@@ -464,39 +464,22 @@ def atomReads (O : Observation R C) (η : Env P) (ρ : L → Entity) :
 
 variable [DecidableEq L] (O : Observation R C) (η : Env P)
 
-/-- `evaluate` over a domain listed as `dom`, with its D4.5 work: each witness
-attempt is one unit plus the work below it, the attempts stop at the first
-success, and the atoms are evaluated in order up to the first false one, each
-charging one unit plus its reads (`atomReads`). -/
-def evaluateC (dom : List Entity) (as : List (Atom P L R C)) :
-    List L → (L → Entity) → Nat × Bool
-  | [], ρ => allC (as.map fun a => (1 + atomReads O η ρ a, decide (atomTrue O η ρ a)))
-  | x :: xs, ρ => anyC (dom.map fun v =>
-      (1 + (evaluateC dom as xs (Function.update ρ x v)).1,
-        (evaluateC dom as xs (Function.update ρ x v)).2))
+/-- The D4.5 work of `evaluate` over the domain in increasing order: each
+witness attempt is one unit plus the work below it, the attempts stop at the
+first success `evaluate` finds, and the atoms are evaluated in order up to the
+first false one, each charging one unit plus its reads (`atomReads`). -/
+def evaluateWork (D : Finset Entity) (as : List (Atom P L R C)) :
+    List L → (L → Entity) → Nat
+  | [], ρ => (allC (as.map fun a => (1 + atomReads O η ρ a, decide (atomTrue O η ρ a)))).1
+  | x :: xs, ρ => (anyC ((D.sort (· ≤ ·)).map fun v =>
+      (1 + evaluateWork D as xs (Function.update ρ x v),
+        evaluate O η D as xs (Function.update ρ x v)))).1
 
-/-- The counted evaluator returns `evaluate`'s outcome over a list holding
-exactly the domain's members. -/
-theorem evaluateC_snd {D : Finset Entity} {dom : List Entity}
-    (hdom : ∀ v, v ∈ dom ↔ v ∈ D) (as : List (Atom P L R C)) :
-    ∀ l ρ, (evaluateC O η dom as l ρ).2 = evaluate O η D as l ρ := by
-  intro l
-  induction l with
-  | nil =>
-      intro ρ
-      rw [evaluateC, evaluate, allC_snd, Bool.eq_iff_iff]
-      simp
-  | cons x xs ih =>
-      intro ρ
-      rw [evaluateC, evaluate, anyC_snd, Bool.eq_iff_iff]
-      simp [ih, hdom]
-
-/-- The counted evaluator over the domain in increasing order returns
-`evaluate`'s outcome. -/
-theorem evaluateC_sort_snd (D : Finset Entity) (as : List (Atom P L R C))
-    (l : List L) (ρ : L → Entity) :
-    (evaluateC O η (D.sort (· ≤ ·)) as l ρ).2 = evaluate O η D as l ρ :=
-  evaluateC_snd O η (fun _ => Finset.mem_sort _) as l ρ
+/-- C-T1.3's evaluation with its D4.5 work: the work `evaluateWork` charges,
+and `evaluate`'s outcome. -/
+def evaluateC (D : Finset Entity) (as : List (Atom P L R C)) (l : List L)
+    (ρ : L → Entity) : Nat × Bool :=
+  (evaluateWork O η D as l ρ, evaluate O η D as l ρ)
 
 end Counted
 
@@ -832,10 +815,84 @@ structure Context (R C P : Type) where
   comps : Finset C
   U : Finset Entity
 
-/-- Context well-formedness (C-D1.2): parameter identifiers are unique within
-an affordance, so no identifier is declared as both an input and a result. -/
-def Context.Valid (Γ : Context R C P) : Prop :=
-  Disjoint Γ.inputs Γ.results
+/-! ### Validation steps (C-D1.6, D4.5)
+
+Each admission condition is a multiset of steps, one per instance of its
+bounded quantifiers, and the condition holds when every step passes. D4.5
+charges validation by the same steps, so the condition and the charged
+procedure have one source. Each step is decided without `Classical` and
+without reading an observation, so validation runs before evaluation and
+independently of state. -/
+
+/-- One validation step: a proposition with its decision. -/
+structure Check where
+  prop : Prop
+  [dec : Decidable prop]
+
+attribute [instance] Check.dec
+
+/-- Every step passes. -/
+def Check.All (cs : Multiset Check) : Prop :=
+  ∀ c ∈ cs, c.prop
+
+instance Check.All.decidable (cs : Multiset Check) : Decidable (Check.All cs) :=
+  Multiset.decidableForallMultiset
+
+theorem Check.all_add {s t : Multiset Check} :
+    Check.All (s + t) ↔ Check.All s ∧ Check.All t := by
+  simp only [Check.All, Multiset.mem_add, or_imp, forall_and]
+
+theorem Check.all_cons {c : Check} {s : Multiset Check} :
+    Check.All (c ::ₘ s) ↔ c.prop ∧ Check.All s :=
+  Multiset.forall_mem_cons
+
+theorem Check.all_map {α : Type} {s : Multiset α} {f : α → Check} :
+    Check.All (s.map f) ↔ ∀ a ∈ s, (f a).prop :=
+  Multiset.forall_mem_map_iff
+
+theorem Check.all_bind {α : Type} {s : Multiset α} {f : α → Multiset Check} :
+    Check.All (s.bind f) ↔ ∀ a ∈ s, Check.All (f a) := by
+  simp only [Check.All, Multiset.mem_bind]
+  exact ⟨fun h a ha c hc => h c ⟨a, ha, hc⟩, fun h c ⟨a, ha, hc⟩ => h a ha c hc⟩
+
+theorem subset_identities_iff {U : Finset Entity} :
+    U ⊆ identities ↔ ∀ x ∈ U, x ≤ maxIdentity := by
+  simp [Finset.subset_iff, identities]
+
+/-- The universe bound `U ⊆ I`, one step per member of `U`: `I` is the
+interval `[0, M]`. -/
+def boundConds (U : Finset Entity) : Multiset Check :=
+  U.val.map fun x => ⟨x ≤ maxIdentity⟩
+
+theorem all_boundConds {U : Finset Entity} :
+    Check.All (boundConds U) ↔ U ⊆ identities := by
+  rw [boundConds, Check.all_map, subset_identities_iff]
+  exact Iff.rfl
+
+/-- Declaration uniqueness, one step per declaration: it does not recur later
+in the list. -/
+def nodupConds {α : Type} [DecidableEq α] : List α → Multiset Check
+  | [] => 0
+  | x :: xs => ⟨x ∉ xs⟩ ::ₘ nodupConds xs
+
+theorem all_nodupConds {α : Type} [DecidableEq α] :
+    ∀ l : List α, Check.All (nodupConds l) ↔ l.Nodup
+  | [] => by simp [nodupConds, Check.All]
+  | x :: xs => by
+      rw [nodupConds, Check.all_cons, all_nodupConds xs, List.nodup_cons]
+
+/-- Context well-formedness (C-D1.2), one step per input: parameter
+identifiers are unique within an affordance, so no input is also declared as
+a result. -/
+def Context.validConds [DecidableEq P] (Γ : Context R C P) : Multiset Check :=
+  Γ.inputs.val.map fun p => ⟨p ∉ Γ.results⟩
+
+def Context.Valid [DecidableEq P] (Γ : Context R C P) : Prop :=
+  Check.All Γ.validConds
+
+instance Context.Valid.decidable [DecidableEq P] (Γ : Context R C P) :
+    Decidable Γ.Valid :=
+  inferInstanceAs (Decidable (Check.All _))
 
 /-- A term is admitted at a position (C-D1.2): `Actor` anywhere; inputs and
 results only at declared parameters; locals only at a formula position (a local
@@ -856,43 +913,6 @@ def Atom.registered (Γ : Context R C P) : Atom P L R C → Prop
   | .component _ c _ => c ∈ Γ.comps
   | .locIs _ _ | .locUnset _ | .locIsNot _ _ => True
   | .existsE _ _ | .distinct _ _ => True
-
-/-- A binding map `eta` is admitted when every identity it supplies lies in the
-finite universe `U`: the actor, each declared input, and each declared result.
-This is the universe bound on `Known` values and ordinary results (C-D1.1,
-C-D3.2). -/
-def Env.Admitted (Γ : Context R C P) (η : Env P) : Prop :=
-  η.actor ∈ Γ.U ∧ (∀ p ∈ Γ.inputs, η.inputVal p ∈ Γ.U) ∧
-    (∀ p ∈ Γ.results, η.resultVal p ∈ Γ.U)
-
-/-- The formula part of the validation boundary of C-D1.6, checked without
-evaluating the body: a finite universe inside the identity space, unique local
-declarations, local scope, registered identifiers, and every term admitted at
-the formula position. The combined schema/query boundary, which adds context
-well-formedness, environment admission, and effect admission, is `Admitted` in
-the Nominal module (it needs the effect vocabulary of C-D1.7). -/
-def Formula.Admitted (Γ : Context R C P) (F : Formula P L R C) : Prop :=
-  Γ.U ⊆ identities ∧
-    F.locals.Nodup ∧ F.WellScoped ∧
-    (∀ a ∈ F.atoms, a.registered Γ) ∧
-    (∀ a ∈ F.atoms, ∀ t ∈ a.terms, t.AdmittedAt Γ .formula)
-
-/-! ### The C-D1.6 decision
-
-Each check above is decided without `Classical` and without reading an
-observation, so validation runs before evaluation and independently of state.
-`I` is the interval `[0, M]`, so `U ⊆ I` is a bound check on `U`'s members. -/
-
-theorem subset_identities_iff {U : Finset Entity} :
-    U ⊆ identities ↔ ∀ x ∈ U, x ≤ maxIdentity := by
-  simp [Finset.subset_iff, identities]
-
-instance subsetIdentities.decidable (U : Finset Entity) : Decidable (U ⊆ identities) :=
-  decidable_of_iff _ subset_identities_iff.symm
-
-instance Context.Valid.decidable [DecidableEq P] (Γ : Context R C P) :
-    Decidable Γ.Valid :=
-  inferInstanceAs (Decidable (Disjoint Γ.inputs Γ.results))
 
 instance Term.AdmittedAt.decidable [DecidableEq P] (Γ : Context R C P) :
     (t : Term P L) → (pos : Position) → Decidable (t.AdmittedAt Γ pos)
@@ -917,24 +937,97 @@ def Term.scopedIn [DecidableEq L] (l : List L) : Term P L → Bool
   | .«local» x => decide (x ∈ l)
   | _ => true
 
-instance Formula.WellScoped.decidable [DecidableEq L] (F : Formula P L R C) :
-    Decidable F.WellScoped :=
-  decidable_of_iff (∀ a ∈ F.atoms, ∀ t ∈ a.terms, t.scopedIn F.locals = true) <| by
-    refine forall₂_congr fun a _ => forall₂_congr fun t _ => ?_
-    cases t <;> simp [Term.scopedIn]
+/-- The steps of a binding map's admission: the actor, each declared input,
+and each declared result lies in the finite universe `U`. This is the
+universe bound on `Known` values and ordinary results (C-D1.1, C-D3.2). -/
+def Env.admitConds (Γ : Context R C P) (η : Env P) : Multiset Check :=
+  ⟨η.actor ∈ Γ.U⟩ ::ₘ ((Γ.inputs.val.map fun p => ⟨η.inputVal p ∈ Γ.U⟩) +
+    Γ.results.val.map fun p => ⟨η.resultVal p ∈ Γ.U⟩)
+
+/-- A binding map `eta` is admitted when every identity it supplies lies in
+the finite universe `U` (`Env.admitConds`). -/
+def Env.Admitted (Γ : Context R C P) (η : Env P) : Prop :=
+  Check.All (Env.admitConds Γ η)
+
+instance Env.Admitted.decidable (Γ : Context R C P) (η : Env P) :
+    Decidable (η.Admitted Γ) :=
+  inferInstanceAs (Decidable (Check.All _))
+
+theorem Env.Admitted.intro {Γ : Context R C P} {η : Env P} (hactor : η.actor ∈ Γ.U)
+    (hin : ∀ p ∈ Γ.inputs, η.inputVal p ∈ Γ.U)
+    (hres : ∀ p ∈ Γ.results, η.resultVal p ∈ Γ.U) : η.Admitted Γ :=
+  Check.all_cons.mpr ⟨hactor, Check.all_add.mpr ⟨Check.all_map.mpr hin, Check.all_map.mpr hres⟩⟩
+
+theorem Env.Admitted.actor {Γ : Context R C P} {η : Env P} (h : η.Admitted Γ) :
+    η.actor ∈ Γ.U :=
+  (Check.all_cons.mp h).1
+
+theorem Env.Admitted.input {Γ : Context R C P} {η : Env P} (h : η.Admitted Γ) :
+    ∀ p ∈ Γ.inputs, η.inputVal p ∈ Γ.U :=
+  Check.all_map.mp (Check.all_add.mp (Check.all_cons.mp h).2).1
+
+theorem Env.Admitted.result {Γ : Context R C P} {η : Env P} (h : η.Admitted Γ) :
+    ∀ p ∈ Γ.results, η.resultVal p ∈ Γ.U :=
+  Check.all_map.mp (Check.all_add.mp (Check.all_cons.mp h).2).2
+
+/-- The steps of the formula part of the validation boundary of C-D1.6,
+checked without evaluating the body: the universe bound per member of `U`,
+uniqueness per local declaration, the local-scope check per term, the
+registered-identifier check per atom, and the term-mode check per term at the
+formula position. -/
+def Formula.admitConds [DecidableEq P] [DecidableEq L] [DecidableEq R] [DecidableEq C]
+    (Γ : Context R C P) (F : Formula P L R C) : Multiset Check :=
+  boundConds Γ.U + nodupConds F.locals +
+    (F.atoms : Multiset (Atom P L R C)).bind (fun a =>
+      (a.terms : Multiset (Term P L)).map fun t => ⟨t.scopedIn F.locals = true⟩) +
+    (F.atoms : Multiset (Atom P L R C)).map (fun a => ⟨a.registered Γ⟩) +
+    (F.atoms : Multiset (Atom P L R C)).bind fun a =>
+      (a.terms : Multiset (Term P L)).map fun t => ⟨t.AdmittedAt Γ .formula⟩
+
+/-- The formula part of the validation boundary of C-D1.6
+(`Formula.admitConds`). The combined schema/query boundary, which adds context
+well-formedness, environment admission, and effect admission, is `Admitted` in
+the Nominal module (it needs the effect vocabulary of C-D1.7). -/
+def Formula.Admitted [DecidableEq P] [DecidableEq L] [DecidableEq R] [DecidableEq C]
+    (Γ : Context R C P) (F : Formula P L R C) : Prop :=
+  Check.All (Formula.admitConds Γ F)
 
 /-- C-D1.6: the formula boundary is decided before evaluation. -/
 instance Formula.Admitted.decidable [DecidableEq P] [DecidableEq L] [DecidableEq R]
     [DecidableEq C] (Γ : Context R C P) (F : Formula P L R C) :
-    Decidable (Formula.Admitted Γ F) := by
-  unfold Formula.Admitted
-  infer_instance
+    Decidable (Formula.Admitted Γ F) :=
+  inferInstanceAs (Decidable (Check.All _))
 
-/-- C-D1.6: the binding map's universe check is decided. -/
-instance Env.Admitted.decidable (Γ : Context R C P) (η : Env P) :
-    Decidable (η.Admitted Γ) := by
-  unfold Env.Admitted
-  infer_instance
+section FormulaAdmitted
+
+variable [DecidableEq P] [DecidableEq L] [DecidableEq R] [DecidableEq C]
+  {Γ : Context R C P} {F : Formula P L R C}
+
+theorem Formula.Admitted.bound (h : Formula.Admitted Γ F) : Γ.U ⊆ identities :=
+  all_boundConds.mp (Check.all_add.mp (Check.all_add.mp (Check.all_add.mp
+    (Check.all_add.mp h).1).1).1).1
+
+theorem Formula.Admitted.nodup (h : Formula.Admitted Γ F) : F.locals.Nodup :=
+  (all_nodupConds _).mp (Check.all_add.mp (Check.all_add.mp (Check.all_add.mp
+    (Check.all_add.mp h).1).1).1).2
+
+theorem Formula.Admitted.wellScoped (h : Formula.Admitted Γ F) : F.WellScoped := by
+  intro a ha t ht x hx
+  have hs := Check.all_map.mp (Check.all_bind.mp (Check.all_add.mp (Check.all_add.mp
+    (Check.all_add.mp h).1).1).2 a (Multiset.mem_coe.mpr ha)) t (Multiset.mem_coe.mpr ht)
+  subst hx
+  simpa [Term.scopedIn] using hs
+
+theorem Formula.Admitted.registered (h : Formula.Admitted Γ F) :
+    ∀ a ∈ F.atoms, a.registered Γ := fun a ha =>
+  Check.all_map.mp (Check.all_add.mp (Check.all_add.mp h).1).2 a (Multiset.mem_coe.mpr ha)
+
+theorem Formula.Admitted.terms (h : Formula.Admitted Γ F) :
+    ∀ a ∈ F.atoms, ∀ t ∈ a.terms, t.AdmittedAt Γ .formula := fun a ha t ht =>
+  Check.all_map.mp (Check.all_bind.mp (Check.all_add.mp h).2 a (Multiset.mem_coe.mpr ha)) t
+    (Multiset.mem_coe.mpr ht)
+
+end FormulaAdmitted
 
 /-- Every identity an admitted term names, under an admitted environment and an
 assignment whose values lie in `U`, lies in the finite universe `U`. -/
@@ -942,12 +1035,12 @@ theorem resolve_mem_universe {Γ : Context R C P} {η : Env P} {ρ : L → Entit
     {t : Term P L} {pos : Position} (ht : t.AdmittedAt Γ pos)
     (hη : η.Admitted Γ) (hρ : ∀ x, ρ x ∈ Γ.U) : resolve t η ρ ∈ Γ.U := by
   cases t with
-  | actor => exact hη.1
-  | input p => exact hη.2.1 p (ht)
+  | actor => exact hη.actor
+  | input p => exact hη.input p ht
   | result p =>
       cases pos with
       | formula => exact absurd ht (by simp [Term.AdmittedAt])
-      | effect => exact hη.2.2 p ht
+      | effect => exact hη.result p ht
   | «local» x => exact hρ x
   | constant _ => exact ht
 
@@ -956,71 +1049,6 @@ it is inside any universe that covers the whole space; but `allocate` never
 issues `M` (C-D3.4). `M` is a valid ordinary value, not an allocatable one. -/
 theorem maxIdentity_inIdentities : maxIdentity ∈ identities := by
   simp [identities]
-
-/-! ### The C-D1.6 checks as validation steps (D4.5)
-
-`Formula.Admitted` and `Env.Admitted` split into the query-validation steps
-D4.5 charges, one per instance of their bounded quantifiers
-(`Formula.admitChecks_all`, `Env.admitChecks_all`). -/
-
-/-- The universe bound `U ⊆ I`, one check per member of `U`. -/
-def boundChecks (U : Finset Entity) : List Bool :=
-  (U.sort (· ≤ ·)).map fun x => decide (x ≤ maxIdentity)
-
-theorem boundChecks_all (U : Finset Entity) :
-    (boundChecks U).all id = decide (U ⊆ identities) := by
-  rw [Bool.eq_iff_iff, decide_eq_true_iff, subset_identities_iff]
-  simp [boundChecks]
-
-/-- Declaration uniqueness, one check per declaration: it does not recur
-later in the list. -/
-def nodupChecks {α : Type} [DecidableEq α] : List α → List Bool
-  | [] => []
-  | x :: xs => decide (x ∉ xs) :: nodupChecks xs
-
-theorem nodupChecks_all {α : Type} [DecidableEq α] :
-    ∀ l : List α, (nodupChecks l).all id = decide l.Nodup
-  | [] => by simp [nodupChecks]
-  | x :: xs => by simp [nodupChecks, nodupChecks_all xs, List.nodup_cons]
-
-/-- The steps of `Formula.Admitted`: the universe bound per member of `U`,
-uniqueness per local declaration, the scope check per term, the
-registered-identifier check per atom, and the term-mode check per term. -/
-def Formula.admitChecks [DecidableEq P] [DecidableEq L] [DecidableEq R] [DecidableEq C]
-    (Γ : Context R C P) (F : Formula P L R C) : List Bool :=
-  boundChecks Γ.U ++ nodupChecks F.locals ++
-    F.atoms.flatMap (fun a => a.terms.map (Term.scopedIn F.locals)) ++
-    F.atoms.map (fun a => decide (a.registered Γ)) ++
-    F.atoms.flatMap fun a => a.terms.map fun t => decide (t.AdmittedAt Γ .formula)
-
-theorem Formula.admitChecks_all [DecidableEq P] [DecidableEq L] [DecidableEq R]
-    [DecidableEq C] (Γ : Context R C P) (F : Formula P L R C) :
-    (Formula.admitChecks Γ F).all id = decide (Formula.Admitted Γ F) := by
-  have hsc : ∀ t : Term P L, t.scopedIn F.locals = true ↔
-      ∀ x, t = .local x → x ∈ F.locals := by
-    intro t
-    cases t <;> simp [Term.scopedIn]
-  rw [Bool.eq_iff_iff, decide_eq_true_iff]
-  simp only [Formula.admitChecks, List.all_append, List.all_flatMap, List.all_map,
-    boundChecks_all, nodupChecks_all, Bool.and_eq_true, List.all_eq_true,
-    Function.comp_apply, id, decide_eq_true_eq, hsc]
-  unfold Formula.Admitted Formula.WellScoped
-  simp only [and_assoc]
-
-/-- The steps of `Env.Admitted`: the actor, each declared input, and each
-declared result lies in `U`. -/
-noncomputable def Env.admitChecks (Γ : Context R C P) (η : Env P) : List Bool :=
-  decide (η.actor ∈ Γ.U) :: Γ.inputs.toList.map (fun p => decide (η.inputVal p ∈ Γ.U)) ++
-    Γ.results.toList.map fun p => decide (η.resultVal p ∈ Γ.U)
-
-theorem Env.admitChecks_all (Γ : Context R C P) (η : Env P) :
-    (Env.admitChecks Γ η).all id = decide (η.Admitted Γ) := by
-  rw [Bool.eq_iff_iff, decide_eq_true_iff]
-  simp only [Env.admitChecks, List.all_cons, List.all_append, List.all_map,
-    Bool.and_eq_true, List.all_eq_true, Function.comp_apply, id, decide_eq_true_eq,
-    Finset.mem_toList]
-  unfold Env.Admitted
-  simp only [and_assoc]
 
 end Admitted
 

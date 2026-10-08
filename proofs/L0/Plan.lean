@@ -46,26 +46,26 @@ structure PlanQuery (R C Prm L A : Type) extends Query R C Prm L A where
   init : Observation R C
   initF : Entity
 
-/-- A selected witness domain (C-D3.3): the live set, cut to the mask when
-one is given. -/
-def maskDom (O : Observation R C) : Option (Finset Entity) → Finset Entity
-  | none => O.live
-  | some K => O.live ∩ K
-
 variable (Q : PlanQuery R C Prm L A)
 
 /-- The goal's fixed free bindings: the query actor and the declared goal
 inputs. No formula position admits a result term. -/
 def PlanQuery.goalEnv : Env Prm := ⟨Q.actor, Q.goalInputs, fun _ => Q.actor⟩
 
-/-- D4.1's structural validation, which reads no state: the Section 3 query
-is valid, the goal is admitted in its context under its fixed bindings, and
-the registry's aliases pass C-D1.3 admission: no relation forward-component is
-`Id`, and distinct relations have distinct forward-components. -/
+/-- The steps of D4.1's structural validation, which reads no state: the
+Section 3 query's steps (`Query.validConds`), the goal's admission steps in
+its context (`Formula.admitConds`) and its fixed bindings'
+(`Env.admitConds`), and the registry's C-D1.3 alias admission steps
+(`aliasConds`): no relation forward-component is `Id`, and distinct relations
+have distinct forward-components. -/
+def PlanQuery.admitConds : Multiset Check :=
+  Q.toQuery.validConds + Formula.admitConds Q.goalCtx Q.goal +
+    Env.admitConds Q.goalCtx Q.goalEnv + aliasConds Q.native.idComp Q.native.alias_of
+
+/-- D4.1's structural validation: every step of `PlanQuery.admitConds`
+passes. -/
 def PlanQuery.Admitted : Prop :=
-  Q.toQuery.Valid ∧ Formula.Admitted Q.goalCtx Q.goal ∧
-    Q.goalEnv.Admitted Q.goalCtx ∧
-    AliasesWF Q.native.idComp Q.native.alias_of
+  Check.All Q.admitConds
 
 /-- Query validity (D4.1): structural validation, and the initial observation
 is coherent (C-D1.3) with a safe frontier (C-D3.4). -/
@@ -73,9 +73,24 @@ def PlanQuery.Valid : Prop :=
   Q.Admitted ∧
     Q.init.Coherent Q.native ∧ FrontierAt Q.initF Q.init
 
-instance PlanQuery.Admitted.decidable : Decidable Q.Admitted := by
-  unfold PlanQuery.Admitted
-  infer_instance
+instance PlanQuery.Admitted.decidable : Decidable Q.Admitted :=
+  inferInstanceAs (Decidable (Check.All _))
+
+section AdmittedParts
+
+variable {Q}
+
+theorem PlanQuery.Admitted.query (h : Q.Admitted) : Q.toQuery.Valid :=
+  (Check.all_add.mp (Check.all_add.mp (Check.all_add.mp h).1).1).1
+
+theorem PlanQuery.Admitted.goalNodup (h : Q.Admitted) : Q.goal.locals.Nodup :=
+  Formula.Admitted.nodup (Check.all_add.mp (Check.all_add.mp (Check.all_add.mp h).1).1).2
+
+theorem PlanQuery.Admitted.goalWellScoped (h : Q.Admitted) : Q.goal.WellScoped :=
+  Formula.Admitted.wellScoped
+    (Check.all_add.mp (Check.all_add.mp (Check.all_add.mp h).1).1).2
+
+end AdmittedParts
 
 /-! ## The D4.1 validation procedure
 
@@ -84,28 +99,66 @@ procedure decides it for an arbitrary observation. On a supported observation
 (O1: every read at a nonlive identity is absent) it is equivalent to the same
 checks over the finite live set, which are decided without `Classical`. -/
 
-/-- `Observation.Coherent` over the live set (C-D1.3): live sources have live
-targets, no live identity returns to itself within `live.card` containment
-steps, every live identity lies in `I`, the Id and forward-component reads
-agree with their primitives at every live identity, no live identity returns
-to itself within `live.card` steps of another registered acyclic relation, and
-each live Focus source `s` with target `t` has `t ≠ s` and a Controls walk of
-between 1 and `live.card` steps from `t` to `s`. -/
-abbrev Observation.CoherentOnLive (N : Native R C) (O : Observation R C) : Prop :=
-  (∀ r, ∀ e ∈ O.live, (O.relTarget r e).all (fun t => decide (t ∈ O.live)) = true) ∧
-    (∀ e ∈ O.live, ∀ n ∈ Finset.Icc 1 O.live.card, nth O.containerOf n e ≠ some e) ∧
-    (∀ e ∈ O.live, e ≤ maxIdentity) ∧
-    (∀ i ∈ O.live, O.componentRead N.idComp i = true) ∧
-    (∀ r c, N.alias_of r = some c → ∀ i ∈ O.live,
-      O.componentRead c i = (O.relTarget r i).isSome) ∧
-    (∀ r, (N.mt r).acyclic = true → r ≠ O.containment → ∀ e ∈ O.live,
-      ∀ n ∈ Finset.Icc 1 O.live.card, nth (O.relTarget r) n e ≠ some e) ∧
-    ∀ s ∈ O.live, (O.relTarget N.focus s).all (fun (t : Entity) => decide (t ≠ s ∧
-      ∃ n ∈ Finset.Icc (1 : Nat) O.live.card, nth (O.relTarget N.controls) n t = some s)) =
-      true
+/-- The steps of `Observation.Coherent` over the live set (C-D1.3), per live
+identity `e`: its target in each relation is live, it does not return to
+itself within `live.card` containment steps, it lies in `I`, its Id read
+agrees with liveness, its Focus target `t`, when set, has `t ≠ e` and a
+Controls walk of between 1 and `live.card` steps from `t` to `e`, its
+forward-component read in each aliased relation agrees with that relation,
+and it does not return to itself within `live.card` steps of each other
+registered acyclic relation. -/
+def Observation.coherentConds (N : Native R C) (O : Observation R C) : Multiset Check :=
+  O.live.val.bind fun e =>
+    (Finset.univ : Finset R).val.map (fun r =>
+        ⟨(O.relTarget r e).all (fun t => decide (t ∈ O.live)) = true⟩) +
+      (Finset.Icc 1 O.live.card).val.map (fun n => ⟨nth O.containerOf n e ≠ some e⟩) +
+      (⟨e ≤ maxIdentity⟩ ::ₘ ⟨O.componentRead N.idComp e = true⟩ ::ₘ
+        ⟨(O.relTarget N.focus e).all (fun (t : Entity) => decide (t ≠ e ∧
+          ∃ n ∈ Finset.Icc (1 : Nat) O.live.card,
+            nth (O.relTarget N.controls) n t = some e)) = true⟩ ::ₘ
+        ((Finset.univ.filter fun r => (N.alias_of r).isSome = true).val.map (fun r =>
+            ⟨∀ c, N.alias_of r = some c →
+              O.componentRead c e = (O.relTarget r e).isSome⟩) +
+          (Finset.univ.filter fun r => (N.mt r).acyclic = true ∧ r ≠ O.containment).val.bind
+            fun r => (Finset.Icc 1 O.live.card).val.map fun n =>
+              ⟨nth (O.relTarget r) n e ≠ some e⟩))
+
+/-- `Observation.Coherent` decided over the live set (C-D1.3): every step of
+`Observation.coherentConds` passes. -/
+def Observation.CoherentOnLive (N : Native R C) (O : Observation R C) : Prop :=
+  Check.All (O.coherentConds N)
+
+instance Observation.CoherentOnLive.decidable (N : Native R C) (O : Observation R C) :
+    Decidable (O.CoherentOnLive N) :=
+  inferInstanceAs (Decidable (Check.All _))
 
 theorem Observation.coherentOnLive_iff {N : Native R C} {O : Observation R C}
     (hS : O.Supported) : O.CoherentOnLive N ↔ O.Coherent N := by
+  have hsteps : O.CoherentOnLive N ↔
+      (∀ r, ∀ e ∈ O.live, (O.relTarget r e).all (fun t => decide (t ∈ O.live)) = true) ∧
+      (∀ e ∈ O.live, ∀ n ∈ Finset.Icc 1 O.live.card, nth O.containerOf n e ≠ some e) ∧
+      (∀ e ∈ O.live, e ≤ maxIdentity) ∧
+      (∀ i ∈ O.live, O.componentRead N.idComp i = true) ∧
+      (∀ r c, N.alias_of r = some c → ∀ i ∈ O.live,
+        O.componentRead c i = (O.relTarget r i).isSome) ∧
+      (∀ r, (N.mt r).acyclic = true → r ≠ O.containment → ∀ e ∈ O.live,
+        ∀ n ∈ Finset.Icc 1 O.live.card, nth (O.relTarget r) n e ≠ some e) ∧
+      ∀ s ∈ O.live, (O.relTarget N.focus s).all (fun (t : Entity) => decide (t ≠ s ∧
+        ∃ n ∈ Finset.Icc (1 : Nat) O.live.card, nth (O.relTarget N.controls) n t = some s)) =
+        true := by
+    simp only [Observation.CoherentOnLive, Observation.coherentConds, Check.all_bind,
+      Check.all_add, Check.all_cons, Check.all_map, Finset.mem_val, Finset.mem_univ,
+      Finset.mem_filter, true_and, forall_const, and_imp]
+    constructor
+    · intro h
+      exact ⟨fun r e he => (h e he).1.1 r, fun e he => (h e he).1.2,
+        fun e he => (h e he).2.1, fun e he => (h e he).2.2.1,
+        fun r c hrc e he => (h e he).2.2.2.2.1 r (by simp [hrc]) c hrc,
+        fun r hr hc e he => (h e he).2.2.2.2.2 r hr hc, fun e he => (h e he).2.2.2.1⟩
+    · rintro ⟨htgt, hcyc, hid, hidr, hfwd, hreg, hfoc⟩ e he
+      exact ⟨⟨fun r => htgt r e he, hcyc e he⟩, hid e he, hidr e he, hfoc e he,
+        fun r _ c hrc => hfwd r c hrc e he, fun r hr hc => hreg r hr hc e he⟩
+  rw [hsteps]
   obtain ⟨hds, hdc⟩ := hS
   have hcont : ∀ s, s ∉ O.live → O.containerOf s = none :=
     fun s hs => hds O.containment s hs
@@ -167,79 +220,7 @@ theorem PlanQuery.validB_iff (hS : Q.init.Supported) : Q.validB = true ↔ Q.Val
   rw [PlanQuery.validB, decide_eq_true_iff]
   exact and_congr_right' (and_congr_left' (Observation.coherentOnLive_iff hS))
 
-/-- The validation steps of `validB`, one per instance of its bounded
-quantifiers: the policy and the allocator maximum; per affordance, its
-schema's admission checks (`Schema.admitChecks`), the actor in its universe,
-and each `Known` domain in it; the goal's admission checks and its bindings'
-(`Formula.admitChecks`, `Env.admitChecks`); per relation, its alias against
-`Id`, and per pair of relations, their aliases' distinctness; per live
-identity, its target in each relation, each step of its containment walk, its
-bound, its Id read, its forward-component read in each aliased relation, each
-step of its walk in each other registered acyclic relation, and its Focus
-validity; and the frontier's bounds with each live identity below it
-(`validChecks_all`). -/
-noncomputable def PlanQuery.validChecks : List Bool :=
-  [decide (Q.policy ⊆ {ResolutionMode.deterministic, ResolutionMode.contested}),
-      decide (Q.M ≤ maxIdentity), decide (Q.M = maxIdentity)] ++
-    (Finset.univ : Finset A).toList.flatMap (fun a =>
-      (Q.schemas a).admitChecks ++ decide (Q.actor ∈ (Q.schemas a).ctx.U) ::
-        (Finset.univ : Finset Prm).toList.map fun q =>
-          decide (Q.known a q ⊆ (Q.schemas a).ctx.U)) ++
-    Formula.admitChecks Q.goalCtx Q.goal ++ Env.admitChecks Q.goalCtx Q.goalEnv ++
-    (Finset.univ : Finset R).toList.map (fun r =>
-      decide (Q.native.alias_of r ≠ some Q.native.idComp)) ++
-    (Finset.univ : Finset R).toList.flatMap (fun r =>
-      (Finset.univ : Finset R).toList.map fun r' => decide (∀ c,
-        Q.native.alias_of r = some c → Q.native.alias_of r' = some c → r' = r)) ++
-    (Q.init.live.sort (· ≤ ·)).flatMap (fun e =>
-      (Finset.univ : Finset R).toList.map (fun r =>
-        (Q.init.relTarget r e).all fun t => decide (t ∈ Q.init.live)) ++
-      (List.range' 1 Q.init.live.card).map (fun n =>
-        decide (nth Q.init.containerOf n e ≠ some e)) ++
-      decide (e ≤ maxIdentity) :: Q.init.componentRead Q.native.idComp e ::
-        (((Finset.univ : Finset R).toList.filter fun r => (Q.native.alias_of r).isSome).map
-          (fun r => decide (∀ c, Q.native.alias_of r = some c →
-            Q.init.componentRead c e = (Q.init.relTarget r e).isSome)) ++
-        ((Finset.univ : Finset R).toList.filter fun r =>
-            (Q.native.mt r).acyclic && decide (r ≠ Q.init.containment)).flatMap
-          (fun r => (List.range' 1 Q.init.live.card).map fun n =>
-            decide (nth (Q.init.relTarget r) n e ≠ some e)) ++
-        [(Q.init.relTarget Q.native.focus e).all fun (t : Entity) => decide (t ≠ e ∧
-          ∃ n ∈ Finset.Icc (1 : Nat) Q.init.live.card,
-            nth (Q.init.relTarget Q.native.controls) n t = some e)])) ++
-    decide (1 ≤ Q.initF) :: decide (Q.initF ≤ maxIdentity) ::
-      (Q.init.live.sort (· ≤ ·)).map fun e => decide (e < Q.initF)
-
-/-- `validB` passes exactly when every one of its validation steps passes. -/
-theorem PlanQuery.validChecks_all : Q.validChecks.all id = Q.validB := by
-  rw [PlanQuery.validB, Bool.eq_iff_iff, decide_eq_true_iff]
-  simp only [PlanQuery.validChecks, List.all_append, List.all_cons, List.all_nil,
-    List.all_map, List.all_flatMap, Schema.admitChecks_all, Formula.admitChecks_all,
-    Env.admitChecks_all, Bool.and_eq_true, Bool.and_true, List.all_eq_true,
-    Function.comp_apply, id, decide_eq_true_eq, Finset.mem_toList, Finset.mem_univ,
-    true_and, forall_const, Finset.mem_sort, List.mem_filter, List.mem_range'_1]
-  unfold PlanQuery.ValidOnLive PlanQuery.Admitted Query.Valid Observation.CoherentOnLive
-    FrontierAt
-  constructor
-  · rintro ⟨⟨⟨⟨⟨⟨⟨⟨hp, hM1, hM2⟩, hsch⟩, hg⟩, he⟩, hnid⟩, huniq⟩, hlive⟩, hF1, hF2, hF3⟩
-    refine ⟨⟨⟨hp, hM1, hM2, fun a => (hsch a).1, fun a => (hsch a).2.1,
-      fun a q => (hsch a).2.2 q⟩, hg, he, ⟨hnid, huniq⟩⟩, ⟨fun r e h => (hlive e h).1.1 r,
-      fun e h n hn => (hlive e h).1.2 n (by have := Finset.mem_Icc.mp hn; omega),
-      fun e h => (hlive e h).2.1, fun i h => (hlive i h).2.2.1,
-      fun r c hrc i h => (hlive i h).2.2.2.1.1 r (by rw [hrc]; rfl) c hrc,
-      fun r hr hc e h n hn => (hlive e h).2.2.2.1.2 r ⟨hr, hc⟩ n
-        (by have := Finset.mem_Icc.mp hn; omega),
-      fun s h => (hlive s h).2.2.2.2⟩, hF1, hF2, hF3⟩
-  · rintro ⟨⟨⟨hp, hM1, hM2, hadm, hact, hkn⟩, hg, he, hA⟩,
-      ⟨htgt, hcyc, hid, hidr, hfwd, hreg, hfoc⟩, hF1, hF2, hF3⟩
-    exact ⟨⟨⟨⟨⟨⟨⟨⟨hp, hM1, hM2⟩, fun a => ⟨hadm a, hact a, hkn a⟩⟩, hg⟩, he⟩, hA.notId⟩,
-      hA.unique⟩, fun e h => ⟨⟨fun r => htgt r e h,
-        fun n hn => hcyc e h n (Finset.mem_Icc.mpr (by omega))⟩, hid e h, hidr e h,
-        ⟨fun r _ c hrc => hfwd r c hrc e h,
-          fun r hr n hn => hreg r hr.1 hr.2 e h n (Finset.mem_Icc.mpr (by omega))⟩,
-        hfoc e h⟩⟩, hF1, hF2, hF3⟩
-
-/-- The observation reads of the coherence steps of `validChecks` (D4.5):
+/-- The observation reads of the coherence steps (`coherentConds`, D4.5):
 per live identity, its target in each relation and that target's liveness, one
 container read per step of its containment walk, its Id read, the component
 and relation reads of each aliased relation, one target read per step of its
@@ -365,15 +346,10 @@ def PlanQuery.evalGoal (O : Observation R C) : Bool :=
   evaluate O Q.goalEnv (maskDom O Q.goalMask) Q.goal.atoms Q.goal.locals
     fun _ => 0
 
-/-- The goal evaluation by C-T1.3's counted evaluator, with its D4.5 work,
-over the witness domain in increasing order (`evalGoalC_snd`). -/
+/-- The goal evaluation by C-T1.3's counted evaluator, with its D4.5 work:
+its outcome is `evalGoal`'s. -/
 def PlanQuery.evalGoalC (O : Observation R C) : Nat × Bool :=
-  evaluateC O Q.goalEnv ((maskDom O Q.goalMask).sort (· ≤ ·)) Q.goal.atoms
-    Q.goal.locals fun _ => 0
-
-theorem PlanQuery.evalGoalC_snd (O : Observation R C) :
-    (Q.evalGoalC O).2 = Q.evalGoal O :=
-  evaluateC_sort_snd O Q.goalEnv _ _ _ _
+  evaluateC O Q.goalEnv (maskDom O Q.goalMask) Q.goal.atoms Q.goal.locals fun _ => 0
 
 /-- The orders the C-D3.9 procedure iterates in: the vocabularies and the
 query's labels, each listed once. -/
@@ -402,25 +378,29 @@ noncomputable def PlanQuery.postList (x : PNode R C Prm A)
 
 /-- The D4.5 work of testing one label at a node, as C-D3.9 tests it: one
 unit for the iteration and one for the mode test, and, when the mode is
-admitted, one per input resolved (`resolveArgsC`) and the counted
+admitted, one per input resolved (`resolveWork`) and the counted
 applicability and exclusion test of a resolved label (`appC`). -/
 noncomputable def PlanQuery.appWork (x : PNode R C Prm A) (a : PlannedAction A Prm) :
     Nat :=
   2 + if Q.reg.modeAdmitted a.affordance = true then
-    (resolveArgsC (Q.bnd x) a.inputs).1 + (resolveAction a (Q.bnd x)).elim 0 fun vs =>
+    resolveWork (Q.bnd x) a.inputs + (resolveAction a (Q.bnd x)).elim 0 fun vs =>
       (appC Q.reg (Q.curO x) Q.actor a vs Q.X).1
   else 0
 
 open Classical in
 /-- The callbacks of D4.6 over the model, each charging its D4.5 work.
 `validate` runs the D4.1 procedure `validB` and charges each of its validation
-steps (`validChecks_all`) and each observation read they make (`validReads`). `goal` charges C-T1.3's counted evaluation
-(`evalGoalC_snd`), `labels` the test of each scope label (`appWork`), and
+steps: each admission step (`admitConds`), each coherence step
+(`coherentConds`) with each observation read it makes (`validReads`), and the
+frontier's two bounds with each live identity compared with it. `goal`
+charges C-T1.3's counted evaluation (`evalGoalC`), `labels` the test of each
+scope label (`appWork`), and
 `weight` one unit per call. `post` charges the C-D3.9 procedure's counted work
 as one call (`enumLabel_atomic`). -/
 noncomputable def PlanQuery.iface :
     Iface PlanErr (PNode R C Prm A) (PlannedAction A Prm) where
-  validate := ⟨Q.validChecks.length + Q.validReads,
+  validate := ⟨Multiset.card Q.admitConds + Multiset.card (Q.init.coherentConds Q.native) +
+      Q.validReads + (2 + Q.init.live.card),
     if Q.validB then .ok () else .error .invalid⟩
   root := []
   goal x := ⟨(Q.evalGoalC (Q.curO x)).1, .ok (Q.evalGoalC (Q.curO x)).2⟩
@@ -448,7 +428,7 @@ theorem PlanQuery.valid_of_validate (hS : Q.init.Supported)
 
 theorem PlanQuery.evalGoal_iff (hQ : Q.Valid) (O : Observation R C) :
     Q.evalGoal O = true ↔ Q.goalAt O :=
-  cT1_3 O Q.goalEnv hQ.1.2.1.2.1 hQ.1.2.1.2.2.1 _ _
+  cT1_3 O Q.goalEnv hQ.1.goalNodup hQ.1.goalWellScoped _ _
 
 /-- C-D3.9 at a node: for a label of the query, the procedure's nodes are
 exactly the model's successors. -/
@@ -471,7 +451,6 @@ theorem t4_1_sound (hQ : Q.Valid) : Sound Q.iface Q.model where
   goal x b h := by
     simp only [PlanQuery.iface, Except.ok.injEq] at h
     subst h
-    rw [PlanQuery.evalGoalC_snd]
     exact PlanQuery.evalGoal_iff hQ _
   labels x ls h a := by
     classical
@@ -821,7 +800,7 @@ theorem t4_1_witness (hQ : Q.Valid)
       labelsOf (endOf [] s) = s.map Prod.fst := by
   obtain ⟨hrep, hl⟩ := t4_1_route_rep (x := []) ⟨trivial, fun i h => absurd h
     (Nat.not_lt_zero _)⟩ hs
-  exact ⟨queryTraceSound hQ.1.1 _ _ _ _ _ hrep, by simpa [labelsOf] using hl⟩
+  exact ⟨queryTraceSound hQ.1.query _ _ _ _ _ hrep, by simpa [labelsOf] using hl⟩
 
 /-- T4.1 (coverage): every completed nominal trace from the initial state
 within the query scope and horizon, whose labels are candidate tuples of the
@@ -854,7 +833,7 @@ theorem t4_1_cover (hQ : Q.Valid) {steps : List (TraceStep R C Prm A)}
     ∃ s, Route Q.model [] s ∧ s.length ≤ Q.H ∧ endOf [] s = steps ∧
       s.map Prod.fst = labelsOf steps := by
   obtain ⟨s, hr, hend, hl⟩ := t4_1_rep_route
-    (queryTraceComplete hQ.1.1 _ _ _ _ _ hH htr hmode hβ hFM harity hcand hres happ)
+    (queryTraceComplete hQ.1.query _ _ _ _ _ hH htr hmode hβ hFM harity hcand hres happ)
   refine ⟨s, hr, ?_, hend, hl⟩
   have := congrArg List.length hl
   simp only [List.length_map, labelsOf] at this
@@ -980,10 +959,8 @@ theorem PlanQuery.guardsEval_eq {a : A} (hadm : Schema.Admitted (Q.schemas a))
   refine forall_congr' fun p => imp_congr_right fun hp => ?_
   obtain ⟨F, m⟩ := p
   have hF : F ∈ (Q.schemas a).guards := (List.of_mem_zip hp).1
-  obtain ⟨_, hnd, hsc, _⟩ := hadm.2.2.2.2.2.2.1 F hF
-  rw [cT1_3 O _ hnd hsc]
+  rw [cT1_3 O _ (hadm.guards F hF).nodup (hadm.guards F hF).wellScoped]
   simp only [decide_eq_true_eq]
-  cases m <;> rfl
 
 /-- T5.1: over a valid query, dispatch of a scoped label at a state whose
 observation is a node's and whose store resolves the label as the node's
@@ -995,7 +972,7 @@ theorem t5_1 (hQ : Q.Valid) {x : PNode R C Prm A} {a : PlannedAction A Prm}
     Q.dispatch (O, F, b) a = .ok ↔ Q.app x a := by
   classical
   subst hO
-  have hg := PlanQuery.guardsEval_eq (a := a.affordance) (hQ.1.1.2.2.2.1 _)
+  have hg := PlanQuery.guardsEval_eq (a := a.affordance) (hQ.1.query.schemas _)
     (Q.curO x)
   unfold PlanQuery.dispatch PlanQuery.app
   simp only [hb]
@@ -1265,7 +1242,7 @@ theorem known_of_mem_acts {act : PlannedAction A Prm}
   rcases Finset.mem_union.mp hfi with h1 | h1
   · obtain ⟨w, hw, hwv⟩ := Finset.mem_image.mp h1
     cases hwv
-    exact ⟨_, hw⟩
+    exact exists_known_of_mem_knownAt hw
   · obtain ⟨_, -, hpv⟩ := Finset.mem_image.mp h1
     cases hpv
 
@@ -1332,8 +1309,8 @@ theorem maskDom_map (p : Entity ≃ Entity) (O : Observation R C)
   cases m with
   | none => rfl
   | some K =>
-      show O.live.image p ∩ K = (O.live ∩ K).image p
-      rw [Finset.image_inter _ _ p.injective, image_fix p K hm]
+      simp only [maskDom, Observation.map, Finset.image_inter _ _ p.injective,
+        image_fix p K hm]
 
 /-- C-T3.4 (formula component) over each formula's own C-D3.3 domain: the
 canonical live domain, or a knowledge-scoped domain whose mask members the

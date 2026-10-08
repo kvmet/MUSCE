@@ -95,23 +95,29 @@ def Effect.terms : Effect P L R C Prm → List (Term P L)
   | .create _ => []
   | .destroy e => [e]
 
-/-- Effect admission (C-D1.7): Entity terms are admitted in effect scope (no
-locals), relation and component identifiers are registered, and `Create` names
-a declared Entity result. -/
-def Effect.Admitted (Γ : Context R C P) : Effect P L R C P → Prop
+/-- The steps of effect admission (C-D1.7): the registered-identifier check
+of its relation or component, the declaration check of a `Create` result, and
+the term-mode check of each Entity term in effect scope (no locals). -/
+def Effect.admitConds [DecidableEq R] [DecidableEq C] [DecidableEq P]
+    (Γ : Context R C P) : Effect P L R C P → Multiset Check
   | .setRelation e r t =>
-      r ∈ Γ.rels ∧ e.AdmittedAt Γ .effect ∧ t.AdmittedAt Γ .effect
-  | .clearRelation e r => r ∈ Γ.rels ∧ e.AdmittedAt Γ .effect
-  | .setComponent e c => c ∈ Γ.comps ∧ e.AdmittedAt Γ .effect
-  | .removeComponent e c => c ∈ Γ.comps ∧ e.AdmittedAt Γ .effect
-  | .setLocus e t => e.AdmittedAt Γ .effect ∧ t.AdmittedAt Γ .effect
-  | .clearLocus e => e.AdmittedAt Γ .effect
-  | .create p => p ∈ Γ.results
-  | .destroy e => e.AdmittedAt Γ .effect
+      {⟨r ∈ Γ.rels⟩, ⟨e.AdmittedAt Γ .effect⟩, ⟨t.AdmittedAt Γ .effect⟩}
+  | .clearRelation e r => {⟨r ∈ Γ.rels⟩, ⟨e.AdmittedAt Γ .effect⟩}
+  | .setComponent e c => {⟨c ∈ Γ.comps⟩, ⟨e.AdmittedAt Γ .effect⟩}
+  | .removeComponent e c => {⟨c ∈ Γ.comps⟩, ⟨e.AdmittedAt Γ .effect⟩}
+  | .setLocus e t => {⟨e.AdmittedAt Γ .effect⟩, ⟨t.AdmittedAt Γ .effect⟩}
+  | .clearLocus e => {⟨e.AdmittedAt Γ .effect⟩}
+  | .create p => {⟨p ∈ Γ.results⟩}
+  | .destroy e => {⟨e.AdmittedAt Γ .effect⟩}
+
+/-- Effect admission (C-D1.7): every step of `Effect.admitConds` passes. -/
+def Effect.Admitted [DecidableEq R] [DecidableEq C] [DecidableEq P]
+    (Γ : Context R C P) (ef : Effect P L R C P) : Prop :=
+  Check.All (Effect.admitConds Γ ef)
 
 instance Effect.Admitted.decidable [DecidableEq R] [DecidableEq C] [DecidableEq P]
-    (Γ : Context R C P) (ef : Effect P L R C P) : Decidable (Effect.Admitted Γ ef) := by
-  cases ef <;> unfold Effect.Admitted <;> infer_instance
+    (Γ : Context R C P) (ef : Effect P L R C P) : Decidable (Effect.Admitted Γ ef) :=
+  inferInstanceAs (Decidable (Check.All _))
 
 /-- An effect's resolved Entity identities all lie in `U`. -/
 def ResolvedEffect.Mem (U : Finset Entity) : ResolvedEffect R C P → Prop
@@ -129,37 +135,32 @@ identifiers unique across the affordance), the formula boundary of C-D1.6, an
 environment whose supplied identities lie in the finite universe, and every
 effect admitted. Checked before evaluation and without reading the state; the
 premises planner proofs assume. -/
-def Admitted (Γ : Context R C P) (η : Env P) (F : Formula P L R C)
+def Admitted [DecidableEq R] [DecidableEq C] [DecidableEq P] [DecidableEq L]
+    (Γ : Context R C P) (η : Env P) (F : Formula P L R C)
     (es : List (Effect P L R C P)) : Prop :=
   Γ.Valid ∧ Formula.Admitted Γ F ∧ η.Admitted Γ ∧
     ∀ ef ∈ es, Effect.Admitted Γ ef
 
 /-- Every identity resolved from an admitted effect lies in the finite
 universe `U`. -/
-theorem resolveEffect_mem_universe {Γ : Context R C P} {η : Env P}
+theorem resolveEffect_mem_universe [DecidableEq R] [DecidableEq C] [DecidableEq P]
+    {Γ : Context R C P} {η : Env P}
     {ρ : L → Entity} (hη : η.Admitted Γ) (hρ : ∀ x, ρ x ∈ Γ.U)
     {ef : Effect P L R C P} (had : Effect.Admitted Γ ef) :
     ResolvedEffect.Mem Γ.U (resolveEffect η ρ ef) := by
-  cases ef with
-  | setRelation e r t =>
-      obtain ⟨_, he, ht⟩ := had
-      exact ⟨resolve_mem_universe he hη hρ, resolve_mem_universe ht hη hρ⟩
-  | clearRelation e r =>
-      obtain ⟨_, he⟩ := had
-      exact resolve_mem_universe he hη hρ
-  | setComponent e c =>
-      obtain ⟨_, he⟩ := had
-      exact resolve_mem_universe he hη hρ
-  | removeComponent e c =>
-      obtain ⟨_, he⟩ := had
-      exact resolve_mem_universe he hη hρ
-  | setLocus e t =>
-      obtain ⟨he, ht⟩ := had
-      exact ⟨resolve_mem_universe he hη hρ, resolve_mem_universe ht hη hρ⟩
-  | clearLocus e =>
-      exact resolve_mem_universe had hη hρ
-  | create _ => trivial
-  | destroy e => exact resolve_mem_universe had hη hρ
+  cases ef <;>
+    simp only [Effect.Admitted, Check.All, Effect.admitConds, Multiset.insert_eq_cons,
+      Multiset.forall_mem_cons, Multiset.mem_singleton, forall_eq] at had
+  case setRelation e r t =>
+    exact ⟨resolve_mem_universe had.2.1 hη hρ, resolve_mem_universe had.2.2 hη hρ⟩
+  case clearRelation e r => exact resolve_mem_universe had.2 hη hρ
+  case setComponent e c => exact resolve_mem_universe had.2 hη hρ
+  case removeComponent e c => exact resolve_mem_universe had.2 hη hρ
+  case setLocus e t =>
+    exact ⟨resolve_mem_universe had.1 hη hρ, resolve_mem_universe had.2 hη hρ⟩
+  case clearLocus e => exact resolve_mem_universe had hη hρ
+  case create _ => trivial
+  case destroy e => exact resolve_mem_universe had hη hρ
 
 end Admitted
 
@@ -200,20 +201,6 @@ structure Schema (R C Prm L : Type) where
   guardReasons : List String
   effectList : List (Effect Prm L R C Prm)
 
-/-- Schema admission (C-D3.3): a well-formed context whose universe lies in
-the identity space, nodup input and result orders exactly covering the
-context's declared parameters, admitted guards, one mask and one refusal
-reason per guard (C-D1.7), and admitted effects. -/
-def Schema.Admitted (α : Schema R C Prm L) : Prop :=
-  α.ctx.Valid ∧ α.ctx.U ⊆ identities ∧
-    α.inputOrder.Nodup ∧ α.resultOrder.Nodup ∧
-    α.ctx.inputs = α.inputOrder.toFinset ∧
-    α.ctx.results = α.resultOrder.toFinset ∧
-    (∀ F ∈ α.guards, Formula.Admitted α.ctx F) ∧
-    α.guards.length = α.guardMasks.length ∧
-    α.guards.length = α.guardReasons.length ∧
-    (∀ ef ∈ α.effectList, Effect.Admitted α.ctx ef)
-
 /-- The actor/input/result environment of an occurrence (C-D1.7). Inputs are
 valued by position in the declaration order; the value at an undeclared
 parameter is never read, because admission confines every guard and effect
@@ -232,7 +219,7 @@ theorem schemaEnv_admitted {α : Schema R C Prm L} {actor : Entity}
     (hvs : ∀ q ∈ α.ctx.inputs, vs.getD (List.idxOf q α.inputOrder) 0 ∈ α.ctx.U)
     (hβ : ∀ q ∈ α.ctx.results, β q ∈ α.ctx.U) :
     Env.Admitted α.ctx (schemaEnv α actor vs β) :=
-  ⟨hactor, hvs, hβ⟩
+  Env.Admitted.intro hactor hvs hβ
 
 /-- The schema's effect list resolved under the occurrence environment
 (C-D2.1). -/
@@ -240,41 +227,29 @@ def resolveEffects (α : Schema R C Prm L) (actor : Entity) (vs : List Entity)
     (β : Prm → Entity) : List (ResolvedEffect R C Prm) :=
   α.effectList.map (resolveEffect (schemaEnv α actor vs β) fun _ => actor)
 
+/-- A selected witness domain (C-D3.3): the live set, cut to the mask when
+one is given. Guards and goals both read their domains through it. -/
+def maskDom (O : Observation R C) : Option (Finset Entity) → Finset Entity
+  | none => O.live
+  | some K => O.live ∩ K
+
 /-- Modeled applicability's guard component (C-D3.3, D4.2): every validated
-guard holds over its live witness domain, recomputed in this state: the
-canonical domain `O.live`, or `O.live ∩ K` under a knowledge mask. Result
-terms are read at the actor (guards admit no `Result` terms, so the result
-binding is vacuous here). -/
+guard holds over its live witness domain recomputed in this state
+(`maskDom`). Result terms are read at the actor (guards admit no `Result`
+terms, so the result binding is vacuous here). -/
 noncomputable def schemaGuards (α : Schema R C Prm L) (actor : Entity)
     (O : Observation R C) (vs : List Entity) : Bool :=
   (α.guards.zip α.guardMasks).all fun p =>
-    decide (formulaTrue O (schemaEnv α actor vs fun _ => actor) p.1
-      (match p.2 with
-        | none => O.live
-        | some K => O.live ∩ K))
+    decide (formulaTrue O (schemaEnv α actor vs fun _ => actor) p.1 (maskDom O p.2))
 
-/-- `schemaGuards` by C-T1.3's counted evaluator, with its D4.5 work: the
-guards in order up to the first false one, each over its witness domain in
-increasing order (`schemaGuardsC_snd`). -/
-noncomputable def schemaGuardsC (α : Schema R C Prm L) (actor : Entity)
-    (O : Observation R C) (vs : List Entity) : Nat × Bool :=
-  allC ((α.guards.zip α.guardMasks).map fun p =>
-    evaluateC O (schemaEnv α actor vs fun _ => actor)
-      ((match p.2 with
-        | none => O.live
-        | some K => O.live ∩ K).sort (· ≤ ·)) p.1.atoms p.1.locals fun _ => 0)
-
-/-- On an admitted schema the counted guard evaluation decides the guards. -/
-theorem schemaGuardsC_snd {α : Schema R C Prm L} (hadm : α.Admitted) (actor : Entity)
-    (O : Observation R C) (vs : List Entity) :
-    (schemaGuardsC α actor O vs).2 = schemaGuards α actor O vs := by
-  unfold schemaGuardsC schemaGuards
-  rw [allC_snd, List.all_map, Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
-  refine forall_congr' fun p => imp_congr_right fun hp => ?_
-  obtain ⟨F, m⟩ := p
-  obtain ⟨_, hnd, hsc, _⟩ := hadm.2.2.2.2.2.2.1 F (List.of_mem_zip hp).1
-  simp only [Function.comp_apply, evaluateC_sort_snd]
-  rw [cT1_3 O _ hnd hsc, decide_eq_true_iff]
+/-- The D4.5 work of the guard decision: C-T1.3's counted evaluation of the
+guards in order up to the first false one, each over its witness domain
+(`maskDom`). -/
+noncomputable def schemaGuardWork (α : Schema R C Prm L) (actor : Entity)
+    (O : Observation R C) (vs : List Entity) : Nat :=
+  (allC ((α.guards.zip α.guardMasks).map fun p =>
+    evaluateC O (schemaEnv α actor vs fun _ => actor) (maskDom O p.2) p.1.atoms p.1.locals
+      fun _ => 0)).1
 
 /-- A `Create` in a schema's resolved effects comes from an admitted effect
 of the schema. -/
@@ -287,92 +262,71 @@ theorem create_mem_resolveEffects {α : Schema R C Prm L} {actor : Entity}
   refine ⟨ef, hef, ?_⟩
   cases ef <;> simp_all [resolveEffect]
 
+end Schema
+
+section SchemaAdmitted
+
+variable {R C Prm L : Type} [DecidableEq R] [DecidableEq C] [DecidableEq Prm]
+  [DecidableEq L]
+
+/-- The steps of schema admission (C-D3.3), one per instance of its bounded
+quantifiers: context well-formedness per input, the universe bound per member
+of `U`, uniqueness per declaration in each order, each declared parameter in
+its order and each listed parameter declared, each guard's formula steps, one
+mask and one refusal reason per guard (C-D1.7), and each effect's steps. -/
+def Schema.admitConds (α : Schema R C Prm L) : Multiset Check :=
+  α.ctx.validConds + boundConds α.ctx.U +
+    nodupConds α.inputOrder + nodupConds α.resultOrder +
+    α.ctx.inputs.val.map (fun p => ⟨p ∈ α.inputOrder⟩) +
+    (α.inputOrder : Multiset Prm).map (fun p => ⟨p ∈ α.ctx.inputs⟩) +
+    α.ctx.results.val.map (fun p => ⟨p ∈ α.resultOrder⟩) +
+    (α.resultOrder : Multiset Prm).map (fun p => ⟨p ∈ α.ctx.results⟩) +
+    (α.guards : Multiset (Formula Prm L R C)).bind (Formula.admitConds α.ctx) +
+    (⟨α.guards.length = α.guardMasks.length⟩ ::ₘ
+      ⟨α.guards.length = α.guardReasons.length⟩ ::ₘ
+      (α.effectList : Multiset (Effect Prm L R C Prm)).bind (Effect.admitConds α.ctx))
+
+/-- Schema admission (C-D3.3): a well-formed context whose universe lies in
+the identity space, nodup input and result orders exactly covering the
+context's declared parameters, admitted guards, one mask and one refusal
+reason per guard (C-D1.7), and admitted effects (`Schema.admitConds`). -/
+def Schema.Admitted (α : Schema R C Prm L) : Prop :=
+  Check.All α.admitConds
+
+/-- Schema admission is decided without `Classical`, before any state is
+read (C-D1.6, D4.1). -/
+instance Schema.Admitted.decidable (α : Schema R C Prm L) : Decidable α.Admitted :=
+  inferInstanceAs (Decidable (Check.All _))
+
+variable {α : Schema R C Prm L}
+
+theorem Schema.Admitted.guards (h : α.Admitted) :
+    ∀ F ∈ α.guards, Formula.Admitted α.ctx F := fun F hF =>
+  Check.all_bind.mp (Check.all_add.mp (Check.all_add.mp h).1).2 F (Multiset.mem_coe.mpr hF)
+
+theorem Schema.Admitted.results (h : α.Admitted) :
+    ∀ p ∈ α.ctx.results, p ∈ α.resultOrder :=
+  Check.all_map.mp (Check.all_add.mp (Check.all_add.mp (Check.all_add.mp
+    (Check.all_add.mp h).1).1).1).2
+
+theorem Schema.Admitted.effects (h : α.Admitted) :
+    ∀ ef ∈ α.effectList, Effect.Admitted α.ctx ef := fun ef hef =>
+  Check.all_bind.mp (Check.all_cons.mp (Check.all_cons.mp (Check.all_add.mp h).2).2).2 ef
+    (Multiset.mem_coe.mpr hef)
+
 /-- C-D1.7 (`Create` names a declared result): every `Create` identity the
 schema resolves is in its declared result signature. -/
-theorem schema_sig_covers {α : Schema R C Prm L} (h : Schema.Admitted α) :
+theorem schema_sig_covers (h : Schema.Admitted α) :
     ∀ (actor : Entity) (vs : List Entity) (β : Prm → Entity) (q : Prm),
       ResolvedEffect.create q ∈ resolveEffects α actor vs β →
         q ∈ α.resultOrder := by
   intro actor vs β q hq
   obtain ⟨ef, hef, rfl⟩ := create_mem_resolveEffects hq
-  obtain ⟨_, _, _, _, _, hres, _, _, _, hadm⟩ := h
   have hqa : q ∈ α.ctx.results := by
-    simpa [Effect.Admitted] using hadm _ hef
-  rw [← List.mem_toFinset, ← hres]
-  exact hqa
+    simpa [Effect.Admitted, Effect.admitConds, Check.All] using h.effects _ hef
+  exact h.results q hqa
 
-end Schema
-
-/-- Schema admission is decided without `Classical`, before any state is
-read (C-D1.6, D4.1). -/
-instance Schema.Admitted.decidable {R C Prm L : Type} [DecidableEq R] [DecidableEq C]
-    [DecidableEq Prm] [DecidableEq L] (α : Schema R C Prm L) : Decidable α.Admitted := by
-  unfold Schema.Admitted
-  infer_instance
-
-section AdmitChecks
-
-variable {R C Prm L : Type} [DecidableEq R] [DecidableEq C] [DecidableEq Prm]
-  [DecidableEq L]
-
-/-- The steps of `Effect.Admitted` (D4.5): the registered-identifier check of
-its relation or component, the declaration check of a `Create` result, and the
-term-mode check per Entity term. -/
-def Effect.admitChecks (Γ : Context R C Prm) :
-    Effect Prm L R C Prm → List Bool
-  | .setRelation e r t => [decide (r ∈ Γ.rels), decide (e.AdmittedAt Γ .effect),
-      decide (t.AdmittedAt Γ .effect)]
-  | .clearRelation e r => [decide (r ∈ Γ.rels), decide (e.AdmittedAt Γ .effect)]
-  | .setComponent e c => [decide (c ∈ Γ.comps), decide (e.AdmittedAt Γ .effect)]
-  | .removeComponent e c => [decide (c ∈ Γ.comps), decide (e.AdmittedAt Γ .effect)]
-  | .setLocus e t => [decide (e.AdmittedAt Γ .effect), decide (t.AdmittedAt Γ .effect)]
-  | .clearLocus e => [decide (e.AdmittedAt Γ .effect)]
-  | .create p => [decide (p ∈ Γ.results)]
-  | .destroy e => [decide (e.AdmittedAt Γ .effect)]
-
-omit [DecidableEq L] in
-theorem Effect.admitChecks_all (Γ : Context R C Prm) (ef : Effect Prm L R C Prm) :
-    (Effect.admitChecks Γ ef).all id = decide (Effect.Admitted Γ ef) := by
-  rw [Bool.eq_iff_iff, decide_eq_true_iff]
-  cases ef <;> simp [Effect.admitChecks, Effect.Admitted]
-
-/-- The steps of `Schema.Admitted` (D4.5), one per instance of its bounded
-quantifiers: uniqueness of each input against the results, the universe bound
-per member of `U`, uniqueness per declaration in each order, each declared
-parameter in its order and each listed parameter declared, each guard's
-formula checks, the two guard-length checks, and each effect's checks
-(`Schema.admitChecks_all`). -/
-noncomputable def Schema.admitChecks (α : Schema R C Prm L) : List Bool :=
-  α.ctx.inputs.toList.map (fun p => decide (p ∉ α.ctx.results)) ++ boundChecks α.ctx.U ++
-    nodupChecks α.inputOrder ++ nodupChecks α.resultOrder ++
-    α.ctx.inputs.toList.map (fun p => decide (p ∈ α.inputOrder)) ++
-    α.inputOrder.map (fun p => decide (p ∈ α.ctx.inputs)) ++
-    α.ctx.results.toList.map (fun p => decide (p ∈ α.resultOrder)) ++
-    α.resultOrder.map (fun p => decide (p ∈ α.ctx.results)) ++
-    α.guards.flatMap (Formula.admitChecks α.ctx) ++
-    decide (α.guards.length = α.guardMasks.length) ::
-    decide (α.guards.length = α.guardReasons.length) ::
-    α.effectList.flatMap (Effect.admitChecks α.ctx)
-
-theorem Schema.admitChecks_all (α : Schema R C Prm L) :
-    α.admitChecks.all id = decide α.Admitted := by
-  rw [Bool.eq_iff_iff, decide_eq_true_iff]
-  simp only [Schema.admitChecks, List.all_append, List.all_cons, List.all_map,
-    List.all_flatMap, boundChecks_all, nodupChecks_all, Formula.admitChecks_all,
-    Effect.admitChecks_all, Bool.and_eq_true, List.all_eq_true, Function.comp_apply, id,
-    decide_eq_true_eq, Finset.mem_toList]
-  unfold Schema.Admitted Context.Valid
-  rw [Finset.disjoint_left, Finset.ext_iff, Finset.ext_iff]
-  simp only [List.mem_toFinset]
-  constructor
-  · rintro ⟨⟨⟨⟨⟨⟨⟨⟨⟨hdis, hU⟩, hni⟩, hnr⟩, hi1⟩, hi2⟩, hr1⟩, hr2⟩, hg⟩, hm, hr, he⟩
-    exact ⟨hdis, hU, hni, hnr, fun p => ⟨hi1 p, hi2 p⟩, fun p => ⟨hr1 p, hr2 p⟩, hg, hm, hr,
-      he⟩
-  · rintro ⟨hdis, hU, hni, hnr, hi, hr, hg, hm, hrs, he⟩
-    exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨hdis, hU⟩, hni⟩, hnr⟩, fun p h => (hi p).mp h⟩, fun p h => (hi p).mpr h⟩,
-      fun p h => (hr p).mp h⟩, fun p h => (hr p).mpr h⟩, hg⟩, hm, hrs, he⟩
-
-end AdmitChecks
+end SchemaAdmitted
 
 /--
 `FreshAt F B` is freshness *eligibility* only: every candidate is at or above
@@ -505,15 +459,18 @@ variable {R C Prm : Type} [Fintype R] [DecidableEq R] [DecidableEq C]
 def Uset (O : Observation R C) (B : Finset Entity) : Finset Entity :=
   O.live ∪ B
 
+/-- Whether `ef` names `s` as a root of C-D2.7: `Destroy(s)` or
+`RemoveComponent(s, Id)`. -/
+def namesRoot (idComp : C) (s : Entity) : ResolvedEffect R C Prm → Bool
+  | .destroy e => decide (e = s)
+  | .removeComponent e c => decide (e = s) && decide (c = idComp)
+  | _ => false
+
 /-- The roots `D0` of C-D2.7: the identities in `U` named by `Destroy` or
 `RemoveComponent (Id)`. -/
 def D0Of (idComp : C) (es : List (ResolvedEffect R C Prm)) (U : Finset Entity) :
     Finset Entity :=
-  U.filter (fun s =>
-    (es.any fun ef => match ef with | .destroy e => decide (e = s) | _ => false) ||
-      (es.any fun ef => match ef with
-        | .removeComponent e c => decide (e = s) && decide (c = idComp)
-        | _ => false))
+  U.filter fun s => es.any (namesRoot idComp s)
 
 /--
 The death closure of C-D2.7 as the bounded iteration of `closeStep` over the
@@ -1222,22 +1179,45 @@ theorem cT2_3_valid {idComp : C} {alias_of : R → Option C} {controls focus : R
   · intro e h
     exact hacy O.containment hReg e (contReach_iff.mp h)
 
-/-- Alias well-formedness of the native descriptors (C-D1.3): no relation
-aliases `Id`, and one forward-component names one relation. Without the
-first, `C_Id(i)` and the alias read of an unset relation at a live `i` must
-disagree; without the second, one forward-component read cannot equal the
-set-ness of two relations that differ at `i`. -/
-structure AliasesWF (idComp : C) (alias_of : R → Option C) : Prop where
-  notId : ∀ r, alias_of r ≠ some idComp
-  unique : ∀ r r' c, alias_of r = some c → alias_of r' = some c → r' = r
+/-- The steps of alias admission (C-D1.3): per relation, its alias against
+`Id`, and per pair of relations, their aliases' distinctness. -/
+def aliasConds (idComp : C) (alias_of : R → Option C) : Multiset Check :=
+  (Finset.univ : Finset R).val.map (fun r => ⟨alias_of r ≠ some idComp⟩) +
+    (Finset.univ : Finset R).val.bind fun r => (Finset.univ : Finset R).val.map fun r' =>
+      ⟨(alias_of r).isSome = true → alias_of r' = alias_of r → r' = r⟩
 
-/-- Alias well-formedness is decided over the finite vocabularies, without
-`Classical`. -/
-instance AliasesWF.decidable [Fintype C] (idComp : C) (alias_of : R → Option C) :
+/-- Alias well-formedness of the native descriptors (C-D1.3,
+`aliasConds`): no relation aliases `Id`, and one forward-component names one
+relation. Without the first, `C_Id(i)` and the alias read of an unset relation
+at a live `i` must disagree; without the second, one forward-component read
+cannot equal the set-ness of two relations that differ at `i`. -/
+def AliasesWF (idComp : C) (alias_of : R → Option C) : Prop :=
+  Check.All (aliasConds idComp alias_of)
+
+/-- Alias well-formedness is decided over the finite relation vocabulary,
+without `Classical`. -/
+instance AliasesWF.decidable (idComp : C) (alias_of : R → Option C) :
     Decidable (AliasesWF idComp alias_of) :=
-  decidable_of_iff ((∀ r, alias_of r ≠ some idComp) ∧
-      ∀ r r' c, alias_of r = some c → alias_of r' = some c → r' = r)
-    ⟨fun h => ⟨h.1, h.2⟩, fun h => ⟨h.notId, h.unique⟩⟩
+  inferInstanceAs (Decidable (Check.All _))
+
+theorem AliasesWF.notId {idComp : C} {alias_of : R → Option C}
+    (h : AliasesWF idComp alias_of) : ∀ r, alias_of r ≠ some idComp := fun r =>
+  Check.all_map.mp (Check.all_add.mp h).1 r (Finset.mem_univ r)
+
+theorem AliasesWF.unique {idComp : C} {alias_of : R → Option C}
+    (h : AliasesWF idComp alias_of) :
+    ∀ r r' c, alias_of r = some c → alias_of r' = some c → r' = r := fun r r' c hr hr' =>
+  Check.all_map.mp (Check.all_bind.mp (Check.all_add.mp h).2 r (Finset.mem_univ r)) r'
+    (Finset.mem_univ r') (by simp [hr]) (hr'.trans hr.symm)
+
+theorem AliasesWF.intro {idComp : C} {alias_of : R → Option C}
+    (notId : ∀ r, alias_of r ≠ some idComp)
+    (unique : ∀ r r' c, alias_of r = some c → alias_of r' = some c → r' = r) :
+    AliasesWF idComp alias_of :=
+  Check.all_add.mpr ⟨Check.all_map.mpr fun r _ => notId r,
+    Check.all_bind.mpr fun r _ => Check.all_map.mpr fun r' _ hs he => by
+      obtain ⟨c, hc⟩ := Option.isSome_iff_exists.mp hs
+      exact unique r r' c hc (he.trans hc)⟩
 
 /-- The structural projection reads `Id` as final liveness (C-D2.9). -/
 theorem projC_idCoherent (idComp : C) (alias_of : R → Option C)
@@ -1912,63 +1892,27 @@ theorem any_congr_prop {α : Type} {l : List α} {p q : α → Bool}
 equals reading it through `v`: the named identities are fixed. -/
 theorem d0Test_congr (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}
     (hEs : FixesEffects p es) (idComp : C) (v : Entity) :
-    ((es.any fun ef => match ef with
-        | .destroy e => decide (e = p v)
-        | _ => false) ||
-      (es.any fun ef => match ef with
-        | .removeComponent e c => decide (e = p v) && decide (c = idComp)
-        | _ => false)) =
-      ((es.any fun ef => match ef with
-        | .destroy e => decide (e = v)
-        | _ => false) ||
-      (es.any fun ef => match ef with
-        | .removeComponent e c => decide (e = v) && decide (c = idComp)
-        | _ => false)) := by
-  have h1 : (es.any fun ef => match ef with
-      | .destroy e => decide (e = p v)
-      | _ => false) =
-      (es.any fun ef => match ef with
-      | .destroy e => decide (e = v)
-      | _ => false) :=
-    any_congr_prop (fun ef hef => by
-      obtain hE := hEs ef hef
-      cases ef with
-      | destroy e =>
-          have he : p e = e := hE e (by simp [efEntities])
-          have he' : p.symm e = e :=
-            (congrArg (⇑p.symm) he).symm.trans (Equiv.symm_apply_apply p e)
-          by_cases a : e = p v
-          · have ev : e = v := (he'.symm.trans (congrArg (⇑p.symm) a)).trans
-              (Equiv.symm_apply_apply p v)
-            have hv : p v = v := ((congrArg (⇑p) ev.symm).trans he).trans ev
-            simp [a, hv]
-          · by_cases b : e = v
-            · exact absurd (he.symm.trans (congrArg (⇑p) b)) a
-            · simp [a, b]
-      | _ => rfl)
-  have h2 : (es.any fun ef => match ef with
-      | .removeComponent e c => decide (e = p v) && decide (c = idComp)
-      | _ => false) =
-      (es.any fun ef => match ef with
-      | .removeComponent e c => decide (e = v) && decide (c = idComp)
-      | _ => false) :=
-    any_congr_prop (fun ef hef => by
-      obtain hE := hEs ef hef
-      cases ef with
-      | removeComponent e c =>
-          have he : p e = e := hE e (by simp [efEntities])
-          have he' : p.symm e = e :=
-            (congrArg (⇑p.symm) he).symm.trans (Equiv.symm_apply_apply p e)
-          by_cases a : e = p v
-          · have ev : e = v := (he'.symm.trans (congrArg (⇑p.symm) a)).trans
-              (Equiv.symm_apply_apply p v)
-            have hv : p v = v := ((congrArg (⇑p) ev.symm).trans he).trans ev
-            simp [a, hv]
-          · by_cases b : e = v
-            · exact absurd (he.symm.trans (congrArg (⇑p) b)) a
-            · simp [a, b]
-      | _ => rfl)
-  rw [h1, h2]
+    es.any (namesRoot idComp (p v)) = es.any (namesRoot idComp v) :=
+  any_congr_prop fun ef hef => by
+    obtain hE := hEs ef hef
+    have key : ∀ e, p e = e → (decide (e = p v) = decide (e = v)) := by
+      intro e he
+      have he' : p.symm e = e :=
+        (congrArg (⇑p.symm) he).symm.trans (Equiv.symm_apply_apply p e)
+      by_cases a : e = p v
+      · have ev : e = v := (he'.symm.trans (congrArg (⇑p.symm) a)).trans
+          (Equiv.symm_apply_apply p v)
+        have hv : p v = v := ((congrArg (⇑p) ev.symm).trans he).trans ev
+        simp [a, hv]
+      · by_cases b : e = v
+        · exact absurd (he.symm.trans (congrArg (⇑p) b)) a
+        · simp [a, b]
+    cases ef with
+    | destroy e => exact key e (hE e (by simp [efEntities]))
+    | removeComponent e c =>
+        simp only [namesRoot]
+        rw [key e (hE e (by simp [efEntities]))]
+    | _ => rfl
 
 /-- The closure roots transport: effects are fixed by `hEs`. -/
 theorem D0Of_map (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}

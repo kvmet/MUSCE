@@ -206,28 +206,15 @@ def resolveAction {A : Type} (act : PlannedAction A P) (bnd : Bnd P) :
       | .missing _ _ => none)
     (some [])
 
-/-- The resolution of an input list with its D4.5 work: one unit per input
-resolved, a `ResultRef` input by one read of the binding store, in order up
-to the first missing key (`resolveArgsC_snd`). -/
-def resolveArgsC (bnd : Bnd P) : List (PlanArgument P) → Nat × Option (List Entity)
-  | [] => (0, some [])
+/-- The D4.5 work of resolving an input list (`resolveAction`): one unit per
+input resolved, a `ResultRef` input by one read of the binding store, in
+order up to the first missing key. -/
+def resolveWork (bnd : Bnd P) : List (PlanArgument P) → Nat
+  | [] => 0
   | a :: as =>
       match resolveArg bnd a with
-      | .value v => (1 + (resolveArgsC bnd as).1, (resolveArgsC bnd as).2.map (v :: ·))
-      | .missing _ _ => (1, none)
-
-/-- The counted resolution returns `resolveAction`'s outcome. -/
-theorem resolveArgsC_snd {A : Type} (act : PlannedAction A P) (bnd : Bnd P) :
-    (resolveArgsC bnd act.inputs).2 = resolveAction act bnd := by
-  unfold resolveAction
-  induction act.inputs with
-  | nil => rfl
-  | cons a as ih =>
-      rw [List.foldr_cons, ← ih]
-      simp only [resolveArgsC]
-      cases resolveArg bnd a with
-      | value v => cases (resolveArgsC bnd as).2 <;> rfl
-      | missing _ _ => rfl
+      | .value _ => 1 + resolveWork bnd as
+      | .missing _ _ => 1
 
 /-- C-T3.1: a validated reference resolves to exactly one value. -/
 theorem cT3_1_valid_resolves {occ : List (Occurrence P)} {j i p}
