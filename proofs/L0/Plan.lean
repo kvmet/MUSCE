@@ -28,7 +28,7 @@ namespace L0
 
 section Plan
 
-variable {R C Prm L A : Type} [Fintype R] [Fintype C] [Fintype Prm] [Fintype A]
+variable {R C Prm L A Au : Type} [Fintype R] [Fintype C] [Fintype Prm] [Fintype A]
   [DecidableEq R] [DecidableEq C] [DecidableEq Prm] [DecidableEq L] [DecidableEq A]
 
 /-- A planning query (D4.1): the Section 3 query, the native descriptors, the
@@ -36,7 +36,7 @@ goal with its context, fixed input bindings, and witness mask, the C-D3.8
 weight function, and the initial observation and frontier. A root goal
 declares no goal inputs (C-D1.2); declared inputs form the explicit goal
 context, valued by `goalInputs`. -/
-structure PlanQuery (R C Prm L A : Type) extends Query R C Prm L A where
+structure PlanQuery (R C Prm L A Au : Type) extends Query R C Prm L A Au where
   native : Native R C
   goalCtx : Context R C Prm
   goal : Formula Prm L R C
@@ -46,7 +46,7 @@ structure PlanQuery (R C Prm L A : Type) extends Query R C Prm L A where
   init : Observation R C
   initF : Entity
 
-variable (Q : PlanQuery R C Prm L A)
+variable (Q : PlanQuery R C Prm L A Au)
 
 /-- The goal's fixed free bindings: the query actor and the declared goal
 inputs. No formula position admits a result term. -/
@@ -238,12 +238,12 @@ noncomputable def PlanQuery.validReads : Nat :=
         Q.init.live.card +
       1 + if (Q.init.relTarget Q.native.focus e).isSome then Q.init.live.card else 0).sum
 
-theorem PlanQuery.Valid.supported {Q : PlanQuery R C Prm L A} (h : Q.Valid) :
+theorem PlanQuery.Valid.supported {Q : PlanQuery R C Prm L A Au} (h : Q.Valid) :
     Q.init.Supported :=
   h.2.1.supported
 
 noncomputable def PlanQuery.reg : Registry R C Prm A :=
-  registryOf Q.actor Q.policy Q.schemas
+  registryOf Q.actor Q.auth Q.policy Q.schemas
 
 def PlanQuery.scope : Scope R C Prm A := queryScope Q.toQuery
 
@@ -303,8 +303,8 @@ def PlanQuery.stepOf (x : PNode R C Prm A)
 
 /-- D4.2 applicability of a C-D3.3 label: its mode is admitted, its inputs
 resolve through the node's store, the actor and inputs are live, the gate
-permits the fixed authority context, the guards hold, and the resolved
-GroundAction is not excluded. -/
+holds at the query's fixed authority context (through `Q.reg`), the guards
+hold, and the resolved GroundAction is not excluded. -/
 def PlanQuery.app (x : PNode R C Prm A) (a : PlannedAction A Prm) : Prop :=
   a ∈ Q.scope.acts ∧ Q.reg.modeAdmitted a.affordance = true ∧
     ∃ vs, resolveAction a (Q.bnd x) = some vs ∧
@@ -918,17 +918,17 @@ def PlanQuery.guardsEval (O : Observation R C) (a : A) (vs : List Entity) :
       (maskDom O p.2) p.1.atoms p.1.locals fun _ => 0
 
 open Classical in
-/-- D5.1 dispatch at the committed state, in item order: a missing store key
-is an error; otherwise the first failing condition of items 2 to 5 blocks.
-The gate reads the query's fixed authority context, T5.1's premise on the
-current authority verdict. -/
-noncomputable def PlanQuery.dispatch (st : PlanState R C Prm)
+/-- D5.1 dispatch under the current authority context `cur` at the committed
+state, in item order: a missing store key is an error; otherwise the first
+failing condition of items 2 to 5 blocks. The gate reads `cur`, which need not
+equal the query's fixed context (D5.1 item 3). -/
+noncomputable def PlanQuery.dispatch (cur : Au) (st : PlanState R C Prm)
     (a : PlannedAction A Prm) : Dispatch BlockReason PlanErr :=
   match resolveAction a st.2.2 with
   | none => .error .missing
   | some vs =>
       if ¬(Q.actor ∈ st.1.live ∧ ∀ v ∈ vs, v ∈ st.1.live) then .blocked .liveness
-      else if (Q.schemas a.affordance).auth vs = false then .blocked .gate
+      else if (Q.schemas a.affordance).gate cur Q.actor vs = false then .blocked .gate
       else if Q.guardsEval st.1 a.affordance vs = false then .blocked .guard
       else if (a.affordance, Q.actor, vs) ∈ Q.X then .blocked .excluded
       else .ok
@@ -937,7 +937,7 @@ noncomputable def PlanQuery.dispatch (st : PlanState R C Prm)
 is its observation, frontier, and store; the terminal goal is C-T1.3's
 evaluation on the committed observation. -/
 noncomputable def PlanQuery.validator :
-    Validator (PlanState R C Prm) (PNode R C Prm A) (PlannedAction A Prm)
+    Validator Au (PlanState R C Prm) (PNode R C Prm A) (PlannedAction A Prm)
       BlockReason PlanErr where
   st x := (Q.curO x, Q.curF x, Q.bnd x)
   post := Q.postList
@@ -962,16 +962,18 @@ theorem PlanQuery.guardsEval_eq {a : A} (hadm : Schema.Admitted (Q.schemas a))
   rw [cT1_3 O _ (hadm.guards F hF).nodup (hadm.guards F hF).wellScoped]
   simp only [decide_eq_true_eq]
 
-/-- T5.1: over a valid query, dispatch of a scoped label at a state whose
+/-- T5.1: over a valid query, dispatch of a scoped label under a current
+authority context equal to the query's fixed context, at a state whose
 observation is a node's and whose store resolves the label as the node's
-store does returns `ok` exactly when the label is applicable at the node.
+store does, returns `ok` exactly when the label is applicable at the node.
 The frontier is not read. -/
 theorem t5_1 (hQ : Q.Valid) {x : PNode R C Prm A} {a : PlannedAction A Prm}
-    (hsc : Q.labelScope a) {O : Observation R C} {F : Entity} {b : Bnd Prm}
-    (hO : O = Q.curO x) (hb : resolveAction a b = resolveAction a (Q.bnd x)) :
-    Q.dispatch (O, F, b) a = .ok ↔ Q.app x a := by
+    (hsc : Q.labelScope a) {cur : Au} {O : Observation R C} {F : Entity} {b : Bnd Prm}
+    (hcur : cur = Q.auth) (hO : O = Q.curO x)
+    (hb : resolveAction a b = resolveAction a (Q.bnd x)) :
+    Q.dispatch cur (O, F, b) a = .ok ↔ Q.app x a := by
   classical
-  subst hO
+  subst hcur hO
   have hg := PlanQuery.guardsEval_eq (a := a.affordance) (hQ.1.query.schemas _)
     (Q.curO x)
   unfold PlanQuery.dispatch PlanQuery.app
@@ -985,11 +987,14 @@ theorem t5_1 (hQ : Q.Valid) {x : PNode R C Prm A} {a : PlannedAction A Prm}
       simp only [hsc, true_and]
       split_ifs <;> simp_all
 
+/-- T5.1 as D6.1 premise 5: the reference validator is faithful to the model
+at the query's fixed authority context. -/
 theorem t5_1_faithful (hQ : Q.Valid) :
-    Faithful Q.validator Q.model Q.labelScope where
+    Faithful Q.validator Q.model Q.labelScope Q.auth where
   app_scope _ _ h := ⟨h.1, h.2.1⟩
-  dispatch x a hsc := t5_1 hQ hsc rfl rfl
-  post _ _ happ _ := PlanQuery.mem_postList happ.1
+  dispatch x a hsc := t5_1 hQ hsc rfl rfl rfl
+  post _ _ hsc _ := (PlanQuery.mem_postList hsc.1).trans
+    ⟨fun h => ⟨PlanQuery.edge_app h, h⟩, And.right⟩
   goal x b h := by
     simp only [PlanQuery.validator, Except.ok.injEq] at h
     subst h
@@ -1009,12 +1014,13 @@ execute the route's labels from the initial committed state. If it reports
 observed success with terminal state `t`, then (1) the goal holds in the
 terminal committed observation, (2) the executed labels with the witness
 nodes form a successful route within the horizon of cost `c`, each witness a
-completed nominal trace, and (3) every step dispatched at its committed state
-and its commit was supported by a successor of its witness. Query validity
-follows from the search's own validation on an initial observation meeting
-O1's support clause (D6.1 premise 3). -/
+completed nominal trace, and (3) every step dispatched under its current
+authority context at its committed state and its commit was supported by a
+successor of its witness. The current authority contexts are unconstrained.
+Query validity follows from the search's own validation on an initial
+observation meeting O1's support clause (D6.1 premise 3). -/
 theorem c1 (hO1 : Q.init.Supported)
-    {w : World (PlanState R C Prm) (PlannedAction A Prm) BlockReason PlanErr}
+    {w : World Au (PlanState R C Prm) (PlannedAction A Prm) BlockReason PlanErr}
     {route : Trace (PNode R C Prm A) (PlannedAction A Prm)} {c : Nat}
     (hsearch : (search runOps Q.iface Q.H).out = .ok (some (route, c)))
     {t : PlanState R C Prm} {ys : List (PNode R C Prm A)}
@@ -1027,7 +1033,7 @@ theorem c1 (hO1 : Q.init.Supported)
         NomTrace Q.native.idComp Q.native.alias_of Q.native.controls
           Q.native.focus Q.native.mt Q.init Q.initF
           (endOf [] (witnessTrace (route.map Prod.fst) ys))) ∧
-      Chain Q.validator [] (route.map Prod.fst) ys := by
+      Chain Q.validator w.auth 0 [] (route.map Prod.fst) ys := by
   have hv : Q.iface.validate.out = .ok () := by
     rw [search_run] at hsearch
     obtain ⟨⟨⟩, hv, _⟩ := runBind_ok hsearch
@@ -1064,7 +1070,7 @@ def Formula.constants (F : Formula Prm L R C) : Finset Entity :=
   (F.terms.filterMap Term.constVal).toFinset
 
 /-- The `Constant` identities a schema's guards and effects name. -/
-def Schema.constants (α : Schema R C Prm L) : Finset Entity :=
+def Schema.constants (α : Schema R C Prm L Au) : Finset Entity :=
   ((α.guards.flatMap Formula.terms ++ α.effectList.flatMap Effect.terms).filterMap
     Term.constVal).toFinset
 
@@ -1075,7 +1081,7 @@ def maskMembers : Option (Finset Entity) → Finset Entity
   | some K => K
 
 /-- The knowledge-set members of a schema's guard masks. -/
-def Schema.maskMembers (α : Schema R C Prm L) : Finset Entity :=
+def Schema.maskMembers (α : Schema R C Prm L Au) : Finset Entity :=
   α.guardMasks.foldr (fun m acc => L0.maskMembers m ∪ acc) ∅
 
 variable (Q)
@@ -1207,7 +1213,7 @@ theorem mem_efEntities_resolve {η : Env Prm} {ρ : L → Entity}
 
 /-- The resolved effects of a schema are fixed when the relabeling fixes the
 actor, the schema's constants, and the free-term values of its effects. -/
-theorem fixesEffects_resolveEffects {p : Entity ≃ Entity} {α : Schema R C Prm L}
+theorem fixesEffects_resolveEffects {p : Entity ≃ Entity} {α : Schema R C Prm L Au}
     {actor : Entity} {vs : List Entity} {β : Prm → Entity} {S : Finset Entity}
     (hS : fixes p S) (hact : actor ∈ S) (hc : α.constants ⊆ S)
     (hf : FixesFree p (schemaEnv α actor vs β) (α.effectList.flatMap Effect.terms)) :
@@ -1332,7 +1338,7 @@ theorem PlanQuery.cT3_4_goal {p : Entity ≃ Entity} (hN : fixes p Q.N)
     (fun x hx => hN x (Finset.mem_insert_of_mem
       (Finset.mem_union_left _ (Finset.mem_union_right _ hx)))) S
 
-theorem mem_schema_maskMembers {α : Schema R C Prm L} {m : Option (Finset Entity)}
+theorem mem_schema_maskMembers {α : Schema R C Prm L Au} {m : Option (Finset Entity)}
     (hm : m ∈ α.guardMasks) : maskMembers m ⊆ α.maskMembers := by
   unfold Schema.maskMembers
   generalize α.guardMasks = l at hm

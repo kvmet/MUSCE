@@ -11,7 +11,7 @@
 
   - D5.1 `Dispatch`; D5.2 `Commit`; D5.3 `Validator.support`; D5.6
     `StepResult`, `PlanResult`; the validator run `execute`
-  - T5.2 `t5_2_route`
+  - T5.2 `t5_2_dispatch`, `t5_2_route`
   - T5.3 `t5_3_success_supported`, `t5_3_support`, `t5_3_stop`
   - T5.4 `t5_4_sufficient`, `t5_4_flip`, `t5_4_reduce`
   - T6.1 `t6_1`
@@ -22,7 +22,7 @@ namespace L0
 
 section Exec
 
-variable {E N L S Rsn : Type}
+variable {Au E N L S Rsn : Type}
 
 /-- The D5.1 dispatch verdict at the actual state: dispatchable, blocked on the
 first failing condition of items 2 to 5, or an error (a missing store key or an
@@ -58,12 +58,15 @@ inductive PlanResult (S N Rsn E : Type) where
 
 /-- The reference validator of D6.1 premise 5 over the Section 4 interface.
 `st` is a node's modeled state (observation, frontier, store); `post` is the
-node's enumerated `Post_Q`. Dispatch reads the fresh committed state, and the
-terminal goal is evaluated on the committed state. -/
-structure Validator (S N L Rsn E : Type) where
+node's enumerated `Post_Q`. Dispatch reads the current authority context
+(D5.1 item 3) and the fresh committed state, and the terminal goal is
+evaluated on the committed state. The authority context is not part of the
+state `S`: D5.3 support compares states, and authority may change during
+execution. -/
+structure Validator (Au S N L Rsn E : Type) where
   st : N → S
   post : N → L → List N
-  dispatch : S → L → Dispatch Rsn E
+  dispatch : Au → S → L → Dispatch Rsn E
   goal : S → Except E Bool
 
 open Classical in
@@ -71,17 +74,24 @@ open Classical in
 whose modeled state agrees with the committed state on every read, the
 frontier, and the store (hence on the declared result tuple). The first such
 successor in enumeration order becomes the next witness. -/
-noncomputable def Validator.support (V : Validator S N L Rsn E) (s' : S) (r : N)
+noncomputable def Validator.support (V : Validator Au S N L Rsn E) (s' : S) (r : N)
     (a : L) : Option N :=
   (V.post r a).find? fun y => decide (V.st y = s')
 
-/-- The world inside each commit interval (D5.2, D6.1 premise 4): the outcome
-of the handler run for step `j`, dispatched at state `s` with label `a`. -/
-abbrev World (S L Rsn E : Type) := Nat → S → L → Commit S Rsn E
+/-- The world of an execution (D5.1, D5.2, D6.1 premise 4): the current
+authority context at each step `j`, which the app supplies and which may
+differ from step to step and from the query's fixed context, and, inside each
+commit interval, the outcome of the handler run for step `j`, dispatched at
+state `s` with label `a`. -/
+structure World (Au S L Rsn E : Type) where
+  auth : Nat → Au
+  commit : Nat → S → L → Commit S Rsn E
 
 /-- The validator run (D5.1 to D5.5) of a route's labels from step `j` at
-committed state `s` and witness node `r`. Every stop discards the suffix. -/
-noncomputable def execute (V : Validator S N L Rsn E) (w : World S L Rsn E) :
+committed state `s` and witness node `r`. Step `j` dispatches under the
+world's current authority context `w.auth j`. Every stop discards the
+suffix. -/
+noncomputable def execute (V : Validator Au S N L Rsn E) (w : World Au S L Rsn E) :
     Nat → S → N → List L → PlanResult S N Rsn E
   | j, s, _, [] =>
       match V.goal s with
@@ -89,11 +99,11 @@ noncomputable def execute (V : Validator S N L Rsn E) (w : World S L Rsn E) :
       | .ok false => .unsupported j (.mismatch true)
       | .error e => .error e
   | j, s, r, a :: as =>
-      match V.dispatch s a with
+      match V.dispatch (w.auth j) s a with
       | .blocked rsn => .unsupported j (.blocked rsn)
       | .error e => .unsupported j (.error e)
       | .ok =>
-          match w j s a with
+          match w.commit j s a with
           | .refused rsn => .unsupported j (.refused rsn)
           | .error e => .unsupported j (.error e)
           | .committed s' =>
@@ -106,33 +116,36 @@ noncomputable def execute (V : Validator S N L Rsn E) (w : World S L Rsn E) :
 
 variable {M : Model N L}
 
-/-- The validator reads what the model means. `scope` is the query's label
-scope, which D5.1 does not recheck: every applicable label lies in it, and for
-a label in it a dispatch verdict at a node's own state is `ok` exactly when the
-label is applicable there (T5.1, under its authority premise). `post`
-enumerates the node's successors under an applicable label, and the terminal
-goal on a node's state evaluates the node's goal. -/
-structure Faithful (V : Validator S N L Rsn E) (M : Model N L) (scope : L → Prop) :
-    Prop where
+/-- The validator reads what the model means at the query's fixed authority
+context `auth`. `scope` is the query's label scope, which D5.1 does not
+recheck: every applicable label lies in it, and for a label in it a dispatch
+verdict under `auth` at a node's own state is `ok` exactly when the label is
+applicable there (T5.1). `post` enumerates exactly the node's successors under
+a scoped label, so it is empty when the label is not applicable (D4.2), and
+the terminal goal on a node's state evaluates the node's goal. -/
+structure Faithful (V : Validator Au S N L Rsn E) (M : Model N L) (scope : L → Prop)
+    (auth : Au) : Prop where
   app_scope : ∀ x a, M.app x a → scope a
-  dispatch : ∀ x a, scope a → (V.dispatch (V.st x) a = .ok ↔ M.app x a)
-  post : ∀ x a, M.app x a → ∀ y, y ∈ V.post x a ↔ M.edge x a y
+  dispatch : ∀ x a, scope a → (V.dispatch auth (V.st x) a = .ok ↔ M.app x a)
+  post : ∀ x a, scope a → ∀ y, y ∈ V.post x a ↔ M.app x a ∧ M.edge x a y
   goal : ∀ x b, V.goal (V.st x) = .ok b → (b = true ↔ M.goal x)
 
-theorem support_spec {V : Validator S N L Rsn E} {s' : S} {r y : N} {a : L}
+theorem support_spec {V : Validator Au S N L Rsn E} {s' : S} {r y : N} {a : L}
     (h : V.support s' r a = some y) : y ∈ V.post r a ∧ V.st y = s' := by
   classical
   unfold Validator.support at h
   exact ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩
 
-/-- The supported chain of an execution: from witness `r`, each label was
-dispatched at its witness's modeled state and its next witness is one of that
-witness's enumerated successors under the label. -/
-inductive Chain (V : Validator S N L Rsn E) : N → List L → List N → Prop
-  | nil (r : N) : Chain V r [] []
-  | cons {r : N} {a : L} {y : N} {as : List L} {ys : List N} :
-      V.dispatch (V.st r) a = .ok → y ∈ V.post r a → Chain V y as ys →
-      Chain V r (a :: as) (y :: ys)
+/-- The supported chain of an execution from step `j`: from witness `r`, each
+label was dispatched under its step's current authority context `au j` at its
+witness's modeled state, and its next witness is one of that witness's
+enumerated successors under the label. -/
+inductive Chain (V : Validator Au S N L Rsn E) (au : Nat → Au) :
+    Nat → N → List L → List N → Prop
+  | nil (j : Nat) (r : N) : Chain V au j r [] []
+  | cons {j : Nat} {r : N} {a : L} {y : N} {as : List L} {ys : List N} :
+      V.dispatch (au j) (V.st r) a = .ok → y ∈ V.post r a → Chain V au (j + 1) y as ys →
+      Chain V au j r (a :: as) (y :: ys)
 
 /-- The last witness of a chain. -/
 def lastNode : N → List N → N
@@ -141,26 +154,27 @@ def lastNode : N → List N → N
 
 /-- T5.3 (no silent continuation) and T5.2: an execution that reports
 observed success from a state equal to its witness node's modeled state passed,
-at every step, dispatch at the committed state and a support test over the
-witness node's successors; each committed state equals its witness's modeled
-state, and the terminal goal evaluated true on the terminal committed state. -/
-theorem t5_3_success_supported {V : Validator S N L Rsn E} {w : World S L Rsn E} :
+at every step, dispatch under that step's current authority context at the
+committed state and a support test over the witness node's successors; each
+committed state equals its witness's modeled state, and the terminal goal
+evaluated true on the terminal committed state. -/
+theorem t5_3_success_supported {V : Validator Au S N L Rsn E} {w : World Au S L Rsn E} :
     ∀ (as : List L) (j : Nat) (s : S) (r : N) (t : S) (ys : List N),
       V.st r = s → execute V w j s r as = .observedSuccess t ys →
-      Chain V r as ys ∧ V.goal t = .ok true ∧ V.st (lastNode r ys) = t
+      Chain V w.auth j r as ys ∧ V.goal t = .ok true ∧ V.st (lastNode r ys) = t
   | [], j, s, r, t, ys, hs, h => by
       simp only [execute] at h
       split at h
-      · cases h; exact ⟨.nil r, by rename_i hg; exact hg, hs⟩
+      · cases h; exact ⟨.nil j r, by rename_i hg; exact hg, hs⟩
       · cases h
       · cases h
   | a :: as, j, s, r, t, ys, hs, h => by
       simp only [execute] at h
-      cases hd : V.dispatch s a with
+      cases hd : V.dispatch (w.auth j) s a with
       | blocked rsn => simp [hd] at h
       | error e => simp [hd] at h
       | ok =>
-        cases hw : w j s a with
+        cases hw : w.commit j s a with
         | refused _ => simp [hd, hw] at h
         | error _ => simp [hd, hw] at h
         | committed s' =>
@@ -181,24 +195,41 @@ theorem t5_3_success_supported {V : Validator S N L Rsn E} {w : World S L Rsn E}
 /-- The trace an execution witnesses: each label paired with its witness. -/
 def witnessTrace (as : List L) (ys : List N) : Trace N L := as.zip ys
 
-theorem route_of_chain {V : Validator S N L Rsn E} {scope : L → Prop}
-    (hF : Faithful V M scope) :
-    ∀ {r : N} {as : List L} {ys : List N}, Chain V r as ys → (∀ a ∈ as, scope a) →
+/-- The witness chain of an execution is a route of the model. Each witness is
+a successor of the previous one under the label, so the label was applicable
+there (D4.2): no step's current authority context need equal the query's. -/
+theorem route_of_chain {V : Validator Au S N L Rsn E} {scope : L → Prop} {auth : Au}
+    (hF : Faithful V M scope auth) {au : Nat → Au} :
+    ∀ {j : Nat} {r : N} {as : List L} {ys : List N}, Chain V au j r as ys →
+      (∀ a ∈ as, scope a) →
       ys.length = as.length ∧ Route M r (witnessTrace as ys) ∧
         endOf r (witnessTrace as ys) = lastNode r ys
-  | _, _, _, .nil r, _ => ⟨rfl, trivial, rfl⟩
-  | r, a :: as, y :: ys, .cons hd hp hc, hsc => by
-      have happ := (hF.dispatch r a (hsc a List.mem_cons_self)).mp hd
+  | _, _, _, _, .nil _ r, _ => ⟨rfl, trivial, rfl⟩
+  | _, r, a :: as, y :: ys, .cons _ hp hc, hsc => by
+      obtain ⟨happ, hedge⟩ := (hF.post r a (hsc a List.mem_cons_self) y).mp hp
       obtain ⟨hl, hr, he⟩ := route_of_chain hF hc
         (fun a' ha' => hsc a' (List.mem_cons_of_mem _ ha'))
-      exact ⟨by simp [hl], ⟨happ, (hF.post r a happ y).mp hp, hr⟩, he⟩
+      exact ⟨by simp [hl], ⟨happ, hedge, hr⟩, he⟩
+
+/-- T5.2(2): at a step whose committed state equals witness `r`'s modeled
+state, and whose current authority context equals the query's fixed context
+`auth` (T5.1's premise, for this step only), dispatch of a scoped label is
+`ok` exactly when the label is applicable at `r`. -/
+theorem t5_2_dispatch {V : Validator Au S N L Rsn E} {scope : L → Prop} {auth : Au}
+    (hF : Faithful V M scope auth) {r : N} {s : S} {v : Au} {a : L}
+    (hs : V.st r = s) (hv : v = auth) (hsc : scope a) :
+    V.dispatch v s a = .ok ↔ M.app r a := by
+  subst hs hv
+  exact hF.dispatch r a hsc
 
 /-- T5.2(3): an execution of labels `as` from the root that reports observed
 success witnesses a successful route with exactly those labels: the labels
 with the witness nodes form a route of the model, the goal holds at its last
-witness, and the terminal committed state is that witness's modeled state. -/
-theorem t5_2_route {V : Validator S N L Rsn E} {w : World S L Rsn E}
-    {scope : L → Prop} (hF : Faithful V M scope) {as : List L} {r : N} {t : S}
+witness, and the terminal committed state is that witness's modeled state.
+The current authority contexts are unconstrained (`route_of_chain`). -/
+theorem t5_2_route {V : Validator Au S N L Rsn E} {w : World Au S L Rsn E}
+    {scope : L → Prop} {auth : Au} (hF : Faithful V M scope auth) {as : List L} {r : N}
+    {t : S}
     {ys : List N} (hsc : ∀ a ∈ as, scope a)
     (h : execute V w 0 (V.st r) r as = .observedSuccess t ys) :
     (witnessTrace as ys).map Prod.fst = as ∧ Route M r (witnessTrace as ys) ∧
@@ -215,13 +246,13 @@ theorem t5_2_route {V : Validator S N L Rsn E} {w : World S L Rsn E}
 successor of the current witness under the label whose modeled state equals
 the committed state; equality of states is the conjunction of D5.3's three
 conditions in the instantiation. -/
-theorem t5_3_support {V : Validator S N L Rsn E} {s' : S} {r y : N} {a : L}
+theorem t5_3_support {V : Validator Au S N L Rsn E} {s' : S} {r y : N} {a : L}
     (h : V.support s' r a = some y) : y ∈ V.post r a ∧ V.st y = s' :=
   support_spec h
 
 /-- T5.3 (stops): a stopped execution names a block, a refusal, an error, or a
 mismatch, never a committed step. -/
-theorem t5_3_stop {V : Validator S N L Rsn E} {w : World S L Rsn E} :
+theorem t5_3_stop {V : Validator Au S N L Rsn E} {w : World Au S L Rsn E} :
     ∀ (as : List L) (j : Nat) (s : S) (r : N) (k : Nat) (res : StepResult Rsn E),
       execute V w j s r as = .unsupported k res → res ≠ .committed
   | [], j, s, r, k, res, h => by
@@ -229,7 +260,7 @@ theorem t5_3_stop {V : Validator S N L Rsn E} {w : World S L Rsn E} :
       split at h <;> cases h; exact fun h' => by cases h'
   | a :: as, j, s, r, k, res, h => by
       simp only [execute] at h
-      cases hd : V.dispatch s a with
+      cases hd : V.dispatch (w.auth j) s a with
       | blocked rsn =>
           simp only [hd, PlanResult.unsupported.injEq] at h
           obtain ⟨rfl, rfl⟩ := h; exact fun h' => by cases h'
@@ -237,7 +268,7 @@ theorem t5_3_stop {V : Validator S N L Rsn E} {w : World S L Rsn E} :
           simp only [hd, PlanResult.unsupported.injEq] at h
           obtain ⟨rfl, rfl⟩ := h; exact fun h' => by cases h'
       | ok =>
-        cases hw : w j s a with
+        cases hw : w.commit j s a with
         | refused rsn =>
             simp only [hd, hw, PlanResult.unsupported.injEq] at h
             obtain ⟨rfl, rfl⟩ := h; exact fun h' => by cases h'
@@ -260,21 +291,22 @@ theorem t5_3_stop {V : Validator S N L Rsn E} {w : World S L Rsn E} :
 
 /-! ### T5.4: observation sufficiency -/
 
-/-- T5.4(1): every continuation decision is a function of the committed state,
-the witness node, and the label, with query data fixed in `V`. Equal inputs
-give equal dispatch, support, and terminal goal verdicts. -/
-theorem t5_4_sufficient (V : Validator S N L Rsn E) {s₁ s₂ : S} {r₁ r₂ : N}
-    (hs : s₁ = s₂) (hr : r₁ = r₂) (a : L) :
-    V.dispatch s₁ a = V.dispatch s₂ a ∧ V.support s₁ r₁ a = V.support s₂ r₂ a ∧
+/-- T5.4(1): every continuation decision is a function of the current
+authority context, the committed state, the witness node, and the label, with
+query data fixed in `V`. Equal inputs give equal dispatch, support, and
+terminal goal verdicts. -/
+theorem t5_4_sufficient (V : Validator Au S N L Rsn E) {v₁ v₂ : Au} {s₁ s₂ : S}
+    {r₁ r₂ : N} (hv : v₁ = v₂) (hs : s₁ = s₂) (hr : r₁ = r₂) (a : L) :
+    V.dispatch v₁ s₁ a = V.dispatch v₂ s₂ a ∧ V.support s₁ r₁ a = V.support s₂ r₂ a ∧
       V.goal s₁ = V.goal s₂ := by
-  subst hs hr
+  subst hv hs hr
   exact ⟨rfl, rfl, rfl⟩
 
 /-- T5.4(2): at a step whose witness has the single successor `y` under the
 label (`Post_Q` is a set, so the enumerated list may repeat `y`), support
 holds at `y`'s modeled state and fails at every other state, so two states
 differing on any coordinate flip the support verdict. -/
-theorem t5_4_flip (V : Validator S N L Rsn E) {r y : N} {a : L}
+theorem t5_4_flip (V : Validator Au S N L Rsn E) {r y : N} {a : L}
     (hpost : ∀ z, z ∈ V.post r a ↔ z = y) :
     V.support (V.st y) r a = some y ∧
       ∀ s', s' ≠ V.st y → V.support s' r a = none := by
@@ -290,31 +322,32 @@ theorem t5_4_flip (V : Validator S N L Rsn E) {r y : N} {a : L}
     simpa using Ne.symm hs
 
 /-- D5.4's invariance condition for a reduced validator that keeps `π s` of
-each committed state: states agreeing under `π` get the same dispatch,
-support, and terminal goal verdicts. -/
-def Invariant {S' : Type} (V : Validator S N L Rsn E) (π : S → S') : Prop :=
+each committed state: states agreeing under `π` get the same dispatch verdict
+under each authority context, and the same support and terminal goal
+verdicts. -/
+def Invariant {S' : Type} (V : Validator Au S N L Rsn E) (π : S → S') : Prop :=
   ∀ s₁ s₂, π s₁ = π s₂ →
-    (∀ a, V.dispatch s₁ a = V.dispatch s₂ a) ∧ V.goal s₁ = V.goal s₂ ∧
+    (∀ v a, V.dispatch v s₁ a = V.dispatch v s₂ a) ∧ V.goal s₁ = V.goal s₂ ∧
       ∀ r a, V.support s₁ r a = V.support s₂ r a
 
 /-- T5.4(3): decisions computed from the retained slots `π s` alone agree with
 the full validator's at every state exactly when the invariance condition
 holds. -/
-theorem t5_4_reduce {S' : Type} (V : Validator S N L Rsn E) (π : S → S') :
-    (∃ (d : S' → L → Dispatch Rsn E) (g : S' → Except E Bool)
+theorem t5_4_reduce {S' : Type} (V : Validator Au S N L Rsn E) (π : S → S') :
+    (∃ (d : Au → S' → L → Dispatch Rsn E) (g : S' → Except E Bool)
         (u : S' → N → L → Option N),
-      ∀ s, (∀ a, d (π s) a = V.dispatch s a) ∧ g (π s) = V.goal s ∧
+      ∀ s, (∀ v a, d v (π s) a = V.dispatch v s a) ∧ g (π s) = V.goal s ∧
         ∀ r a, u (π s) r a = V.support s r a) ↔
       Invariant V π := by
   classical
   constructor
   · rintro ⟨d, g, u, h⟩ s₁ s₂ he
-    refine ⟨fun a => ?_, ?_, fun r a => ?_⟩
-    · rw [← (h s₁).1 a, ← (h s₂).1 a, he]
+    refine ⟨fun v a => ?_, ?_, fun r a => ?_⟩
+    · rw [← (h s₁).1 v a, ← (h s₂).1 v a, he]
     · rw [← (h s₁).2.1, ← (h s₂).2.1, he]
     · rw [← (h s₁).2.2 r a, ← (h s₂).2.2 r a, he]
   · intro hI
-    refine ⟨fun s' a => if h : ∃ s, π s = s' then V.dispatch (Classical.choose h) a
+    refine ⟨fun v s' a => if h : ∃ s, π s = s' then V.dispatch v (Classical.choose h) a
         else .ok,
       fun s' => if h : ∃ s, π s = s' then V.goal (Classical.choose h) else .ok false,
       fun s' r a => if h : ∃ s, π s = s' then V.support (Classical.choose h) r a
@@ -363,13 +396,16 @@ reference validator execute the route's labels from the root's committed
 state. If it reports observed success with terminal state `t`, then (1) the
 goal is true at the terminal committed state, (2) the executed labels with the
 witness nodes form a successful route within the horizon whose cost is `c`,
-and (3) every step dispatched at its committed state and its commit was
-supported by a successor of its witness node. Outcomes other than observed
-success never reach this conclusion (`t5_3_stop`). -/
+and (3) every step dispatched under its current authority context at its
+committed state and its commit was supported by a successor of its witness
+node. The current authority contexts are unconstrained: the witness chain is a
+route because each witness is a successor under its label. Outcomes other than
+observed success never reach this conclusion (`t5_3_stop`). -/
 theorem t6_1 {I : Iface E N L} (hS : Sound I M) {H : Nat}
-    {V : Validator S N L Rsn E} {scope : L → Prop} (hF : Faithful V M scope)
+    {V : Validator Au S N L Rsn E} {scope : L → Prop} {auth : Au}
+    (hF : Faithful V M scope auth)
     (P : PrefixWeights M I.root)
-    {w : World S L Rsn E} {route : Trace N L} {c : Nat}
+    {w : World Au S L Rsn E} {route : Trace N L} {c : Nat}
     (hsearch : (search runOps I H).out = .ok (some (route, c)))
     {t : S} {ys : List N}
     (hexec : execute V w 0 (V.st I.root) I.root (route.map Prod.fst) =
@@ -378,7 +414,7 @@ theorem t6_1 {I : Iface E N L} (hS : Sound I M) {H : Nat}
       (Succ M H I.root (witnessTrace (route.map Prod.fst) ys) ∧
         (witnessTrace (route.map Prod.fst) ys).map Prod.fst = route.map Prod.fst ∧
         cost M I.root (witnessTrace (route.map Prod.fst) ys) = c) ∧
-      Chain V I.root (route.map Prod.fst) ys := by
+      Chain V w.auth 0 I.root (route.map Prod.fst) ys := by
   obtain ⟨_, _, hopt⟩ := t4_4 hS hsearch
   obtain ⟨hsucc, hcost, _⟩ := hopt route c rfl
   obtain ⟨hc, hgoal, _⟩ := t5_3_success_supported _ 0 _ I.root t ys rfl hexec

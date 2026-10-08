@@ -167,14 +167,14 @@ end Admitted
 /-! ## The declared schema (C-D1.7, C-D3.3)
 
 The authoritative affordance-definition model: a validated context, the
-declaration orders, the resolution mode, the fixed authority context, guards
-with their knowledge masks, and the effect list. `Admitted` is the per-
+declaration orders, the resolution mode, the authority gate, guards with their
+knowledge masks, and the effect list. `Admitted` is the per-
 occurrence gate above; `Schema.Admitted` is its schema-level counterpart,
 checked once at registration. -/
 
 section Schema
 
-variable {R C Prm L : Type} [DecidableEq Prm]
+variable {R C Prm L Au : Type} [DecidableEq Prm]
 
 open scoped Classical
 
@@ -185,17 +185,24 @@ inductive ResolutionMode where
 
 /-- An affordance schema (C-D1.7, C-D3.3): its validation context, the
 declaration orders of its input and result parameters, its resolution mode,
-the fixed authority context, its ordered validated guards with each guard's
-witness domain mask (`none` is the canonical live domain, `some K` the
+its authority gate, its ordered validated guards with each guard's witness
+domain mask (`none` is the canonical live domain, `some K` the
 knowledge-scoped `live ∩ K`) and refusal reason, and its effect list. A
 refusal reason is opaque data: no applicability, dispatch, or transition rule
-reads it. -/
-structure Schema (R C Prm L : Type) where
+reads it.
+
+The gate is C-D1.7's `gate(auth, actor, GroundAction)`: it takes an authority
+context of the app's opaque type `Au`, the actor, and the resolved inputs (the
+GroundAction is this schema's affordance with those inputs). The model never
+inspects an `Au` value. A Lean function is total and deterministic, so the gate
+terminates and is stable, and it takes no observation, store, or frontier, so
+it reads no state. -/
+structure Schema (R C Prm L Au : Type) where
   ctx : Context R C Prm
   inputOrder : List Prm
   resultOrder : List Prm
   mode : ResolutionMode
-  auth : List Entity → Bool
+  gate : Au → Entity → List Entity → Bool
   guards : List (Formula Prm L R C)
   guardMasks : List (Option (Finset Entity))
   guardReasons : List String
@@ -205,7 +212,7 @@ structure Schema (R C Prm L : Type) where
 valued by position in the declaration order; the value at an undeclared
 parameter is never read, because admission confines every guard and effect
 term to declared parameters. -/
-def schemaEnv (α : Schema R C Prm L) (actor : Entity) (vs : List Entity)
+def schemaEnv (α : Schema R C Prm L Au) (actor : Entity) (vs : List Entity)
     (β : Prm → Entity) : Env Prm :=
   { actor := actor
     inputVal := fun q => vs.getD (List.idxOf q α.inputOrder) 0
@@ -214,7 +221,7 @@ def schemaEnv (α : Schema R C Prm L) (actor : Entity) (vs : List Entity)
 /-- The occurrence environment of an admitted schema is admitted (C-D1.1,
 C-D3.2) when the actor, the values at the declared input positions, and the
 declared result values lie in the schema's universe. -/
-theorem schemaEnv_admitted {α : Schema R C Prm L} {actor : Entity}
+theorem schemaEnv_admitted {α : Schema R C Prm L Au} {actor : Entity}
     {vs : List Entity} {β : Prm → Entity} (hactor : actor ∈ α.ctx.U)
     (hvs : ∀ q ∈ α.ctx.inputs, vs.getD (List.idxOf q α.inputOrder) 0 ∈ α.ctx.U)
     (hβ : ∀ q ∈ α.ctx.results, β q ∈ α.ctx.U) :
@@ -223,7 +230,7 @@ theorem schemaEnv_admitted {α : Schema R C Prm L} {actor : Entity}
 
 /-- The schema's effect list resolved under the occurrence environment
 (C-D2.1). -/
-def resolveEffects (α : Schema R C Prm L) (actor : Entity) (vs : List Entity)
+def resolveEffects (α : Schema R C Prm L Au) (actor : Entity) (vs : List Entity)
     (β : Prm → Entity) : List (ResolvedEffect R C Prm) :=
   α.effectList.map (resolveEffect (schemaEnv α actor vs β) fun _ => actor)
 
@@ -237,7 +244,7 @@ def maskDom (O : Observation R C) : Option (Finset Entity) → Finset Entity
 guard holds over its live witness domain recomputed in this state
 (`maskDom`). Result terms are read at the actor (guards admit no `Result`
 terms, so the result binding is vacuous here). -/
-noncomputable def schemaGuards (α : Schema R C Prm L) (actor : Entity)
+noncomputable def schemaGuards (α : Schema R C Prm L Au) (actor : Entity)
     (O : Observation R C) (vs : List Entity) : Bool :=
   (α.guards.zip α.guardMasks).all fun p =>
     decide (formulaTrue O (schemaEnv α actor vs fun _ => actor) p.1 (maskDom O p.2))
@@ -245,7 +252,7 @@ noncomputable def schemaGuards (α : Schema R C Prm L) (actor : Entity)
 /-- The D4.5 work of the guard decision: C-T1.3's counted evaluation of the
 guards in order up to the first false one, each over its witness domain
 (`maskDom`). -/
-noncomputable def schemaGuardWork (α : Schema R C Prm L) (actor : Entity)
+noncomputable def schemaGuardWork (α : Schema R C Prm L Au) (actor : Entity)
     (O : Observation R C) (vs : List Entity) : Nat :=
   (allC ((α.guards.zip α.guardMasks).map fun p =>
     evaluateC O (schemaEnv α actor vs fun _ => actor) (maskDom O p.2) p.1.atoms p.1.locals
@@ -253,7 +260,7 @@ noncomputable def schemaGuardWork (α : Schema R C Prm L) (actor : Entity)
 
 /-- A `Create` in a schema's resolved effects comes from an admitted effect
 of the schema. -/
-theorem create_mem_resolveEffects {α : Schema R C Prm L} {actor : Entity}
+theorem create_mem_resolveEffects {α : Schema R C Prm L Au} {actor : Entity}
     {vs : List Entity} {β : Prm → Entity} {q : Prm}
     (h : ResolvedEffect.create q ∈ resolveEffects α actor vs β) :
     ∃ ef, ef ∈ α.effectList ∧ ef = Effect.create q := by
@@ -266,7 +273,7 @@ end Schema
 
 section SchemaAdmitted
 
-variable {R C Prm L : Type} [DecidableEq R] [DecidableEq C] [DecidableEq Prm]
+variable {R C Prm L Au : Type} [DecidableEq R] [DecidableEq C] [DecidableEq Prm]
   [DecidableEq L]
 
 /-- The steps of schema admission (C-D3.3), one per instance of its bounded
@@ -274,7 +281,7 @@ quantifiers: context well-formedness per input, the universe bound per member
 of `U`, uniqueness per declaration in each order, each declared parameter in
 its order and each listed parameter declared, each guard's formula steps, one
 mask and one refusal reason per guard (C-D1.7), and each effect's steps. -/
-def Schema.admitConds (α : Schema R C Prm L) : Multiset Check :=
+def Schema.admitConds (α : Schema R C Prm L Au) : Multiset Check :=
   α.ctx.validConds + boundConds α.ctx.U +
     nodupConds α.inputOrder + nodupConds α.resultOrder +
     α.ctx.inputs.val.map (fun p => ⟨p ∈ α.inputOrder⟩) +
@@ -290,15 +297,15 @@ def Schema.admitConds (α : Schema R C Prm L) : Multiset Check :=
 the identity space, nodup input and result orders exactly covering the
 context's declared parameters, admitted guards, one mask and one refusal
 reason per guard (C-D1.7), and admitted effects (`Schema.admitConds`). -/
-def Schema.Admitted (α : Schema R C Prm L) : Prop :=
+def Schema.Admitted (α : Schema R C Prm L Au) : Prop :=
   Check.All α.admitConds
 
 /-- Schema admission is decided without `Classical`, before any state is
 read (C-D1.6, D4.1). -/
-instance Schema.Admitted.decidable (α : Schema R C Prm L) : Decidable α.Admitted :=
+instance Schema.Admitted.decidable (α : Schema R C Prm L Au) : Decidable α.Admitted :=
   inferInstanceAs (Decidable (Check.All _))
 
-variable {α : Schema R C Prm L}
+variable {α : Schema R C Prm L Au}
 
 theorem Schema.Admitted.guards (h : α.Admitted) :
     ∀ F ∈ α.guards, Formula.Admitted α.ctx F := fun F hF =>

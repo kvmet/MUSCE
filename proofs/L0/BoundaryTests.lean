@@ -72,13 +72,13 @@ def O2 : Observation TRel TComp where
   containment := TRel.containment
   marker := TComp.marker
 
-def α1 : Schema TRel TComp TPrm Unit where
+def α1 : Schema TRel TComp TPrm Unit Unit where
   ctx := { inputs := {TPrm.in1}, results := {TPrm.res1, TPrm.res2},
            rels := ∅, comps := {TComp.c0, TComp.marker}, U := identities }
   inputOrder := [TPrm.in1]
   resultOrder := [TPrm.res1, TPrm.res2]
   mode := ResolutionMode.deterministic
-  auth := fun _ => true
+  gate := fun _ _ _ => true
   guards := [F1]
   guardMasks := [some {1, 2}]
   guardReasons := ["c0 holds"]
@@ -157,56 +157,57 @@ example : [PlanArgument.known 1, PlanArgument.known 2] ∉
     (D4.1, C-D3.4) -/
 
 /-- A guardless, effectless schema with a small universe. -/
-def α3 : Schema TRel TComp TPrm TA :=
+def α3 : Schema TRel TComp TPrm TA Unit :=
   { ctx := { inputs := {TPrm.in1}, results := {TPrm.res1}, rels := ∅,
              comps := {TComp.c0, TComp.marker}, U := {0, 1, 2} },
     inputOrder := [TPrm.in1], resultOrder := [TPrm.res1],
-    mode := ResolutionMode.deterministic, auth := fun _ => true,
+    mode := ResolutionMode.deterministic, gate := fun _ _ _ => true,
     guards := [], guardMasks := [], guardReasons := [], effectList := [] }
 
 private theorem admissible3 : Schema.Admitted α3 := by decide
 
 /-- A guardless schema whose universe leaves the identity space: admission
 must catch it even though the guard conjuncts are vacuous. -/
-def αBadU : Schema TRel TComp TPrm TA :=
+def αBadU : Schema TRel TComp TPrm TA Unit :=
   { α3 with ctx.U := {2^64} }
 
 example : ¬ Schema.Admitted αBadU := by decide
 
-def Qok : Query TRel TComp TPrm TA TA :=
+def Qok : Query TRel TComp TPrm TA TA Unit :=
   { actor := 1
     policy := {ResolutionMode.deterministic, ResolutionMode.contested}
     schemas := fun _ => α3
     known := fun _ q => if q = TPrm.in1 then {1} else ∅
     H := 2
     X := ∅
-    M := maxIdentity }
+    M := maxIdentity
+    auth := () }
 
 /-- Positive: the well-formed query passes admission. -/
 private theorem validQok : Query.Valid Qok := by decide
 
 /-- A policy admitting Opaque is not a planning policy (execution-only). -/
-def Qopaque : Query TRel TComp TPrm TA TA :=
+def Qopaque : Query TRel TComp TPrm TA TA Unit :=
   { Qok with policy := {ResolutionMode.deterministic,
       ResolutionMode.contested, ResolutionMode.opaque} }
 
 example : ¬ Query.Valid Qopaque := by decide
 
 /-- A query with a reduced allocator maximum. -/
-def QreducedM : Query TRel TComp TPrm TA TA := { Qok with M := 5 }
+def QreducedM : Query TRel TComp TPrm TA TA Unit := { Qok with M := 5 }
 
 /-- Admission rejects a reduced allocator maximum: C-D3.4 fixes `I` at `M`.
 The bound conjunct alone does not admit `M := 5`. -/
 example : ¬ Query.Valid QreducedM := by decide
 
 /-- A `Known` value outside the schema universe is rejected. -/
-def QbadKnown : Query TRel TComp TPrm TA TA :=
+def QbadKnown : Query TRel TComp TPrm TA TA Unit :=
   { Qok with known := fun _ q => if q = TPrm.in1 then {9} else ∅ }
 
 example : ¬ Query.Valid QbadKnown := by decide
 
 /-- The actor outside every schema universe is rejected. -/
-def QbadActor : Query TRel TComp TPrm TA TA := { Qok with actor := 9 }
+def QbadActor : Query TRel TComp TPrm TA TA Unit := { Qok with actor := 9 }
 
 example : ¬ Query.Valid QbadActor := by decide
 
@@ -240,12 +241,12 @@ example : stRef.act.inputs ∉ candidateArgs Qok.known stRef.act.affordance
 /-! ## 4. Renaming unused ordinary result identities preserves the permitted
     trace (C-D3.2, C-D3.7) -/
 
-def α4 : Schema TRel TComp TPrm Unit :=
+def α4 : Schema TRel TComp TPrm Unit Unit :=
   { ctx := { inputs := {TPrm.in1}, results := {TPrm.res1, TPrm.res2},
              rels := ∅, comps := {TComp.c0, TComp.marker},
              U := {0, 7, 8, 9, 1} },
     inputOrder := [TPrm.in1], resultOrder := [TPrm.res1, TPrm.res2],
-    mode := ResolutionMode.deterministic, auth := fun _ => true,
+    mode := ResolutionMode.deterministic, gate := fun _ _ _ => true,
     guards := [], guardMasks := [], guardReasons := [],
     effectList := [Effect.setComponent (Term.result TPrm.res1) TComp.c0] }
 
@@ -316,14 +317,15 @@ example : ¬ FixesEffects qm (resolveEffects α4 1 [] β4) := by
 private theorem admissible4 : Schema.Admitted α4 := by decide
 
 /-- The query over schema `α4`, with no `Known` values at all. -/
-def Q4 : Query TRel TComp TPrm Unit TA :=
+def Q4 : Query TRel TComp TPrm Unit TA Unit :=
   { actor := 1
     policy := {ResolutionMode.deterministic}
     schemas := fun _ => α4
     known := fun _ _ => ∅
     H := 1
     X := ∅
-    M := maxIdentity }
+    M := maxIdentity
+    auth := () }
 
 private theorem validQ4 : Query.Valid Q4 := by decide
 
@@ -403,19 +405,20 @@ private theorem β6mem : ∀ q, β6 q ∈ identities := by
   · exact memI 7 (by decide)
   · exact memI 0 (by decide)
 
-def Q6 : Query TRel TComp TPrm TA TA :=
+def Q6 : Query TRel TComp TPrm TA TA Unit :=
   { actor := 1
     policy := {ResolutionMode.deterministic}
     schemas := fun _ => α3
     known := fun _ q => if q = TPrm.in1 then {1} else ∅
     H := 1
     X := ∅
-    M := maxIdentity }
+    M := maxIdentity
+    auth := () }
 
 theorem validQ6 : Query.Valid Q6 := by decide
 
 private def regQ : Registry TRel TComp TPrm TA :=
-  registryOf Q6.actor Q6.policy Q6.schemas
+  registryOf Q6.actor Q6.auth Q6.policy Q6.schemas
 
 /-- Anti-vacuity: 7 is outside every `Known` domain and not live. -/
 example : (7 : Entity) ∉ Q6.known TA.a1 TPrm.res1 := by decide
@@ -819,7 +822,7 @@ def O9 : Observation TRel TComp :=
     containment := TRel.containment,
     marker := TComp.marker }
 
-def P9 (ins : Finset TPrm) : PlanQuery TRel TComp TPrm TA TA :=
+def P9 (ins : Finset TPrm) : PlanQuery TRel TComp TPrm TA TA Unit :=
   { toQuery := Q6
     native := ⟨TComp.c0, nof, TRel.containment, TRel.containment, mt6⟩
     goalCtx := { inputs := ins, results := ∅, rels := ∅, comps := ∅,
@@ -868,7 +871,7 @@ D4.1 plans over a coherent observation. With `c0` the `Id` component, `O6`
 is `Valid` but reads `C_Id(1) = false` at the live identity 1, so the query
 is rejected; `O9`, which reads `c0` as liveness, is admitted. -/
 
-def P10 (O : Observation TRel TComp) : PlanQuery TRel TComp TPrm TA TA :=
+def P10 (O : Observation TRel TComp) : PlanQuery TRel TComp TPrm TA TA Unit :=
   { P9 {TPrm.in1} with init := O }
 
 /-- Positive: the Id-coherent observation is admitted. -/
@@ -1179,7 +1182,7 @@ def F13 : Formula TPrm TA TRel TComp where
   locals := []
   atoms := [Atom.existsE (Term.input TPrm.in1) true]
 
-def α13 (reasons : List String) : Schema TRel TComp TPrm TA :=
+def α13 (reasons : List String) : Schema TRel TComp TPrm TA Unit :=
   { α3 with guards := [F13], guardMasks := [none], guardReasons := reasons }
 
 /-- Positive: one guard, one reason. -/
@@ -1196,7 +1199,7 @@ aliasing `Id` (`c0`) and two relations sharing `marker` are each rejected; a
 single relation aliasing the non-`Id` `marker` is admitted. -/
 
 /-- `P9` with `in1` declared and the alias map `alias_of`. -/
-def P14 (alias_of : TRel → Option TComp) : PlanQuery TRel TComp TPrm TA TA :=
+def P14 (alias_of : TRel → Option TComp) : PlanQuery TRel TComp TPrm TA TA Unit :=
   { P9 {TPrm.in1} with
     native := ⟨TComp.c0, alias_of, TRel.containment, TRel.containment, mt6⟩ }
 
@@ -1207,11 +1210,11 @@ example : (P14 fun _ => some TComp.marker).Admitted := by decide
 example : ¬ (P14 fun _ => some TComp.c0).Admitted := by decide
 
 /-- The section 3 schema over the vocabulary of section 7. -/
-def αF : Schema FRel TComp TPrm TA :=
+def αF : Schema FRel TComp TPrm TA Unit :=
   { ctx := { inputs := {TPrm.in1}, results := {TPrm.res1}, rels := ∅,
              comps := {TComp.c0, TComp.marker}, U := {0, 1, 2} },
     inputOrder := [TPrm.in1], resultOrder := [TPrm.res1],
-    mode := ResolutionMode.deterministic, auth := fun _ => true,
+    mode := ResolutionMode.deterministic, gate := fun _ _ _ => true,
     guards := [], guardMasks := [], guardReasons := [], effectList := [] }
 
 /-- Controls and Focus share the forward-component `marker`. -/
@@ -1220,7 +1223,7 @@ def sharedAlias : FRel → Option TComp
   | FRel.focus => some TComp.marker
   | _ => none
 
-def P14F : PlanQuery FRel TComp TPrm TA TA :=
+def P14F : PlanQuery FRel TComp TPrm TA TA Unit :=
   { actor := 1
     policy := {ResolutionMode.deterministic}
     schemas := fun _ => αF
@@ -1228,6 +1231,7 @@ def P14F : PlanQuery FRel TComp TPrm TA TA :=
     H := 1
     X := ∅
     M := maxIdentity
+    auth := ()
     native := ⟨TComp.c0, sharedAlias, FRel.controls, FRel.focus, mt7 Cascade.detach⟩
     goalCtx := { inputs := ∅, results := ∅, rels := ∅, comps := ∅, U := {0, 1, 2} }
     goal := ⟨[], []⟩
@@ -1240,5 +1244,86 @@ def P14F : PlanQuery FRel TComp TPrm TA TA :=
 /-- Negative: two relations share one forward-component, though neither
 aliases `Id`. -/
 example : ¬ P14F.Admitted := by decide
+
+/-! ## 15. Dispatch reads the current authority context (C-D1.7, D5.1)
+
+Planning evaluates the gate at the query's fixed authority context (D4.2);
+dispatch evaluates it at the current one, which may differ (D5.1 item 3). The
+gate of `αAuth` holds exactly at context `true`. Planning at fixed context
+`true` finds `act6` applicable at the root, yet dispatch under current context
+`false` blocks it at the gate; planning at fixed context `false` finds it
+inapplicable, yet dispatch under current context `true` passes it. -/
+
+/-- The section 3 schema with a gate that reads only the context. -/
+def αAuth : Schema TRel TComp TPrm TA Bool :=
+  { ctx := α3.ctx, inputOrder := α3.inputOrder, resultOrder := α3.resultOrder,
+    mode := α3.mode, gate := fun cur _ _ => cur,
+    guards := [], guardMasks := [], guardReasons := [], effectList := [] }
+
+/-- The section 9 query over `αAuth` at the fixed authority context `fixed`. -/
+def P15 (fixed : Bool) : PlanQuery TRel TComp TPrm TA TA Bool :=
+  { actor := 1
+    policy := {ResolutionMode.deterministic}
+    schemas := fun _ => αAuth
+    known := fun _ q => if q = TPrm.in1 then {1} else ∅
+    H := 1
+    X := ∅
+    M := maxIdentity
+    auth := fixed
+    native := ⟨TComp.c0, nof, TRel.containment, TRel.containment, mt6⟩
+    goalCtx := { inputs := {TPrm.in1}, results := ∅, rels := ∅, comps := ∅,
+                 U := {0, 1, 2} }
+    goal := goal9
+    goalInputs := fun _ => 1
+    goalMask := none
+    weight := fun _ _ => 1
+    init := O9
+    initF := 3 }
+
+private theorem valid15 (fixed : Bool) : (P15 fixed).Valid := by
+  cases fixed
+  · exact ⟨by decide, coherent_O9, front6⟩
+  · exact ⟨by decide, coherent_O9, front6⟩
+
+private theorem cand15 :
+    [PlanArgument.known 1] ∈ candidateArgs (fun (_ : TA) (q : TPrm) =>
+      if q = TPrm.in1 then ({1} : Finset Entity) else ∅) TA.a1 [TPrm.in1] 1 := by
+  unfold candidateArgs
+  decide
+
+private theorem scope15 (fixed : Bool) : (P15 fixed).labelScope act6 :=
+  ⟨mem_queryScope_acts (Q := (P15 fixed).toQuery) TA.a1 (by simp [P15, αAuth, α3])
+      [PlanArgument.known 1] cand15,
+    by simp [PlanQuery.reg, registryOf, P15, αAuth, α3]⟩
+
+/-- Dispatch at the root state under current context `cur` passes exactly when
+`cur` is `true`, whatever the fixed context. -/
+private theorem dispatch15 (fixed cur : Bool) :
+    (P15 fixed).dispatch cur ((P15 fixed).validator.st []) act6 =
+      if cur then .ok else .blocked .gate := by
+  have hres : resolveAction act6 ((P15 fixed).validator.st []).2.2 = some [1] := by
+    unfold resolveAction resolveArg
+    rfl
+  unfold PlanQuery.dispatch
+  rw [hres]
+  cases cur <;> simp [P15, αAuth, PlanQuery.validator, PlanQuery.curO, lastO, O9,
+    PlanQuery.guardsEval]
+
+/-- Negative: the label planning found applicable at fixed context `true` is
+blocked at the gate under current context `false`. -/
+example : (P15 true).app [] act6 ∧
+    (P15 true).dispatch false ((P15 true).validator.st []) act6 = .blocked .gate :=
+  ⟨(t5_1 (valid15 true) (scope15 true) rfl rfl rfl).mp (dispatch15 true true),
+    dispatch15 true false⟩
+
+/-- Positive: the label planning found inapplicable at fixed context `false`
+passes dispatch under current context `true`. -/
+example : ¬ (P15 false).app [] act6 ∧
+    (P15 false).dispatch true ((P15 false).validator.st []) act6 = .ok := by
+  refine ⟨fun h => ?_, dispatch15 false true⟩
+  have h' : (P15 false).dispatch false ((P15 false).validator.st []) act6 = .ok :=
+    (t5_1 (valid15 false) (scope15 false) rfl rfl rfl).mpr h
+  rw [dispatch15 false false] at h'
+  cases h'
 
 end

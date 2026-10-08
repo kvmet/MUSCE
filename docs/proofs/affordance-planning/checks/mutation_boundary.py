@@ -104,6 +104,12 @@ MUTATIONS = [
      "aliasConds Q.native.idComp Q.native.alias_of\n",
      "    Env.admitConds Q.goalCtx Q.goalEnv + 0\n",
      "regression"),
+    ("M12 dispatch gate reads the fixed authority context", PLAN,
+     "      else if (Q.schemas a.affordance).gate cur Q.actor vs = false "
+     "then .blocked .gate",
+     "      else if (Q.schemas a.affordance).gate Q.auth Q.actor vs = false "
+     "then .blocked .gate",
+     "regression"),
 ]
 
 

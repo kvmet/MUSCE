@@ -206,19 +206,19 @@ def obs (l₁ l₂ c₁ c₂ : Bool) (t : Option Entity) : Observation XRel XCom
   marker := XComp.marker
 
 /-- The guardless, effect-free affordance, enabled for the live actor 1. -/
-def αNoop : Schema XRel XComp Empty Empty where
+def αNoop : Schema XRel XComp Empty Empty Unit where
   ctx := { inputs := ∅, results := ∅, rels := ∅, comps := ∅, U := {1, 2} }
   inputOrder := []
   resultOrder := []
   mode := ResolutionMode.deterministic
-  auth := fun _ => true
+  gate := fun _ _ _ => true
   guards := []
   guardMasks := []
   guardReasons := []
   effectList := []
 
 /-- The planning query from initial state `o` at frontier `M`. -/
-def qOf (o : Observation XRel XComp) : PlanQuery XRel XComp Empty Empty XA where
+def qOf (o : Observation XRel XComp) : PlanQuery XRel XComp Empty Empty XA Unit where
   actor := 1
   policy := {ResolutionMode.deterministic}
   schemas := fun _ => αNoop
@@ -226,6 +226,7 @@ def qOf (o : Observation XRel XComp) : PlanQuery XRel XComp Empty Empty XA where
   H := 1
   X := ∅
   M := maxIdentity
+  auth := ()
   native := nX
   goalCtx := { inputs := ∅, results := ∅, rels := ∅, comps := ∅, U := {1, 2} }
   goal := ⟨[], []⟩
@@ -323,7 +324,7 @@ the D5.3 support test accepts `o₁` with witness `y` and rejects `o₂`. -/
 def FlipsAt (o₁ o₂ : Observation XRel XComp) : Prop :=
   o₁.Coherent nX ∧ o₂.Coherent nX ∧
     FrontierAt maxIdentity o₁ ∧ FrontierAt maxIdentity o₂ ∧
-    ∃ (Q : PlanQuery XRel XComp Empty Empty XA) (a : PlannedAction XA Empty)
+    ∃ (Q : PlanQuery XRel XComp Empty Empty XA Unit) (a : PlannedAction XA Empty)
       (y : PNode XRel XComp Empty XA),
       Q.Valid ∧ (∀ z, z ∈ Q.validator.post [] a ↔ z = y) ∧
         Q.validator.st y = (o₁, maxIdentity, Q.bnd y) ∧

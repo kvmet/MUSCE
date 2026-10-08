@@ -80,5 +80,7 @@ correspondence theorems (`emits_stepOk`, `cT3_9_step_complete`,
 `sorry`; each
 depends only on `[propext, Classical.choice, Quot.sound]`.
 
-Partial against the docs: the authority context is a fixed per-schema gate
-(`Schema.auth`), so D4.1's authority context has no richer type.
+The authority context is an opaque type parameter `Au`. Each schema's gate
+(`Schema.gate`) reads a context, the actor, and the resolved inputs; planning
+evaluates it at the query's fixed context (`Query.auth`), and dispatch at the
+current context the world supplies per step (`World.auth`).
