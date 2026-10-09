@@ -1,8 +1,8 @@
 # Lean coverage map (criterion 7)
 
-> Status: Sections 1 through 3 audited against `proofs/L0/`; Sections 4
-> through 6 proved over the successor interface and instantiated with the
-> Section 1 through 3 model. Open rows block completion.
+> Status: every required row of Sections 1 through 6 is Full against
+> `proofs/L0/`, with Sections 4 through 6 instantiated with the Section 1
+> through 3 model; D6.2 (C2) is owed by Extension 1. Pending review.
 
 Criterion 7 and the [Lean completion gate](README.md#lean-completion-gate) define
 completion. Each row maps a specification item to its Lean counterpart with a
