@@ -1307,7 +1307,7 @@ private theorem dispatch15 (fixed cur : Bool) :
   unfold PlanQuery.dispatch
   rw [hres]
   cases cur <;> simp [P15, αAuth, PlanQuery.validator, PlanQuery.curO, lastO, O9,
-    PlanQuery.guardsEval]
+    PlanQuery.firstFalseGuard]
 
 /-- Negative: the label planning found applicable at fixed context `true` is
 blocked at the gate under current context `false`. -/
@@ -1325,5 +1325,57 @@ example : ¬ (P15 false).app [] act6 ∧
     (t5_1 (valid15 false) (scope15 false) rfl rfl rfl).mpr h
   rw [dispatch15 false false] at h'
   cases h'
+
+
+/-! ## 16. A guard block reports the first false guard (C-D1.7, D5.1)
+
+D5.1 blocks at item 4 with the index and declared refusal reason of the first
+false guard in declaration order. With guards "locked" then "too heavy" both
+false, dispatch reports index 0 and "locked", not the later false guard; with
+"locked" true and "too heavy" false, it reports index 1 and "too heavy", not
+the first guard's reason. -/
+
+/-- `Exists(Input(in1), b)`, with no locals: true at the root exactly when
+`b` is, since `in1` resolves to the live identity 1. -/
+def F16 (b : Bool) : Formula TPrm TA TRel TComp where
+  locals := []
+  atoms := [Atom.existsE (Term.input TPrm.in1) b]
+
+/-- The section 3 schema with guards "locked" (`F16 b0`) then "too heavy"
+(`F16 b1`). -/
+def α16 (b0 b1 : Bool) : Schema TRel TComp TPrm TA Unit :=
+  { α3 with guards := [F16 b0, F16 b1], guardMasks := [none, none],
+            guardReasons := ["locked", "too heavy"] }
+
+/-- The section 9 query over `α16 b0 b1`. -/
+def P16 (b0 b1 : Bool) : PlanQuery TRel TComp TPrm TA TA Unit :=
+  { P9 {TPrm.in1} with schemas := fun _ => α16 b0 b1 }
+
+private theorem dispatch16 (b0 b1 : Bool) :
+    (P16 b0 b1).dispatch () ((P16 b0 b1).validator.st []) act6 =
+      if b0 = false then .blocked (.guard 0 "locked")
+      else if b1 = false then .blocked (.guard 1 "too heavy") else .ok := by
+  have hres : resolveAction act6 ((P16 b0 b1).validator.st []).2.2 = some [1] := by
+    unfold resolveAction resolveArg
+    rfl
+  unfold PlanQuery.dispatch
+  rw [hres]
+  cases b0 <;> cases b1 <;> simp [P16, P9, Q6, α16, α3, F16, PlanQuery.validator,
+    PlanQuery.curO, lastO, O9, PlanQuery.firstFalseGuard, List.findIdx?_cons, schemaEnv,
+    maskDom, evaluate, atomTrue, resolve]
+
+/-- Both guards false: the block names the first, index 0 and "locked". -/
+example : (P16 false false).dispatch () ((P16 false false).validator.st []) act6 =
+    .blocked (.guard 0 "locked") :=
+  dispatch16 false false
+
+/-- First guard true, second false: the block names index 1 and "too heavy". -/
+example : (P16 true false).dispatch () ((P16 true false).validator.st []) act6 =
+    .blocked (.guard 1 "too heavy") :=
+  dispatch16 true false
+
+/-- Both guards true: dispatch passes. -/
+example : (P16 true true).dispatch () ((P16 true true).validator.st []) act6 = .ok :=
+  dispatch16 true true
 
 end

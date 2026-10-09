@@ -110,6 +110,13 @@ MUTATIONS = [
      "      else if (Q.schemas a.affordance).gate Q.auth Q.actor vs = false "
      "then .blocked .gate",
      "regression"),
+    ("M13 guard block reports the first guard's reason, not the first false "
+     "guard's", PLAN,
+     '        | some i => .blocked (.guard i ((Q.schemas a.affordance).guardReasons'
+     '.getD i ""))',
+     '        | some i => .blocked (.guard i ((Q.schemas a.affordance).guardReasons'
+     '.getD 0 ""))',
+     "regression"),
 ]
 
 

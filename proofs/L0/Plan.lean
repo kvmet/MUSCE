@@ -11,7 +11,8 @@
     `PlanQuery.validB` (`PlanQuery.validB_iff`); D4.2 `PNode`, `PlanQuery.model`
   - T4.1 `t4_1_sound`, `t4_1_noErr`, `t4_1_route_rep`, `t4_1_rep_route`,
     `t4_1_witness`, `t4_1_cover`
-  - D5.1 `PlanQuery.dispatch`; T5.1 `t5_1`, `t5_1_faithful`
+  - D5.1 `PlanQuery.dispatch`, `PlanQuery.firstFalseGuard`; T5.1 `t5_1`,
+    `t5_1_faithful`; C-D1.7 `PlanQuery.cD1_7_reasons_unread`
   - T5.4 `t5_4_frontier`
   - T6.1 `c1`
   - C-D3.7 `PlanQuery.N`, `traceB`, `PlanQuery.E`, `PlanQuery.W`,
@@ -897,11 +898,13 @@ theorem PlanQuery.tuple_congr {x₁ x₂ : PNode R C Prm A}
 
 /-! ## The reference validator (D5.1 to D5.3) -/
 
-/-- The first failing condition of D5.1 items 2 to 5. -/
+/-- The first failing condition of D5.1 items 2 to 5. A guard refusal carries
+the index, from 0 in declaration order, and the declared refusal reason of the
+first false guard (C-D1.7). -/
 inductive BlockReason where
   | liveness
   | gate
-  | guard
+  | guard (index : Nat) (reason : String)
   | excluded
 
 /-- The committed state the validator reads: observation, frontier, store. -/
@@ -909,19 +912,24 @@ abbrev PlanState (R C Prm : Type) := Observation R C × Entity × Bnd Prm
 
 variable (Q)
 
-/-- The guards of affordance `a` under C-T1.3's evaluation, each over its
-selected witness domain recomputed in `O`. -/
-def PlanQuery.guardsEval (O : Observation R C) (a : A) (vs : List Entity) :
-    Bool :=
-  ((Q.schemas a).guards.zip (Q.schemas a).guardMasks).all fun p =>
-    evaluate O (schemaEnv (Q.schemas a) Q.actor vs fun _ => Q.actor)
+/-- The index of the first false guard of affordance `a` in declaration order,
+or `none` when every guard holds: C-T1.3's evaluation of each guard over its
+selected witness domain recomputed in `O`, stopping at the first false one as
+the counted guard work `schemaGuardWork` does. -/
+def PlanQuery.firstFalseGuard (O : Observation R C) (a : A) (vs : List Entity) :
+    Option Nat :=
+  ((Q.schemas a).guards.zip (Q.schemas a).guardMasks).findIdx? fun p =>
+    !evaluate O (schemaEnv (Q.schemas a) Q.actor vs fun _ => Q.actor)
       (maskDom O p.2) p.1.atoms p.1.locals fun _ => 0
 
 open Classical in
 /-- D5.1 dispatch under the current authority context `cur` at the committed
 state, in item order: a missing store key is an error; otherwise the first
 failing condition of items 2 to 5 blocks. The gate reads `cur`, which need not
-equal the query's fixed context (D5.1 item 3). -/
+equal the query's fixed context (D5.1 item 3). A guard block carries the first
+false guard's index and declared reason; admission gives one reason per guard,
+so the default `""` is never read on an admitted schema. C-T1.3's evaluator is
+total, so no guard evaluation fails and dispatch raises no evaluation error. -/
 noncomputable def PlanQuery.dispatch (cur : Au) (st : PlanState R C Prm)
     (a : PlannedAction A Prm) : Dispatch BlockReason PlanErr :=
   match resolveAction a st.2.2 with
@@ -929,9 +937,11 @@ noncomputable def PlanQuery.dispatch (cur : Au) (st : PlanState R C Prm)
   | some vs =>
       if ¬(Q.actor ∈ st.1.live ∧ ∀ v ∈ vs, v ∈ st.1.live) then .blocked .liveness
       else if (Q.schemas a.affordance).gate cur Q.actor vs = false then .blocked .gate
-      else if Q.guardsEval st.1 a.affordance vs = false then .blocked .guard
-      else if (a.affordance, Q.actor, vs) ∈ Q.X then .blocked .excluded
-      else .ok
+      else match Q.firstFalseGuard st.1 a.affordance vs with
+        | some i => .blocked (.guard i ((Q.schemas a.affordance).guardReasons.getD i ""))
+        | none =>
+            if (a.affordance, Q.actor, vs) ∈ Q.X then .blocked .excluded
+            else .ok
 
 /-- The reference validator of D6.1 premise 5 over the model: a node's state
 is its observation, frontier, and store; the terminal goal is C-T1.3's
@@ -951,16 +961,28 @@ def PlanQuery.labelScope (a : PlannedAction A Prm) : Prop :=
 
 variable {Q}
 
-theorem PlanQuery.guardsEval_eq {a : A} (hadm : Schema.Admitted (Q.schemas a))
+/-- C-T1.3 at dispatch: no guard is false exactly when modeled
+applicability's guard decision holds. -/
+theorem PlanQuery.firstFalseGuard_eq_none {a : A} (hadm : Schema.Admitted (Q.schemas a))
     (O : Observation R C) (vs : List Entity) :
-    Q.guardsEval O a vs = schemaGuards (Q.schemas a) Q.actor O vs := by
-  unfold PlanQuery.guardsEval schemaGuards
-  rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
+    Q.firstFalseGuard O a vs = none ↔ schemaGuards (Q.schemas a) Q.actor O vs = true := by
+  unfold PlanQuery.firstFalseGuard schemaGuards
+  rw [List.findIdx?_eq_none_iff, List.all_eq_true]
   refine forall_congr' fun p => imp_congr_right fun hp => ?_
   obtain ⟨F, m⟩ := p
   have hF : F ∈ (Q.schemas a).guards := (List.of_mem_zip hp).1
+  simp only [Bool.not_eq_eq_eq_not, Bool.not_false]
   rw [cT1_3 O _ (hadm.guards F hF).nodup (hadm.guards F hF).wellScoped]
   simp only [decide_eq_true_eq]
+
+/-- C-D1.7: planning reads guard truth, never a refusal reason. Replacing the
+refusal reasons of every schema leaves the registry, modeled applicability,
+and `Post_Q` unchanged. -/
+theorem PlanQuery.cD1_7_reasons_unread (rs : A → List String) :
+    let Q' : PlanQuery R C Prm L A Au :=
+      { Q with schemas := fun a => { Q.schemas a with guardReasons := rs a } }
+    Q'.reg = Q.reg ∧ Q'.model.app = Q.model.app ∧ Q'.model.edge = Q.model.edge :=
+  ⟨rfl, rfl, rfl⟩
 
 /-- T5.1: over a valid query, dispatch of a scoped label under a current
 authority context equal to the query's fixed context, at a state whose
@@ -974,18 +996,19 @@ theorem t5_1 (hQ : Q.Valid) {x : PNode R C Prm A} {a : PlannedAction A Prm}
     Q.dispatch cur (O, F, b) a = .ok ↔ Q.app x a := by
   classical
   subst hcur hO
-  have hg := PlanQuery.guardsEval_eq (a := a.affordance) (hQ.1.query.schemas _)
+  have hg := PlanQuery.firstFalseGuard_eq_none (a := a.affordance) (hQ.1.query.schemas _)
     (Q.curO x)
   unfold PlanQuery.dispatch PlanQuery.app
   simp only [hb]
   cases hr : resolveAction a (Q.bnd x) with
   | none => simp
   | some vs =>
-      simp only [hg, Option.some.injEq, exists_eq_left', applicable,
+      simp only [← hg, Option.some.injEq, exists_eq_left', applicable,
         PlanQuery.reg, registryOf, Excluded]
       simp only [PlanQuery.labelScope, PlanQuery.reg, registryOf] at hsc
       simp only [hsc, true_and]
-      split_ifs <;> simp_all
+      rcases Q.firstFalseGuard (Q.curO x) a.affordance vs with _ | i <;>
+        split_ifs <;> simp_all
 
 /-- T5.1 as D6.1 premise 5: the reference validator is faithful to the model
 at the query's fixed authority context. -/
