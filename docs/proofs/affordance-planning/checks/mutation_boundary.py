@@ -93,7 +93,7 @@ MUTATIONS = [
     # before BoundaryTests compiles.
     ("M9 initial observation only Valid, not Coherent", PLAN,
      "    Q.init.Coherent Q.native ∧ FrontierAt Q.initF Q.init",
-     "    Q.init.Valid ∧ FrontierAt Q.initF Q.init",
+     "    Q.init.Valid Q.native.containment ∧ FrontierAt Q.initF Q.init",
      "model"),
     ("M10 guard admitted without a refusal reason", NOMINAL,
      "      ⟨α.guards.length = α.guardReasons.length⟩ ::ₘ",
@@ -101,8 +101,8 @@ MUTATIONS = [
      "regression"),
     ("M11 registry admitted without alias admission", PLAN,
      "    Env.admitConds Q.goalCtx Q.goalEnv + "
-     "aliasConds Q.native.idComp Q.native.alias_of\n",
-     "    Env.admitConds Q.goalCtx Q.goalEnv + 0\n",
+     "aliasConds Q.native.idComp Q.native.alias_of +\n",
+     "    Env.admitConds Q.goalCtx Q.goalEnv + 0 +\n",
      "regression"),
     ("M12 dispatch gate reads the fixed authority context", PLAN,
      "      else if (Q.schemas a.affordance).gate cur Q.actor vs = false "
@@ -116,6 +116,10 @@ MUTATIONS = [
      '.getD i ""))',
      '        | some i => .blocked (.guard i ((Q.schemas a.affordance).guardReasons'
      '.getD 0 ""))',
+     "regression"),
+    ("M14 registry admitted without containment declared acyclic", PLAN,
+     "    containmentConds Q.native.mt Q.native.containment\n",
+     "    0\n",
      "regression"),
 ]
 

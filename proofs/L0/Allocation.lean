@@ -379,6 +379,7 @@ end Store
 section Substitution
 
 variable {R C P L Prm : Type}
+variable {cont : R} {mark : C}
 
 /-- Each planned input or outcome term is replaced by the constant holding its
 environment value; the actor and locals are untouched, so local scope and
@@ -397,7 +398,7 @@ corresponding binding preserves the meaning of every validated formula
 (guards included), in the same observation and domain. -/
 theorem cT3_2_guard (O : Observation R C) (η : Env P) (F : Formula P L R C)
     (D : Finset Entity) :
-    formulaTrue O η (F.reterms (bindTerms η)) D ↔ formulaTrue O η F D :=
+    formulaTrue cont mark O η (F.reterms (bindTerms η)) D ↔ formulaTrue cont mark O η F D :=
   cT1_2 (bindTerms η) F D fun _ _ _ => resolve_bindTerms _ _ _
 
 /-- Apply a term substitution throughout an effect. -/
@@ -684,16 +685,17 @@ end Allocator
 section Certified
 
 variable {R C Prm : Type} [Fintype R] [DecidableEq R] [DecidableEq C]
+variable {cont : R} {mark : C}
 
 /-- The allocation certificate conjoined with the Section 2 relation: the
 chosen `F'` certifies the frontier advance of the occurrence, and the Create
 set `B` lies in the issued interval (`U = O.L union B` keeps its Section 2
 meaning unchanged). -/
 def NominalCertified (idComp : C) (alias_of : R → Option C)
-    (controls focus : R) (es : List (ResolvedEffect R C Prm))
+    (controls focus cont : R) (mark : C) (es : List (ResolvedEffect R C Prm))
     (mt : R → RelMeta) (O : Observation R C) (B : Finset Entity)
     (β : Prm → Entity) (O' : Observation R C) (F F' : Entity) : Prop :=
-  Nominal idComp alias_of controls focus es mt O B β O' F ∧
+  Nominal idComp alias_of controls focus cont mark es mt O B β O' F ∧
     Certificate F F' ∧ B ⊆ Issued F F'
 
 /-- C-D3.5: every allocated identity outside `B` is absent at the final
@@ -702,7 +704,7 @@ theorem cT3_5_temporaries_absent {idComp : C} {alias_of : R → Option C}
     {controls focus : R} {es : List (ResolvedEffect R C Prm)}
     {mt : R → RelMeta} {O : Observation R C} {B : Finset Entity}
     {β : Prm → Entity} {O' : Observation R C} {F F' : Entity}
-    (hN : NominalCertified idComp alias_of controls focus es mt O B β O' F F') :
+    (hN : NominalCertified idComp alias_of controls focus cont mark es mt O B β O' F F') :
     ∀ a ∈ Issued F F' \ B, a ∉ O'.live := by
   obtain ⟨hN1, _, _⟩ := hN
   obtain ⟨hbind, _, _⟩ := hN1
@@ -724,7 +726,7 @@ theorem cT3_3_create_bindings {idComp : C} {alias_of : R → Option C}
     {controls focus : R} {es : List (ResolvedEffect R C Prm)}
     {mt : R → RelMeta} {O : Observation R C} {B : Finset Entity}
     {β : Prm → Entity} {O' : Observation R C} {F F' : Entity}
-    (hN : NominalCertified idComp alias_of controls focus es mt O B β O' F F') :
+    (hN : NominalCertified idComp alias_of controls focus cont mark es mt O B β O' F F') :
     (∀ q ∈ createParams es, β q ∈ Issued F F') ∧ Set.InjOn β (createParams es) := by
   obtain ⟨⟨⟨⟨_, _, hB, hinj⟩, _, _⟩, _, _⟩, _, hsub⟩ := hN
   refine ⟨fun q hq => hsub ?_, hinj⟩
@@ -754,6 +756,7 @@ end Certified
 section Relabeling
 
 variable {R C Prm A P : Type} {es : List (ResolvedEffect R C Prm)}
+variable {cont : R} {mark : C}
 
 
 /-- C-T3.4's per-state premise: every transported live identity stays below
@@ -832,8 +835,8 @@ theorem cT3_4_bindings {O O' : Observation R C} {B : Finset Entity}
 
 /-! C-T3.4 (formula component) is the already-machine-checked C-T1.4:
 `cT1_4_canonical` gives, for each participating formula at each position, that
-`formulaTrue (Observation.map p O) η F (Observation.map p O).live` agrees with
-`formulaTrue O η F O.live` when the environment and the formula's constants
+`formulaTrue cont mark (Observation.map p O) η F (Observation.map p O).live`
+agrees with `formulaTrue cont mark O η F O.live` when the environment and the formula's constants
 are fixed by `p`. No merge of any kind participates here: its criterion is
 open per C-D3.7. -/
 
@@ -956,9 +959,9 @@ theorem nominalProjection_map [Fintype R] [DecidableEq R] [DecidableEq C]
     {controls focus : R} {mt : R → RelMeta} {O O' : Observation R C}
     {B : Finset Entity} {β : Prm → Entity} (p : Entity ≃ Entity)
     (hEs : FixesEffects p es) (hB : fixes p B) :
-    NominalProjection idComp alias_of controls focus es mt (Observation.map p O)
+    NominalProjection idComp alias_of controls focus cont mark es mt (Observation.map p O)
         B (p ∘ β) (Observation.map p O') ↔
-      NominalProjection idComp alias_of controls focus es mt O B β O' := by
+      NominalProjection idComp alias_of controls focus cont mark es mt O B β O' := by
   classical
   have hfn : p.symm ∘ (p ∘ β) = β := by
     funext q
@@ -966,14 +969,14 @@ theorem nominalProjection_map [Fintype R] [DecidableEq R] [DecidableEq C]
   constructor
   · rintro ⟨candM, hc⟩
     refine ⟨Candidate.map p.symm candM, ?_⟩
-    have h := ofCandidate_map idComp alias_of controls focus es mt
+    have h := ofCandidate_map idComp alias_of controls focus cont mark es mt
       (Observation.map p O) B (p ∘ β) candM p.symm hEs.symm (fixes_symm p B hB)
     rw [Observation.map_symm_map, hfn, hc, Option.map_some,
       Observation.map_symm_map] at h
     exact h
   · rintro ⟨cand, hc⟩
     exact ⟨Candidate.map p cand, by
-      rw [ofCandidate_map idComp alias_of controls focus es mt O B β cand p hEs hB, hc,
+      rw [ofCandidate_map idComp alias_of controls focus cont mark es mt O B β cand p hEs hB, hc,
         Option.map_some]⟩
 
 /-- C-T3.4 (transition component): a relabeling fixing the effect-named
@@ -986,9 +989,9 @@ theorem cT3_4_transition [Fintype R] [DecidableEq R] [DecidableEq C]
     {B : Finset Entity} {β : Prm → Entity} {F : Entity}
     (p : Entity ≃ Entity) (hEs : FixesEffects p es) (hB : fixes p B)
     (hw : WFTransport p O F) (hw' : WFTransport p.symm (Observation.map p O) F) :
-    Nominal idComp alias_of controls focus es mt (Observation.map p O) B (p ∘ β)
+    Nominal idComp alias_of controls focus cont mark es mt (Observation.map p O) B (p ∘ β)
         (Observation.map p O') F ↔
-      Nominal idComp alias_of controls focus es mt O B β O' F := by
+      Nominal idComp alias_of controls focus cont mark es mt O B β O' F := by
   classical
   have hfn : p.symm ∘ (p ∘ β) = β := by
     funext q
@@ -1022,13 +1025,13 @@ theorem cT3_4_certified [Fintype R] [DecidableEq R] [DecidableEq C]
     {B : Finset Entity} {β : Prm → Entity} {F F' : Entity}
     (p : Entity ≃ Entity) (hEs : FixesEffects p es) (hB : fixes p B)
     (hw : WFTransport p O F) (hw' : WFTransport p.symm (Observation.map p O) F) :
-    NominalCertified idComp alias_of controls focus es mt (Observation.map p O)
+    NominalCertified idComp alias_of controls focus cont mark es mt (Observation.map p O)
         B (p ∘ β) (Observation.map p O') F F' ↔
-      NominalCertified idComp alias_of controls focus es mt O B β O' F F' := by
+      NominalCertified idComp alias_of controls focus cont mark es mt O B β O' F F' := by
   classical
-  have hIff : Nominal idComp alias_of controls focus es mt (Observation.map p O)
+  have hIff : Nominal idComp alias_of controls focus cont mark es mt (Observation.map p O)
       B (p ∘ β) (Observation.map p O') F ↔
-      Nominal idComp alias_of controls focus es mt O B β O' F :=
+      Nominal idComp alias_of controls focus cont mark es mt O B β O' F :=
     cT3_4_transition p hEs hB hw hw'
   exact ⟨fun ⟨hN, hc, hB'⟩ => ⟨hIff.mp hN, hc, hB'⟩,
     fun ⟨hN, hc, hB'⟩ => ⟨hIff.mpr hN, hc, hB'⟩⟩
@@ -1039,6 +1042,7 @@ end Relabeling
 section Enumeration
 
 variable {R C Prm : Type} [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C]
+variable {cont : R} {mark : C}
 variable {idComp : C} {alias_of : R → Option C}
 
 /--
@@ -1303,17 +1307,14 @@ theorem compC_congr (idComp : C) (alias_of : R → Option C) (controls focus : R
 /-- Structure equality from field equalities. -/
 theorem ObservationEq {R C : Type} {O1 O2 : Observation R C}
     (h1 : O1.live = O2.live) (h2 : O1.relTarget = O2.relTarget)
-    (h3 : O1.componentRead = O2.componentRead)
-    (h4 : O1.containment = O2.containment) (h5 : O1.marker = O2.marker) :
+    (h3 : O1.componentRead = O2.componentRead) :
     O1 = O2 := by
-  obtain ⟨l1, r1, c1, n1, k1⟩ := O1
-  obtain ⟨l2, r2, c2, n2, k2⟩ := O2
+  obtain ⟨l1, r1, c1⟩ := O1
+  obtain ⟨l2, r2, c2⟩ := O2
   have e1 : l1 = l2 := h1
   have e2 : r1 = r2 := h2
   have e3 : c1 = c2 := h3
-  have e4 : n1 = n2 := h4
-  have e5 : k1 = k2 := h5
-  subst e1 e2 e3 e4 e5
+  subst e1 e2 e3
   rfl
 
 /-- The construction is invariant under `relStar` equality everywhere and
@@ -1327,7 +1328,7 @@ theorem projC_congr (idComp : C) (alias_of : R → Option C) (controls focus : R
       projC idComp alias_of controls focus es mt O B c2 := by
   exact ObservationEq (liveC_congr mt idComp es O B c1 c2 hP)
     (finalRel_congr idComp alias_of controls focus es mt O B c1 c2 hP)
-    (compC_congr idComp alias_of controls focus es mt O B c1 c2 hP hc) rfl rfl
+    (compC_congr idComp alias_of controls focus es mt O B c1 c2 hP hc)
 
 /-- Tabulation loses no well-formedness: pins only name effect entities, and
 the frame only reads inside `Uset`. -/
@@ -1356,11 +1357,11 @@ theorem tabOf_wf (es : List (ResolvedEffect R C Prm)) (O : Observation R C)
       exact hw.frameComp s hs c hoc hcond⟩
 
 /-- Validation transfers from a candidate to the candidate of its table. -/
-theorem tabOf_valid (controls focus : R) (mt : R → RelMeta)
+theorem tabOf_valid (controls focus cont : R) (mark : C) (mt : R → RelMeta)
     (es : List (ResolvedEffect R C Prm)) (O : Observation R C) (B : Finset Entity)
     (β : Prm → Entity) (cand : Candidate R C)
-    (h : validC idComp alias_of controls focus es mt O B β cand) :
-    validC idComp alias_of controls focus es mt O B β
+    (h : validC idComp alias_of controls focus cont mark es mt O B β cand) :
+    validC idComp alias_of controls focus cont mark es mt O B β
       (Tabulated.ofTab (Uset O B) (Vset O B es) (tabOf es O B cand h.1)) := by
   obtain ⟨hwf, hacy, _, hcl⟩ := h
   have hP := ofTab_tabOf_relStar es O B cand hwf
@@ -1385,21 +1386,23 @@ C-D3.9's successor set for a fixed resolved effect list: the projection of
 every validated table. C-T3.5 shows this set is finite, sound, and exhaustive
 over the exact unreduced representation.
 -/
-noncomputable def succSet (idComp : C) (alias_of : R → Option C) (controls focus : R)
+noncomputable def succSet (idComp : C) (alias_of : R → Option C)
+    (controls focus cont : R) (mark : C)
     (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta) (O : Observation R C)
     (B : Finset Entity) (β : Prm → Entity) : Set (Observation R C) :=
   Set.range fun (t : { t : Tabulated R C (Uset O B) (Vset O B es) //
-      validC idComp alias_of controls focus es mt O B β
+      validC idComp alias_of controls focus cont mark es mt O B β
         (Tabulated.ofTab (Uset O B) (Vset O B es) t) }) =>
     projC idComp alias_of controls focus es mt O B
       (Tabulated.ofTab (Uset O B) (Vset O B es) t.1)
 
 /-- C-D3.10: the successor choice set is finite (the schema factor `M` of the
 spec's bound ranges over `es` and the query domains outside this lemma). -/
-theorem succSet_finite (idComp : C) (alias_of : R → Option C) (controls focus : R)
+theorem succSet_finite (idComp : C) (alias_of : R → Option C)
+    (controls focus cont : R) (mark : C)
     (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta) (O : Observation R C)
     (B : Finset Entity) (β : Prm → Entity) :
-    Set.Finite (succSet idComp alias_of controls focus es mt O B β) := by
+    Set.Finite (succSet idComp alias_of controls focus cont mark es mt O B β) := by
   have hfin : Set.Finite (Set.range
       (fun (t : Tabulated R C (Uset O B) (Vset O B es)) =>
         projC idComp alias_of controls focus es mt O B
@@ -1411,37 +1414,41 @@ theorem succSet_finite (idComp : C) (alias_of : R → Option C) (controls focus 
     exact Set.mem_range.mpr ⟨t.1, rfl⟩
 
 /-- The enumeration C-D3.9 emits, as a concrete finite set. -/
-noncomputable def enumerated (idComp : C) (alias_of : R → Option C) (controls focus : R)
+noncomputable def enumerated (idComp : C) (alias_of : R → Option C)
+    (controls focus cont : R) (mark : C)
     (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta) (O : Observation R C)
     (B : Finset Entity) (β : Prm → Entity) : Finset (Observation R C) :=
-  (succSet_finite idComp alias_of controls focus es mt O B β).toFinset
+  (succSet_finite idComp alias_of controls focus cont mark es mt O B β).toFinset
 
-theorem enumerated_mem (idComp : C) (alias_of : R → Option C) (controls focus : R)
+theorem enumerated_mem (idComp : C) (alias_of : R → Option C)
+    (controls focus cont : R) (mark : C)
     (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta) (O : Observation R C)
     (B : Finset Entity) (β : Prm → Entity) (O' : Observation R C) :
-    O' ∈ enumerated idComp alias_of controls focus es mt O B β ↔
-      O' ∈ succSet idComp alias_of controls focus es mt O B β :=
-  Set.Finite.mem_toFinset (succSet_finite idComp alias_of controls focus es mt O B β)
+    O' ∈ enumerated idComp alias_of controls focus cont mark es mt O B β ↔
+      O' ∈ succSet idComp alias_of controls focus cont mark es mt O B β :=
+  Set.Finite.mem_toFinset (succSet_finite idComp alias_of controls focus cont mark es mt O B β)
 
 /-- C-T3.5 soundness: every enumerated successor is the projection of a
 validated candidate. -/
-theorem cT3_5_sound (idComp : C) (alias_of : R → Option C) (controls focus : R)
+theorem cT3_5_sound (idComp : C) (alias_of : R → Option C)
+    (controls focus cont : R) (mark : C)
     (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta) (O : Observation R C)
     (B : Finset Entity) (β : Prm → Entity) (O' : Observation R C)
-    (h : O' ∈ succSet idComp alias_of controls focus es mt O B β) :
+    (h : O' ∈ succSet idComp alias_of controls focus cont mark es mt O B β) :
     ∃ cand : Candidate R C,
-      validC idComp alias_of controls focus es mt O B β cand ∧
+      validC idComp alias_of controls focus cont mark es mt O B β cand ∧
         O' = projC idComp alias_of controls focus es mt O B cand := by
   obtain ⟨t, rfl⟩ := h
   exact ⟨Tabulated.ofTab (Uset O B) (Vset O B es) t.1, t.2, rfl⟩
 
 /-- C-T3.5 completeness: every validated candidate's projection is enumerated. -/
-theorem cT3_5_complete (idComp : C) (alias_of : R → Option C) (controls focus : R)
+theorem cT3_5_complete (idComp : C) (alias_of : R → Option C)
+    (controls focus cont : R) (mark : C)
     (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta) (O : Observation R C)
     (B : Finset Entity) (β : Prm → Entity) (cand : Candidate R C)
-    (h : validC idComp alias_of controls focus es mt O B β cand) :
+    (h : validC idComp alias_of controls focus cont mark es mt O B β cand) :
     projC idComp alias_of controls focus es mt O B cand ∈
-      succSet idComp alias_of controls focus es mt O B β := by
+      succSet idComp alias_of controls focus cont mark es mt O B β := by
   have key : projC idComp alias_of controls focus es mt O B cand =
       projC idComp alias_of controls focus es mt O B
         (Tabulated.ofTab (Uset O B) (Vset O B es) (tabOf es O B cand h.1)) :=
@@ -1454,7 +1461,7 @@ theorem cT3_5_complete (idComp : C) (alias_of : R → Option C) (controls focus 
   rw [key]
   exact Set.mem_range.mpr
     ⟨⟨tabOf es O B cand h.1,
-      tabOf_valid controls focus mt es O B β cand h⟩, rfl⟩
+      tabOf_valid controls focus cont mark mt es O B β cand h⟩, rfl⟩
 
 end Enumeration
 

@@ -25,7 +25,8 @@ namespace L0.FlipTests
 section EffectFree
 
 variable {R C Prm : Type} [Fintype R] [DecidableEq R] [DecidableEq C]
-  {idComp : C} {alias_of : R → Option C} {controls focus : R} {mt : R → RelMeta}
+  {idComp : C} {alias_of : R → Option C} {controls focus cont : R} {mark : C}
+  {mt : R → RelMeta}
   {O : Observation R C} {es : List (ResolvedEffect R C Prm)} {B : Finset Entity}
 
 theorem traceBOf_nil (β : Prm → Entity) :
@@ -55,7 +56,7 @@ theorem relStar_effectFree (hes : es = []) (hB : B = ∅) (hS : O.Supported)
 
 /-- With no effects and no fresh identity, every well-formed candidate's
 final relation reads are the predecessor's, given an empty Focus relation. -/
-theorem finalRel_effectFree (hes : es = []) (hB : B = ∅) (hO : O.Valid)
+theorem finalRel_effectFree (hes : es = []) (hB : B = ∅) (hO : O.Valid cont)
     (hfocus : ∀ s, O.relTarget focus s = none) {cand : Candidate R C}
     (hw : cand.WF idComp alias_of es O (Uset O B)) :
     finalRel idComp alias_of controls focus es mt O B cand = O.relTarget := by
@@ -83,14 +84,14 @@ theorem finalRel_effectFree (hes : es = []) (hB : B = ∅) (hO : O.Valid)
 /-- With no effects and no fresh identity, a well-formed candidate projects to
 the predecessor itself when it is coherent with an empty Focus relation. -/
 theorem projC_effectFree (hes : es = []) (hB : B = ∅)
-    (hO : O.Coherent ⟨idComp, alias_of, controls, focus, mt⟩)
+    (hO : O.Coherent ⟨idComp, alias_of, controls, focus, cont, mark, mt⟩)
     (hfocus : ∀ s, O.relTarget focus s = none) {cand : Candidate R C}
     (hw : cand.WF idComp alias_of es O (Uset O B)) :
     projC idComp alias_of controls focus es mt O B cand = O := by
   have hL := liveC_effectFree (mt := mt) (idComp := idComp) (O := O) hes hB cand
   have hR := finalRel_effectFree (controls := controls) (mt := mt) hes hB hO.valid
     hfocus hw
-  refine Observation.ext hL hR ?_ rfl rfl
+  refine Observation.ext hL hR ?_
   show compC idComp alias_of cand.compStar (liveC mt idComp es O B cand)
     (finalRel idComp alias_of controls focus es mt O B cand) = O.componentRead
   rw [hL, hR]
@@ -125,7 +126,7 @@ theorem projC_effectFree (hes : es = []) (hB : B = ∅)
 /-- The candidate that keeps every primitive read. -/
 def keepCand (O : Observation R C) : Candidate R C := ⟨O.relTarget, O.componentRead⟩
 
-theorem keepCand_wf (hes : es = []) (hB : B = ∅) (hO : O.Valid) :
+theorem keepCand_wf (hes : es = []) (hB : B = ∅) (hO : O.Valid cont) :
     (keepCand O).WF idComp alias_of es O (Uset O B) := by
   subst hes hB
   refine ⟨fun r s _ => ?_, fun r s hs => hO.deadSource r s (by simpa [Uset] using hs),
@@ -148,9 +149,9 @@ theorem keepCand_wf (hes : es = []) (hB : B = ∅) (hO : O.Valid) :
 
 /-- The kept candidate validates (C-D2.9) at an effect-free step. -/
 theorem keepCand_valid (hes : es = []) (hB : B = ∅)
-    (hO : O.Coherent ⟨idComp, alias_of, controls, focus, mt⟩)
+    (hO : O.Coherent ⟨idComp, alias_of, controls, focus, cont, mark, mt⟩)
     (hfocus : ∀ s, O.relTarget focus s = none) (β : Prm → Entity) :
-    validC idComp alias_of controls focus es mt O B β (keepCand O) := by
+    validC idComp alias_of controls focus cont mark es mt O B β (keepCand O) := by
   have hw := keepCand_wf (idComp := idComp) (alias_of := alias_of) hes hB hO.valid
   have hR := finalRel_effectFree (controls := controls) (mt := mt) hes hB hO.valid
     hfocus hw
@@ -190,7 +191,8 @@ def noAlias : XRel → Option XComp := fun _ => none
 def mtX (r : XRel) : RelMeta := ⟨Cascade.detach, decide (r = XRel.containment)⟩
 
 /-- The bounded model's native descriptors. -/
-def nX : Native XRel XComp := ⟨XComp.id, noAlias, XRel.controls, XRel.focus, mtX⟩
+def nX : Native XRel XComp :=
+  ⟨XComp.id, noAlias, XRel.controls, XRel.focus, XRel.containment, XComp.marker, mtX⟩
 
 /-- The bounded model's state: liveness `l₁`, `l₂` of identities 1 and 2,
 `flag` at 1 and 2, and the target `t` of `rel` at 1. -/
@@ -202,8 +204,6 @@ def obs (l₁ l₂ c₁ c₂ : Bool) (t : Option Entity) : Observation XRel XCom
     | XComp.id => decide (e = 1 ∧ l₁ = true ∨ e = 2 ∧ l₂ = true)
     | XComp.marker => false
     | XComp.flag => decide (e = 1 ∧ c₁ = true ∨ e = 2 ∧ c₂ = true)
-  containment := XRel.containment
-  marker := XComp.marker
 
 /-- The guardless, effect-free affordance, enabled for the live actor 1. -/
 def αNoop : Schema XRel XComp Empty Empty Unit where
@@ -285,7 +285,8 @@ theorem post_noop {o : Observation XRel XComp} (hO : o.Coherent nX)
   · rintro rfl
     have hw : (keepCand o).WF XComp.id noAlias ([] : List (ResolvedEffect XRel XComp Empty))
         o (Uset o (traceBOf [] β₀)) := keepCand_wf rfl hB₀ hO.valid
-    have hv := tabOf_valid XRel.controls XRel.focus mtX [] o _ β₀ (keepCand o)
+    have hv := tabOf_valid XRel.controls XRel.focus XRel.containment XComp.marker mtX [] o _ β₀
+      (keepCand o)
       (keepCand_valid rfl hB₀ hO hfocus β₀)
     let c : SuccChoiceT (qOf o).scope ((qOf o).curO []) ((qOf o).curF []) :=
       ⟨⟨[], mem_queryScope_schemas (Q := (qOf o).toQuery) XA.noop
@@ -304,7 +305,7 @@ theorem post_noop {o : Observation XRel XComp} (hO : o.Coherent nX)
     have hmode : (qOf o).reg.modeAdmitted XA.noop = true := by
       simp [PlanQuery.reg, registryOf, qOf, αNoop]
     have hem : emits (qOf o).reg (qOf o).scope XComp.id noAlias XRel.controls XRel.focus
-        mtX ((qOf o).curO []) ((qOf o).curF []) ((qOf o).bnd []) c :=
+        XRel.containment XComp.marker mtX ((qOf o).curO []) ((qOf o).curF []) ((qOf o).bnd []) c :=
       ⟨⟨[], rfl, rfl, ⟨hactor, (fun _ h => by cases h), rfl, rfl⟩,
           Finset.notMem_empty _⟩, hmode, hin, hIss, hv⟩
     refine ⟨_, ⟨c, hem, rfl⟩, rfl, ?_⟩

@@ -76,21 +76,22 @@ def Atom.terms : Atom P L R C → List (Term P L)
   | .distinct u v => [u, v]
 
 /-- Atomic truth, exactly the table of C-D1.4 with the derived reads of
-C-D1.3. -/
-def atomTrue (O : Observation R C) (η : Env P) (ρ : L → Entity) :
+C-D1.3; `cont` and `mark` are the native containment relation and locus marker
+the `Loc` read follows and tests. -/
+def atomTrue (cont : R) (mark : C) (O : Observation R C) (η : Env P) (ρ : L → Entity) :
     Atom P L R C → Prop
   | .relIs e r t => O.relTarget r (resolve e η ρ) = some (resolve t η ρ)
   | .relUnset e r => O.relTarget r (resolve e η ρ) = none
   | .relIsNot e r t => O.relTarget r (resolve e η ρ) ≠ some (resolve t η ρ)
   | .component e c b => O.componentRead c (resolve e η ρ) = b
-  | .locIs e t => O.locus (resolve e η ρ) = some (resolve t η ρ)
-  | .locUnset e => O.locus (resolve e η ρ) = none
-  | .locIsNot e t => O.locus (resolve e η ρ) ≠ some (resolve t η ρ)
+  | .locIs e t => O.locus cont mark (resolve e η ρ) = some (resolve t η ρ)
+  | .locUnset e => O.locus cont mark (resolve e η ρ) = none
+  | .locIsNot e t => O.locus cont mark (resolve e η ρ) ≠ some (resolve t η ρ)
   | .existsE e b => decide (resolve e η ρ ∈ O.live) = b
   | .distinct u v => resolve u η ρ ≠ resolve v η ρ
 
-instance (O : Observation R C) (η : Env P) (ρ : L → Entity) :
-    DecidablePred (atomTrue O η ρ) := by
+instance (cont : R) (mark : C) (O : Observation R C) (η : Env P) (ρ : L → Entity) :
+    DecidablePred (atomTrue cont mark O η ρ) := by
   intro a
   cases a
   all_goals unfold atomTrue; infer_instance
@@ -106,9 +107,10 @@ structure Formula (P L R C : Type) where
 shared domain for all locals. An unused local still requires a witness; with
 no locals and no atoms the formula is true; a declared local over an empty
 domain makes it false. -/
-def formulaTrue (O : Observation R C) (η : Env P) (F : Formula P L R C)
+def formulaTrue (cont : R) (mark : C) (O : Observation R C) (η : Env P)
+    (F : Formula P L R C)
     (D : Finset Entity) : Prop :=
-  ∃ ρ, (∀ x ∈ F.locals, ρ x ∈ D) ∧ ∀ a ∈ F.atoms, atomTrue O η ρ a
+  ∃ ρ, (∀ x ∈ F.locals, ρ x ∈ D) ∧ ∀ a ∈ F.atoms, atomTrue cont mark O η ρ a
 
 /-- Validation's local-scope check (C-D1.6): every local read by an atom is a
 declared local of the formula. -/
@@ -125,13 +127,13 @@ end Language
 
 section Congruence
 
-variable {R C P L : Type} {O : Observation R C} {η₁ η₂ : Env P}
+variable {R C P L : Type} {cont : R} {mark : C} {O : Observation R C} {η₁ η₂ : Env P}
   {a : Atom P L R C} {ρ₁ ρ₂ : L → Entity}
 
 /-- Atomic truth depends on the environment and assignment only through the
 resolution of the terms the atom reads. -/
 theorem atomTrue_congr (h : ∀ t ∈ a.terms, resolve t η₁ ρ₁ = resolve t η₂ ρ₂) :
-    atomTrue O η₁ ρ₁ a ↔ atomTrue O η₂ ρ₂ a := by
+    atomTrue cont mark O η₁ ρ₁ a ↔ atomTrue cont mark O η₂ ρ₂ a := by
   cases a with
   | relIs e r t =>
       simp [atomTrue, h e (by simp [Atom.terms]), h t (by simp [Atom.terms])]
@@ -161,11 +163,12 @@ theorem cT1_1 (t : Term P L) (η : Env P) (ρ : L → Entity) :
 formula's free terms, so environments agreeing there give the same truth. The
 total `Env` completing the specification's partial binding map does not
 change any formula's truth. -/
-theorem cT1_1_complete {R C : Type} {O : Observation R C} {F : Formula P L R C}
+theorem cT1_1_complete {R C : Type} {cont : R} {mark : C} {O : Observation R C}
+    {F : Formula P L R C}
     {η₁ η₂ : Env P} (D : Finset Entity)
     (h : ∀ a ∈ F.atoms, ∀ t ∈ a.terms, ∀ ρ : L → Entity,
       resolve t η₁ ρ = resolve t η₂ ρ) :
-    formulaTrue O η₁ F D ↔ formulaTrue O η₂ F D := by
+    formulaTrue cont mark O η₁ F D ↔ formulaTrue cont mark O η₂ F D := by
   constructor
   · rintro ⟨ρ, hD, ha⟩
     exact ⟨ρ, hD, fun a hm => (atomTrue_congr fun t ht => h a hm t ht ρ).mp (ha a hm)⟩
@@ -176,7 +179,8 @@ theorem cT1_1_complete {R C : Type} {O : Observation R C} {F : Formula P L R C}
 
 section Substitution
 
-variable {R C P L : Type} {O : Observation R C} {η : Env P} {a : Atom P L R C}
+variable {R C P L : Type} {cont : R} {mark : C} {O : Observation R C} {η : Env P}
+  {a : Atom P L R C}
 
 /-- Replace the terms of an atom by their images under `σ`. -/
 def Atom.reterms (σ : Term P L → Term P L) : Atom P L R C → Atom P L R C
@@ -201,7 +205,7 @@ def Formula.reterms (σ : Term P L → Term P L) (F : Formula P L R C) :
 its original, truth is unchanged. -/
 theorem atomTrue_reterms (σ : Term P L → Term P L) (ρ : L → Entity)
     (h : ∀ t ∈ a.terms, resolve (σ t) η ρ = resolve t η ρ) :
-    atomTrue O η ρ (a.reterms σ) ↔ atomTrue O η ρ a := by
+    atomTrue cont mark O η ρ (a.reterms σ) ↔ atomTrue cont mark O η ρ a := by
   cases a with
   | relIs e r t =>
       simp [atomTrue, Atom.reterms, h e (by simp [Atom.terms]), h t (by simp [Atom.terms])]
@@ -223,7 +227,7 @@ particular, constants equal to their values in `eta`) leaves formula truth
 unchanged in the same observation and domain. -/
 theorem cT1_2 (σ : Term P L → Term P L) (F : Formula P L R C) (D : Finset Entity)
     (hval : ∀ t ∈ F.terms, ∀ ρ, resolve (σ t) η ρ = resolve t η ρ) :
-    formulaTrue O η (F.reterms σ) D ↔ formulaTrue O η F D := by
+    formulaTrue cont mark O η (F.reterms σ) D ↔ formulaTrue cont mark O η F D := by
   refine ⟨?_, ?_⟩
   · rintro ⟨ρ, hl, ha⟩
     refine ⟨ρ, hl, ?_⟩
@@ -246,12 +250,13 @@ end Substitution
 
 section Evaluation
 
-variable {R C P L : Type} [DecidableEq L] (O : Observation R C) (η : Env P)
+variable {R C P L : Type} [DecidableEq L] (cont : R) (mark : C) (O : Observation R C)
+  (η : Env P)
 
 /-- The relation computed by the `visit` procedure of C-T1.3. -/
 inductive EvalRec (D : Finset Entity) : List L → (L → Entity) →
     List (Atom P L R C) → Prop
-  | done {ρ as} (h : ∀ a ∈ as, atomTrue O η ρ a) : EvalRec D [] ρ as
+  | done {ρ as} (h : ∀ a ∈ as, atomTrue cont mark O η ρ a) : EvalRec D [] ρ as
   | step {x xs ρ as v} (hv : v ∈ D) (h : EvalRec D xs (Function.update ρ x v) as) :
       EvalRec D (x :: xs) ρ as
 
@@ -260,22 +265,23 @@ recursion on the local list: totality, checked by the kernel, is the
 termination half of C-T1.3. -/
 def evaluate (D : Finset Entity) (as : List (Atom P L R C)) :
     List L → (L → Entity) → Bool
-  | [], ρ => decide (∀ a ∈ as, atomTrue O η ρ a)
+  | [], ρ => decide (∀ a ∈ as, atomTrue cont mark O η ρ a)
   | x :: xs, ρ => decide (∃ v ∈ D, evaluate D as xs (Function.update ρ x v) = true)
 
 /-- The procedure returns true exactly where the relation holds. -/
 theorem evaluate_eq_true (D : Finset Entity) (as : List (Atom P L R C)) :
-    ∀ l ρ, evaluate O η D as l ρ = true ↔ EvalRec O η D l ρ as := by
+    ∀ l ρ, evaluate cont mark O η D as l ρ = true ↔ EvalRec cont mark O η D l ρ as := by
   intro l
   induction l with
   | nil =>
       intro ρ
-      show (decide (∀ a ∈ as, atomTrue O η ρ a) = true) ↔ EvalRec O η D [] ρ as
+      show (decide (∀ a ∈ as, atomTrue cont mark O η ρ a) = true) ↔ EvalRec cont mark O η D [] ρ as
       rw [decide_eq_true_iff]
       exact ⟨fun h => .done h, fun h => by cases h; assumption⟩
   | cons x xs ih =>
       intro ρ
-      show (decide (∃ v ∈ D, evaluate O η D as xs (Function.update ρ x v) = true) = true) ↔ EvalRec O η D (x :: xs) ρ as
+      show (decide (∃ v ∈ D, evaluate cont mark O η D as xs (Function.update ρ x v) = true) =
+          true) ↔ EvalRec cont mark O η D (x :: xs) ρ as
       rw [decide_eq_true_iff]
       constructor
       · rintro ⟨v, hv, h⟩
@@ -320,9 +326,9 @@ theorem assign_agree (l : List L) (σ : L → Entity) :
 /-- Forward half of C-T1.3: a run of the procedure yields a satisfying
 assignment over the domain, agreeing with the base assignment elsewhere. -/
 theorem evalRec_forward {D : Finset Entity} {as : List (Atom P L R C)} :
-    ∀ (l : List L), l.Nodup → ∀ (ρ₀ : L → Entity), EvalRec O η D l ρ₀ as →
+    ∀ (l : List L), l.Nodup → ∀ (ρ₀ : L → Entity), EvalRec cont mark O η D l ρ₀ as →
       ∃ ρ, (∀ x ∈ l, ρ x ∈ D) ∧ (∀ x, x ∉ l → ρ x = ρ₀ x) ∧
-        ∀ a ∈ as, atomTrue O η ρ a := by
+        ∀ a ∈ as, atomTrue cont mark O η ρ a := by
   intro l
   induction l with
   | nil =>
@@ -359,11 +365,11 @@ theorem evalRec_backward {D : Finset Entity} {as : List (Atom P L R C)}
     {σ : L → Entity} :
     ∀ (l : List L) (ρ₀ : L → Entity),
       (∀ a ∈ as, ∀ t ∈ a.terms, ∀ x, t = .local x → x ∈ l) →
-      (∀ x ∈ l, σ x ∈ D) → (∀ a ∈ as, atomTrue O η (assign ρ₀ l σ) a) →
-      EvalRec O η D l ρ₀ as := by
+      (∀ x ∈ l, σ x ∈ D) → (∀ a ∈ as, atomTrue cont mark O η (assign ρ₀ l σ) a) →
+      EvalRec cont mark O η D l ρ₀ as := by
   have key : ∀ (l : List L) (ρ₀ : L → Entity),
-      (∀ x ∈ l, σ x ∈ D) → (∀ a ∈ as, atomTrue O η (assign ρ₀ l σ) a) →
-      EvalRec O η D l ρ₀ as := by
+      (∀ x ∈ l, σ x ∈ D) → (∀ a ∈ as, atomTrue cont mark O η (assign ρ₀ l σ) a) →
+      EvalRec cont mark O η D l ρ₀ as := by
     intro l
     induction l with
     | nil => intro ρ₀ _ h; exact .done h
@@ -389,15 +395,15 @@ local declarations) and `WellScoped` (local scope) independently of this
 procedure. -/
 theorem cT1_3 {F : Formula P L R C} (hnd : F.locals.Nodup) (hsc : F.WellScoped)
     (D : Finset Entity) (ρ₀ : L → Entity) :
-    evaluate O η D F.atoms F.locals ρ₀ = true ↔ formulaTrue O η F D := by
+    evaluate cont mark O η D F.atoms F.locals ρ₀ = true ↔ formulaTrue cont mark O η F D := by
   rw [evaluate_eq_true]
   constructor
   · intro h
-    obtain ⟨ρ, hD, _, ha⟩ := evalRec_forward O η (as := F.atoms) F.locals hnd ρ₀ h
+    obtain ⟨ρ, hD, _, ha⟩ := evalRec_forward cont mark O η (as := F.atoms) F.locals hnd ρ₀ h
     exact ⟨ρ, hD, ha⟩
   · intro h
     obtain ⟨σ, hD, ha⟩ := h
-    refine evalRec_backward O η (as := F.atoms) F.locals ρ₀ hsc hD ?_
+    refine evalRec_backward cont mark O η (as := F.atoms) F.locals ρ₀ hsc hD ?_
     intro a hat
     refine (atomTrue_congr ?_).mp (ha a hat)
     intro t ht
@@ -446,23 +452,24 @@ theorem anyC_snd : ∀ l : List (Nat × Bool), (anyC l).2 = l.any (·.2)
 
 /-- The observation reads of the locus lookup `locusAt fuel e`: one container
 read per visited identity and one marker read per container it finds. -/
-def Observation.locusReads (O : Observation R C) : Nat → Entity → Nat
+def Observation.locusReads (O : Observation R C) (cont : R) (mark : C) :
+    Nat → Entity → Nat
   | 0, _ => 0
   | fuel + 1, e =>
-      match O.containerOf e with
+      match O.containerOf cont e with
       | none => 1
-      | some c => if O.componentRead O.marker c then 2 else 2 + O.locusReads fuel c
+      | some c => if O.componentRead mark c then 2 else 2 + O.locusReads cont mark fuel c
 
 /-- The observation reads one atom makes: one relation, component, or
 liveness slot, the locus lookup's reads, and none for `Distinct`. -/
-def atomReads (O : Observation R C) (η : Env P) (ρ : L → Entity) :
+def atomReads (cont : R) (mark : C) (O : Observation R C) (η : Env P) (ρ : L → Entity) :
     Atom P L R C → Nat
   | .relIs _ _ _ | .relUnset _ _ | .relIsNot _ _ _ | .component _ _ _
   | .existsE _ _ => 1
-  | .locIs e _ | .locUnset e | .locIsNot e _ => O.locusReads O.live.card (resolve e η ρ)
+  | .locIs e _ | .locUnset e | .locIsNot e _ => O.locusReads cont mark O.live.card (resolve e η ρ)
   | .distinct _ _ => 0
 
-variable [DecidableEq L] (O : Observation R C) (η : Env P)
+variable [DecidableEq L] (cont : R) (mark : C) (O : Observation R C) (η : Env P)
 
 /-- The D4.5 work of `evaluate` over the domain in increasing order: each
 witness attempt is one unit plus the work below it, the attempts stop at the
@@ -470,16 +477,17 @@ first success `evaluate` finds, and the atoms are evaluated in order up to the
 first false one, each charging one unit plus its reads (`atomReads`). -/
 def evaluateWork (D : Finset Entity) (as : List (Atom P L R C)) :
     List L → (L → Entity) → Nat
-  | [], ρ => (allC (as.map fun a => (1 + atomReads O η ρ a, decide (atomTrue O η ρ a)))).1
+  | [], ρ => (allC (as.map fun a =>
+      (1 + atomReads cont mark O η ρ a, decide (atomTrue cont mark O η ρ a)))).1
   | x :: xs, ρ => (anyC ((D.sort (· ≤ ·)).map fun v =>
       (1 + evaluateWork D as xs (Function.update ρ x v),
-        evaluate O η D as xs (Function.update ρ x v)))).1
+        evaluate cont mark O η D as xs (Function.update ρ x v)))).1
 
 /-- C-T1.3's evaluation with its D4.5 work: the work `evaluateWork` charges,
 and `evaluate`'s outcome. -/
 def evaluateC (D : Finset Entity) (as : List (Atom P L R C)) (l : List L)
     (ρ : L → Entity) : Nat × Bool :=
-  (evaluateWork O η D as l ρ, evaluate O η D as l ρ)
+  (evaluateWork cont mark O η D as l ρ, evaluate cont mark O η D as l ρ)
 
 end Counted
 
@@ -487,7 +495,7 @@ end Counted
 
 section Renaming
 
-variable {R C P L : Type} {O : Observation R C} {η : Env P}
+variable {R C P L : Type} {cont : R} {mark : C} {O : Observation R C} {η : Env P}
   {p : Entity ≃ Entity} {a : Atom P L R C} {ρ' σ : L → Entity}
 
 /-- The bijection fixes every value the environment resolves a free term to. -/
@@ -547,7 +555,7 @@ theorem mem_map_live (p : Entity ≃ Entity) (O : Observation R C) (a) :
 
 /-- Each atomic read is covariant under transport, so atom truth is. -/
 theorem atomTrue_map (hfix : ∀ t ∈ a.terms, resolve t η ρ' = p (resolve t η σ)) :
-    atomTrue (O.map p) η ρ' a ↔ atomTrue O η σ a := by
+    atomTrue cont mark (O.map p) η ρ' a ↔ atomTrue cont mark O η σ a := by
   have hp := p.injective
   cases a with
   | relIs e r t =>
@@ -574,19 +582,19 @@ theorem atomTrue_map (hfix : ∀ t ∈ a.terms, resolve t η ρ' = p (resolve t 
   | locIs e t =>
       rw [atomTrue, atomTrue, hfix e (by simp [Atom.terms]), hfix t (by simp [Atom.terms]),
         Observation.locus_map]
-      rcases O.locus (resolve e η σ) with _|w
+      rcases O.locus cont mark (resolve e η σ) with _|w
       · simp
       · exact ⟨fun h => congrArg some (hp (Option.some_inj.mp h)),
           fun h => congrArg (fun x => some (p x)) (Option.some_inj.mp h)⟩
   | locUnset e =>
       rw [atomTrue, atomTrue, hfix e (by simp [Atom.terms]), Observation.locus_map]
-      rcases O.locus (resolve e η σ) with _|w
+      rcases O.locus cont mark (resolve e η σ) with _|w
       · simp
       · simp [Option.map]
   | locIsNot e t =>
       rw [atomTrue, atomTrue, hfix e (by simp [Atom.terms]), hfix t (by simp [Atom.terms]),
         Observation.locus_map]
-      rcases O.locus (resolve e η σ) with _|w
+      rcases O.locus cont mark (resolve e η σ) with _|w
       · simp
       · exact ⟨fun h h' => h (by rw [h']; simp),
           fun h hne => h (congrArg some (hp (Option.some_inj.mp hne)))⟩
@@ -608,7 +616,7 @@ formula, so this covers the canonical domain (transported as `p(L)`, which is
 (`D = L ∩ K`, transported as `p(L) ∩ p(K)`). -/
 theorem cT1_4 (p : Entity ≃ Entity) (F : Formula P L R C) (D : Finset Entity)
     (hfree : F.freeFixed p η) :
-    formulaTrue (O.map p) η F (D.image p) ↔ formulaTrue O η F D := by
+    formulaTrue cont mark (O.map p) η F (D.image p) ↔ formulaTrue cont mark O η F D := by
   constructor
   · rintro ⟨ρ', hD, ha⟩
     refine ⟨fun x => p.symm (ρ' x), ?_, ?_⟩
@@ -635,7 +643,7 @@ theorem cT1_4 (p : Entity ≃ Entity) (F : Formula P L R C) (D : Finset Entity)
     · intro x hx
       exact Finset.mem_image.mpr ⟨σ x, hD x hx, rfl⟩
     · intro a ha'
-      show atomTrue (Observation.map p O) η (⇑p ∘ σ) a
+      show atomTrue cont mark (Observation.map p O) η (⇑p ∘ σ) a
       rw [atomTrue_map (σ := σ) (fun t ht => resolve_cov (hfree a ha' t ht) σ)]
       exact ha a ha'
 
@@ -643,7 +651,7 @@ theorem cT1_4 (p : Entity ≃ Entity) (F : Formula P L R C) (D : Finset Entity)
 `O.map p` over `p(L) = L'`. -/
 theorem cT1_4_canonical (p : Entity ≃ Entity) (F : Formula P L R C)
     (hfree : F.freeFixed p η) :
-    formulaTrue (O.map p) η F (O.map p).live ↔ formulaTrue O η F O.live := by
+    formulaTrue cont mark (O.map p) η F (O.map p).live ↔ formulaTrue cont mark O η F O.live := by
   have hcard : (O.map p).live = O.live.image p := rfl
   rw [hcard, ← cT1_4 p F O.live hfree]
 
@@ -653,42 +661,43 @@ end Renaming
 
 section Scope
 
-variable {R C P L : Type} {O : Observation R C} {η : Env P}
+variable {R C P L : Type} {cont : R} {mark : C} {O : Observation R C} {η : Env P}
 
 /-- A satisfying assignment of C-D1.5 over domain `D`: every declared local
 takes a value in `D` and every atom holds. -/
-def Formula.Sat (O : Observation R C) (η : Env P) (F : Formula P L R C)
+def Formula.Sat (cont : R) (mark : C) (O : Observation R C) (η : Env P)
+    (F : Formula P L R C)
     (D : Finset Entity) (ρ : L → Entity) : Prop :=
-  (∀ x ∈ F.locals, ρ x ∈ D) ∧ ∀ a ∈ F.atoms, atomTrue O η ρ a
+  (∀ x ∈ F.locals, ρ x ∈ D) ∧ ∀ a ∈ F.atoms, atomTrue cont mark O η ρ a
 
 theorem formulaTrue_iff_sat {F : Formula P L R C} {D : Finset Entity} :
-    formulaTrue O η F D ↔ ∃ ρ, F.Sat O η D ρ :=
+    formulaTrue cont mark O η F D ↔ ∃ ρ, F.Sat cont mark O η D ρ :=
   Iff.rfl
 
 /-- C-T1.5 (domain restriction, assignment level): every satisfying
 assignment over the restricted domain is a satisfying assignment over the
 original domain. -/
 theorem cT1_5_sat_mono {F : Formula P L R C} {D₁ D₂ : Finset Entity}
-    (h : D₂ ⊆ D₁) {ρ : L → Entity} : F.Sat O η D₂ ρ → F.Sat O η D₁ ρ :=
+    (h : D₂ ⊆ D₁) {ρ : L → Entity} : F.Sat cont mark O η D₂ ρ → F.Sat cont mark O η D₁ ρ :=
   fun ⟨hD, ha⟩ => ⟨fun x hx => h (hD x hx), ha⟩
 
 /-- C-T1.5 (domain restriction): restricting a formula's domain can only
 remove satisfying assignments. -/
 theorem cT1_5_domain_mono {F : Formula P L R C} {D₁ D₂ : Finset Entity}
-    (h : D₂ ⊆ D₁) : formulaTrue O η F D₂ → formulaTrue O η F D₁ :=
+    (h : D₂ ⊆ D₁) : formulaTrue cont mark O η F D₂ → formulaTrue cont mark O η F D₁ :=
   fun ⟨ρ, hρ⟩ => ⟨ρ, cT1_5_sat_mono h hρ⟩
 
 /-- C-T1.5: knowledge-scoped truth implies canonical truth (no converse: the
 only satisfying entity may be live but outside knowledge). -/
 theorem cT1_5_knowledge_implies_canonical {F : Formula P L R C} (K : Finset Entity) :
-    formulaTrue O η F (O.live ∩ K) → formulaTrue O η F O.live :=
+    formulaTrue cont mark O η F (O.live ∩ K) → formulaTrue cont mark O η F O.live :=
   cT1_5_domain_mono (Finset.inter_subset_left)
 
 /-- C-T1.5 (reordering local declarations). -/
 theorem cT1_5_locals_perm {l₁ l₂ : List L} (hperm : List.Perm l₁ l₂)
     (as : List (Atom P L R C)) (D : Finset Entity) :
-    formulaTrue O η { locals := l₁, atoms := as } D ↔
-      formulaTrue O η { locals := l₂, atoms := as } D := by
+    formulaTrue cont mark O η { locals := l₁, atoms := as } D ↔
+      formulaTrue cont mark O η { locals := l₂, atoms := as } D := by
   constructor
   · rintro ⟨ρ, hD, ha⟩
     exact ⟨ρ, fun x hx => by
@@ -702,8 +711,8 @@ theorem cT1_5_locals_perm {l₁ l₂ : List L} (hperm : List.Perm l₁ l₂)
 /-- C-T1.5 (reordering conjuncts). -/
 theorem cT1_5_atoms_perm (l : List L) {as₁ as₂ : List (Atom P L R C)}
     (hperm : List.Perm as₁ as₂) (D : Finset Entity) :
-    formulaTrue O η { locals := l, atoms := as₁ } D ↔
-      formulaTrue O η { locals := l, atoms := as₂ } D := by
+    formulaTrue cont mark O η { locals := l, atoms := as₁ } D ↔
+      formulaTrue cont mark O η { locals := l, atoms := as₂ } D := by
   constructor
   · rintro ⟨ρ, hD, ha⟩
     exact ⟨ρ, hD, fun a' ha' => by
@@ -746,7 +755,7 @@ theorem resolve_mapLocal {L' : Type} (g : L → L') (t : Term P L)
 
 theorem atomTrue_mapLocals {L' : Type} (g : L → L') (a : Atom P L R C)
     (ρ' : L' → Entity) :
-    atomTrue O η ρ' (a.mapLocals g) ↔ atomTrue O η (ρ' ∘ g) a := by
+    atomTrue cont mark O η ρ' (a.mapLocals g) ↔ atomTrue cont mark O η (ρ' ∘ g) a := by
   cases a <;> simp only [Atom.mapLocals, atomTrue, resolve_mapLocal]
 
 /-- C-T1.5 (consistent local renaming): a renaming `g : L → L'` injective on
@@ -756,7 +765,7 @@ merges with another under `g`. -/
 theorem cT1_5_rename {L' : Type} {g : L → L'} {F : Formula P L R C}
     (hsc : F.WellScoped) (hinj : Set.InjOn g {x | x ∈ F.locals})
     (D : Finset Entity) :
-    formulaTrue O η (F.mapLocals g) D ↔ formulaTrue O η F D := by
+    formulaTrue cont mark O η (F.mapLocals g) D ↔ formulaTrue cont mark O η F D := by
   classical
   constructor
   · rintro ⟨ρ', hD, ha⟩

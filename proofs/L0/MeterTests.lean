@@ -31,8 +31,6 @@ def chainO (k : Nat) : Observation MRel MComp where
   live := Finset.Icc 1 (k + 2)
   relTarget := fun r s => if r = MRel.link ∧ 1 ≤ s ∧ s ≤ k + 1 then some (s + 1) else none
   componentRead := fun _ _ => false
-  containment := MRel.containment
-  marker := MComp.marker
 
 def chainEs (k : Nat) : List (ResolvedEffect MRel MComp MPrm) :=
   (List.range' 2 k).map ResolvedEffect.destroy
@@ -165,8 +163,6 @@ def dsO : Observation MRel MComp where
   live := [1, 2, 3, 4, 5, 6].toFinset
   relTarget := fun r s => if r = MRel.link ∧ 1 ≤ s ∧ s ≤ 5 then some (s + 1) else none
   componentRead := fun _ _ => false
-  containment := MRel.containment
-  marker := MComp.marker
 
 def dsEs (k : Nat) : List (ResolvedEffect MRel MComp MPrm) := [.destroy (k + 1)]
 

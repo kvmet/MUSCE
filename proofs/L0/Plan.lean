@@ -31,6 +31,7 @@ section Plan
 
 variable {R C Prm L A Au : Type} [Fintype R] [Fintype C] [Fintype Prm] [Fintype A]
   [DecidableEq R] [DecidableEq C] [DecidableEq Prm] [DecidableEq L] [DecidableEq A]
+  {cont : R} {mark : C}
 
 /-- A planning query (D4.1): the Section 3 query, the native descriptors, the
 goal with its context, fixed input bindings, and witness mask, the C-D3.8
@@ -56,12 +57,14 @@ def PlanQuery.goalEnv : Env Prm := ⟨Q.actor, Q.goalInputs, fun _ => Q.actor⟩
 /-- The steps of D4.1's structural validation, which reads no state: the
 Section 3 query's steps (`Query.validConds`), the goal's admission steps in
 its context (`Formula.admitConds`) and its fixed bindings'
-(`Env.admitConds`), and the registry's C-D1.3 alias admission steps
-(`aliasConds`): no relation forward-component is `Id`, and distinct relations
-have distinct forward-components. -/
+(`Env.admitConds`), and the registry's C-D1.3 native admission steps: alias
+admission (`aliasConds`), no relation forward-component is `Id` and distinct
+relations have distinct forward-components, and containment admission
+(`containmentConds`), containment is declared acyclic. -/
 def PlanQuery.admitConds : Multiset Check :=
   Q.toQuery.validConds + Formula.admitConds Q.goalCtx Q.goal +
-    Env.admitConds Q.goalCtx Q.goalEnv + aliasConds Q.native.idComp Q.native.alias_of
+    Env.admitConds Q.goalCtx Q.goalEnv + aliasConds Q.native.idComp Q.native.alias_of +
+    containmentConds Q.native.mt Q.native.containment
 
 /-- D4.1's structural validation: every step of `PlanQuery.admitConds`
 passes. -/
@@ -82,14 +85,15 @@ section AdmittedParts
 variable {Q}
 
 theorem PlanQuery.Admitted.query (h : Q.Admitted) : Q.toQuery.Valid :=
-  (Check.all_add.mp (Check.all_add.mp (Check.all_add.mp h).1).1).1
+  (Check.all_add.mp (Check.all_add.mp (Check.all_add.mp (Check.all_add.mp h).1).1).1).1
 
 theorem PlanQuery.Admitted.goalNodup (h : Q.Admitted) : Q.goal.locals.Nodup :=
-  Formula.Admitted.nodup (Check.all_add.mp (Check.all_add.mp (Check.all_add.mp h).1).1).2
+  Formula.Admitted.nodup
+    (Check.all_add.mp (Check.all_add.mp (Check.all_add.mp (Check.all_add.mp h).1).1).1).2
 
 theorem PlanQuery.Admitted.goalWellScoped (h : Q.Admitted) : Q.goal.WellScoped :=
   Formula.Admitted.wellScoped
-    (Check.all_add.mp (Check.all_add.mp (Check.all_add.mp h).1).1).2
+    (Check.all_add.mp (Check.all_add.mp (Check.all_add.mp (Check.all_add.mp h).1).1).1).2
 
 end AdmittedParts
 
@@ -112,7 +116,8 @@ def Observation.coherentConds (N : Native R C) (O : Observation R C) : Multiset 
   O.live.val.bind fun e =>
     (Finset.univ : Finset R).val.map (fun r =>
         ⟨(O.relTarget r e).all (fun t => decide (t ∈ O.live)) = true⟩) +
-      (Finset.Icc 1 O.live.card).val.map (fun n => ⟨nth O.containerOf n e ≠ some e⟩) +
+      (Finset.Icc 1 O.live.card).val.map
+        (fun n => ⟨nth (O.containerOf N.containment) n e ≠ some e⟩) +
       (⟨e ≤ maxIdentity⟩ ::ₘ ⟨O.componentRead N.idComp e = true⟩ ::ₘ
         ⟨(O.relTarget N.focus e).all (fun (t : Entity) => decide (t ≠ e ∧
           ∃ n ∈ Finset.Icc (1 : Nat) O.live.card,
@@ -120,7 +125,7 @@ def Observation.coherentConds (N : Native R C) (O : Observation R C) : Multiset 
         ((Finset.univ.filter fun r => (N.alias_of r).isSome = true).val.map (fun r =>
             ⟨∀ c, N.alias_of r = some c →
               O.componentRead c e = (O.relTarget r e).isSome⟩) +
-          (Finset.univ.filter fun r => (N.mt r).acyclic = true ∧ r ≠ O.containment).val.bind
+          (Finset.univ.filter fun r => (N.mt r).acyclic = true ∧ r ≠ N.containment).val.bind
             fun r => (Finset.Icc 1 O.live.card).val.map fun n =>
               ⟨nth (O.relTarget r) n e ≠ some e⟩))
 
@@ -137,12 +142,13 @@ theorem Observation.coherentOnLive_iff {N : Native R C} {O : Observation R C}
     (hS : O.Supported) : O.CoherentOnLive N ↔ O.Coherent N := by
   have hsteps : O.CoherentOnLive N ↔
       (∀ r, ∀ e ∈ O.live, (O.relTarget r e).all (fun t => decide (t ∈ O.live)) = true) ∧
-      (∀ e ∈ O.live, ∀ n ∈ Finset.Icc 1 O.live.card, nth O.containerOf n e ≠ some e) ∧
+      (∀ e ∈ O.live, ∀ n ∈ Finset.Icc 1 O.live.card,
+        nth (O.containerOf N.containment) n e ≠ some e) ∧
       (∀ e ∈ O.live, e ≤ maxIdentity) ∧
       (∀ i ∈ O.live, O.componentRead N.idComp i = true) ∧
       (∀ r c, N.alias_of r = some c → ∀ i ∈ O.live,
         O.componentRead c i = (O.relTarget r i).isSome) ∧
-      (∀ r, (N.mt r).acyclic = true → r ≠ O.containment → ∀ e ∈ O.live,
+      (∀ r, (N.mt r).acyclic = true → r ≠ N.containment → ∀ e ∈ O.live,
         ∀ n ∈ Finset.Icc 1 O.live.card, nth (O.relTarget r) n e ≠ some e) ∧
       ∀ s ∈ O.live, (O.relTarget N.focus s).all (fun (t : Entity) => decide (t ≠ s ∧
         ∃ n ∈ Finset.Icc (1 : Nat) O.live.card, nth (O.relTarget N.controls) n t = some s)) =
@@ -161,12 +167,10 @@ theorem Observation.coherentOnLive_iff {N : Native R C} {O : Observation R C}
         fun r _ c hrc => hfwd r c hrc e he, fun r hr hc => hreg r hr hc e he⟩
   rw [hsteps]
   obtain ⟨hds, hdc⟩ := hS
-  have hcont : ∀ s, s ∉ O.live → O.containerOf s = none :=
-    fun s hs => hds O.containment s hs
-  have hacy : O.containmentAcyclic ↔
-      ∀ e ∈ O.live, ∀ n ∈ Finset.Icc 1 O.live.card, nth O.containerOf n e ≠ some e := by
-    rw [← graphAcyclic_iff_bounded hcont]
-    exact forall_congr' fun e => not_congr contReach_iff
+  have hacy : O.containmentAcyclic N.containment ↔
+      ∀ e ∈ O.live, ∀ n ∈ Finset.Icc 1 O.live.card,
+        nth (O.containerOf N.containment) n e ≠ some e :=
+    graphAcyclic_iff_bounded (hds N.containment)
   constructor
   · rintro ⟨htgt, hcyc, hid, hidr, hfwd, hreg, hfoc⟩
     refine ⟨⟨fun r e t h => ?_, hds, hdc, hacy.mpr hcyc⟩, fun e he => ?_,
@@ -235,7 +239,7 @@ noncomputable def PlanQuery.validReads : Nat :=
       2 * ((Finset.univ : Finset R).toList.filter fun r =>
         (Q.native.alias_of r).isSome).length +
       ((Finset.univ : Finset R).toList.filter fun r =>
-        (Q.native.mt r).acyclic && decide (r ≠ Q.init.containment)).length *
+        (Q.native.mt r).acyclic && decide (r ≠ Q.native.containment)).length *
         Q.init.live.card +
       1 + if (Q.init.relTarget Q.native.focus e).isSome then Q.init.live.card else 0).sum
 
@@ -244,7 +248,7 @@ theorem PlanQuery.Valid.supported {Q : PlanQuery R C Prm L A Au} (h : Q.Valid) :
   h.2.1.supported
 
 noncomputable def PlanQuery.reg : Registry R C Prm A :=
-  registryOf Q.actor Q.auth Q.policy Q.schemas
+  registryOf Q.native.containment Q.native.marker Q.actor Q.auth Q.policy Q.schemas
 
 def PlanQuery.scope : Scope R C Prm A := queryScope Q.toQuery
 
@@ -294,7 +298,7 @@ def PlanQuery.succ (x : PNode R C Prm A) :
     Set (List (ResolvedEffect R C Prm) × PlannedAction A Prm × (Prm → Entity) ×
       Observation R C × Entity) :=
   succSetL Q.reg Q.scope Q.native.idComp Q.native.alias_of Q.native.controls
-    Q.native.focus Q.native.mt (Q.curO x) (Q.curF x) (Q.bnd x)
+    Q.native.focus Q.native.containment Q.native.marker Q.native.mt (Q.curO x) (Q.curF x) (Q.bnd x)
 
 /-- The step an emitted tuple adds at a node. -/
 def PlanQuery.stepOf (x : PNode R C Prm A)
@@ -315,7 +319,7 @@ def PlanQuery.app (x : PNode R C Prm A) (a : PlannedAction A Prm) : Prop :=
 /-- `G_Q` of D4.3 at an observation: the goal under its fixed bindings, over
 the live witnesses recomputed in that observation. -/
 def PlanQuery.goalAt (O : Observation R C) : Prop :=
-  formulaTrue O Q.goalEnv Q.goal (maskDom O Q.goalMask)
+  formulaTrue Q.native.containment Q.native.marker O Q.goalEnv Q.goal (maskDom O Q.goalMask)
 
 /-- The modeled search graph of D4.2 and D4.3. -/
 def PlanQuery.model : Model (PNode R C Prm A) (PlannedAction A Prm) where
@@ -329,7 +333,8 @@ theorem PlanQuery.post_finite (x : PNode R C Prm A) (a : PlannedAction A Prm) :
     Set.Finite {y | Q.model.edge x a y} := by
   refine Set.Finite.subset
     ((succSetL_finite Q.reg Q.scope Q.native.idComp Q.native.alias_of
-      Q.native.controls Q.native.focus Q.native.mt (Q.curO x) (Q.curF x)
+      Q.native.controls Q.native.focus
+      Q.native.containment Q.native.marker Q.native.mt (Q.curO x) (Q.curF x)
       (Q.bnd x)).image fun t => x ++ [Q.stepOf x t]) ?_
   rintro y ⟨t, ht, _, rfl⟩
   exact ⟨t, ht, rfl⟩
@@ -344,13 +349,15 @@ inductive PlanErr where
 
 /-- The goal evaluation of C-T1.3 at an observation. -/
 def PlanQuery.evalGoal (O : Observation R C) : Bool :=
-  evaluate O Q.goalEnv (maskDom O Q.goalMask) Q.goal.atoms Q.goal.locals
+  evaluate Q.native.containment Q.native.marker O Q.goalEnv (maskDom O Q.goalMask) Q.goal.atoms
+    Q.goal.locals
     fun _ => 0
 
 /-- The goal evaluation by C-T1.3's counted evaluator, with its D4.5 work:
 its outcome is `evalGoal`'s. -/
 def PlanQuery.evalGoalC (O : Observation R C) : Nat × Bool :=
-  evaluateC O Q.goalEnv (maskDom O Q.goalMask) Q.goal.atoms Q.goal.locals fun _ => 0
+  evaluateC Q.native.containment Q.native.marker O Q.goalEnv (maskDom O Q.goalMask) Q.goal.atoms
+    Q.goal.locals fun _ => 0
 
 /-- The orders the C-D3.9 procedure iterates in: the vocabularies and the
 query's labels, each listed once. -/
@@ -368,13 +375,15 @@ its emitted tuples. -/
 noncomputable def PlanQuery.postRun (x : PNode R C Prm A) (a : PlannedAction A Prm) :
     Run PlanErr Unit (List (SuccTuple R C Prm A)) :=
   enumLabel Q.reg Q.scope Q.ord Q.native.idComp Q.native.alias_of Q.native.controls
-    Q.native.focus Q.native.mt (Q.curO x) (Q.curF x) (Q.bnd x) runOps [] a
+    Q.native.focus
+    Q.native.containment Q.native.marker Q.native.mt (Q.curO x) (Q.curF x) (Q.bnd x) runOps [] a
 
 /-- `Post_Q(x, a)` listed: the nodes the procedure's tuples extend `x` to. -/
 noncomputable def PlanQuery.postList (x : PNode R C Prm A)
     (a : PlannedAction A Prm) : List (PNode R C Prm A) :=
   (labelOut Q.reg Q.scope Q.ord Q.native.idComp Q.native.alias_of Q.native.controls
-    Q.native.focus Q.native.mt (Q.curO x) (Q.curF x) (Q.bnd x) a).map
+    Q.native.focus
+    Q.native.containment Q.native.marker Q.native.mt (Q.curO x) (Q.curF x) (Q.bnd x) a).map
     fun t => x ++ [Q.stepOf x t]
 
 /-- The D4.5 work of testing one label at a node, as C-D3.9 tests it: one
@@ -429,7 +438,7 @@ theorem PlanQuery.valid_of_validate (hS : Q.init.Supported)
 
 theorem PlanQuery.evalGoal_iff (hQ : Q.Valid) (O : Observation R C) :
     Q.evalGoal O = true ↔ Q.goalAt O :=
-  cT1_3 O Q.goalEnv hQ.1.goalNodup hQ.1.goalWellScoped _ _
+  cT1_3 Q.native.containment Q.native.marker O Q.goalEnv hQ.1.goalNodup hQ.1.goalWellScoped _ _
 
 /-- C-D3.9 at a node: for a label of the query, the procedure's nodes are
 exactly the model's successors. -/
@@ -440,10 +449,10 @@ theorem PlanQuery.mem_postList {x : PNode R C Prm A} {a : PlannedAction A Prm}
   rw [List.mem_map]
   constructor
   · rintro ⟨t, ht, rfl⟩
-    obtain ⟨hs, hact⟩ := (mem_labelOut _ _ _ _ _ _ _ _ _ _ _ Q.ord_covers ha t).mp ht
+    obtain ⟨hs, hact⟩ := (mem_labelOut _ _ _ _ _ _ _ _ _ _ _ _ _ Q.ord_covers ha t).mp ht
     exact ⟨t, hs, hact, rfl⟩
   · rintro ⟨t, hs, hact, rfl⟩
-    exact ⟨t, (mem_labelOut _ _ _ _ _ _ _ _ _ _ _ Q.ord_covers ha t).mpr ⟨hs, hact⟩,
+    exact ⟨t, (mem_labelOut _ _ _ _ _ _ _ _ _ _ _ _ _ Q.ord_covers ha t).mpr ⟨hs, hact⟩,
       rfl⟩
 
 /-- T4.1 (callbacks): over a valid query, the interface answers the model. -/
@@ -515,13 +524,13 @@ theorem storeOfSteps_snoc (reg : Registry R C Prm A)
 /-- A represented trace extends by one step exactly when the step chains to
 the trace's end and is emitted there against the trace's store. -/
 theorem repOk_snoc {reg : Registry R C Prm A} {sc : Scope R C Prm A}
-    {idComp : C} {alias_of : R → Option C} {controls focus : R}
+    {idComp : C} {alias_of : R → Option C} {controls focus cont : R} {mark : C}
     {mt : R → RelMeta} {init : Observation R C} {initF : Entity}
     {x : List (TraceStep R C Prm A)} {s : TraceStep R C Prm A} :
-    repOk reg sc idComp alias_of controls focus mt init initF (x ++ [s]) ↔
-      repOk reg sc idComp alias_of controls focus mt init initF x ∧
+    repOk reg sc idComp alias_of controls focus cont mark mt init initF (x ++ [s]) ↔
+      repOk reg sc idComp alias_of controls focus cont mark mt init initF x ∧
         s.O = lastO init x ∧ s.F = lastF initF x ∧
-        ∃ c, emits reg sc idComp alias_of controls focus mt s.O s.F
+        ∃ c, emits reg sc idComp alias_of controls focus cont mark mt s.O s.F
           (storeOfSteps reg x x.length) c ∧
           (s.es, s.act, s.β, s.O', s.F') =
             succEmit sc idComp alias_of controls focus mt s.O s.F c := by
@@ -551,13 +560,14 @@ state with at most `H` steps form a finite set. Each extends a shorter one by
 a step read off a tuple of the finite successor set at its end
 (`repOk_snoc`, `succSetL_finite`). -/
 theorem cD3_10_traces_finite (reg : Registry R C Prm A) (sc : Scope R C Prm A)
-    (idComp : C) (alias_of : R → Option C) (controls focus : R) (mt : R → RelMeta)
+    (idComp : C) (alias_of : R → Option C) (controls focus cont : R) (mark : C)
+    (mt : R → RelMeta)
     (init : Observation R C) (initF : Entity) (H : Nat) :
     {x : List (TraceStep R C Prm A) |
-      repOk reg sc idComp alias_of controls focus mt init initF x ∧
+      repOk reg sc idComp alias_of controls focus cont mark mt init initF x ∧
         x.length ≤ H}.Finite := by
   have hlen : ∀ n, {x : List (TraceStep R C Prm A) |
-      repOk reg sc idComp alias_of controls focus mt init initF x ∧
+      repOk reg sc idComp alias_of controls focus cont mark mt init initF x ∧
         x.length = n}.Finite := by
     intro n
     induction n with
@@ -566,7 +576,7 @@ theorem cD3_10_traces_finite (reg : Registry R C Prm A) (sc : Scope R C Prm A)
           List.length_eq_zero_iff.mp hx.2
     | succ n ih =>
         refine (ih.biUnion fun x _ =>
-          (succSetL_finite reg sc idComp alias_of controls focus mt (lastO init x)
+          (succSetL_finite reg sc idComp alias_of controls focus cont mark mt (lastO init x)
             (lastF initF x) (storeOfSteps reg x x.length)).image
             fun t => x ++ [⟨t.2.1, t.1, t.2.2.1, lastO init x, t.2.2.2.1, lastF initF x,
               t.2.2.2.2⟩]).subset ?_
@@ -601,13 +611,12 @@ def Observation.restrict (idComp : C) (alias_of : R → Option C) (O : Observati
       if h : t ∈ identities then some ⟨t, h⟩ else none)
 
 /-- C-D3.10: a coherent observation is determined by its primitive tables over
-`I` and its distinguished containment relation and locus marker. Every read at
+`I`. Every read at
 an identity outside the live set is absent, every target is live, hence in
 `I`, and the Id and forward-component reads follow from liveness and targets. -/
 theorem Observation.eq_of_restrict_eq {N : Native R C}
     {O₁ O₂ : Observation R C} (h₁ : O₁.Coherent N)
-    (h₂ : O₂.Coherent N) (hc : O₁.containment = O₂.containment)
-    (hm : O₁.marker = O₂.marker)
+    (h₂ : O₂.Coherent N)
     (h : O₁.restrict N.idComp N.alias_of = O₂.restrict N.idComp N.alias_of) :
     O₁ = O₂ := by
   simp only [Observation.restrict, Prod.mk.injEq] at h
@@ -633,7 +642,7 @@ theorem Observation.eq_of_restrict_eq {N : Native R C}
       · simp [ht₁, ht₂, hin O₁ h₁ t₁ ht₁, hin O₂ h₂ t₂ ht₂] at hb
         rw [hb]
     · rw [h₁.valid.deadSource r e he, h₂.valid.deadSource r e (hlive ▸ he)]
-  refine Observation.ext hlive htgt ?_ hc hm
+  refine Observation.ext hlive htgt ?_
   funext c e
   by_cases hord : ordinaryComp N.idComp N.alias_of c
   · by_cases he : e ∈ O₁.live
@@ -652,30 +661,25 @@ theorem Observation.eq_of_restrict_eq {N : Native R C}
 /-- C-D3.10 (state bound) at a bound `N` named apart from `maxIdentity`, so the
 kernel compares the bound's terms with `N` free: on the closed literal it would
 evaluate `2 ^ (maxIdentity + 1)`. -/
-private theorem cD3_10_bound_at (N : Entity) (hN : N = maxIdentity) (nd : Native R C)
-    (cont : R) (mark : C) :
-    {p : Observation R C × Entity | p.1.Coherent nd ∧ FrontierAt p.2 p.1 ∧
-        p.1.containment = cont ∧ p.1.marker = mark}.Finite ∧
-      {p : Observation R C × Entity | p.1.Coherent nd ∧ FrontierAt p.2 p.1 ∧
-          p.1.containment = cont ∧ p.1.marker = mark}.ncard ≤
+private theorem cD3_10_bound_at (N : Entity) (hN : N = maxIdentity) (nd : Native R C) :
+    {p : Observation R C × Entity | p.1.Coherent nd ∧ FrontierAt p.2 p.1}.Finite ∧
+      {p : Observation R C × Entity | p.1.Coherent nd ∧ FrontierAt p.2 p.1}.ncard ≤
         N * 2 ^ (N + 1) *
           2 ^ (Fintype.card {c // ordinaryComp nd.idComp nd.alias_of c} * (N + 1)) *
           (N + 1 + 1) ^ (Fintype.card R * (N + 1)) := by
-  set S := {p : Observation R C × Entity | p.1.Coherent nd ∧
-    FrontierAt p.2 p.1 ∧ p.1.containment = cont ∧ p.1.marker = mark}
+  set S := {p : Observation R C × Entity | p.1.Coherent nd ∧ FrontierAt p.2 p.1}
   set K := {c // ordinaryComp nd.idComp nd.alias_of c}
   set T : Set (Entity × Observation.Tables R K) := Set.Icc 1 N ×ˢ Set.univ with hTdef
   let g : Observation R C × Entity → Entity × Observation.Tables R K :=
     fun p => (p.2, p.1.restrict nd.idComp nd.alias_of)
   have hmaps : ∀ p ∈ S, g p ∈ T := fun p hp =>
-    ⟨⟨hp.2.1.1, hN ▸ hp.2.1.2.1⟩, Set.mem_univ _⟩
+    ⟨⟨hp.2.1, hN ▸ hp.2.2.1⟩, Set.mem_univ _⟩
   have hinj : Set.InjOn g S := by
     intro p₁ hp₁ p₂ hp₂ he
     have he' : p₁.2 = p₂.2 ∧
         p₁.1.restrict nd.idComp nd.alias_of = p₂.1.restrict nd.idComp nd.alias_of :=
       Prod.mk.inj he
-    exact Prod.ext (Observation.eq_of_restrict_eq hp₁.1 hp₂.1
-      (hp₁.2.2.1.trans hp₂.2.2.1.symm) (hp₁.2.2.2.trans hp₂.2.2.2.symm) he'.2) he'.1
+    exact Prod.ext (Observation.eq_of_restrict_eq hp₁.1 hp₂.1 he'.2) he'.1
   have hT : T.Finite := (Set.finite_Icc 1 N).prod Set.finite_univ
   refine ⟨Set.Finite.of_finite_image (hT.subset (Set.image_subset_iff.mpr hmaps)) hinj, ?_⟩
   refine le_trans (Set.ncard_le_ncard_of_injOn g hmaps hinj hT) (le_of_eq ?_)
@@ -696,25 +700,24 @@ private theorem cD3_10_bound_at (N : Entity) (hN : N = maxIdentity) (nd : Native
 /-- C-D3.10 (state bound): the coherent observations with a safe frontier
 `1 <= F <= M`, paired with that frontier, form a finite set of at most
 `M * 2^J * 2^(c*J) * (J+1)^(r*J)` elements, where `J = |I| = M + 1`, `c` counts
-the ordinary components, and `r = |R|`. The distinguished containment relation
-and locus marker are fixed: they are the native relation and component of
-C-D1.3, not reads. -/
-theorem cD3_10_bound (nd : Native R C) (cont : R) (mark : C) :
-    {p : Observation R C × Entity | p.1.Coherent nd ∧ FrontierAt p.2 p.1 ∧
-        p.1.containment = cont ∧ p.1.marker = mark}.Finite ∧
-      {p : Observation R C × Entity | p.1.Coherent nd ∧ FrontierAt p.2 p.1 ∧
-          p.1.containment = cont ∧ p.1.marker = mark}.ncard ≤
+the ordinary components, and `r = |R|`. The containment relation and locus
+marker are native descriptors of `nd` (C-D1.3), not reads, so they add no
+factor. -/
+theorem cD3_10_bound (nd : Native R C) :
+    {p : Observation R C × Entity | p.1.Coherent nd ∧ FrontierAt p.2 p.1}.Finite ∧
+      {p : Observation R C × Entity | p.1.Coherent nd ∧ FrontierAt p.2 p.1}.ncard ≤
         maxIdentity * 2 ^ (maxIdentity + 1) *
           2 ^ (Fintype.card {c // ordinaryComp nd.idComp nd.alias_of c} * (maxIdentity + 1)) *
           (maxIdentity + 1 + 1) ^ (Fintype.card R * (maxIdentity + 1)) :=
-  cD3_10_bound_at maxIdentity rfl nd cont mark
+  cD3_10_bound_at maxIdentity rfl nd
 
 /-- An edge of the model extends the node by one represented step. -/
 theorem PlanQuery.edge_iff {x y : PNode R C Prm A} {a : PlannedAction A Prm} :
     Q.model.edge x a y ↔ ∃ s, y = x ++ [s] ∧ s.act = a ∧ s.O = Q.curO x ∧
       s.F = Q.curF x ∧
       ∃ c, emits Q.reg Q.scope Q.native.idComp Q.native.alias_of
-        Q.native.controls Q.native.focus Q.native.mt s.O s.F (Q.bnd x) c ∧
+        Q.native.controls Q.native.focus
+        Q.native.containment Q.native.marker Q.native.mt s.O s.F (Q.bnd x) c ∧
         (s.es, s.act, s.β, s.O', s.F') =
           succEmit Q.scope Q.native.idComp Q.native.alias_of Q.native.controls
             Q.native.focus Q.native.mt s.O s.F c := by
@@ -736,10 +739,12 @@ theorem PlanQuery.edge_app {x y : PNode R C Prm A} {a : PlannedAction A Prm}
 
 theorem PlanQuery.edge_rep {x y : PNode R C Prm A} {a : PlannedAction A Prm}
     (hx : repOk Q.reg Q.scope Q.native.idComp Q.native.alias_of
-      Q.native.controls Q.native.focus Q.native.mt Q.init Q.initF x)
+      Q.native.controls Q.native.focus
+      Q.native.containment Q.native.marker Q.native.mt Q.init Q.initF x)
     (h : Q.model.edge x a y) :
     repOk Q.reg Q.scope Q.native.idComp Q.native.alias_of
-      Q.native.controls Q.native.focus Q.native.mt Q.init Q.initF y ∧
+      Q.native.controls Q.native.focus
+      Q.native.containment Q.native.marker Q.native.mt Q.init Q.initF y ∧
       labelsOf y = labelsOf x ++ [a] := by
   obtain ⟨s, rfl, rfl, hO, hF, c, hem, he⟩ := PlanQuery.edge_iff.mp h
   exact ⟨repOk_snoc.mpr ⟨hx, hO, hF, c, hem, he⟩, by simp [labelsOf]⟩
@@ -749,10 +754,12 @@ represented trace whose labels extend the node's by the route's labels. -/
 theorem t4_1_route_rep :
     ∀ {x : PNode R C Prm A} {s : Trace (PNode R C Prm A) (PlannedAction A Prm)},
       repOk Q.reg Q.scope Q.native.idComp Q.native.alias_of
-        Q.native.controls Q.native.focus Q.native.mt Q.init Q.initF x →
+        Q.native.controls Q.native.focus
+        Q.native.containment Q.native.marker Q.native.mt Q.init Q.initF x →
       Route Q.model x s →
       repOk Q.reg Q.scope Q.native.idComp Q.native.alias_of
-        Q.native.controls Q.native.focus Q.native.mt Q.init Q.initF
+        Q.native.controls Q.native.focus
+        Q.native.containment Q.native.marker Q.native.mt Q.init Q.initF
         (endOf x s) ∧
         labelsOf (endOf x s) = labelsOf x ++ s.map Prod.fst
   | _, [], hx, _ => ⟨hx, by simp [endOf]⟩
@@ -775,7 +782,8 @@ state is the end of a route from the root with its labels. -/
 theorem t4_1_rep_route :
     ∀ {steps : List (TraceStep R C Prm A)},
       repOk Q.reg Q.scope Q.native.idComp Q.native.alias_of
-        Q.native.controls Q.native.focus Q.native.mt Q.init Q.initF steps →
+        Q.native.controls Q.native.focus
+        Q.native.containment Q.native.marker Q.native.mt Q.init Q.initF steps →
       ∃ s, Route Q.model [] s ∧ endOf [] s = steps ∧
         s.map Prod.fst = labelsOf steps := by
   intro steps
@@ -797,11 +805,12 @@ theorem t4_1_witness (hQ : Q.Valid)
     {s : Trace (PNode R C Prm A) (PlannedAction A Prm)}
     (hs : Route Q.model [] s) :
     NomTrace Q.native.idComp Q.native.alias_of Q.native.controls
-      Q.native.focus Q.native.mt Q.init Q.initF (endOf [] s) ∧
+      Q.native.focus Q.native.containment Q.native.marker Q.native.mt Q.init Q.initF
+      (endOf [] s) ∧
       labelsOf (endOf [] s) = s.map Prod.fst := by
   obtain ⟨hrep, hl⟩ := t4_1_route_rep (x := []) ⟨trivial, fun i h => absurd h
     (Nat.not_lt_zero _)⟩ hs
-  exact ⟨queryTraceSound hQ.1.query _ _ _ _ _ hrep, by simpa [labelsOf] using hl⟩
+  exact ⟨queryTraceSound hQ.1.query _ _ _ _ _ _ _ hrep, by simpa [labelsOf] using hl⟩
 
 /-- T4.1 (coverage): every completed nominal trace from the initial state
 within the query scope and horizon, whose labels are candidate tuples of the
@@ -811,7 +820,7 @@ labels and length. -/
 theorem t4_1_cover (hQ : Q.Valid) {steps : List (TraceStep R C Prm A)}
     (hH : steps.length ≤ Q.H)
     (htr : NomTrace Q.native.idComp Q.native.alias_of Q.native.controls
-      Q.native.focus Q.native.mt Q.init Q.initF steps)
+      Q.native.focus Q.native.containment Q.native.marker Q.native.mt Q.init Q.initF steps)
     (hmode : ∀ s ∈ steps, (Q.schemas s.act.affordance).mode ∈ Q.policy)
     (hβ : ∀ s ∈ steps, ∀ q, s.β q ∈ identities)
     (hFM : ∀ s ∈ steps, s.F' ≤ Q.M)
@@ -834,7 +843,7 @@ theorem t4_1_cover (hQ : Q.Valid) {steps : List (TraceStep R C Prm A)}
     ∃ s, Route Q.model [] s ∧ s.length ≤ Q.H ∧ endOf [] s = steps ∧
       s.map Prod.fst = labelsOf steps := by
   obtain ⟨s, hr, hend, hl⟩ := t4_1_rep_route
-    (queryTraceComplete hQ.1.query _ _ _ _ _ hH htr hmode hβ hFM harity hcand hres happ)
+    (queryTraceComplete hQ.1.query _ _ _ _ _ _ _ hH htr hmode hβ hFM harity hcand hres happ)
   refine ⟨s, hr, ?_, hend, hl⟩
   have := congrArg List.length hl
   simp only [List.length_map, labelsOf] at this
@@ -919,7 +928,8 @@ the counted guard work `schemaGuardWork` does. -/
 def PlanQuery.firstFalseGuard (O : Observation R C) (a : A) (vs : List Entity) :
     Option Nat :=
   ((Q.schemas a).guards.zip (Q.schemas a).guardMasks).findIdx? fun p =>
-    !evaluate O (schemaEnv (Q.schemas a) Q.actor vs fun _ => Q.actor)
+    !evaluate Q.native.containment Q.native.marker O
+      (schemaEnv (Q.schemas a) Q.actor vs fun _ => Q.actor)
       (maskDom O p.2) p.1.atoms p.1.locals fun _ => 0
 
 open Classical in
@@ -965,14 +975,16 @@ variable {Q}
 applicability's guard decision holds. -/
 theorem PlanQuery.firstFalseGuard_eq_none {a : A} (hadm : Schema.Admitted (Q.schemas a))
     (O : Observation R C) (vs : List Entity) :
-    Q.firstFalseGuard O a vs = none ↔ schemaGuards (Q.schemas a) Q.actor O vs = true := by
+    Q.firstFalseGuard O a vs = none ↔
+      schemaGuards Q.native.containment Q.native.marker (Q.schemas a) Q.actor O vs = true := by
   unfold PlanQuery.firstFalseGuard schemaGuards
   rw [List.findIdx?_eq_none_iff, List.all_eq_true]
   refine forall_congr' fun p => imp_congr_right fun hp => ?_
   obtain ⟨F, m⟩ := p
   have hF : F ∈ (Q.schemas a).guards := (List.of_mem_zip hp).1
   simp only [Bool.not_eq_eq_eq_not, Bool.not_false]
-  rw [cT1_3 O _ (hadm.guards F hF).nodup (hadm.guards F hF).wellScoped]
+  rw [cT1_3 Q.native.containment Q.native.marker O _ (hadm.guards F hF).nodup
+    (hadm.guards F hF).wellScoped]
   simp only [decide_eq_true_eq]
 
 /-- C-D1.7: planning reads guard truth, never a refusal reason. Replacing the
@@ -1054,7 +1066,7 @@ theorem c1 (hO1 : Q.init.Supported)
         (witnessTrace (route.map Prod.fst) ys).map Prod.fst = route.map Prod.fst ∧
         cost Q.model [] (witnessTrace (route.map Prod.fst) ys) = c ∧
         NomTrace Q.native.idComp Q.native.alias_of Q.native.controls
-          Q.native.focus Q.native.mt Q.init Q.initF
+          Q.native.focus Q.native.containment Q.native.marker Q.native.mt Q.init Q.initF
           (endOf [] (witnessTrace (route.map Prod.fst) ys))) ∧
       Chain Q.validator w.auth 0 [] (route.map Prod.fst) ys := by
   have hv : Q.iface.validate.out = .ok () := by
@@ -1280,10 +1292,10 @@ query's scope meets every premise the C-T3.4 theorems take: `TraceRelabel`
 (transition, provenance, weights), the exclusion set's fixity (exclusions),
 and C-T1.4's premise for the goal and for each guard at each position
 (formulas). -/
-theorem cD3_7_relabel {idComp : C} {alias_of : R → Option C} {controls focus : R}
+theorem cD3_7_relabel {idComp : C} {alias_of : R → Option C} {controls focus cont : R} {mark : C}
     {mt : R → RelMeta} {init : Observation R C} {initF : Entity}
     {steps : List (TraceStep R C Prm A)} {p : Entity ≃ Entity}
-    (htr : NomTrace idComp alias_of controls focus mt init initF steps)
+    (htr : NomTrace idComp alias_of controls focus cont mark mt init initF steps)
     (hsc : TraceInScope Q.reg Q.scope steps) (hp : Q.Relabeling p steps) :
     TraceRelabel p steps ∧ (∀ t ∈ Q.X, ∀ v ∈ t.2.1 :: t.2.2, p v = v) ∧
       Q.goal.freeFixed p Q.goalEnv ∧
@@ -1347,8 +1359,8 @@ relabeling fixes (they lie in `N`). -/
 theorem cT3_4_formulas_masked {p : Entity ≃ Entity} {η : Env Prm}
     (Fm : Formula Prm L R C) (hfree : Fm.freeFixed p η)
     (m : Option (Finset Entity)) (hm : fixes p (maskMembers m)) (S : Observation R C) :
-    formulaTrue (Observation.map p S) η Fm (maskDom (Observation.map p S) m) ↔
-      formulaTrue S η Fm (maskDom S m) := by
+    formulaTrue cont mark (Observation.map p S) η Fm (maskDom (Observation.map p S) m) ↔
+      formulaTrue cont mark S η Fm (maskDom S m) := by
   rw [maskDom_map p S m hm]
   exact cT1_4 p Fm _ hfree
 
@@ -1380,8 +1392,9 @@ theorem PlanQuery.cT3_4_guards {p : Entity ≃ Entity} (hN : fixes p Q.N) {a : A
     (hfree : ∀ F ∈ (Q.schemas a).guards,
       F.freeFixed p (schemaEnv (Q.schemas a) Q.actor vs fun _ => Q.actor))
     (S : Observation R C) :
-    schemaGuards (Q.schemas a) Q.actor (Observation.map p S) vs =
-      schemaGuards (Q.schemas a) Q.actor S vs := by
+    schemaGuards Q.native.containment Q.native.marker (Q.schemas a) Q.actor
+        (Observation.map p S) vs =
+      schemaGuards Q.native.containment Q.native.marker (Q.schemas a) Q.actor S vs := by
   unfold schemaGuards
   refine Bool.eq_iff_iff.mpr ?_
   simp only [List.all_eq_true, decide_eq_true_eq]

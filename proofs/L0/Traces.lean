@@ -20,7 +20,7 @@ namespace L0
 
 variable {R C Prm A L Au : Type} [Fintype R] [Fintype C] [Fintype Prm]
   [DecidableEq R] [DecidableEq C] [DecidableEq Prm]
-  {idComp : C} {alias_of : R → Option C} {controls focus : R}
+  {idComp : C} {alias_of : R → Option C} {controls focus cont : R} {mark : C}
   {mt : R → RelMeta} {p : Entity ≃ Entity}
 
 /-! ## The trace shape
@@ -111,9 +111,9 @@ def occOf {Prm : Type} (sig : List Prm) (β : Prm → Entity) : Occurrence Prm :
 /-- A step satisfies the certified nominal relation C-D2.5 with the C-D3.5
 certificate. -/
 def stepOk {R C Prm A : Type} [Fintype R] [DecidableEq R] [DecidableEq C]
-    (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (idComp : C) (alias_of : R → Option C) (controls focus cont : R) (mark : C)
     (mt : R → RelMeta) (s : TraceStep R C Prm A) : Prop :=
-  NominalCertified idComp alias_of controls focus s.es mt s.O
+  NominalCertified idComp alias_of controls focus cont mark s.es mt s.O
     (traceBOf s.es s.β) s.β s.O' s.F s.F'
 
 /-- Successor states and frontiers chain: each step's head state and initial
@@ -125,12 +125,12 @@ def chain {R C Prm A : Type} :
 
 /-- A completed nominal trace: a chained list of certified steps. -/
 def NomTrace {R C Prm A : Type} [Fintype R] [DecidableEq R] [DecidableEq C]
-    (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (idComp : C) (alias_of : R → Option C) (controls focus cont : R) (mark : C)
     (mt : R → RelMeta) (init : Observation R C) (initF : Entity)
     (steps : List (TraceStep R C Prm A)) : Prop :=
   chain init initF steps ∧
     ∀ i (h : i < steps.length),
-      stepOk idComp alias_of controls focus mt (getLt steps i h)
+      stepOk idComp alias_of controls focus cont mark mt (getLt steps i h)
 
 /-- The binding store after the first `n` steps (C-D3.2). -/
 def storeOfSteps {R C Prm A : Type} [DecidableEq Prm]
@@ -185,12 +185,12 @@ completed nominal trace is a completed nominal trace with the transported
 labels, states, and bindings, at the same frontiers. -/
 theorem cT3_4_traceLift {R C Prm A : Type} [Fintype R] [Fintype C]
     [DecidableEq R] [DecidableEq C]
-    (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (idComp : C) (alias_of : R → Option C) (controls focus cont : R) (mark : C)
     (mt : R → RelMeta) (p : Entity ≃ Entity) {init : Observation R C}
     {steps : List (TraceStep R C Prm A)}
-    (tr : NomTrace idComp alias_of controls focus mt init initF steps)
+    (tr : NomTrace idComp alias_of controls focus cont mark mt init initF steps)
     (h : TraceRelabel p steps) :
-    NomTrace idComp alias_of controls focus mt
+    NomTrace idComp alias_of controls focus cont mark mt
       (Observation.map p init) initF (steps.map (mapTraceStep p)) := by
   obtain ⟨hchain, hok⟩ := tr
   have hc : ∀ (ss : List (TraceStep R C Prm A)) (i0 : Observation R C)
@@ -209,7 +209,7 @@ theorem cT3_4_traceLift {R C Prm A : Type} [Fintype R] [Fintype C]
   have hs : getLt steps i hi' ∈ steps := getLt_mem steps i hi'
   have key := (cT3_4_certified p (h.1 _ hs) (h.2.1 _ hs) (h.2.2.2.1 _ hs)
     (h.2.2.2.2 _ hs)).mpr (hok i hi')
-  show NominalCertified idComp alias_of controls focus (getLt steps i hi').es mt
+  show NominalCertified idComp alias_of controls focus cont mark (getLt steps i hi').es mt
       (Observation.map p (getLt steps i hi').O)
       (traceBOf (getLt steps i hi').es (p ∘ (getLt steps i hi').β))
       (p ∘ (getLt steps i hi').β) (Observation.map p (getLt steps i hi').O')
@@ -223,8 +223,8 @@ environment as in the original. -/
 theorem cT3_4_trace_formulas {η : Env Prm} (Fm : Formula Prm L R C)
     (hfree : Fm.freeFixed p η) :
     ∀ S : Observation R C,
-      formulaTrue (Observation.map p S) η Fm (Observation.map p S).live ↔
-        formulaTrue S η Fm S.live :=
+      formulaTrue cont mark (Observation.map p S) η Fm (Observation.map p S).live ↔
+        formulaTrue cont mark S η Fm S.live :=
   fun S => cT1_4_canonical p Fm hfree
 
 /-! ### Provenance, exclusions, and weights at every position -/
@@ -423,7 +423,7 @@ so no merge participates in any theorem above. These are the necessity
 counterexamples of C-T3.4's floor paragraph, stated as formula truth before
 and after one pair is merged. -/
 
-variable {R C P : Type}
+variable {R C P : Type} {cont : R} {mark : C}
 
 /-- The map of a merge of `x` onto `y`: `x` goes to `y`, every other identity
 stays. It is not injective when `x ≠ y`. -/
@@ -436,8 +436,6 @@ def Observation.merge (x y : Entity) (O : Observation R C) : Observation R C whe
   live := O.live.image (mergeMap x y)
   relTarget r j := if j = x then none else (O.relTarget r j).map (mergeMap x y)
   componentRead c j := if j = x then false else O.componentRead c j
-  containment := O.containment
-  marker := O.marker
 
 /-- The `Distinct`-chain formula of demand `W`: `W` locals, pairwise
 `Distinct`. -/
@@ -464,7 +462,7 @@ theorem mem_distinctChain_atoms {W : Nat} {a : Atom P (Fin W) R C} :
 least `W` members, whatever the observation and bindings. -/
 theorem distinctChain_iff (O : Observation R C) (η : Env P) (W : Nat)
     (D : Finset Entity) :
-    formulaTrue O η (distinctChain W) D ↔ W ≤ D.card := by
+    formulaTrue cont mark O η (distinctChain W) D ↔ W ≤ D.card := by
   constructor
   · rintro ⟨ρ, hD, ha⟩
     have hinj : Set.InjOn ρ (Finset.univ : Finset (Fin W)) := by
@@ -489,15 +487,15 @@ that leaves a domain fewer than `W` witnesses refutes the chain of demand `W`
 that held over a domain of at least `W`. -/
 theorem cD3_7_floor (O O' : Observation R C) (η : Env P) (W : Nat)
     {D D' : Finset Entity} (hD : W ≤ D.card) (hD' : D'.card < W) :
-    formulaTrue O η (distinctChain W) D ∧
-      ¬ formulaTrue O' η (distinctChain W) D' :=
+    formulaTrue cont mark O η (distinctChain W) D ∧
+      ¬ formulaTrue cont mark O' η (distinctChain W) D' :=
   ⟨(distinctChain_iff O η W D).mpr hD,
     fun h => absurd ((distinctChain_iff O' η W D').mp h) (by omega)⟩
 
 /-- C-D3.7 condition 3: the floor bounds demand across formula sets, not per
 query; three locals over one live witness hold, because locals may alias. -/
 theorem cD3_7_locals_alias (O : Observation R C) (η : Env P) (e : Entity) :
-    formulaTrue O η (⟨[0, 1, 2], []⟩ : Formula P (Fin 3) R C) {e} :=
+    formulaTrue cont mark O η (⟨[0, 1, 2], []⟩ : Formula P (Fin 3) R C) {e} :=
   ⟨fun _ => e, fun _ _ => Finset.mem_singleton_self e, fun _ h => absurd h (by simp)⟩
 
 /-- Twins `a` and `b`: the only live identities, with no relation target and
@@ -506,8 +504,6 @@ def twins (a b : Entity) : Observation Unit Unit where
   live := {a, b}
   relTarget _ _ := none
   componentRead _ _ := false
-  containment := ()
-  marker := ()
 
 theorem mergeMap_pair {x y : Entity} : ({x, y} : Finset Entity).image (mergeMap x y) = {y} := by
   ext e
@@ -523,8 +519,8 @@ witness, where it fails. -/
 theorem cT3_4_floor_twins {a b : Entity} (hab : a ≠ b) (η : Env P) :
     (∀ r, (twins a b).relTarget r a = (twins a b).relTarget r b) ∧
       (∀ c, (twins a b).componentRead c a = (twins a b).componentRead c b) ∧
-      formulaTrue (twins a b) η (distinctChain 2) (twins a b).live ∧
-      ¬ formulaTrue ((twins a b).merge a b) η (distinctChain 2)
+      formulaTrue () () (twins a b) η (distinctChain 2) (twins a b).live ∧
+      ¬ formulaTrue () () ((twins a b).merge a b) η (distinctChain 2)
         ((twins a b).merge a b).live := by
   have h1 : (twins a b).live.card = 2 := Finset.card_pair hab
   have h2 : ((twins a b).merge a b).live.card = 1 := by
@@ -547,8 +543,8 @@ theorem cT3_4_merge_onto_named (O : Observation R C) {n a : Entity} (hna : a ≠
     mergeMap a n n = n ∧
       min O.live.card (namedDistinct n : Formula P Unit R C).locals.length ≤
         (O.merge a n).live.card ∧
-      formulaTrue O η (namedDistinct n) O.live ∧
-      ¬ formulaTrue (O.merge a n) η (namedDistinct n) (O.merge a n).live := by
+      formulaTrue cont mark O η (namedDistinct n) O.live ∧
+      ¬ formulaTrue cont mark (O.merge a n) η (namedDistinct n) (O.merge a n).live := by
   have hm : (O.merge a n).live = {n} := by
     show O.live.image (mergeMap a n) = {n}
     rw [hlive, Finset.pair_comm, mergeMap_pair]
@@ -579,8 +575,8 @@ theorem cT3_4_merge_read_disagreement (O : Observation R C) {u v x y : Entity}
     (hy : y ∈ O.live) (hu : O.relTarget r u = some x) (hv : O.relTarget r v = some y)
     (η : Env P) :
     mergeMap x y u = u ∧ mergeMap x y v = v ∧
-      formulaTrue O η (readPair u v r) O.live ∧
-      ¬ formulaTrue (O.merge x y) η (readPair u v r) (O.merge x y).live := by
+      formulaTrue cont mark O η (readPair u v r) O.live ∧
+      ¬ formulaTrue cont mark (O.merge x y) η (readPair u v r) (O.merge x y).live := by
   refine ⟨by simp [mergeMap, hux], by simp [mergeMap, hvx], ?_, ?_⟩
   · refine ⟨![x, y], fun i _ => by fin_cases i <;> simpa, fun a ha => ?_⟩
     simp only [readPair, List.mem_cons, List.not_mem_nil, or_false] at ha
@@ -603,14 +599,12 @@ def readObs : Observation Unit Unit where
   live := {0, 1, 2, 3}
   relTarget _ e := if e = 0 then some 1 else if e = 3 then some 2 else none
   componentRead _ _ := false
-  containment := ()
-  marker := ()
 
 theorem cT3_4_read_disagreement_instance (η : Env P) :
     min readObs.live.card (readPair 0 3 () : Formula P (Fin 2) Unit Unit).locals.length ≤
         (readObs.merge 1 2).live.card ∧
-      formulaTrue readObs η (readPair 0 3 ()) readObs.live ∧
-      ¬ formulaTrue (readObs.merge 1 2) η (readPair 0 3 ()) (readObs.merge 1 2).live := by
+      formulaTrue () () readObs η (readPair 0 3 ()) readObs.live ∧
+      ¬ formulaTrue () () (readObs.merge 1 2) η (readPair 0 3 ()) (readObs.merge 1 2).live := by
   obtain ⟨-, -, h1, h2⟩ := cT3_4_merge_read_disagreement readObs (u := 0) (v := 3)
     (x := 1) (y := 2) (r := ()) (by decide) (by decide) (by decide) (by decide)
     (by decide) rfl rfl η
@@ -632,9 +626,9 @@ every final live identity was live below `F` or lies in the issued interval
 below `F'`. -/
 theorem nominalCertified_frontierAt {R C Prm : Type} [Fintype R] [DecidableEq R]
     [DecidableEq C] {idComp : C} {alias_of : R → Option C}
-    {controls focus : R} {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
+    {controls focus cont : R} {mark : C} {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
     {O O' : Observation R C} {B : Finset Entity} {β : Prm → Entity} {F F' : Entity}
-    (hN : NominalCertified idComp alias_of controls focus es mt O B β O' F F') :
+    (hN : NominalCertified idComp alias_of controls focus cont mark es mt O B β O' F F') :
     FrontierAt F' O' := by
   obtain ⟨⟨⟨⟨hfront, -, -, -⟩, -, hsub⟩, -, -⟩, hc, hB⟩ := hN
   refine ⟨Nat.le_trans hfront.1 hc.1, hc.2, fun e he => ?_⟩
@@ -654,9 +648,9 @@ applicable with `M` among its resolved inputs. A stored value `M` is never a
 live input. -/
 theorem cT3_4_maxIdentity_dead {R C Prm A : Type} [Fintype R] [DecidableEq R]
     [DecidableEq C] {idComp : C} {alias_of : R → Option C}
-    {controls focus : R} {mt : R → RelMeta} {init : Observation R C}
+    {controls focus cont : R} {mark : C} {mt : R → RelMeta} {init : Observation R C}
     {initF : Entity} {steps : List (TraceStep R C Prm A)}
-    (htr : NomTrace idComp alias_of controls focus mt init initF steps) :
+    (htr : NomTrace idComp alias_of controls focus cont mark mt init initF steps) :
     ∀ s ∈ steps, maxIdentity ∉ s.O.live ∧ maxIdentity ∉ s.O'.live ∧
       ∀ (reg : Registry R C Prm A) actor act vs, maxIdentity ∈ vs →
         ¬ applicable reg s.O actor act vs := by
@@ -731,7 +725,7 @@ conditions follow from validation (`cT2_4_sound`). -/
 def emits {R C Prm A : Type} [Fintype R] [Fintype C] [DecidableEq R]
     [DecidableEq C]
     (reg : Registry R C Prm A) (sc : Scope R C Prm A) (idComp : C)
-    (alias_of : R → Option C) (controls focus : R) (mt : R → RelMeta)
+    (alias_of : R → Option C) (controls focus cont : R) (mark : C) (mt : R → RelMeta)
     (O : Observation R C) (F : Entity) (bnd : Bnd Prm)
     (c : SuccChoiceT sc O F) : Prop :=
   let es := c.1.1
@@ -746,7 +740,7 @@ def emits {R C Prm A : Type} [Fintype R] [Fintype C] [DecidableEq R]
     reg.modeAdmitted c.2.1.1.affordance = true ∧
     NominalInputs es O B β F ∧
     B ⊆ Issued F c.2.2.2.1.1 ∧
-    validC idComp alias_of controls focus es mt O B β cand
+    validC idComp alias_of controls focus cont mark es mt O B β cand
 
 /-- The successor a choice emits: its schema, label, result binding,
 projected state, and next frontier. -/
@@ -769,11 +763,11 @@ planned action, and result binding. -/
 def succSetL {R C Prm A : Type} [Fintype R] [Fintype C] [DecidableEq R]
     [DecidableEq C]
     (reg : Registry R C Prm A) (sc : Scope R C Prm A) (idComp : C)
-    (alias_of : R → Option C) (controls focus : R) (mt : R → RelMeta)
+    (alias_of : R → Option C) (controls focus cont : R) (mark : C) (mt : R → RelMeta)
     (O : Observation R C) (F : Entity) (bnd : Bnd Prm) :
     Set (List (ResolvedEffect R C Prm) × PlannedAction A Prm ×
       (Prm → Entity) × Observation R C × Entity) :=
-  { t | ∃ c, emits reg sc idComp alias_of controls focus mt O F bnd c ∧
+  { t | ∃ c, emits reg sc idComp alias_of controls focus cont mark mt O F bnd c ∧
       succEmit sc idComp alias_of controls focus mt O F c = t }
 
 /-- The enumerated successor set is finite: its range is a finite type. The
@@ -781,9 +775,9 @@ procedure that lists it is `succOut` in `L0/Enumeration.lean` (`mem_succOut`). -
 theorem succSetL_finite {R C Prm A : Type} [Fintype R] [Fintype C]
     [Fintype Prm] [DecidableEq R] [DecidableEq C]
     (reg : Registry R C Prm A) (sc : Scope R C Prm A) (idComp : C)
-    (alias_of : R → Option C) (controls focus : R) (mt : R → RelMeta)
+    (alias_of : R → Option C) (controls focus cont : R) (mark : C) (mt : R → RelMeta)
     (O : Observation R C) (F : Entity) (bnd : Bnd Prm) :
-    Set.Finite (succSetL reg sc idComp alias_of controls focus mt O F bnd) := by
+    Set.Finite (succSetL reg sc idComp alias_of controls focus cont mark mt O F bnd) := by
   classical
   haveI : Finite (SuccChoiceT sc O F) := by
     unfold SuccChoiceT
@@ -799,19 +793,19 @@ theorem emits_stepOk {R C Prm A : Type} [Fintype R] [Fintype C]
     [DecidableEq R] [DecidableEq C] {reg : Registry R C Prm A}
     {sc : Scope R C Prm A}
     (hM : sc.M ≤ maxIdentity)
-    (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (idComp : C) (alias_of : R → Option C) (controls focus cont : R) (mark : C)
     (mt : R → RelMeta) {O : Observation R C} {F : Entity} {bnd : Bnd Prm}
     (c : SuccChoiceT sc O F) (hem : emits reg sc idComp alias_of controls
-      focus mt O F bnd c)
+      focus cont mark mt O F bnd c)
     {s : TraceStep R C Prm A} (hO : s.O = O) (hes : s.es = c.1.1)
     (hβ : s.β = c.2.2.1.1) (hF' : s.F' = c.2.2.2.1.1) (hF : s.F = F)
     (hO' : s.O' = (succEmit sc idComp alias_of controls focus mt O F c).2.2.2.1) :
-    stepOk idComp alias_of controls focus mt s := by
+    stepOk idComp alias_of controls focus cont mark mt s := by
   obtain ⟨_, _, hin, hB, hvalid⟩ := hem
-  show NominalCertified idComp alias_of controls focus s.es mt s.O
+  show NominalCertified idComp alias_of controls focus cont mark s.es mt s.O
     (traceBOf s.es s.β) s.β s.O' s.F s.F'
   rw [hes, hβ, hO, hF, hF', hO']
-  refine ⟨cT2_4_sound hin ((ofCandidate_eq_some idComp alias_of controls focus
+  refine ⟨cT2_4_sound hin ((ofCandidate_eq_some idComp alias_of controls focus cont mark
       c.1.1 mt O (traceBOf c.1.1 c.2.2.1.1) c.2.2.1.1 _ _).mpr ⟨hvalid, rfl⟩),
     ⟨c.2.2.2.1.2.1, Nat.le_trans c.2.2.2.1.2.2 hM⟩, hB⟩
 
@@ -822,11 +816,11 @@ theorem cT3_9_step_complete {R C Prm A : Type} [Fintype R] [Fintype C]
     [DecidableEq R] [DecidableEq C] {reg : Registry R C Prm A}
     {sc : Scope R C Prm A}
     (hM : sc.M ≤ maxIdentity)
-    (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (idComp : C) (alias_of : R → Option C) (controls focus cont : R) (mark : C)
     (mt : R → RelMeta) {O : Observation R C} {F F' : Entity}
     {es : List (ResolvedEffect R C Prm)} {β : Prm → Entity}
     {bnd : Bnd Prm} {s : TraceStep R C Prm A}
-    (hN : NominalCertified idComp alias_of controls focus es mt O
+    (hN : NominalCertified idComp alias_of controls focus cont mark es mt O
       (traceBOf es β) β s.O' F F')
     (hσ : es ∈ sc.schemas) (hact : s.act ∈ sc.acts)
     (hβ : ∀ q, β q ∈ sc.resultDom) (hFM : F' ≤ sc.M)
@@ -837,14 +831,14 @@ theorem cT3_9_step_complete {R C Prm A : Type} [Fintype R] [Fintype C]
       applicable reg s.O sc.actor s.act vs ∧
       ¬Excluded sc.X (s.act.affordance, sc.actor, vs))
     (hmode : reg.modeAdmitted s.act.affordance = true) :
-    ∃ c, emits reg sc idComp alias_of controls focus mt O F bnd c ∧
+    ∃ c, emits reg sc idComp alias_of controls focus cont mark mt O F bnd c ∧
       (s.es, s.act, s.β, s.O', s.F') =
         succEmit sc idComp alias_of controls focus mt O F c := by
   subst hO hFs hes hβs hF's
   obtain ⟨⟨hbind, hproj, hcl⟩, hcert, hB⟩ := hN
   obtain ⟨cand0, hc0⟩ := hproj
   obtain ⟨hv, hO'e⟩ :=
-    (ofCandidate_eq_some idComp alias_of controls focus s.es mt s.O
+    (ofCandidate_eq_some idComp alias_of controls focus cont mark s.es mt s.O
       (traceBOf s.es s.β) s.β cand0 s.O').mp hc0
   set B := traceBOf s.es s.β with hBdef
   set ct := tabOf s.es s.O B cand0 hv.1 with hct
@@ -862,11 +856,11 @@ theorem cT3_9_step_complete {R C Prm A : Type} [Fintype R] [Fintype C]
     rw [hprojEq, ← hO'e]
   let cterm : SuccChoiceT sc s.O s.F :=
     ⟨⟨s.es, hσ⟩, ⟨s.act, hact⟩, ⟨s.β, hβ⟩, ⟨s.F', ⟨hcert.1, hFM⟩⟩, ct⟩
-  have hE : emits reg sc idComp alias_of controls focus mt s.O s.F bnd
+  have hE : emits reg sc idComp alias_of controls focus cont mark mt s.O s.F bnd
       cterm := by
     unfold emits
     exact ⟨hres, hmode, hbind.1, hB,
-      tabOf_valid controls focus mt s.es s.O B s.β cand0 hv⟩
+      tabOf_valid controls focus cont mark mt s.es s.O B s.β cand0 hv⟩
   refine ⟨cterm, And.intro hE ?_⟩
   · simp only [succEmit, Prod.mk.injEq]
     exact ⟨rfl, rfl, rfl, hproj'.symm, rfl⟩
@@ -876,12 +870,12 @@ and frontier it chains to, against the trace's own prefix store. -/
 def repOk {R C Prm A : Type} [Fintype R] [Fintype C] [DecidableEq R]
     [DecidableEq C] [DecidableEq Prm]
     (reg : Registry R C Prm A) (sc : Scope R C Prm A) (idComp : C)
-    (alias_of : R → Option C) (controls focus : R) (mt : R → RelMeta)
+    (alias_of : R → Option C) (controls focus cont : R) (mark : C) (mt : R → RelMeta)
     (init : Observation R C) (initF : Entity)
     (steps : List (TraceStep R C Prm A)) : Prop :=
   chain init initF steps ∧
     ∀ i (h : i < steps.length),
-      ∃ c, emits reg sc idComp alias_of controls focus mt
+      ∃ c, emits reg sc idComp alias_of controls focus cont mark mt
         (getLt steps i h).O (getLt steps i h).F
         (storeOfSteps reg steps i) c ∧
         ((getLt steps i h).es, (getLt steps i h).act, (getLt steps i h).β,
@@ -932,15 +926,15 @@ theorem cT3_5_trace_sound {R C Prm A : Type} [Fintype R] [Fintype C]
     [DecidableEq R] [DecidableEq C] [DecidableEq Prm]
     {reg : Registry R C Prm A} {sc : Scope R C Prm A}
     (hM : sc.M ≤ maxIdentity)
-    (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (idComp : C) (alias_of : R → Option C) (controls focus cont : R) (mark : C)
     (mt : R → RelMeta) {init : Observation R C} {initF : Entity}
     {steps : List (TraceStep R C Prm A)}
-    (hr : repOk reg sc idComp alias_of controls focus mt init initF steps) :
-    NomTrace idComp alias_of controls focus mt init initF steps ∧
+    (hr : repOk reg sc idComp alias_of controls focus cont mark mt init initF steps) :
+    NomTrace idComp alias_of controls focus cont mark mt init initF steps ∧
       TraceInScope reg sc steps := by
   obtain ⟨hchain, hm⟩ := hr
   have hpos : ∀ i (hi : i < steps.length),
-      stepOk idComp alias_of controls focus mt (getLt steps i hi) ∧
+      stepOk idComp alias_of controls focus cont mark mt (getLt steps i hi) ∧
         (getLt steps i hi).es ∈ sc.schemas ∧
         (getLt steps i hi).act ∈ sc.acts ∧
         (∀ q, (getLt steps i hi).β q ∈ sc.resultDom) ∧
@@ -958,7 +952,7 @@ theorem cT3_5_trace_sound {R C Prm A : Type} [Fintype R] [Fintype C]
     obtain ⟨c, hem, htup⟩ := hm i hi
     simp only [succEmit, Prod.mk.injEq] at htup
     obtain ⟨h1, h2, h3, h4, h5⟩ := htup
-    have hok := emits_stepOk hM idComp alias_of controls focus mt c hem
+    have hok := emits_stepOk hM idComp alias_of controls focus cont mark mt c hem
       (s := getLt steps i hi) rfl h1 h3 h5 rfl h4
     obtain ⟨⟨vs, hres, hes, happ, hex⟩, hmode, -⟩ := hem
     refine ⟨hok, by rw [h1]; exact c.1.2, by rw [h2]; exact c.2.1.2,
@@ -988,10 +982,10 @@ theorem cT3_5_trace_complete {R C Prm A : Type} [Fintype R] [Fintype C]
     [DecidableEq R] [DecidableEq C] [DecidableEq Prm]
     {reg : Registry R C Prm A} {sc : Scope R C Prm A}
     (hM : sc.M ≤ maxIdentity)
-    (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (idComp : C) (alias_of : R → Option C) (controls focus cont : R) (mark : C)
     (mt : R → RelMeta) {init : Observation R C} {initF : Entity}
     {steps : List (TraceStep R C Prm A)}
-    (htr : NomTrace idComp alias_of controls focus mt init initF steps)
+    (htr : NomTrace idComp alias_of controls focus cont mark mt init initF steps)
     (hσ : ∀ s ∈ steps, s.es ∈ sc.schemas)
     (hact : ∀ s ∈ steps, s.act ∈ sc.acts)
     (hβ : ∀ s ∈ steps, ∀ q, s.β q ∈ sc.resultDom)
@@ -1007,10 +1001,10 @@ theorem cT3_5_trace_complete {R C Prm A : Type} [Fintype R] [Fintype C]
           ¬Excluded sc.X
             ((getLt steps i hi).act.affordance, sc.actor, vs))
     (hmode : ∀ s ∈ steps, reg.modeAdmitted s.act.affordance = true) :
-    repOk reg sc idComp alias_of controls focus mt init initF steps := by
+    repOk reg sc idComp alias_of controls focus cont mark mt init initF steps := by
   obtain ⟨hchain, hok⟩ := htr
   refine ⟨hchain, fun i hi => ?_⟩
-  exact cT3_9_step_complete hM idComp alias_of controls focus mt (hok i hi)
+  exact cT3_9_step_complete hM idComp alias_of controls focus cont mark mt (hok i hi)
     (hσ _ (getLt_mem steps i hi)) (hact _ (getLt_mem steps i hi))
     (hβ _ (getLt_mem steps i hi)) (hFM _ (getLt_mem steps i hi))
     rfl rfl rfl rfl rfl (happ i hi)
@@ -1022,15 +1016,15 @@ theorem cT3_5_trace_iff {R C Prm A : Type} [Fintype R] [Fintype C]
     [DecidableEq R] [DecidableEq C] [DecidableEq Prm]
     {reg : Registry R C Prm A} {sc : Scope R C Prm A}
     (hM : sc.M ≤ maxIdentity)
-    (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (idComp : C) (alias_of : R → Option C) (controls focus cont : R) (mark : C)
     (mt : R → RelMeta) {init : Observation R C} {initF : Entity}
     {steps : List (TraceStep R C Prm A)} :
-    repOk reg sc idComp alias_of controls focus mt init initF steps ↔
-      NomTrace idComp alias_of controls focus mt init initF steps ∧
+    repOk reg sc idComp alias_of controls focus cont mark mt init initF steps ↔
+      NomTrace idComp alias_of controls focus cont mark mt init initF steps ∧
         TraceInScope reg sc steps :=
-  ⟨cT3_5_trace_sound hM idComp alias_of controls focus mt,
+  ⟨cT3_5_trace_sound hM idComp alias_of controls focus cont mark mt,
     fun ⟨htr, hσ, hact, hβ, hFM, happ, hmode⟩ =>
-      cT3_5_trace_complete hM idComp alias_of controls focus mt htr hσ hact hβ
+      cT3_5_trace_complete hM idComp alias_of controls focus cont mark mt htr hσ hact hβ
         hFM happ hmode⟩
 
 /-! ## C-T3.3 and C-D3.4 across a trace -/
@@ -1038,10 +1032,10 @@ theorem cT3_5_trace_iff {R C Prm A : Type} [Fintype R] [Fintype C]
 /-- Every step of a completed nominal trace carries an allocation
 certificate. -/
 theorem nomTrace_certificate {R C Prm A : Type} [Fintype R] [DecidableEq R]
-    [DecidableEq C] {idComp : C} {alias_of : R → Option C} {controls focus : R}
+    [DecidableEq C] {idComp : C} {alias_of : R → Option C} {controls focus cont : R} {mark : C}
     {mt : R → RelMeta} {init : Observation R C} {initF : Entity}
     {steps : List (TraceStep R C Prm A)}
-    (htr : NomTrace idComp alias_of controls focus mt init initF steps) :
+    (htr : NomTrace idComp alias_of controls focus cont mark mt init initF steps) :
     ∀ s ∈ steps, Certificate s.F s.F' :=
   forall_mem_of_getLt fun i hi => (htr.2 i hi).2.1
 
@@ -1085,10 +1079,10 @@ theorem chain_frontier_mono {R C Prm A : Type} :
 nominal trace issue disjoint intervals. Represented traces inherit this
 through `cT3_5_trace_sound`. -/
 theorem cT3_3_issued_disjoint {R C Prm A : Type} [Fintype R] [DecidableEq R]
-    [DecidableEq C] {idComp : C} {alias_of : R → Option C} {controls focus : R}
+    [DecidableEq C] {idComp : C} {alias_of : R → Option C} {controls focus cont : R} {mark : C}
     {mt : R → RelMeta} {init : Observation R C} {initF : Entity}
     {steps : List (TraceStep R C Prm A)}
-    (htr : NomTrace idComp alias_of controls focus mt init initF steps)
+    (htr : NomTrace idComp alias_of controls focus cont mark mt init initF steps)
     {i j : Nat} (hi : i < steps.length) (hj : j < steps.length) (hij : i ≠ j) :
     Disjoint (Issued (getLt steps i hi).F (getLt steps i hi).F')
       (Issued (getLt steps j hj).F (getLt steps j hj).F') := by
@@ -1113,10 +1107,10 @@ nominal trace issues was not live at that step's head state or at any
 earlier head state; by `chain`, each earlier successor state is the next
 step's head state. -/
 theorem cT3_3_issued_fresh {R C Prm A : Type} [Fintype R] [DecidableEq R]
-    [DecidableEq C] {idComp : C} {alias_of : R → Option C} {controls focus : R}
+    [DecidableEq C] {idComp : C} {alias_of : R → Option C} {controls focus cont : R} {mark : C}
     {mt : R → RelMeta} {init : Observation R C} {initF : Entity}
     {steps : List (TraceStep R C Prm A)}
-    (htr : NomTrace idComp alias_of controls focus mt init initF steps)
+    (htr : NomTrace idComp alias_of controls focus cont mark mt init initF steps)
     {i j : Nat} (hi : i < steps.length) (hj : j < steps.length) (hij : i ≤ j)
     {a : Entity} (ha : a ∈ Issued (getLt steps j hj).F (getLt steps j hj).F') :
     a ∉ (getLt steps i hi).O.live := by
@@ -1259,21 +1253,22 @@ theorem resolveEffects_fixes {p : Entity ≃ Entity}
 /-- The fixed planning registry of the schema boundary (C-D1.7, C-D3.9):
 the declared result signatures, the schemas' resolved effects, the policy's
 mode admission, each schema's gate at the fixed authority context `auth` and
-the actor (D4.2), and the validated guards, whose work is C-T1.3's counted
+the actor (D4.2), and the validated guards under the containment relation
+`cont` and locus marker `mark`, whose work is C-T1.3's counted
 evaluation (`schemaGuardWork`). -/
-noncomputable def registryOf (actor : Entity) (auth : Au) (policy : Finset ResolutionMode)
-    (α : A → Schema R C Prm L Au) : Registry R C Prm A :=
+noncomputable def registryOf (cont : R) (mark : C) (actor : Entity) (auth : Au)
+    (policy : Finset ResolutionMode) (α : A → Schema R C Prm L Au) : Registry R C Prm A :=
   { resultSig := fun a => (α a).resultOrder
     effects := fun a β vs => resolveEffects (α a) actor vs β
     modeAdmitted := fun a => decide ((α a).mode ∈ policy)
     authority := fun a vs => (α a).gate auth actor vs
-    guards := fun a O vs => schemaGuards (α a) actor O vs
-    guardWork := fun a O vs => schemaGuardWork (α a) actor O vs }
+    guards := fun a O vs => schemaGuards cont mark (α a) actor O vs
+    guardWork := fun a O vs => schemaGuardWork cont mark (α a) actor O vs }
 
 theorem registryOf_sigCovers [DecidableEq L] {actor : Entity} {auth : Au}
     {policy : Finset ResolutionMode}
     {α : A → Schema R C Prm L Au} (hadm : ∀ a, Schema.Admitted (α a)) :
-    (registryOf actor auth policy α).SigCovers :=
+    (registryOf cont mark actor auth policy α).SigCovers :=
   fun a β vs q hq => schema_sig_covers (hadm a) actor vs β q hq
 
 /-- A planning query (C-D3.3, D4.1): the fixed actor, the admitted
@@ -1498,14 +1493,14 @@ theorem resolveAction_length {act : PlannedAction A Prm} {bnd : Bnd Prm}
 /-- C-T3.5 (soundness) at the query boundary: every trace the valid query's
 schema-built registry and scope represent is a completed nominal trace. -/
 theorem queryTraceSound [DecidableEq L] {Q : Query R C Prm L A Au} (hQ : Query.Valid Q)
-    (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (idComp : C) (alias_of : R → Option C) (controls focus cont : R) (mark : C)
     (mt : R → RelMeta)
     {init : Observation R C} {initF : Entity}
     {steps : List (TraceStep R C Prm A)}
-    (hr : repOk (registryOf Q.actor Q.auth Q.policy Q.schemas)
-      (queryScope Q) idComp alias_of controls focus mt init initF steps) :
-    NomTrace idComp alias_of controls focus mt init initF steps :=
-  (cT3_5_trace_sound (hM_le hQ) idComp alias_of controls focus mt hr).1
+    (hr : repOk (registryOf cont mark Q.actor Q.auth Q.policy Q.schemas)
+      (queryScope Q) idComp alias_of controls focus cont mark mt init initF steps) :
+    NomTrace idComp alias_of controls focus cont mark mt init initF steps :=
+  (cT3_5_trace_sound (hM_le hQ) idComp alias_of controls focus cont mark mt hr).1
 
 set_option linter.unusedVariables false in
 /-- C-T3.5 (completeness) at the query boundary: every completed nominal
@@ -1518,12 +1513,12 @@ represented. The correspondence machinery itself (cT3_5_trace_complete) needs
 no length bound; `hH` is the query's scope condition that fixes which traces
 this statement covers, and the Section 4 planner enforces it during search. -/
 theorem queryTraceComplete [DecidableEq L] {Q : Query R C Prm L A Au} (hQ : Query.Valid Q)
-    (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (idComp : C) (alias_of : R → Option C) (controls focus cont : R) (mark : C)
     (mt : R → RelMeta)
     {init : Observation R C} {initF : Entity}
     {steps : List (TraceStep R C Prm A)}
     (hH : steps.length ≤ Q.H)
-    (htr : NomTrace idComp alias_of controls focus mt init initF steps)
+    (htr : NomTrace idComp alias_of controls focus cont mark mt init initF steps)
     (hmode : ∀ s ∈ steps, (Q.schemas s.act.affordance).mode ∈ Q.policy)
     (hβ : ∀ s ∈ steps, ∀ q, s.β q ∈ identities)
     (hFM : ∀ s ∈ steps, s.F' ≤ Q.M)
@@ -1534,23 +1529,23 @@ theorem queryTraceComplete [DecidableEq L] {Q : Query R C Prm L A Au} (hQ : Quer
         (Q.schemas s.act.affordance).inputOrder Q.H)
     (hres : ∀ i (hi : i < steps.length) (vs : List Entity),
       resolveAction (getLt steps i hi).act
-          (storeOfSteps (registryOf Q.actor Q.auth Q.policy Q.schemas)
+          (storeOfSteps (registryOf cont mark Q.actor Q.auth Q.policy Q.schemas)
             steps i) =
         some vs → (∀ v ∈ vs, v ∈ identities))
     (happ : ∀ i (hi : i < steps.length), ∃ vs,
       resolveAction (getLt steps i hi).act
-          (storeOfSteps (registryOf Q.actor Q.auth Q.policy Q.schemas)
+          (storeOfSteps (registryOf cont mark Q.actor Q.auth Q.policy Q.schemas)
             steps i) =
         some vs ∧
         (getLt steps i hi).es =
-          (registryOf Q.actor Q.auth Q.policy Q.schemas).effects
+          (registryOf cont mark Q.actor Q.auth Q.policy Q.schemas).effects
             (getLt steps i hi).act.affordance (getLt steps i hi).β vs ∧
-        applicable (registryOf Q.actor Q.auth Q.policy Q.schemas)
+        applicable (registryOf cont mark Q.actor Q.auth Q.policy Q.schemas)
           (getLt steps i hi).O Q.actor (getLt steps i hi).act vs ∧
         ¬Excluded Q.X
           ((getLt steps i hi).act.affordance, Q.actor, vs)) :
-    repOk (registryOf Q.actor Q.auth Q.policy Q.schemas) (queryScope Q)
-      idComp alias_of controls focus mt init initF steps := by
+    repOk (registryOf cont mark Q.actor Q.auth Q.policy Q.schemas) (queryScope Q)
+      idComp alias_of controls focus cont mark mt init initF steps := by
   have hσ : ∀ s ∈ steps, s.es ∈ (queryScope Q).schemas := by
     intro s hs
     obtain ⟨⟨i, hi⟩, hget⟩ := List.mem_iff_get (l := steps) |>.mp hs
@@ -1568,7 +1563,7 @@ theorem queryTraceComplete [DecidableEq L] {Q : Query R C Prm L A Au} (hQ : Quer
     exact mem_queryScope_acts s.act.affordance (hmode s hs) s.act.inputs
       (hcand s hs)
   refine cT3_5_trace_complete (hM_le hQ)
-    idComp alias_of controls focus mt htr
+    idComp alias_of controls focus cont mark mt htr
     hσ hact (fun s hs q => hβ s hs q)
     (fun s hs => hFM s hs) happ
     (fun s hs => decide_eq_true_iff.mpr (hmode s hs))

@@ -61,16 +61,12 @@ def O1 : Observation TRel TComp where
   live := {1, 2}
   relTarget := fun _ _ => none
   componentRead := fun c e => c = TComp.c0 && compRead e
-  containment := TRel.containment
-  marker := TComp.marker
 
 /-- Entity 2 is destroyed; `c0` still fails of it in the stale read. -/
 def O2 : Observation TRel TComp where
   live := {1}
   relTarget := fun _ _ => none
   componentRead := fun c e => c = TComp.c0 && compRead e
-  containment := TRel.containment
-  marker := TComp.marker
 
 def α1 : Schema TRel TComp TPrm Unit Unit where
   ctx := { inputs := {TPrm.in1}, results := {TPrm.res1, TPrm.res2},
@@ -86,7 +82,7 @@ def α1 : Schema TRel TComp TPrm Unit Unit where
 
 /-- The failure the boundary forbids: over the stale stored domain `{1, 2}`,
 the destroyed entity 2 satisfies the guard. -/
-example : formulaTrue O2 (schemaEnv α1 1 [] fun _ => 1) F1 {1, 2} :=
+example : formulaTrue TRel.containment TComp.marker O2 (schemaEnv α1 1 [] fun _ => 1) F1 {1, 2} :=
   ⟨fun _ => 2, fun _ _ => show (2 : Entity) ∈ ({1, 2} : Finset Entity) ∩ {1, 2}
     from by decide, fun a ha => by
     rw [atoms_F1] at ha
@@ -97,7 +93,7 @@ example : formulaTrue O2 (schemaEnv α1 1 [] fun _ => 1) F1 {1, 2} :=
 
 /-- Positive: with both identities live, the guard holds over the recomputed
 domain `O1.live ∩ {1, 2}`. -/
-example : schemaGuards α1 1 O1 [] = true := by
+example : schemaGuards TRel.containment TComp.marker α1 1 O1 [] = true := by
   rw [schemaGuards, show α1.guards.zip α1.guardMasks = [(F1, some {1, 2})] from rfl,
     List.all_cons, List.all_nil, Bool.and_true, decide_eq_true_iff]
   refine ⟨fun _ => 2, fun _ _ => show (2 : Entity) ∈ maskDom O1 (some {1, 2})
@@ -111,7 +107,7 @@ example : schemaGuards α1 1 O1 [] = true := by
 /-- Negative: after entity 2 is destroyed, the guard fails. The domain is
 recomputed as `O2.live ∩ {1, 2} = {1}`, where `c0` holds; the dead witness
 2 is out of the live domain. -/
-example : schemaGuards α1 1 O2 [] = false := by
+example : schemaGuards TRel.containment TComp.marker α1 1 O2 [] = false := by
   rw [schemaGuards, show α1.guards.zip α1.guardMasks = [(F1, some {1, 2})] from rfl,
     List.all_cons, List.all_nil, Bool.and_true, decide_eq_false_iff_not]
   intro ⟨ρ, hρ, ha⟩
@@ -377,9 +373,7 @@ private theorem memI (n : Nat) (h : n ≤ maxIdentity) :
 def O6 : Observation TRel TComp :=
   { live := {1, 2},
     relTarget := fun _ _ => none,
-    componentRead := fun _ _ => false,
-    containment := TRel.containment,
-    marker := TComp.marker }
+    componentRead := fun _ _ => false }
 
 private theorem live_O6 : O6.live = ({1, 2} : Finset Entity) := rfl
 private theorem relT_O6 : O6.relTarget = fun _ _ => none := rfl
@@ -418,7 +412,7 @@ def Q6 : Query TRel TComp TPrm TA TA Unit :=
 theorem validQ6 : Query.Valid Q6 := by decide
 
 private def regQ : Registry TRel TComp TPrm TA :=
-  registryOf Q6.actor Q6.auth Q6.policy Q6.schemas
+  registryOf TRel.containment TComp.marker Q6.actor Q6.auth Q6.policy Q6.schemas
 
 /-- Anti-vacuity: 7 is outside every `Known` domain and not live. -/
 example : (7 : Entity) ∉ Q6.known TA.a1 TPrm.res1 := by decide
@@ -580,7 +574,7 @@ private theorem noReachNone (a b : Entity) : ¬ GraphReach noneFn a b := by
   | trans _ _ ih => exact ih
 
 theorem validC6 :
-    validC TComp.c0 nof TRel.containment TRel.containment
+    validC TComp.c0 nof TRel.containment TRel.containment TRel.containment TComp.marker
       ([] : List (ResolvedEffect TRel TComp TPrm)) mt6 O6 ∅ β6 cand6 :=
   ⟨wf6,
    fun r _ e h => by
@@ -622,7 +616,7 @@ def c6 : SuccChoiceT (queryScope Q6) O6 3 :=
 
 theorem emits6 :
     emits regQ (queryScope Q6) TComp.c0 nof TRel.containment
-      TRel.containment mt6 O6 3 (storeOfSteps regQ [] 0) c6 :=
+      TRel.containment TRel.containment TComp.marker mt6 O6 3 (storeOfSteps regQ [] 0) c6 :=
   ⟨⟨[1], res6, rfl, appl6, nX6⟩, by decide, inputs6,
    by
      show traceBOf ([] : List (ResolvedEffect TRel TComp TPrm)) β6 ⊆
@@ -636,7 +630,7 @@ example : (([] : List (ResolvedEffect TRel TComp TPrm)), act6, β6,
       ([] : List (ResolvedEffect TRel TComp TPrm)) mt6 O6 ∅ cand6,
     (3 : Entity)) ∈
     succSetL regQ (queryScope Q6) TComp.c0 nof TRel.containment
-      TRel.containment mt6 O6 3 (storeOfSteps regQ [] 0) :=
+      TRel.containment TRel.containment TComp.marker mt6 O6 3 (storeOfSteps regQ [] 0) :=
   ⟨c6, emits6, rfl⟩
 
 example :
@@ -645,7 +639,7 @@ example :
       = O6.live := liveC6
 
 example :
-    ofCandidate TComp.c0 nof TRel.containment TRel.containment
+    ofCandidate TComp.c0 nof TRel.containment TRel.containment TRel.containment TComp.marker
       ([] : List (ResolvedEffect TRel TComp TPrm)) mt6 O6 ∅ β6 cand6 =
       some (projC TComp.c0 nof TRel.containment TRel.containment
         ([] : List (ResolvedEffect TRel TComp TPrm)) mt6 O6 ∅ cand6) := by
@@ -688,9 +682,7 @@ instance : Fintype FRel :=
 def O7 : Observation FRel TComp :=
   { live := {1, 2, 3},
     relTarget := fun _ _ => none,
-    componentRead := fun _ _ => false,
-    containment := FRel.containment,
-    marker := TComp.marker }
+    componentRead := fun _ _ => false }
 
 def es7 : List (ResolvedEffect FRel TComp TPrm) := [ResolvedEffect.destroy 2]
 
@@ -818,13 +810,12 @@ identities. -/
 def O9 : Observation TRel TComp :=
   { live := {1, 2},
     relTarget := fun _ _ => none,
-    componentRead := fun c e => decide (c = TComp.c0 ∧ e ∈ ({1, 2} : Finset Entity)),
-    containment := TRel.containment,
-    marker := TComp.marker }
+    componentRead := fun c e => decide (c = TComp.c0 ∧ e ∈ ({1, 2} : Finset Entity)) }
 
 def P9 (ins : Finset TPrm) : PlanQuery TRel TComp TPrm TA TA Unit :=
   { toQuery := Q6
-    native := ⟨TComp.c0, nof, TRel.containment, TRel.containment, mt6⟩
+    native := ⟨TComp.c0, nof, TRel.containment, TRel.containment,
+      TRel.containment, TComp.marker, mt6⟩
     goalCtx := { inputs := ins, results := ∅, rels := ∅, comps := ∅,
                  U := {0, 1, 2} }
     goal := goal9
@@ -834,13 +825,15 @@ def P9 (ins : Finset TPrm) : PlanQuery TRel TComp TPrm TA TA Unit :=
     init := O9
     initF := 3 }
 
-private theorem noReach_O9 {a b : Entity} (h : ContReach O9 a b) : False := by
+private theorem noReach_O9 {a b : Entity} (h : GraphReach (O9.relTarget TRel.containment) a b) :
+    False := by
   induction h with
-  | edge h => simp [Observation.containerOf, O9] at h
+  | edge h => simp [O9] at h
   | trans _ _ ih _ => exact ih
 
 private theorem coherent_O9 :
-    O9.Coherent ⟨TComp.c0, nof, TRel.containment, TRel.containment, mt6⟩ where
+    O9.Coherent ⟨TComp.c0, nof, TRel.containment, TRel.containment,
+      TRel.containment, TComp.marker, mt6⟩ where
   valid :=
     { liveTargets := fun _ _ _ h => by simp [O9] at h
       deadSource := fun _ _ _ => rfl
@@ -895,9 +888,7 @@ descriptors and effects. -/
 def O11 : Observation TRel TComp :=
   { live := {1},
     relTarget := fun _ _ => none,
-    componentRead := fun _ _ => false,
-    containment := TRel.containment,
-    marker := TComp.marker }
+    componentRead := fun _ _ => false }
 
 private def mt11 : TRel → RelMeta :=
   fun _ => { cascade := Cascade.detach, acyclic := true }
@@ -912,7 +903,7 @@ def goal11 : Formula TPrm Unit TRel TComp :=
   ⟨[], [Atom.existsE (Term.constant 4) true]⟩
 
 theorem goal11_iff (O : Observation TRel TComp) (η : Env TPrm) (D : Finset Entity) :
-    formulaTrue O η goal11 D ↔ 4 ∈ O.live := by
+    formulaTrue TRel.containment TComp.marker O η goal11 D ↔ 4 ∈ O.live := by
   unfold formulaTrue
   by_cases h4 : 4 ∈ O.live
   · simp only [h4, iff_true]
@@ -943,30 +934,33 @@ def st11 : TraceStep TRel TComp TPrm TA where
   F' := 5
 
 theorem stepOk11 :
-    stepOk TComp.c0 nof TRel.containment TRel.containment mt11 st11 :=
+    stepOk TComp.c0 nof TRel.containment TRel.containment TRel.containment TComp.marker mt11 st11 :=
   ⟨cT2_4_sound (by decide)
-    ((ofCandidate_eq_some _ _ _ _ _ _ _ _ _ _ _).mpr
-      ⟨(validTab_iff _ _ _ _ _ _ _ _ _ tab11).mp (by decide), rfl⟩),
+    ((ofCandidate_eq_some _ _ _ _ _ _ _ _ _ _ _ _ _).mpr
+      ⟨(validTab_iff _ _ _ _ _ _ _ _ _ _ _ tab11).mp (by decide), rfl⟩),
     ⟨by decide, by decide⟩, by decide⟩
 
 /-- Positive: the step with `F' = 5` is a nominal one-step trace from frontier
 2 that reaches the goal. -/
-example : NomTrace TComp.c0 nof TRel.containment TRel.containment mt11 O11 2 [st11] ∧
-    st11.F' = 5 ∧ ∀ η D, formulaTrue st11.O' η goal11 D :=
+example : NomTrace TComp.c0 nof TRel.containment TRel.containment TRel.containment
+      TComp.marker mt11 O11 2 [st11] ∧
+    st11.F' = 5 ∧ ∀ η D, formulaTrue TRel.containment TComp.marker st11.O' η goal11 D :=
   ⟨⟨⟨rfl, rfl, trivial⟩, fun i hi => by
       obtain rfl : i = 0 := by simpa using hi
       exact stepOk11⟩,
     rfl, fun _ _ => (goal11_iff _ _ _).mpr (by decide)⟩
 
 /-- Negative: from frontier 2, a nominal step with `F' <= 3` keeps 4 dead. -/
-example (idComp : TComp) (alias_of : TRel → Option TComp) (controls focus : TRel)
+example (idComp : TComp) (alias_of : TRel → Option TComp) (controls focus cont : TRel)
+    (mark : TComp)
     (mt : TRel → RelMeta) (s : TraceStep TRel TComp TPrm TA)
-    (hT : NomTrace idComp alias_of controls focus mt O11 2 [s]) (hF' : s.F' ≤ 3)
-    (η : Env TPrm) (D : Finset Entity) : ¬ formulaTrue s.O' η goal11 D := by
+    (hT : NomTrace idComp alias_of controls focus cont mark mt O11 2 [s]) (hF' : s.F' ≤ 3)
+    (η : Env TPrm) (D : Finset Entity) :
+    ¬ formulaTrue TRel.containment TComp.marker s.O' η goal11 D := by
   rw [goal11_iff]
   intro h4
   obtain ⟨⟨hO, hF, -⟩, hok⟩ := hT
-  have hs : stepOk idComp alias_of controls focus mt s := hok 0 (by simp)
+  have hs : stepOk idComp alias_of controls focus cont mark mt s := hok 0 (by simp)
   obtain ⟨⟨⟨-, -, hsub⟩, -, -⟩, -, hB⟩ := hs
   rcases Finset.mem_union.mp (hsub h4) with h | h
   · rw [hO] at h
@@ -1045,16 +1039,18 @@ def reg12 : Registry TRel TComp TPrm TA where
   guards _ _ _ := true
   guardWork _ _ _ := 0
 
-theorem stepOk12a : stepOk TComp.c0 nof TRel.containment TRel.containment mt11 st12a :=
+theorem stepOk12a : stepOk TComp.c0 nof TRel.containment TRel.containment TRel.containment
+    TComp.marker mt11 st12a :=
   ⟨cT2_4_sound (by decide)
-    ((ofCandidate_eq_some _ _ _ _ _ _ _ _ _ _ _).mpr
-      ⟨(validTab_iff _ _ _ _ _ _ _ _ _ tab12a).mp (by decide), rfl⟩),
+    ((ofCandidate_eq_some _ _ _ _ _ _ _ _ _ _ _ _ _).mpr
+      ⟨(validTab_iff _ _ _ _ _ _ _ _ _ _ _ tab12a).mp (by decide), rfl⟩),
     ⟨by decide, by decide⟩, by decide⟩
 
-theorem stepOk12b : stepOk TComp.c0 nof TRel.containment TRel.containment mt11 st12b :=
+theorem stepOk12b : stepOk TComp.c0 nof TRel.containment TRel.containment TRel.containment
+    TComp.marker mt11 st12b :=
   ⟨cT2_4_sound (by decide)
-    ((ofCandidate_eq_some _ _ _ _ _ _ _ _ _ _ _).mpr
-      ⟨(validTab_iff _ _ _ _ _ _ _ _ _ tab12b).mp (by decide), rfl⟩),
+    ((ofCandidate_eq_some _ _ _ _ _ _ _ _ _ _ _ _ _).mpr
+      ⟨(validTab_iff _ _ _ _ _ _ _ _ _ _ _ tab12b).mp (by decide), rfl⟩),
     ⟨by decide, by decide⟩, by decide⟩
 
 /-- The reference to the earlier ordinary result. -/
@@ -1064,7 +1060,7 @@ def ref12 : PlannedAction TA TPrm := PlannedAction.mk TA.a1 [.resultRef 0 TPrm.r
 input: after `st12b` Creates `2`, the earlier `ResultRef` resolves to `2`, and
 `2` is live. -/
 theorem prefix12_original :
-    NomTrace TComp.c0 nof TRel.containment TRel.containment mt11 O11 2
+    NomTrace TComp.c0 nof TRel.containment TRel.containment TRel.containment TComp.marker mt11 O11 2
         [st12a, st12b] ∧
       resolveAction ref12 (storeOfSteps reg12 [st12a, st12b] 2) = some [2] ∧
       (2 : Entity) ∈ st12b.O'.live := by
@@ -1091,7 +1087,7 @@ where the original holds `2`. -/
 theorem prefix12_swap :
     σ12 1 = 1 ∧ TraceRelabel σ12 [st12a] ∧ WFTransport σ12 O12 2 ∧
       Observation.map σ12 O11 = O11 ∧ (Observation.map σ12 O12).live = O12.live ∧
-      NomTrace TComp.c0 nof TRel.containment TRel.containment mt11
+      NomTrace TComp.c0 nof TRel.containment TRel.containment TRel.containment TComp.marker mt11
         (Observation.map σ12 O11) 2 ([st12a].map (mapTraceStep σ12)) ∧
       storeOfSteps reg12 ([st12a].map (mapTraceStep σ12)) 1 0 TPrm.res1 =
         some maxIdentity := by
@@ -1134,14 +1130,14 @@ theorem prefix12_swap :
       rw [List.mem_singleton] at hs
       subst hs
       exact (hwf O11 hlive).2
-  have htr : NomTrace TComp.c0 nof TRel.containment TRel.containment mt11 O11 2
-      [st12a] :=
+  have htr : NomTrace TComp.c0 nof TRel.containment TRel.containment TRel.containment
+      TComp.marker mt11 O11 2 [st12a] :=
     ⟨⟨rfl, rfl, trivial⟩, fun i hi => by
       obtain rfl : i = 0 := by simpa using hi
       exact stepOk12a⟩
   refine ⟨σ12_one, hrel, (hwf O12 h12).1, ?_, himg _ h12,
-    cT3_4_traceLift _ _ _ _ _ σ12 htr hrel, ?_⟩
-  · exact Observation.ext (himg _ hlive) rfl rfl rfl rfl
+    cT3_4_traceLift _ _ _ _ _ _ _ σ12 htr hrel, ?_⟩
+  · exact Observation.ext (himg _ hlive) rfl rfl
   · rw [storeOfSteps_map]
     show (storeOfSteps reg12 [st12a] 1 0 TPrm.res1).map σ12 = some maxIdentity
     have : storeOfSteps reg12 [st12a] 1 0 TPrm.res1 = some 2 := by
@@ -1155,9 +1151,10 @@ nominal continuation `M` is live at no state and no step is applicable with
 `M` among its inputs. -/
 theorem prefix12_renamed
     (steps : List (TraceStep TRel TComp TPrm TA)) (idComp : TComp)
-    (alias_of : TRel → Option TComp) (controls focus : TRel) (mt : TRel → RelMeta)
+    (alias_of : TRel → Option TComp) (controls focus cont : TRel) (mark : TComp)
+    (mt : TRel → RelMeta)
     (init : Observation TRel TComp) (initF : Entity)
-    (htr : NomTrace idComp alias_of controls focus mt init initF steps) :
+    (htr : NomTrace idComp alias_of controls focus cont mark mt init initF steps) :
     (∀ n, 1 ≤ n → storeOfSteps reg12 ([st12a].map (mapTraceStep σ12) ++ steps) n 0
         TPrm.res1 = some maxIdentity) ∧
       ∀ s ∈ steps, maxIdentity ∉ s.O.live ∧ maxIdentity ∉ s.O'.live ∧
@@ -1191,17 +1188,19 @@ example : Schema.Admitted (α13 ["in1 is not live"]) := by decide
 /-- Negative: one guard, no reason. -/
 example : ¬ Schema.Admitted (α13 []) := by decide
 
-/-! ## 14. Registry alias admission (C-D1.3, D4.1)
+/-! ## 14. Registry native admission (C-D1.3, C-D2.8, D4.1)
 
 D4.1 validates the registry's alias admission: no relation forward-component
 is `Id`, and distinct relations have distinct forward-components. A relation
 aliasing `Id` (`c0`) and two relations sharing `marker` are each rejected; a
-single relation aliasing the non-`Id` `marker` is admitted. -/
+single relation aliasing the non-`Id` `marker` is admitted. It also validates
+containment admission: the registry declares containment acyclic. -/
 
 /-- `P9` with `in1` declared and the alias map `alias_of`. -/
 def P14 (alias_of : TRel → Option TComp) : PlanQuery TRel TComp TPrm TA TA Unit :=
   { P9 {TPrm.in1} with
-    native := ⟨TComp.c0, alias_of, TRel.containment, TRel.containment, mt6⟩ }
+    native := ⟨TComp.c0, alias_of, TRel.containment, TRel.containment,
+      TRel.containment, TComp.marker, mt6⟩ }
 
 /-- Positive: one relation aliasing `marker`, which is not `Id`. -/
 example : (P14 fun _ => some TComp.marker).Admitted := by decide
@@ -1232,7 +1231,8 @@ def P14F : PlanQuery FRel TComp TPrm TA TA Unit :=
     X := ∅
     M := maxIdentity
     auth := ()
-    native := ⟨TComp.c0, sharedAlias, FRel.controls, FRel.focus, mt7 Cascade.detach⟩
+    native := ⟨TComp.c0, sharedAlias, FRel.controls, FRel.focus,
+      FRel.containment, TComp.marker, mt7 Cascade.detach⟩
     goalCtx := { inputs := ∅, results := ∅, rels := ∅, comps := ∅, U := {0, 1, 2} }
     goal := ⟨[], []⟩
     goalInputs := fun _ => 1
@@ -1244,6 +1244,20 @@ def P14F : PlanQuery FRel TComp TPrm TA TA Unit :=
 /-- Negative: two relations share one forward-component, though neither
 aliases `Id`. -/
 example : ¬ P14F.Admitted := by decide
+
+/-- `P9` with `in1` declared and the relation metadata `mt`. -/
+def P14C (mt : TRel → RelMeta) : PlanQuery TRel TComp TPrm TA TA Unit :=
+  { P9 {TPrm.in1} with
+    native := ⟨TComp.c0, nof, TRel.containment, TRel.containment,
+      TRel.containment, TComp.marker, mt⟩ }
+
+/-- Positive: containment is declared acyclic. -/
+example : (P14C mt6).Admitted := by decide
+
+/-- Negative: containment is not declared acyclic; every other admission step
+passes. -/
+example : ¬ (P14C fun _ => { cascade := Cascade.detach, acyclic := false }).Admitted := by
+  decide
 
 /-! ## 15. Dispatch reads the current authority context (C-D1.7, D5.1)
 
@@ -1270,7 +1284,8 @@ def P15 (fixed : Bool) : PlanQuery TRel TComp TPrm TA TA Bool :=
     X := ∅
     M := maxIdentity
     auth := fixed
-    native := ⟨TComp.c0, nof, TRel.containment, TRel.containment, mt6⟩
+    native := ⟨TComp.c0, nof, TRel.containment, TRel.containment,
+      TRel.containment, TComp.marker, mt6⟩
     goalCtx := { inputs := {TPrm.in1}, results := ∅, rels := ∅, comps := ∅,
                  U := {0, 1, 2} }
     goal := goal9

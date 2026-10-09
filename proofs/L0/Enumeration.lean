@@ -34,7 +34,7 @@ proposition quantifies over all identities. -/
 section Tests
 
 variable {R C Prm A : Type} [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C]
-  [DecidableEq Prm]
+  [DecidableEq Prm] {cont : R} {mark : C}
 
 instance applicable.decidable (reg : Registry R C Prm A) (O : Observation R C)
     (actor : Entity) (act : PlannedAction A Prm) (vs : List Entity) :
@@ -281,7 +281,7 @@ theorem wfB_iff (es : List (ResolvedEffect R C Prm)) (O : Observation R C)
 omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] in
 /-- The ancestor read is the walk of the container read. -/
 theorem ancestor_eq_nth (O : Observation R C) :
-    ∀ n e, O.ancestor n e = nth O.containerOf n e
+    ∀ n e, O.ancestor cont n e = nth (O.containerOf cont) n e
   | 0, _ => rfl
   | n + 1, e => by
       rw [Observation.ancestor_succ_eq, nth_succ, ancestor_eq_nth O n e]
@@ -291,9 +291,9 @@ omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] in
 `e` is an ancestor of `x` and every ancestor of `x` up to `e`, `e` included
 when it is a strict ancestor, is unmarked. -/
 theorem inArea_iff_chain (O : Observation R C) (e x : Entity) :
-    InArea O e x ↔ ∃ n, O.ancestor n x = some e ∧
-      ∀ k u, 0 < k → k ≤ n → O.ancestor k x = some u →
-        O.componentRead O.marker u = false := by
+    InArea cont mark O e x ↔ ∃ n, O.ancestor cont n x = some e ∧
+      ∀ k u, 0 < k → k ≤ n → O.ancestor cont k x = some u →
+        O.componentRead mark u = false := by
   constructor
   · intro h
     induction h with
@@ -305,7 +305,7 @@ theorem inArea_iff_chain (O : Observation R C) (e x : Entity) :
           rw [nth_step hct]
           exact hn
         · rcases Nat.lt_or_ge 1 k with h1 | h1
-          · have hu' : O.ancestor (k - 1) c = some u := by
+          · have hu' : O.ancestor cont (k - 1) c = some u := by
               rw [ancestor_eq_nth] at hu ⊢
               rw [← nth_step hct, Nat.sub_add_cancel (by omega)]
               exact hu
@@ -325,8 +325,8 @@ theorem inArea_iff_chain (O : Observation R C) (e x : Entity) :
     | succ m ih =>
         rw [ancestor_eq_nth] at hn
         obtain ⟨c, hc⟩ := nth_some_of_le hn 1 (by omega)
-        have hct : O.containerOf x = some c := hc
-        have hm : O.ancestor m c = some e := by
+        have hct : O.containerOf cont x = some c := hc
+        have hm : O.ancestor cont m c = some e := by
           rw [ancestor_eq_nth, ← nth_step hct]
           exact hn
         refine InArea.descend (ih c hm fun k u hk0 hkn hu => ?_) hct ?_
@@ -339,15 +339,15 @@ theorem inArea_iff_chain (O : Observation R C) (e x : Entity) :
 
 /-- `InArea` on a finite domain: an ancestor chain of at most `S.card` steps
 from `x` to `e` through unmarked stops (`inAreaB_iff`). -/
-def inAreaB (O : Observation R C) (S : Finset Entity) (e x : Entity) : Bool :=
-  (List.range (S.card + 1)).any fun n => decide (O.ancestor n x = some e) &&
+def inAreaB (cont : R) (mark : C) (O : Observation R C) (S : Finset Entity) (e x : Entity) : Bool :=
+  (List.range (S.card + 1)).any fun n => decide (O.ancestor cont n x = some e) &&
     (List.range' 1 n).all fun k =>
-      (O.ancestor k x).all fun u => !O.componentRead O.marker u
+      (O.ancestor cont k x).all fun u => !O.componentRead mark u
 
 omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] in
 theorem inAreaB_iff {O : Observation R C} {S : Finset Entity}
-    (hS : ∀ s, s ∉ S → O.containerOf s = none) (e x : Entity) :
-    inAreaB O S e x = true ↔ InArea O e x := by
+    (hS : ∀ s, s ∉ S → O.containerOf cont s = none) (e x : Entity) :
+    inAreaB cont mark O S e x = true ↔ InArea cont mark O e x := by
   rw [inArea_iff_chain]
   simp only [inAreaB, List.any_eq_true, List.mem_range, Bool.and_eq_true,
     decide_eq_true_eq, List.all_eq_true, List.mem_range'_1]
@@ -360,10 +360,10 @@ theorem inAreaB_iff {O : Observation R C} {S : Finset Entity}
   · rintro ⟨n, hn, hk⟩
     rw [ancestor_eq_nth] at hn
     obtain ⟨n', h1, -, h3, h4⟩ := nth_shortcut hS
-      (fun u => O.componentRead O.marker u = false) n x e hn
+      (fun u => O.componentRead mark u = false) n x e hn
       (fun k u hk0 hkn hu => hk k u hk0 hkn (by rw [ancestor_eq_nth]; exact hu))
     refine ⟨n', by omega, by rw [ancestor_eq_nth]; exact h3, fun k hk => ?_⟩
-    rcases hu : O.ancestor k x with _ | u
+    rcases hu : O.ancestor cont k x with _ | u
     · rfl
     · rw [ancestor_eq_nth] at hu
       simp [h4 k u (by omega) (by omega) hu]
@@ -372,9 +372,9 @@ omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] in
 /-- A statement about every member of `Area(O, e)` needs checking only on
 `e` and the finite domain `S` that the container read leaves. -/
 theorem area_forall_iff {O : Observation R C} {S : Finset Entity}
-    (hS : ∀ s, s ∉ S → O.containerOf s = none) (e : Entity) (P : Entity → Prop) :
-    (∀ x, InArea O e x → P x) ↔
-      ∀ x ∈ insert e S, inAreaB O S e x = true → P x := by
+    (hS : ∀ s, s ∉ S → O.containerOf cont s = none) (e : Entity) (P : Entity → Prop) :
+    (∀ x, InArea cont mark O e x → P x) ↔
+      ∀ x ∈ insert e S, inAreaB cont mark O S e x = true → P x := by
   constructor
   · intro h x _ hb
     exact h x ((inAreaB_iff hS e x).mp hb)
@@ -390,7 +390,7 @@ theorem area_forall_iff {O : Observation R C} {S : Finset Entity}
 
 /-- The C-D2.3 final clause of one effect, decided on a finite domain `S`
 that the container read of `O'` leaves (`clauseB_iff`). -/
-def clauseB (O' : Observation R C) (S : Finset Entity) (β : Prm → Entity) :
+def clauseB (cont : R) (mark : C) (O' : Observation R C) (S : Finset Entity) (β : Prm → Entity) :
     ResolvedEffect R C Prm → Bool
   | .setRelation e r t => decide (O'.relTarget r e = some t)
   | .clearRelation e r => decide (O'.relTarget r e = none)
@@ -400,17 +400,18 @@ def clauseB (O' : Observation R C) (S : Finset Entity) (β : Prm → Entity) :
   | .removeComponent e c => decide ((c = idComp → e ∉ O'.live) ∧
       (∀ r, alias_of r = some c → O'.relTarget r e = none) ∧
       (ordinaryComp idComp alias_of c → O'.componentRead c e = false))
-  | .setLocus e t => decide (∀ x ∈ insert e S, inAreaB O' S e x = true →
-      O'.locus x = some t)
-  | .clearLocus e => decide (∀ x ∈ insert e S, inAreaB O' S e x = true →
-      O'.locus x = none)
+  | .setLocus e t => decide (∀ x ∈ insert e S, inAreaB cont mark O' S e x = true →
+      O'.locus cont mark x = some t)
+  | .clearLocus e => decide (∀ x ∈ insert e S, inAreaB cont mark O' S e x = true →
+      O'.locus cont mark x = none)
   | .create p => decide (β p ∈ O'.live)
   | .destroy e => decide (e ∉ O'.live)
 
 omit [DecidableEq Prm] [Fintype C] [DecidableEq R] in
 theorem clauseB_iff {O' : Observation R C} {S : Finset Entity} (β : Prm → Entity)
-    (hS : ∀ s, s ∉ S → O'.containerOf s = none) (ef : ResolvedEffect R C Prm) :
-    clauseB idComp alias_of O' S β ef = true ↔ clause idComp alias_of O' β ef := by
+    (hS : ∀ s, s ∉ S → O'.containerOf cont s = none) (ef : ResolvedEffect R C Prm) :
+    clauseB idComp alias_of cont mark O' S β ef = true ↔
+      clause idComp alias_of cont mark O' β ef := by
   cases ef with
   | setRelation e r t => simp [clauseB, clause]
   | clearRelation e r => simp [clauseB, clause]
@@ -430,7 +431,7 @@ theorem clauseB_iff {O' : Observation R C} {S : Finset Entity} (β : Prm → Ent
 /-- C-D2.6 through C-D2.10 validation of a candidate, with every quantifier
 bounded by the effect list, the vocabularies, or the finite survivor set
 (`validTab_iff`). -/
-abbrev validTab (controls focus : R) (es : List (ResolvedEffect R C Prm))
+abbrev validTab (controls focus cont : R) (mark : C) (es : List (ResolvedEffect R C Prm))
     (mt : R → RelMeta) (O : Observation R C) (B : Finset Entity) (β : Prm → Entity)
     (cand : Candidate R C) : Prop :=
   wfB idComp alias_of es O (Uset O B) cand ∧
@@ -440,17 +441,17 @@ abbrev validTab (controls focus : R) (es : List (ResolvedEffect R C Prm))
     (∀ r, ∀ s ∈ liveC mt idComp es O B cand,
       (finalRel idComp alias_of controls focus es mt O B cand r s).all
         (fun t => decide (t ∈ liveC mt idComp es O B cand)) = true) ∧
-    ∀ ef ∈ es, clauseB idComp alias_of
+    ∀ ef ∈ es, clauseB idComp alias_of cont mark
       (projC idComp alias_of controls focus es mt O B cand)
       (liveC mt idComp es O B cand) β ef = true
 
 omit [DecidableEq Prm] [Fintype C] in
-theorem validTab_iff (controls focus : R) (es : List (ResolvedEffect R C Prm))
+theorem validTab_iff (controls focus cont : R) (mark : C) (es : List (ResolvedEffect R C Prm))
     (mt : R → RelMeta) (O : Observation R C) (B : Finset Entity) (β : Prm → Entity)
     (t : Tabulated R C (Uset O B) (Vset O B es)) :
-    validTab idComp alias_of controls focus es mt O B β
+    validTab idComp alias_of controls focus cont mark es mt O B β
         (Tabulated.ofTab (Uset O B) (Vset O B es) t) ↔
-      validC idComp alias_of controls focus es mt O B β
+      validC idComp alias_of controls focus cont mark es mt O B β
         (Tabulated.ofTab (Uset O B) (Vset O B es) t) := by
   set cand := Tabulated.ofTab (Uset O B) (Vset O B es) t
   have hdead : ∀ r s, s ∉ liveC mt idComp es O B cand →
@@ -679,24 +680,25 @@ def repairWork (rels : List R) (controls focus : R) (es : List (ResolvedEffect R
 /-- The D4.5 reads of the area test `inAreaB` as a walk up the containment
 chain of `O` from `x`: one container read per visited identity other than
 `e`, and one marker read per container found. -/
-def areaWork (O : Observation R C) (e : Entity) : Nat → Entity → Nat
+def areaWork (cont : R) (mark : C) (O : Observation R C) (e : Entity) : Nat → Entity → Nat
   | 0, _ => 0
   | fuel + 1, x =>
       if x = e then 0 else
-        match O.containerOf x with
+        match O.containerOf cont x with
         | none => 1
-        | some c => if O.componentRead O.marker c then 2 else 2 + areaWork O e fuel c
+        | some c => if O.componentRead mark c then 2 else 2 + areaWork cont mark O e fuel c
 
 /-- The D4.5 work of a locus clause's scan of `insert e S` in increasing
 order, up to the first failure: one unit per member visited, its area walk's
 reads (`areaWork`), and, for a member in the area (`inAreaB`), the reads of
 its locus lookup (`Observation.locusReads`), whose result `p` tests. -/
-def locusScanWork (O' : Observation R C) (S : Finset Entity) (e : Entity)
+def locusScanWork (cont : R) (mark : C) (O' : Observation R C) (S : Finset Entity) (e : Entity)
     (p : Option Entity → Bool) : Nat :=
   (allC (((insert e S).sort (· ≤ ·)).map fun x =>
-    if inAreaB O' S e x then
-      (1 + areaWork O' e (S.card + 1) x + O'.locusReads O'.live.card x, p (O'.locus x))
-    else (1 + areaWork O' e (S.card + 1) x, true))).1
+    if inAreaB cont mark O' S e x then
+      (1 + areaWork cont mark O' e (S.card + 1) x + O'.locusReads cont mark O'.live.card x,
+        p (O'.locus cont mark x))
+    else (1 + areaWork cont mark O' e (S.card + 1) x, true))).1
 
 /-- The C-D2.3 final clause of one effect (`clauseB`) with its D4.5 work: one
 unit for the check and one per read of `O'` it makes. A relation, Create, or
@@ -706,7 +708,8 @@ inspected for an alias of `c` with one read of each alias's slot, and the
 ordinary-component test (`ordinaryCompC`) with the component slot read of an
 ordinary component; a locus clause charges its scan's work
 (`locusScanWork`). -/
-def clauseC (rels : List R) (O' : Observation R C) (S : Finset Entity) (β : Prm → Entity) :
+def clauseC (cont : R) (mark : C) (rels : List R) (O' : Observation R C) (S : Finset Entity)
+    (β : Prm → Entity) :
     ResolvedEffect R C Prm → Nat × Bool
   | .setComponent e c =>
       (1 + (allC ((if c = idComp then 1 else 0, decide (c = idComp → e ∈ O'.live)) ::
@@ -715,7 +718,7 @@ def clauseC (rels : List R) (O' : Observation R C) (S : Finset Entity) (β : Prm
           [((ordinaryCompC idComp alias_of rels c).1 +
               (if (ordinaryCompC idComp alias_of rels c).2 then 1 else 0),
             decide (ordinaryComp idComp alias_of c → O'.componentRead c e = true))])).1,
-        clauseB idComp alias_of O' S β (.setComponent e c))
+        clauseB idComp alias_of cont mark O' S β (.setComponent e c))
   | .removeComponent e c =>
       (1 + (allC ((if c = idComp then 1 else 0, decide (c = idComp → e ∉ O'.live)) ::
           rels.map (fun r => (1 + (if alias_of r = some c then 1 else 0),
@@ -723,14 +726,14 @@ def clauseC (rels : List R) (O' : Observation R C) (S : Finset Entity) (β : Prm
           [((ordinaryCompC idComp alias_of rels c).1 +
               (if (ordinaryCompC idComp alias_of rels c).2 then 1 else 0),
             decide (ordinaryComp idComp alias_of c → O'.componentRead c e = false))])).1,
-        clauseB idComp alias_of O' S β (.removeComponent e c))
+        clauseB idComp alias_of cont mark O' S β (.removeComponent e c))
   | .setLocus e t =>
-      (1 + locusScanWork O' S e (fun l => decide (l = some t)),
-        clauseB idComp alias_of O' S β (.setLocus e t))
+      (1 + locusScanWork cont mark O' S e (fun l => decide (l = some t)),
+        clauseB idComp alias_of cont mark O' S β (.setLocus e t))
   | .clearLocus e =>
-      (1 + locusScanWork O' S e (fun l => decide (l = none)),
-        clauseB idComp alias_of O' S β (.clearLocus e))
-  | ef => (2, clauseB idComp alias_of O' S β ef)
+      (1 + locusScanWork cont mark O' S e (fun l => decide (l = none)),
+        clauseB idComp alias_of cont mark O' S β (.clearLocus e))
+  | ef => (2, clauseB idComp alias_of cont mark O' S β ef)
 
 /-- The checks of `validTab` with their D4.5 work, one per instance of its
 bounded quantifiers over the listed vocabularies, each decided by the piece of
@@ -742,7 +745,7 @@ component slot (`ordinaryCompC`); one unit for each step of the acyclicity
 walk from each survivor in each acyclic relation, and for each survivor's
 targets in each relation; and each effect's final clause at its counted work
 (`clauseC`). `tabStep` charges them up to the first failure. -/
-def validTabChecks (rels : List R) (comps : List C) (controls focus : R)
+def validTabChecks (rels : List R) (comps : List C) (controls focus cont : R) (mark : C)
     (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta) (O : Observation R C)
     (B : Finset Entity) (β : Prm → Entity) (cand : Candidate R C) : List (Nat × Bool) :=
   es.map (pinC idComp alias_of rels (Uset O B) cand) ++
@@ -762,7 +765,7 @@ def validTabChecks (rels : List R) (comps : List C) (controls focus : R)
     rels.flatMap (fun r => ((liveC mt idComp es O B cand).sort (· ≤ ·)).map fun s =>
       (1, (finalRel idComp alias_of controls focus es mt O B cand r s).all
         fun t => decide (t ∈ liveC mt idComp es O B cand))) ++
-    es.map (clauseC idComp alias_of rels
+    es.map (clauseC idComp alias_of cont mark rels
       (projC idComp alias_of controls focus es mt O B cand) (liveC mt idComp es O B cand) β)
 
 end Tests
@@ -871,7 +874,7 @@ section Checked
 variable {R C Prm : Type} [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C]
   [DecidableEq Prm]
   (rels : List R) (comps : List C) (idComp : C) (alias_of : R → Option C)
-  (controls focus : R) (mt : R → RelMeta) (O : Observation R C) (F : Entity)
+  (controls focus cont : R) (mark : C) (mt : R → RelMeta) (O : Observation R C) (F : Entity)
 
 /-- The error C-D2.5 reports instead of a successor list. -/
 inductive NomErr where
@@ -887,19 +890,19 @@ def nominalStep (es : List (ResolvedEffect R C Prm)) (B : Finset Entity)
     (β : Prm → Entity) : Except NomErr (List (Observation R C)) :=
   if NominalInputs es O B β F then
     .ok ((tabsOn rels comps (Uset O B) (Vset O B es)).filterMap fun t =>
-      if validTab idComp alias_of controls focus es mt O B β
+      if validTab idComp alias_of controls focus cont mark es mt O B β
           (Tabulated.ofTab (Uset O B) (Vset O B es) t) then
         some (projC idComp alias_of controls focus es mt O B
           (Tabulated.ofTab (Uset O B) (Vset O B es) t))
       else none)
   else .error .malformedBindings
 
-variable {rels comps idComp alias_of controls focus mt O F}
+variable {rels comps idComp alias_of controls focus cont mark mt O F}
 
 /-- C-D2.5: malformed bindings, and only they, are reported as an error. -/
 theorem nominalStep_error {es : List (ResolvedEffect R C Prm)} {B : Finset Entity}
     {β : Prm → Entity} {e : NomErr} :
-    nominalStep rels comps idComp alias_of controls focus mt O F es B β = .error e ↔
+    nominalStep rels comps idComp alias_of controls focus cont mark mt O F es B β = .error e ↔
       ¬NominalInputs es O B β F := by
   unfold nominalStep
   by_cases h : NominalInputs es O B β F
@@ -913,9 +916,9 @@ and component. -/
 theorem nominalStep_ok (hr : ∀ r, r ∈ rels) (hc : ∀ c, c ∈ comps)
     {es : List (ResolvedEffect R C Prm)} {B : Finset Entity} {β : Prm → Entity}
     {l : List (Observation R C)}
-    (h : nominalStep rels comps idComp alias_of controls focus mt O F es B β = .ok l)
+    (h : nominalStep rels comps idComp alias_of controls focus cont mark mt O F es B β = .ok l)
     (O' : Observation R C) :
-    O' ∈ l ↔ Nominal idComp alias_of controls focus es mt O B β O' F := by
+    O' ∈ l ↔ Nominal idComp alias_of controls focus cont mark es mt O B β O' F := by
   unfold nominalStep at h
   split_ifs at h with hin
   cases h
@@ -924,14 +927,15 @@ theorem nominalStep_ok (hr : ∀ r, r ∈ rels) (hc : ∀ c, c ∈ comps)
   · rintro ⟨t, -, ht⟩
     split_ifs at ht with hv
     cases ht
-    exact ⟨hin, _, (ofCandidate_eq_some idComp alias_of controls focus es mt O B β _ _).mpr
-      ⟨(validTab_iff idComp alias_of controls focus es mt O B β t).mp hv, rfl⟩⟩
+    exact ⟨hin, _,
+      (ofCandidate_eq_some idComp alias_of controls focus cont mark es mt O B β _ _).mpr
+      ⟨(validTab_iff idComp alias_of controls focus cont mark es mt O B β t).mp hv, rfl⟩⟩
   · rintro ⟨-, cand, hc0⟩
     obtain ⟨hv, rfl⟩ :=
-      (ofCandidate_eq_some idComp alias_of controls focus es mt O B β cand _).mp hc0
+      (ofCandidate_eq_some idComp alias_of controls focus cont mark es mt O B β cand _).mp hc0
     refine ⟨tabOf es O B cand hv.1, mem_tabsOn hr hc _, ?_⟩
-    rw [ite_eq_left ((validTab_iff idComp alias_of controls focus es mt O B β _).mpr
-      (tabOf_valid controls focus mt es O B β cand hv))]
+    rw [ite_eq_left ((validTab_iff idComp alias_of controls focus cont mark es mt O B β _).mpr
+      (tabOf_valid controls focus cont mark mt es O B β cand hv))]
     refine congrArg some (projC_congr idComp alias_of controls focus es mt O B _ cand
       (ofTab_tabOf_relStar es O B cand hv.1) fun c s hs => ?_)
     exact ofTab_tabOf_compStar es O B cand hv.1 c s
@@ -941,20 +945,21 @@ theorem nominalStep_ok (hr : ∀ r, r ∈ rels) (hc : ∀ c, c ∈ comps)
 at well-formed bindings, never a malformed binding. -/
 theorem nominalStep_nil (hr : ∀ r, r ∈ rels) (hc : ∀ c, c ∈ comps)
     {es : List (ResolvedEffect R C Prm)} {B : Finset Entity} {β : Prm → Entity} :
-    nominalStep rels comps idComp alias_of controls focus mt O F es B β = .ok [] ↔
+    nominalStep rels comps idComp alias_of controls focus cont mark mt O F es B β = .ok [] ↔
       NominalInputs es O B β F ∧
-        ∀ O', ¬Nominal idComp alias_of controls focus es mt O B β O' F := by
+        ∀ O', ¬Nominal idComp alias_of controls focus cont mark es mt O B β O' F := by
   constructor
   · intro h
     refine ⟨by_contra fun hin => ?_, fun O' hN => ?_⟩
     · have := (nominalStep_error (rels := rels) (comps := comps) (idComp := idComp)
-        (alias_of := alias_of) (controls := controls) (focus := focus) (mt := mt)
+        (alias_of := alias_of) (controls := controls) (focus := focus) (cont := cont)
+        (mark := mark) (mt := mt)
         (e := .malformedBindings)).mpr hin
       rw [h] at this
       cases this
     · exact absurd ((nominalStep_ok hr hc h O').mpr hN) (List.not_mem_nil)
   · rintro ⟨hin, hno⟩
-    obtain ⟨l, h⟩ : ∃ l, nominalStep rels comps idComp alias_of controls focus mt O F
+    obtain ⟨l, h⟩ : ∃ l, nominalStep rels comps idComp alias_of controls focus cont mark mt O F
         es B β = .ok l := by
       unfold nominalStep
       exact ⟨_, ite_eq_left hin⟩
@@ -1004,7 +1009,7 @@ theorem mem_betaList {sc : Scope R C Prm A} {ord : Order R C Prm A}
     exact mem_funsOn hq fun q => (Finset.mem_sort _).mpr (h q)
 
 variable (reg : Registry R C Prm A) (sc : Scope R C Prm A) (ord : Order R C Prm A)
-  (idComp : C) (alias_of : R → Option C) (controls focus : R) (mt : R → RelMeta)
+  (idComp : C) (alias_of : R → Option C) (controls focus cont : R) (mark : C) (mt : R → RelMeta)
   (O : Observation R C) (F : Entity) (bnd : Bnd Prm)
 
 /-! ### The emitted lists -/
@@ -1014,7 +1019,7 @@ def tabOut (es : List (ResolvedEffect R C Prm)) (act : PlannedAction A Prm)
     (β : Prm → Entity) (F' : Entity)
     (t : Tabulated R C (Uset O (traceBOf es β)) (Vset O (traceBOf es β) es)) :
     List (SuccTuple R C Prm A) :=
-  if validTab idComp alias_of controls focus es mt O (traceBOf es β) β
+  if validTab idComp alias_of controls focus cont mark es mt O (traceBOf es β) β
       (Tabulated.ofTab _ _ t) then
     [(es, act, β, projC idComp alias_of controls focus es mt O (traceBOf es β)
       (Tabulated.ofTab _ _ t), F')]
@@ -1033,7 +1038,7 @@ def betaOut (act : PlannedAction A Prm) (vs : List Entity) (F' : Entity)
         (Uset O (traceBOf (reg.effects act.affordance β vs) β))
         (Vset O (traceBOf (reg.effects act.affordance β vs) β)
           (reg.effects act.affordance β vs))).flatMap
-      (tabOut idComp alias_of controls focus mt O (reg.effects act.affordance β vs)
+      (tabOut idComp alias_of controls focus cont mark mt O (reg.effects act.affordance β vs)
         act β F')
   else []
 
@@ -1047,13 +1052,13 @@ def labelOut (act : PlannedAction A Prm) : List (SuccTuple R C Prm A) :=
       then
         (frontiers F sc.M).flatMap fun F' =>
           (betaList sc ord).flatMap
-            (betaOut reg sc ord idComp alias_of controls focus mt O F act vs F')
+            (betaOut reg sc ord idComp alias_of controls focus cont mark mt O F act vs F')
       else []
   else []
 
 /-- The successors of every label, in the order's label order. -/
 def succOut : List (SuccTuple R C Prm A) :=
-  ord.acts.flatMap (labelOut reg sc ord idComp alias_of controls focus mt O F bnd)
+  ord.acts.flatMap (labelOut reg sc ord idComp alias_of controls focus cont mark mt O F bnd)
 
 omit [DecidableEq A] in
 /-- C-D3.9 applies C-D2.5 only at bindings that pass its schema and Create
@@ -1065,10 +1070,10 @@ theorem betaOut_nominalStep (act : PlannedAction A Prm) (vs : List Entity) (F' :
       NominalInputs (reg.effects act.affordance β vs) O
         (traceBOf (reg.effects act.affordance β vs) β) β F ∧
       traceBOf (reg.effects act.affordance β vs) β ⊆ Issued F F') :
-    ∃ l, nominalStep ord.rels ord.comps idComp alias_of controls focus mt O F
+    ∃ l, nominalStep ord.rels ord.comps idComp alias_of controls focus cont mark mt O F
         (reg.effects act.affordance β vs) (traceBOf (reg.effects act.affordance β vs) β)
         β = .ok l ∧
-      betaOut reg sc ord idComp alias_of controls focus mt O F act vs F' β =
+      betaOut reg sc ord idComp alias_of controls focus cont mark mt O F act vs F' β =
         l.map fun O' => (reg.effects act.affordance β vs, act, β, O', F') := by
   refine ⟨_, ite_eq_left h.2.1, ?_⟩
   unfold betaOut
@@ -1104,9 +1109,9 @@ def tabStep (o : Ops E V m) (es : List (ResolvedEffect R C Prm))
   o.bind (o.call ⟨closureWork idComp ord.rels mt es O (traceBOf es β) (Tabulated.ofTab _ _ t) +
       repairWork idComp ord.rels controls focus es mt O (traceBOf es β)
         (Tabulated.ofTab _ _ t) +
-      (allC (validTabChecks idComp alias_of ord.rels ord.comps controls focus es mt O
+      (allC (validTabChecks idComp alias_of ord.rels ord.comps controls focus cont mark es mt O
         (traceBOf es β) β (Tabulated.ofTab _ _ t))).1,
-      .ok (decide (validTab idComp alias_of controls focus es mt O
+      .ok (decide (validTab idComp alias_of controls focus cont mark es mt O
         (traceBOf es β) β (Tabulated.ofTab _ _ t)))⟩) fun ok =>
     if ok = true then
       o.bind (o.call (Call.unit (es, act, β, projC idComp alias_of controls focus es mt O
@@ -1143,7 +1148,7 @@ def betaStep (o : Ops E V m) (act : PlannedAction A Prm) (vs : List Entity)
           (traceBOf (reg.effects act.affordance β vs) β) β F ∧
         traceBOf (reg.effects act.affordance β vs) β ⊆ Issued F F'))⟩) fun ok =>
     if ok = true then
-      o.foldM (tabStep ord idComp alias_of controls focus mt O o
+      o.foldM (tabStep ord idComp alias_of controls focus cont mark mt O o
           (reg.effects act.affordance β vs) act β F')
         (tabsOn ord.rels ord.comps
           (Uset O (traceBOf (reg.effects act.affordance β vs) β))
@@ -1168,7 +1173,7 @@ def enumLabel (o : Ops E V m) (acc : List (SuccTuple R C Prm A))
                 ¬Excluded sc.X (act.affordance, sc.actor, vs)))⟩) fun ok' =>
             if ok' = true then
               o.foldM (fun acc F' =>
-                  o.foldM (betaStep reg sc ord idComp alias_of controls focus mt O F o
+                  o.foldM (betaStep reg sc ord idComp alias_of controls focus cont mark mt O F o
                     act vs F') (betaList sc ord) acc)
                 (frontiers F sc.M) acc
             else o.ret acc
@@ -1176,7 +1181,7 @@ def enumLabel (o : Ops E V m) (acc : List (SuccTuple R C Prm A))
 
 /-- C-D3.9 at one state: every label in the order's label order. -/
 def enumSucc (o : Ops E V m) : m (List (SuccTuple R C Prm A)) :=
-  o.foldM (enumLabel reg sc ord idComp alias_of controls focus mt O F bnd o) ord.acts []
+  o.foldM (enumLabel reg sc ord idComp alias_of controls focus cont mark mt O F bnd o) ord.acts []
 
 /-! ### The uncut run emits the lists -/
 
@@ -1203,11 +1208,12 @@ omit [DecidableEq Prm] [DecidableEq A] in
 theorem tabStep_out (es : List (ResolvedEffect R C Prm)) (act : PlannedAction A Prm)
     (β : Prm → Entity) (F' : Entity) (acc : List (SuccTuple R C Prm A))
     (t : Tabulated R C (Uset O (traceBOf es β)) (Vset O (traceBOf es β) es)) :
-    (tabStep ord idComp alias_of controls focus mt O (runOps : Ops E V (Run E V)) es act β
-      F' acc t).out = .ok (acc ++ tabOut idComp alias_of controls focus mt O es act β F' t) := by
+    (tabStep ord idComp alias_of controls focus cont mark mt O (runOps : Ops E V (Run E V)) es act β
+      F' acc t).out =
+      .ok (acc ++ tabOut idComp alias_of controls focus cont mark mt O es act β F' t) := by
   unfold tabStep tabOut
   rw [out_bind_ok]
-  by_cases hv : validTab idComp alias_of controls focus es mt O (traceBOf es β) β
+  by_cases hv : validTab idComp alias_of controls focus cont mark es mt O (traceBOf es β) β
       (Tabulated.ofTab _ _ t)
   · rw [ite_eq_left (decide_eq_true hv), ite_eq_left hv, out_bind_unit]
     rfl
@@ -1217,9 +1223,10 @@ theorem tabStep_out (es : List (ResolvedEffect R C Prm)) (act : PlannedAction A 
 omit [DecidableEq A] in
 theorem betaStep_out (act : PlannedAction A Prm) (vs : List Entity) (F' : Entity)
     (acc : List (SuccTuple R C Prm A)) (β : Prm → Entity) :
-    (betaStep reg sc ord idComp alias_of controls focus mt O F
+    (betaStep reg sc ord idComp alias_of controls focus cont mark mt O F
       (runOps : Ops E V (Run E V)) act vs F' acc β).out =
-      .ok (acc ++ betaOut reg sc ord idComp alias_of controls focus mt O F act vs F' β) := by
+      .ok (acc ++
+        betaOut reg sc ord idComp alias_of controls focus cont mark mt O F act vs F' β) := by
   unfold betaStep betaOut
   rw [out_bind_ok]
   by_cases hv : reg.effects act.affordance β vs ∈ sc.schemas ∧
@@ -1227,15 +1234,16 @@ theorem betaStep_out (act : PlannedAction A Prm) (vs : List Entity) (F' : Entity
         (traceBOf (reg.effects act.affordance β vs) β) β F ∧
       traceBOf (reg.effects act.affordance β vs) β ⊆ Issued F F'
   · rw [ite_eq_left (decide_eq_true hv), ite_eq_left hv]
-    exact foldM_out_append _ _ (tabStep_out ord idComp alias_of controls focus mt O _ act β F')
+    exact foldM_out_append _ _
+      (tabStep_out ord idComp alias_of controls focus cont mark mt O _ act β F')
       _ acc
   · rw [ite_eq_right (by simpa using hv), ite_eq_right hv, List.append_nil]
     rfl
 
 theorem enumLabel_out (acc : List (SuccTuple R C Prm A)) (act : PlannedAction A Prm) :
-    (enumLabel reg sc ord idComp alias_of controls focus mt O F bnd
+    (enumLabel reg sc ord idComp alias_of controls focus cont mark mt O F bnd
       (runOps : Ops E V (Run E V)) acc act).out =
-      .ok (acc ++ labelOut reg sc ord idComp alias_of controls focus mt O F bnd act) := by
+      .ok (acc ++ labelOut reg sc ord idComp alias_of controls focus cont mark mt O F bnd act) := by
   unfold enumLabel labelOut
   rw [out_bind_unit]
   cases hm : reg.modeAdmitted act.affordance
@@ -1252,17 +1260,18 @@ theorem enumLabel_out (acc : List (SuccTuple R C Prm A)) (act : PlannedAction A 
         · rw [ite_eq_left (decide_eq_true ha), ite_eq_left ha]
           refine foldM_out_append _ _ (fun acc F' => ?_) _ acc
           exact foldM_out_append _ _
-            (betaStep_out reg sc ord idComp alias_of controls focus mt O F act vs F') _ acc
+            (betaStep_out reg sc ord idComp alias_of controls focus cont mark mt O F act vs F')
+              _ acc
         · rw [ite_eq_right (by simpa using ha), ite_eq_right ha, List.append_nil]
           rfl
 
 theorem enumSucc_out :
-    (enumSucc reg sc ord idComp alias_of controls focus mt O F bnd
+    (enumSucc reg sc ord idComp alias_of controls focus cont mark mt O F bnd
       (runOps : Ops E V (Run E V))).out =
-      .ok (succOut reg sc ord idComp alias_of controls focus mt O F bnd) := by
+      .ok (succOut reg sc ord idComp alias_of controls focus cont mark mt O F bnd) := by
   unfold enumSucc succOut
   rw [foldM_out_append _ _
-    (enumLabel_out reg sc ord idComp alias_of controls focus mt O F bnd), List.nil_append]
+    (enumLabel_out reg sc ord idComp alias_of controls focus cont mark mt O F bnd), List.nil_append]
 
 /-! ### The emitted lists are exactly the C-D3.9 successor set -/
 
@@ -1270,8 +1279,8 @@ theorem enumSucc_out :
 exactly the label's part of the enumerated successor set. -/
 theorem mem_labelOut (hcov : ord.Covers sc) {act : PlannedAction A Prm}
     (hact : act ∈ sc.acts) (y : SuccTuple R C Prm A) :
-    y ∈ labelOut reg sc ord idComp alias_of controls focus mt O F bnd act ↔
-      y ∈ succSetL reg sc idComp alias_of controls focus mt O F bnd ∧ y.2.1 = act := by
+    y ∈ labelOut reg sc ord idComp alias_of controls focus cont mark mt O F bnd act ↔
+      y ∈ succSetL reg sc idComp alias_of controls focus cont mark mt O F bnd ∧ y.2.1 = act := by
   obtain ⟨hr, hc, hq, _⟩ := hcov
   constructor
   · intro hy
@@ -1303,7 +1312,7 @@ theorem mem_labelOut (hcov : ord.Covers sc) {act : PlannedAction A Prm}
         refine ⟨⟨⟨⟨reg.effects act.affordance β vs, hb.1⟩, ⟨act, hact⟩,
           ⟨β, (mem_betaList hq β).mp hβ⟩, ⟨F', mem_frontiers.mp hF'⟩, t⟩,
           ⟨⟨vs, hres, rfl, happ.1, happ.2⟩, hm, hb.2.1, hb.2.2,
-            (validTab_iff idComp alias_of controls focus _ mt O _ β t).mp hv⟩, rfl⟩, rfl⟩
+            (validTab_iff idComp alias_of controls focus cont mark _ mt O _ β t).mp hv⟩, rfl⟩, rfl⟩
   · rintro ⟨⟨c, hem, rfl⟩, hact⟩
     rcases c with ⟨⟨es, hes⟩, ⟨act', hact'⟩, b, ⟨F', hF'⟩, t⟩
     change act' = act at hact
@@ -1322,24 +1331,25 @@ theorem mem_labelOut (hcov : ord.Covers sc) {act : PlannedAction A Prm}
     rw [ite_eq_left ⟨hes, hin, hB⟩]
     refine List.mem_flatMap.mpr ⟨t, mem_tabsOn hr hc t, ?_⟩
     unfold tabOut
-    rw [ite_eq_left ((validTab_iff idComp alias_of controls focus _ mt O _ β t).mpr hv)]
+    rw [ite_eq_left ((validTab_iff idComp alias_of controls focus cont mark _ mt O _ β t).mpr hv)]
     exact List.mem_singleton_self _
 
 /-- C-D3.9 and C-T3.5 (termination and exactness): the procedure's output,
 as a set, is the enumerated successor set. Termination is the totality of
 `enumSucc`, a structural fold over finite lists. -/
 theorem mem_succOut (hcov : ord.Covers sc) (y : SuccTuple R C Prm A) :
-    y ∈ succOut reg sc ord idComp alias_of controls focus mt O F bnd ↔
-      y ∈ succSetL reg sc idComp alias_of controls focus mt O F bnd := by
+    y ∈ succOut reg sc ord idComp alias_of controls focus cont mark mt O F bnd ↔
+      y ∈ succSetL reg sc idComp alias_of controls focus cont mark mt O F bnd := by
   unfold succOut
   rw [List.mem_flatMap]
   constructor
   · rintro ⟨act, hact, hy⟩
-    exact ((mem_labelOut reg sc ord idComp alias_of controls focus mt O F bnd hcov
+    exact ((mem_labelOut reg sc ord idComp alias_of controls focus cont mark mt O F bnd hcov
       ((hcov.2.2.2 act).mp hact) y).mp hy).1
   · rintro ⟨c, hc, rfl⟩
     exact ⟨c.2.1.1, (hcov.2.2.2 _).mpr c.2.1.2,
-      (mem_labelOut reg sc ord idComp alias_of controls focus mt O F bnd hcov c.2.1.2 _).mpr
+      (mem_labelOut reg sc ord idComp alias_of controls focus cont mark mt O F bnd hcov
+        c.2.1.2 _).mpr
         ⟨⟨c, hc, rfl⟩, rfl⟩⟩
 
 /-! ### The meter (D4.5) -/
@@ -1353,34 +1363,34 @@ omit [DecidableEq Prm] [DecidableEq A] in
 theorem meterOf_tabStep (es : List (ResolvedEffect R C Prm)) (act : PlannedAction A Prm)
     (β : Prm → Entity) (F' : Entity) (acc : List (SuccTuple R C Prm A))
     (t : Tabulated R C (Uset O (traceBOf es β)) (Vset O (traceBOf es β) es)) :
-    meterOf (tabStep ord idComp alias_of controls focus mt O (runOps : Ops E V (Run E V))
+    meterOf (tabStep ord idComp alias_of controls focus cont mark mt O (runOps : Ops E V (Run E V))
       es act β F' acc t) =
-      tabStep ord idComp alias_of controls focus mt O (meterOps : Ops E V (Meter E))
+      tabStep ord idComp alias_of controls focus cont mark mt O (meterOps : Ops E V (Meter E))
         es act β F' acc t := by
   simp only [tabStep, meterOf_bind, meterOf_call, meterOf_ite, meterOf_ret]
 
 omit [DecidableEq A] in
 theorem meterOf_betaStep (act : PlannedAction A Prm) (vs : List Entity) (F' : Entity)
     (acc : List (SuccTuple R C Prm A)) (β : Prm → Entity) :
-    meterOf (betaStep reg sc ord idComp alias_of controls focus mt O F
+    meterOf (betaStep reg sc ord idComp alias_of controls focus cont mark mt O F
       (runOps : Ops E V (Run E V)) act vs F' acc β) =
-      betaStep reg sc ord idComp alias_of controls focus mt O F
+      betaStep reg sc ord idComp alias_of controls focus cont mark mt O F
         (meterOps : Ops E V (Meter E)) act vs F' acc β := by
   simp only [betaStep, meterOf_bind, meterOf_call, meterOf_ite, meterOf_ret,
     meterOf_foldM, meterOf_tabStep]
 
 theorem meterOf_enumLabel (acc : List (SuccTuple R C Prm A)) (act : PlannedAction A Prm) :
-    meterOf (enumLabel reg sc ord idComp alias_of controls focus mt O F bnd
+    meterOf (enumLabel reg sc ord idComp alias_of controls focus cont mark mt O F bnd
       (runOps : Ops E V (Run E V)) acc act) =
-      enumLabel reg sc ord idComp alias_of controls focus mt O F bnd
+      enumLabel reg sc ord idComp alias_of controls focus cont mark mt O F bnd
         (meterOps : Ops E V (Meter E)) acc act := by
   simp only [enumLabel, meterOf_bind, meterOf_call, meterOf_ite, meterOf_ret,
     meterOf_optionElim, meterOf_foldM, meterOf_betaStep]
 
 theorem meterOf_enumSucc :
-    meterOf (enumSucc reg sc ord idComp alias_of controls focus mt O F bnd
+    meterOf (enumSucc reg sc ord idComp alias_of controls focus cont mark mt O F bnd
       (runOps : Ops E V (Run E V))) =
-      enumSucc reg sc ord idComp alias_of controls focus mt O F bnd
+      enumSucc reg sc ord idComp alias_of controls focus cont mark mt O F bnd
         (meterOps : Ops E V (Meter E)) := by
   simp only [enumSucc, meterOf_foldM, meterOf_enumLabel]
 
@@ -1390,11 +1400,11 @@ operation in turn. A budget below the count is exhausted, and a budget at or
 above it gives the run's outcome, error or list. -/
 theorem enumLabel_atomic (acc : List (SuccTuple R C Prm A)) (act : PlannedAction A Prm) :
     (meterOps : Ops E V (Meter E)).call
-        ⟨(enumLabel reg sc ord idComp alias_of controls focus mt O F bnd
+        ⟨(enumLabel reg sc ord idComp alias_of controls focus cont mark mt O F bnd
             (runOps : Ops E V (Run E V)) acc act).work,
-          (enumLabel reg sc ord idComp alias_of controls focus mt O F bnd
+          (enumLabel reg sc ord idComp alias_of controls focus cont mark mt O F bnd
             (runOps : Ops E V (Run E V)) acc act).out⟩ =
-      enumLabel reg sc ord idComp alias_of controls focus mt O F bnd
+      enumLabel reg sc ord idComp alias_of controls focus cont mark mt O F bnd
         (meterOps : Ops E V (Meter E)) acc act := by
   rw [meterOps_call_run, meterOf_enumLabel]
 
