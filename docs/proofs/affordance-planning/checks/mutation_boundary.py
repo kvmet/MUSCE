@@ -136,6 +136,20 @@ MUTATIONS = [
      "    Q.exclusionConds\n",
      "    0\n",
      "regression"),
+    # `PlanQuery.settle_arity` and `PlanQuery.settle_eq_committed` state the
+    # D5.2 arity check, so the model proof rejects this mutation before
+    # BoundaryTests section 19 compiles.
+    ("M18 actual tuple published without the arity check", PLAN,
+     "      if β.length = (Q.schemas a.affordance).resultOrder.length then\n",
+     "      if True then\n",
+     "model"),
+    # `PlanQuery.settle_refused` states the D5.2 classification, so the model
+    # proof rejects this mutation before BoundaryTests section 19 compiles.
+    ("M19 handler refusal forwarded without its resolution mode", PLAN,
+     "      if (Q.schemas a.affordance).mode = .deterministic then "
+     ".error .deterministicRefusal\n      else .refused rsn\n",
+     "      .refused rsn\n",
+     "model"),
 ]
 
 

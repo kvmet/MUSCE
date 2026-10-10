@@ -14,6 +14,12 @@
     `t4_1_witness`, `t4_1_cover`
   - D5.1 `PlanQuery.dispatch`, `PlanQuery.firstFalseGuard`; T5.1 `t5_1`,
     `t5_1_faithful`; C-D1.7 `PlanQuery.cD1_7_reasons_unread`
+  - D5.2 `RawCommit`, `tupleVal`, `publish`, `PlanQuery.settle`,
+    `PlanQuery.settle_arity`, `PlanQuery.settle_eq_committed`,
+    `PlanQuery.settle_committed`, `PlanQuery.settle_refused`,
+    `PlanQuery.settle_error`, `PlanQuery.settle_fresh`, `PlanQuery.root_fresh`,
+    `PlanQuery.execute_extends`; D5.3 `PlanQuery.Supports`,
+    `PlanQuery.d5_3_state_iff`, `PlanQuery.d5_3_support`
   - T5.4 `t5_4_frontier`
   - T6.1 `c1`
   - C-D3.7 `PlanQuery.N`, `traceB`, `PlanQuery.E`, `PlanQuery.W`,
@@ -354,10 +360,14 @@ theorem PlanQuery.post_finite (x : PNode R C Prm A) (a : PlannedAction A Prm) :
 /-! ## The search interface (D4.6 callbacks) -/
 
 /-- The operational errors of the instantiation: a query that fails D4.1
-validation, and a missing store key at dispatch (D5.1 item 1). -/
+validation, a missing store key at dispatch (D5.1 item 1), an actual result
+tuple of the wrong arity (D5.2), and a Deterministic handler's refusal after
+dispatch (D5.2). -/
 inductive PlanErr where
   | invalid
   | missing
+  | arity
+  | deterministicRefusal
 
 /-- The goal evaluation of C-T1.3 at an observation. -/
 def PlanQuery.evalGoal (O : Observation R C) : Bool :=
@@ -941,6 +951,23 @@ inductive BlockReason where
 /-- The committed state the validator reads: observation, frontier, store. -/
 abbrev PlanState (R C Prm : Type) := Observation R C × Entity × Bnd Prm
 
+/-- The payload of a committed handler run (D5.2): the observation and frontier
+taken inside the commit interval, and the actual result tuple listed in the
+declaration order of the affordance's results. -/
+abbrev RawCommit (R C : Type) := Observation R C × Entity × List Entity
+
+/-- The value of result `p` in a tuple `β` listed in the declaration order
+`sig` (C-D3.2): the entry at `p`'s first position, or none when `p` is not
+declared or `β` is too short. -/
+def tupleVal (sig : List Prm) (β : List Entity) (p : Prm) : Option Entity :=
+  ((sig.zip β).find? fun q => q.1 = p).map Prod.snd
+
+/-- D5.2 publication of occurrence `j`'s actual tuple `β` onto the store `b`:
+the keys at index `j` are exactly the declared results of `sig`, valued by
+`tupleVal`; every other key is `b`'s. -/
+def publish (b : Bnd Prm) (j : Nat) (sig : List Prm) (β : List Entity) : Bnd Prm :=
+  fun i p => if i = j then tupleVal sig β p else b i p
+
 variable (Q)
 
 /-- The index of the first false guard of affordance `a` in declaration order,
@@ -975,15 +1002,35 @@ noncomputable def PlanQuery.dispatch (cur : Au) (st : PlanState R C Prm)
             if (a.affordance, Q.actor, vs) ∈ Q.X then .blocked .excluded
             else .ok
 
+/-- D5.2 settlement of step `j`'s raw handler outcome, dispatched at state `st`
+with label `a`. A commitment whose actual tuple has the declared arity
+(C-D3.2) publishes exactly the declared keys `(j, p)` onto the dispatch
+state's store, last, after the commit and the read; a wrong arity is an error.
+A refusal is an error under a Deterministic resolution, whose contract obliges
+a dispatchable handler to commit, and stays a refusal under a Contested or
+Opaque one. A commit failure stays an error. -/
+def PlanQuery.settle (j : Nat) (st : PlanState R C Prm) (a : PlannedAction A Prm) :
+    Handler (RawCommit R C) BlockReason PlanErr →
+      Commit (PlanState R C Prm) BlockReason PlanErr
+  | .committed (O', F', β) =>
+      if β.length = (Q.schemas a.affordance).resultOrder.length then
+        .committed (O', F', publish st.2.2 j (Q.schemas a.affordance).resultOrder β)
+      else .error .arity
+  | .refused rsn =>
+      if (Q.schemas a.affordance).mode = .deterministic then .error .deterministicRefusal
+      else .refused rsn
+  | .error e => .error e
+
 /-- The reference validator of D6.1 premise 5 over the model: a node's state
-is its observation, frontier, and store; the terminal goal is C-T1.3's
-evaluation on the committed observation. -/
+is its observation, frontier, and store; commits settle by `settle`; the
+terminal goal is C-T1.3's evaluation on the committed observation. -/
 noncomputable def PlanQuery.validator :
     Validator Au (PlanState R C Prm) (PNode R C Prm A) (PlannedAction A Prm)
-      BlockReason PlanErr where
+      (RawCommit R C) BlockReason PlanErr where
   st x := (Q.curO x, Q.curF x, Q.bnd x)
   post := Q.postList
   dispatch := Q.dispatch
+  settle := Q.settle
   goal st := .ok (Q.evalGoal st.1)
 
 /-- The label scope D5.1 does not recheck: the query's C-D3.3 labels of
@@ -1063,6 +1110,297 @@ theorem t5_4_frontier {O : Observation R C} {F : Entity} (h : FrontierAt F O) :
     maxIdentity ∉ O.live :=
   fun hm => absurd (lt_of_lt_of_le (h.2.2 _ hm) h.2.1) (lt_irrefl _)
 
+/-! ## D5.2 settlement and D5.3 support over the model -/
+
+theorem tupleVal_not_mem {sig : List Prm} {p : Prm} (β : List Entity) (hp : p ∉ sig) :
+    tupleVal sig β p = none := by
+  unfold tupleVal
+  rw [Option.map_eq_none_iff, List.find?_eq_none]
+  intro q hq hqp
+  exact hp ((decide_eq_true_iff.mp hqp) ▸ (List.of_mem_zip hq).1)
+
+/-- A declared result's value is the tuple's entry at its position. -/
+theorem tupleVal_idxOf : ∀ {sig : List Prm} {p : Prm} (β : List Entity), p ∈ sig →
+    tupleVal sig β p = β[sig.idxOf p]?
+  | [], _, _, h => absurd h List.not_mem_nil
+  | _ :: _, _, [], _ => by simp [tupleVal]
+  | q :: sig, p, b :: β, h => by
+      by_cases hq : q = p
+      · subst hq
+        simp [tupleVal]
+      · have ih := tupleVal_idxOf β ((List.mem_cons.mp h).resolve_left (Ne.symm hq))
+        simp only [tupleVal] at ih ⊢
+        simp [hq, ih]
+
+/-- Publications of two tuples at one index agree exactly when the tuples agree
+on every declared result. -/
+theorem publish_eq_iff {b : Bnd Prm} {j : Nat} {sig : List Prm} {β₁ β₂ : List Entity} :
+    publish b j sig β₁ = publish b j sig β₂ ↔
+      ∀ p ∈ sig, tupleVal sig β₁ p = tupleVal sig β₂ p := by
+  constructor
+  · intro h p _
+    simpa [publish] using congrFun (congrFun h j) p
+  · intro h
+    funext i p
+    unfold publish
+    split_ifs
+    · by_cases hp : p ∈ sig
+      · exact h p hp
+      · rw [tupleVal_not_mem _ hp, tupleVal_not_mem _ hp]
+    · rfl
+
+/-- C-D3.2: extending a complete prefix by an occurrence publishes its tuple at
+the prefix length. -/
+theorem storeOf_snoc_publish (occ : List (Occurrence Prm)) (sig : List Prm)
+    (β : List Entity) :
+    storeOf (occ ++ [⟨sig.zip β⟩]) = publish (storeOf occ) occ.length sig β := by
+  funext i p
+  unfold publish
+  split_ifs with hi
+  · subst hi
+    unfold storeOf tupleVal
+    rw [prefixKeys_append, List.find?_append]
+    have hnone : (prefixKeys occ).find? (fun ⟨j, q, _⟩ => j = occ.length && q = p) =
+        none := by
+      rw [List.find?_eq_none]
+      rintro ⟨j, q, v⟩ hm
+      have := (prefixKeysAux_index occ 0 hm).2
+      have hne : j ≠ occ.length := by omega
+      simp [hne]
+    rw [hnone, Option.none_or, List.find?_map, Option.map_map]
+    congr 1
+    congr 1
+    funext ⟨q, v⟩
+    simp
+  · by_cases hlt : i < occ.length
+    · exact storeOf_extend _ hlt
+    · rw [storeOf_ge p (by simp; omega), storeOf_ge p (by omega)]
+
+/-- A successor's store is its parent's with the step's tuple published at the
+parent's length. -/
+theorem PlanQuery.bnd_snoc (x : PNode R C Prm A) (s : TraceStep R C Prm A) :
+    Q.bnd (x ++ [s]) = publish (Q.bnd x) x.length (Q.schemas s.act.affordance).resultOrder
+      ((Q.schemas s.act.affordance).resultOrder.map s.β) := by
+  rw [PlanQuery.bnd_eq, PlanQuery.bnd_eq, List.map_append, List.map_singleton]
+  have h := storeOf_snoc_publish (x.map fun s => occOf (Q.reg.resultSig s.act.affordance) s.β)
+    (Q.schemas s.act.affordance).resultOrder
+    ((Q.schemas s.act.affordance).resultOrder.map s.β)
+  rw [List.length_map] at h
+  exact h
+
+/-- Each node of `Post_Q(x, a)` extends `x` by one step, so along an execution
+from the root the step index is the witness node's length. -/
+theorem PlanQuery.postList_length {x y : PNode R C Prm A} {a : PlannedAction A Prm}
+    (hy : y ∈ Q.postList x a) : y.length = x.length + 1 := by
+  unfold PlanQuery.postList at hy
+  obtain ⟨t, -, rfl⟩ := List.mem_map.mp hy
+  simp
+
+/-- D5.2 (wrong arity): an actual tuple whose arity differs from the declared
+one settles to an error, not a partially bound tuple. -/
+theorem PlanQuery.settle_arity {j : Nat} {st : PlanState R C Prm}
+    {a : PlannedAction A Prm} {O' : Observation R C} {F' : Entity} {β : List Entity}
+    (h : β.length ≠ (Q.schemas a.affordance).resultOrder.length) :
+    Q.settle j st a (.committed (O', F', β)) = .error .arity := by
+  simp [PlanQuery.settle, h]
+
+/-- D5.2 (published last): a step settles to a committed state exactly when
+the handler committed with a tuple of the declared arity, and that state is
+the publication onto the dispatch state's store. A refusal, a commit failure,
+or a wrong arity settles to no state, so the store gains no key for `j`. -/
+theorem PlanQuery.settle_eq_committed {j : Nat} {st : PlanState R C Prm}
+    {a : PlannedAction A Prm} {h : Handler (RawCommit R C) BlockReason PlanErr}
+    {s' : PlanState R C Prm} :
+    Q.settle j st a h = .committed s' ↔
+      ∃ O' F' β, h = .committed (O', F', β) ∧
+        β.length = (Q.schemas a.affordance).resultOrder.length ∧
+        s' = (O', F', publish st.2.2 j (Q.schemas a.affordance).resultOrder β) := by
+  cases h with
+  | committed raw =>
+      obtain ⟨O', F', β⟩ := raw
+      by_cases hl : β.length = (Q.schemas a.affordance).resultOrder.length
+      · simp [PlanQuery.settle, hl, eq_comm]
+      · simp [PlanQuery.settle, hl]
+  | refused rsn =>
+      simp only [PlanQuery.settle]
+      split_ifs <;> simp
+  | error e => simp [PlanQuery.settle]
+
+/-- D5.2 (extension): a committed settlement keeps every key of the dispatch
+state's store at another index, binds `(j, p)` for each declared result `p` to
+the tuple's entry at `p`'s position, and adds no undeclared key at `j`. When
+the dispatch store has no key at `j`, as a node's store has none at or past
+its length (`storeOf_ge`), publication only adds keys. -/
+theorem PlanQuery.settle_committed {j : Nat} {st : PlanState R C Prm}
+    {a : PlannedAction A Prm} {O' : Observation R C} {F' : Entity} {β : List Entity}
+    (h : β.length = (Q.schemas a.affordance).resultOrder.length) :
+    ∃ b', Q.settle j st a (.committed (O', F', β)) = .committed (O', F', b') ∧
+      (∀ i, i ≠ j → ∀ p, b' i p = st.2.2 i p) ∧
+      (∀ p ∈ (Q.schemas a.affordance).resultOrder,
+        ∃ v, β[(Q.schemas a.affordance).resultOrder.idxOf p]? = some v ∧ b' j p = some v) ∧
+      (∀ p, p ∉ (Q.schemas a.affordance).resultOrder → b' j p = none) ∧
+      ((∀ p, st.2.2 j p = none) → ∀ i p v, st.2.2 i p = some v → b' i p = some v) := by
+  refine ⟨publish st.2.2 j (Q.schemas a.affordance).resultOrder β,
+    by simp [PlanQuery.settle, h], fun i hi p => by simp [publish, hi],
+    fun p hp => ?_, fun p hp => by simp [publish, tupleVal_not_mem β hp],
+    fun hj i p v hv => ?_⟩
+  swap
+  · by_cases hi : i = j
+    · subst hi
+      rw [hj] at hv
+      cases hv
+    · simp [publish, hi, hv]
+  have hlt : (Q.schemas a.affordance).resultOrder.idxOf p < β.length :=
+    h ▸ List.idxOf_lt_length_of_mem hp
+  exact ⟨_, List.getElem?_eq_getElem hlt,
+    by simp [publish, tupleVal_idxOf β hp, List.getElem?_eq_getElem hlt]⟩
+
+/-- D5.2 (fresh index): a committed settlement of step `j` from a store with
+no key at an index of at least `j` leaves no key at an index of at least
+`j + 1` and keeps every binding of the dispatch store. -/
+theorem PlanQuery.settle_fresh {j : Nat} {st s' : PlanState R C Prm}
+    {a : PlannedAction A Prm} {h : Handler (RawCommit R C) BlockReason PlanErr}
+    (hfresh : ∀ i, j ≤ i → ∀ p, st.2.2 i p = none) (hs : Q.settle j st a h = .committed s') :
+    (∀ i, j + 1 ≤ i → ∀ p, s'.2.2 i p = none) ∧
+      ∀ i p v, st.2.2 i p = some v → s'.2.2 i p = some v := by
+  obtain ⟨_, _, _, -, -, rfl⟩ := PlanQuery.settle_eq_committed.mp hs
+  refine ⟨fun i hi p => ?_, fun i p v hv => ?_⟩
+  · have hne : i ≠ j := by omega
+    simp [publish, hne, hfresh i (by omega) p]
+  · by_cases hi : i = j
+    · subst hi
+      rw [hfresh i le_rfl p] at hv
+      cases hv
+    · simp [publish, hi, hv]
+
+/-- The root's store has no key (C-D3.2). -/
+theorem PlanQuery.root_fresh :
+    ∀ i, 0 ≤ i → ∀ p, (Q.validator.st []).2.2 i p = none := fun i _ p => by
+  show Q.bnd [] i p = none
+  rw [PlanQuery.bnd_eq]
+  exact storeOf_ge p (by simp)
+
+/-- D5.2 (extension never changes an earlier binding), over a run of the
+reference validator from a store with no key at an index of at least `j`, as
+the root's store at step 0 has none (`root_fresh`): every step `k` the run
+reaches is dispatched at a state whose store has no key at an index of at
+least `k`, that store keeps every binding of the starting store, and every
+committed settlement of step `k` there only adds keys. -/
+theorem PlanQuery.execute_extends
+    {w : World Au (PlanState R C Prm) (PlannedAction A Prm) (RawCommit R C) BlockReason
+      PlanErr}
+    {j k : Nat} {s t : PlanState R C Prm} {r r' : PNode R C Prm A}
+    {as as' : List (PlannedAction A Prm)}
+    (hfresh : ∀ i, j ≤ i → ∀ p, s.2.2 i p = none)
+    (hv : Visits Q.validator w j s r as k t r' as') :
+    (∀ i, k ≤ i → ∀ p, t.2.2 i p = none) ∧
+      (∀ i p v, s.2.2 i p = some v → t.2.2 i p = some v) ∧
+      ∀ a h t', Q.settle k t a h = .committed t' →
+        ∀ i p v, t.2.2 i p = some v → t'.2.2 i p = some v := by
+  induction hv with
+  | here j s r as =>
+      exact ⟨hfresh, fun _ _ _ h => h, fun _ _ _ hs => (Q.settle_fresh hfresh hs).2⟩
+  | next _ hs _ _ ih =>
+      obtain ⟨hf', hkeep⟩ := Q.settle_fresh hfresh hs
+      obtain ⟨hk, hkeep', hstep⟩ := ih hf'
+      exact ⟨hk, fun i p v h => hkeep' i p v (hkeep i p v h), hstep⟩
+
+/-- D5.2 (refusal): a refusal settles to an error under a Deterministic
+resolution and stays a refusal under a Contested or Opaque one. -/
+theorem PlanQuery.settle_refused {j : Nat} {st : PlanState R C Prm}
+    {a : PlannedAction A Prm} {rsn : BlockReason} :
+    ((Q.schemas a.affordance).mode = .deterministic →
+        Q.settle j st a (.refused rsn) = .error .deterministicRefusal) ∧
+      ((Q.schemas a.affordance).mode ≠ .deterministic →
+        Q.settle j st a (.refused rsn) = .refused rsn) :=
+  ⟨fun h => by simp [PlanQuery.settle, h], fun h => by simp [PlanQuery.settle, h]⟩
+
+/-- D5.2 (commit failure): a raw error stays an error. -/
+theorem PlanQuery.settle_error {j : Nat} {st : PlanState R C Prm}
+    {a : PlannedAction A Prm} {e : PlanErr} :
+    Q.settle j st a (.error e) = .error e := rfl
+
+variable (Q) in
+/-- D5.3's three tests of node `y` after occurrence `j` of label `a` commits
+with actual tuple `β`, observation `O'`, and frontier `F'`: (1) the tuple's
+entry at each declared result `p` equals `y`'s store at `(j, p)`; (2) `O'`
+agrees with `y`'s observation on every C-D1.3 primitive read; (3) `F'` is
+`y`'s frontier. -/
+def PlanQuery.Supports (j : Nat) (a : PlannedAction A Prm) (O' : Observation R C)
+    (F' : Entity) (β : List Entity) (y : PNode R C Prm A) : Prop :=
+  (∀ p ∈ (Q.schemas a.affordance).resultOrder,
+      β[(Q.schemas a.affordance).resultOrder.idxOf p]? = Q.bnd y j p) ∧
+    (O'.live = (Q.curO y).live ∧ O'.relTarget = (Q.curO y).relTarget ∧
+      O'.componentRead = (Q.curO y).componentRead) ∧
+    F' = Q.curF y
+
+/-- D5.3: let occurrence `x.length` of a scoped label `a` commit from a store
+equal to node `x`'s, with observation `O'`, frontier `F'`, and actual tuple
+`β`. A node `y` of `Post_Q(x, a)` has the settled state as its modeled state
+exactly when it passes D5.3's three tests. -/
+theorem PlanQuery.d5_3_state_iff {x y : PNode R C Prm A} {a : PlannedAction A Prm}
+    (ha : a ∈ Q.scope.acts) (hy : y ∈ Q.postList x a) (O' : Observation R C) (F' : Entity)
+    (β : List Entity) :
+    Q.validator.st y =
+        (O', F', publish (Q.bnd x) x.length (Q.schemas a.affordance).resultOrder β) ↔
+      Q.Supports x.length a O' F' β y := by
+  obtain ⟨t, -, hact, rfl⟩ := (PlanQuery.mem_postList ha).mp hy
+  generalize hs : Q.stepOf x t = s
+  have hact' : s.act = a := hs ▸ hact
+  have hb := Q.bnd_snoc x s
+  rw [hact'] at hb
+  have hO : Q.curO (x ++ [s]) = s.O' := lastO_snoc _ _ _
+  have hF : Q.curF (x ++ [s]) = s.F' := lastF_snoc _ _ _
+  have hobs : ∀ O₁ O₂ : Observation R C, O₁ = O₂ ↔
+      O₂.live = O₁.live ∧ O₂.relTarget = O₁.relTarget ∧
+        O₂.componentRead = O₁.componentRead := by
+    rintro ⟨l₁, r₁, c₁⟩ ⟨l₂, r₂, c₂⟩
+    constructor
+    · rintro ⟨⟩
+      exact ⟨rfl, rfl, rfl⟩
+    · rintro ⟨rfl, rfl, rfl⟩
+      rfl
+  have htup : (∀ p ∈ (Q.schemas a.affordance).resultOrder,
+        β[(Q.schemas a.affordance).resultOrder.idxOf p]? = Q.bnd (x ++ [s]) x.length p) ↔
+      Q.bnd (x ++ [s]) =
+        publish (Q.bnd x) x.length (Q.schemas a.affordance).resultOrder β := by
+    rw [hb, publish_eq_iff]
+    refine forall_congr' fun p => imp_congr_right fun hp => ?_
+    rw [← tupleVal_idxOf β hp]
+    simp only [publish]
+    exact eq_comm
+  show (Q.curO (x ++ [s]), Q.curF (x ++ [s]), Q.bnd (x ++ [s])) = _ ↔ _
+  rw [Prod.mk.injEq, Prod.mk.injEq, PlanQuery.Supports, htup, hobs, hO, hF]
+  constructor
+  · rintro ⟨h1, h2, h3⟩
+    exact ⟨h3, h1, h2.symm⟩
+  · rintro ⟨h3, h1, h2⟩
+    exact ⟨h1, h2.symm, h3⟩
+
+/-- D5.3 over the model: at a step whose dispatch state is node `x`'s modeled
+state and whose index is `x`'s length, a committed settlement with
+observation `O'`, frontier `F'`, and actual tuple `β` is supported only by a
+node of `Post_Q(x, a)` passing D5.3's three tests, and the support test names
+a node whenever one passes them. -/
+theorem PlanQuery.d5_3_support {x : PNode R C Prm A} {a : PlannedAction A Prm}
+    (ha : a ∈ Q.scope.acts) {O' : Observation R C} {F' : Entity} {β : List Entity}
+    {s' : PlanState R C Prm}
+    (hs : Q.settle x.length (Q.validator.st x) a (.committed (O', F', β)) = .committed s') :
+    (∀ y, Q.validator.support s' x a = some y →
+        y ∈ Q.postList x a ∧ Q.Supports x.length a O' F' β y) ∧
+      ((∃ y ∈ Q.postList x a, Q.Supports x.length a O' F' β y) →
+        ∃ y, Q.validator.support s' x a = some y) := by
+  obtain ⟨_, _, _, he, -, rfl⟩ := PlanQuery.settle_eq_committed.mp hs
+  cases he
+  refine ⟨fun y hy => ?_, fun ⟨y, hy, hsup⟩ => ?_⟩
+  · obtain ⟨hpost, hst⟩ := support_spec hy
+    exact ⟨hpost, (Q.d5_3_state_iff ha hpost _ _ _).mp hst⟩
+  · refine Option.isSome_iff_exists.mp ?_
+    unfold Validator.support
+    exact List.find?_isSome.mpr
+      ⟨y, hy, @decide_eq_true _ (Classical.propDecidable _)
+        ((Q.d5_3_state_iff ha hy _ _ _).mpr hsup)⟩
+
 /-! ## T6.1 (C1) over the model -/
 
 /-- T6.1 (C1): let the reference search over a planning query return
@@ -1077,7 +1415,8 @@ successor of its witness. The current authority contexts are unconstrained.
 Query validity follows from the search's own validation on an initial
 observation meeting O1's support clause (D6.1 premise 3). -/
 theorem c1 (hO1 : Q.init.Supported)
-    {w : World Au (PlanState R C Prm) (PlannedAction A Prm) BlockReason PlanErr}
+    {w : World Au (PlanState R C Prm) (PlannedAction A Prm) (RawCommit R C) BlockReason
+      PlanErr}
     {route : Trace (PNode R C Prm A) (PlannedAction A Prm)} {c : Nat}
     (hsearch : (search runOps Q.iface Q.H).out = .ok (some (route, c)))
     {t : PlanState R C Prm} {ys : List (PNode R C Prm A)}

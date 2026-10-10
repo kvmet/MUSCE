@@ -1439,4 +1439,97 @@ example : ¬ (P18 (TA.a1, 1, [])).Admitted := by decide
 /-- Negative: an input outside `I`. -/
 example : ¬ (P18 (TA.a1, 1, [maxIdentity + 1])).Admitted := by decide
 
+/-! ## 19. The validator settles the actual handler outcome (D5.2)
+
+The world reports the raw handler outcome and the validator settles it.
+`act6` dispatches at the root of `P9 {in1}`, whose schema `α3` declares the
+one result `res1` under a Deterministic resolution. A commitment with an empty
+tuple is an error, so the run stops at step 0 with no committed state and no
+key for the step; the one-entry tuple commits and binds `(0, res1)`. A refusal
+under the Deterministic `α3` is an error; the same refusal under a Contested
+copy of `α3` stays a refusal. -/
+
+/-- `α3` under a Contested resolution. -/
+def α19 : Schema TRel TComp TPrm TA Unit :=
+  { α3 with mode := ResolutionMode.contested }
+
+/-- `P9 {in1}` over `α19`, under a policy admitting Contested. -/
+def P19 : PlanQuery TRel TComp TPrm TA TA Unit :=
+  { P9 {TPrm.in1} with
+    policy := ({ResolutionMode.deterministic, ResolutionMode.contested} : Finset ResolutionMode)
+    schemas := fun _ => α19 }
+
+/-- A world whose handler reports `h` at every step. -/
+def w19 (h : Handler (RawCommit TRel TComp) BlockReason PlanErr) :
+    World Unit (PlanState TRel TComp TPrm) (PlannedAction TA TPrm) (RawCommit TRel TComp)
+      BlockReason PlanErr :=
+  ⟨fun _ => (), fun _ _ _ => h⟩
+
+private theorem dispatch19 (Q : PlanQuery TRel TComp TPrm TA TA Unit)
+    (hQ : Q = P9 {TPrm.in1} ∨ Q = P19) :
+    Q.validator.dispatch () (Q.validator.st []) act6 = .ok := by
+  rcases hQ with rfl | rfl
+  · have hres : resolveAction act6 ((P9 {TPrm.in1}).validator.st []).2.2 = some [1] := by
+      unfold resolveAction resolveArg
+      rfl
+    rw [show (P9 {TPrm.in1}).validator.dispatch = (P9 {TPrm.in1}).dispatch from rfl]
+    unfold PlanQuery.dispatch
+    rw [hres]
+    simp [P9, Q6, α3, PlanQuery.validator, PlanQuery.curO, lastO, O9,
+      PlanQuery.firstFalseGuard]
+  · have hres : resolveAction act6 (P19.validator.st []).2.2 = some [1] := by
+      unfold resolveAction resolveArg
+      rfl
+    rw [show P19.validator.dispatch = P19.dispatch from rfl]
+    unfold PlanQuery.dispatch
+    rw [hres]
+    simp [P19, P9, Q6, α19, α3, PlanQuery.validator, PlanQuery.curO, lastO, O9,
+      PlanQuery.firstFalseGuard]
+
+/-- The one-step run of `act6` from the root of `Q` against a world reporting
+`h`: dispatch passes, so a settlement to an error or a refusal stops the run
+at step 0 with that outcome. -/
+private theorem run19 (Q : PlanQuery TRel TComp TPrm TA TA Unit)
+    (hQ : Q = P9 {TPrm.in1} ∨ Q = P19) (h : Handler (RawCommit TRel TComp) BlockReason PlanErr) :
+    (∀ e, Q.settle 0 (Q.validator.st []) act6 h = .error e →
+      execute Q.validator (w19 h) 0 (Q.validator.st []) [] [act6] =
+        .unsupported 0 (.error e)) ∧
+    ∀ r, Q.settle 0 (Q.validator.st []) act6 h = .refused r →
+      execute Q.validator (w19 h) 0 (Q.validator.st []) [] [act6] =
+        .unsupported 0 (.refused r) := by
+  have hd : Q.validator.dispatch ((w19 h).auth 0) (Q.validator.st []) act6 = .ok :=
+    dispatch19 Q hQ
+  refine ⟨fun e hs => ?_, fun r hs => ?_⟩
+  · have hs' : Q.validator.settle 0 (Q.validator.st []) act6
+        ((w19 h).commit 0 (Q.validator.st []) act6) = .error e := hs
+    simp only [execute, hd, hs']
+  · have hs' : Q.validator.settle 0 (Q.validator.st []) act6
+        ((w19 h).commit 0 (Q.validator.st []) act6) = .refused r := hs
+    simp only [execute, hd, hs']
+
+/-- Negative: an empty tuple for the one declared result is an error, and the
+run stops at step 0 with no committed state. -/
+example : execute (P9 {TPrm.in1}).validator (w19 (.committed (O9, 3, []))) 0
+    ((P9 {TPrm.in1}).validator.st []) [] [act6] = .unsupported 0 (.error .arity) :=
+  (run19 _ (.inl rfl) _).1 _ (by simp [PlanQuery.settle, P9, Q6, α3])
+
+/-- Positive: the one-entry tuple commits and binds `(0, res1)` to its entry. -/
+example : ∃ s', (P9 {TPrm.in1}).settle 0 ((P9 {TPrm.in1}).validator.st []) act6
+    (.committed (O9, 3, [2])) = .committed s' ∧ s'.2.2 0 TPrm.res1 = some 2 :=
+  ⟨(O9, 3, publish ((P9 {TPrm.in1}).validator.st []).2.2 0 [TPrm.res1] [2]),
+    by simp [PlanQuery.settle, P9, Q6, α3, act6], by simp [publish, tupleVal]⟩
+
+/-- Negative: a Deterministic handler that refuses after dispatch is an
+error. -/
+example : execute (P9 {TPrm.in1}).validator (w19 (.refused .gate)) 0
+    ((P9 {TPrm.in1}).validator.st []) [] [act6] =
+      .unsupported 0 (.error .deterministicRefusal) :=
+  (run19 _ (.inl rfl) _).1 _ (by simp [PlanQuery.settle, P9, Q6, α3, act6])
+
+/-- Positive: the same refusal under a Contested resolution stays a
+refusal. -/
+example : execute P19.validator (w19 (.refused .gate)) 0 (P19.validator.st []) [] [act6] =
+    .unsupported 0 (.refused .gate) :=
+  (run19 _ (.inr rfl) _).2 _ (by simp [PlanQuery.settle, P19, α19, act6])
+
 end
