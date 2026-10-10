@@ -9,6 +9,7 @@
 
   - D4.1 `PlanQuery`, `PlanQuery.Admitted`, `PlanQuery.Valid`, the procedure
     `PlanQuery.validB` (`PlanQuery.validB_iff`); D4.2 `PNode`, `PlanQuery.model`
+  - C-T2.3 (Focus acyclicity) at a query `PlanQuery.cT2_3_focusAcyclic`
   - T4.1 `t4_1_sound`, `t4_1_noErr`, `t4_1_route_rep`, `t4_1_rep_route`,
     `t4_1_witness`, `t4_1_cover`
   - D5.1 `PlanQuery.dispatch`, `PlanQuery.firstFalseGuard`; T5.1 `t5_1`,
@@ -55,16 +56,18 @@ inputs. No formula position admits a result term. -/
 def PlanQuery.goalEnv : Env Prm := ⟨Q.actor, Q.goalInputs, fun _ => Q.actor⟩
 
 /-- The steps of D4.1's structural validation, which reads no state: the
-Section 3 query's steps (`Query.validConds`), the goal's admission steps in
-its context (`Formula.admitConds`) and its fixed bindings'
-(`Env.admitConds`), and the registry's C-D1.3 native admission steps: alias
-admission (`aliasConds`), no relation forward-component is `Id` and distinct
-relations have distinct forward-components, and containment admission
-(`containmentConds`), containment is declared acyclic. -/
+Section 3 query's steps (`Query.validConds`, exclusions included), the goal's
+admission steps in its context (`Formula.admitConds`), its fixed bindings'
+(`Env.admitConds`), and the goal context's unique declarations
+(`Context.validConds`, C-D1.6), and the registry's C-D1.3 native admission
+steps: alias admission (`aliasConds`), no relation forward-component is `Id`
+and distinct relations have distinct forward-components, and native kind
+admission (`nativeKindConds`), containment and Controls are declared
+acyclic. -/
 def PlanQuery.admitConds : Multiset Check :=
   Q.toQuery.validConds + Formula.admitConds Q.goalCtx Q.goal +
     Env.admitConds Q.goalCtx Q.goalEnv + aliasConds Q.native.idComp Q.native.alias_of +
-    containmentConds Q.native.mt Q.native.containment
+    Q.goalCtx.validConds + nativeKindConds Q.native.mt Q.native.containment Q.native.controls
 
 /-- D4.1's structural validation: every step of `PlanQuery.admitConds`
 passes. -/
@@ -85,15 +88,24 @@ section AdmittedParts
 variable {Q}
 
 theorem PlanQuery.Admitted.query (h : Q.Admitted) : Q.toQuery.Valid :=
-  (Check.all_add.mp (Check.all_add.mp (Check.all_add.mp (Check.all_add.mp h).1).1).1).1
+  h.mono fun _ hc => by simp only [PlanQuery.admitConds, Multiset.mem_add, hc, true_or]
 
 theorem PlanQuery.Admitted.goalNodup (h : Q.Admitted) : Q.goal.locals.Nodup :=
-  Formula.Admitted.nodup
-    (Check.all_add.mp (Check.all_add.mp (Check.all_add.mp (Check.all_add.mp h).1).1).1).2
+  (all_nodupConds _).mp (h.mono fun _ hc => by
+    simp only [PlanQuery.admitConds, Formula.admitConds, Multiset.mem_add, hc, true_or,
+      or_true])
 
 theorem PlanQuery.Admitted.goalWellScoped (h : Q.Admitted) : Q.goal.WellScoped :=
-  Formula.Admitted.wellScoped
-    (Check.all_add.mp (Check.all_add.mp (Check.all_add.mp (Check.all_add.mp h).1).1).1).2
+  Formula.wellScoped_of_scopeConds (h.mono fun _ hc => by
+    simp only [PlanQuery.admitConds, Formula.admitConds, Multiset.mem_add, hc, true_or,
+      or_true])
+
+/-- C-D2.8: an admitted registry declares Controls acyclic. -/
+theorem PlanQuery.Admitted.controlsAcyclic (h : Q.Admitted) :
+    (Q.native.mt Q.native.controls).acyclic = true :=
+  (h.mono (t := nativeKindConds Q.native.mt Q.native.containment Q.native.controls)
+    fun _ hc => by simp only [PlanQuery.admitConds, Multiset.mem_add, hc, or_true]) _
+    (Multiset.mem_cons_of_mem (Multiset.mem_singleton_self _))
 
 end AdmittedParts
 
@@ -736,6 +748,16 @@ theorem PlanQuery.edge_app {x y : PNode R C Prm A} {a : PlannedAction A Prm}
   obtain ⟨t, ⟨c, hem, rfl⟩, rfl, _⟩ := h
   obtain ⟨⟨vs, hres, _, happ, hex⟩, hmode, _⟩ := hem
   exact ⟨c.2.1.2, hmode, vs, hres, happ, hex⟩
+
+/-- C-T2.3 (Focus acyclicity, C-D2.9) at a planning query: every successor an
+admitted query emits has an acyclic Focus graph. Admission supplies the
+Controls flag `L0.cT2_3_focusAcyclic` takes (`PlanQuery.Admitted.controlsAcyclic`). -/
+theorem PlanQuery.cT2_3_focusAcyclic (hQ : Q.Admitted) {x : PNode R C Prm A}
+    {t : List (ResolvedEffect R C Prm) × PlannedAction A Prm × (Prm → Entity) ×
+      Observation R C × Entity} (ht : t ∈ Q.succ x) :
+    GraphAcyclic (t.2.2.2.1.relTarget Q.native.focus) := by
+  obtain ⟨c, hem, rfl⟩ := ht
+  exact L0.cT2_3_focusAcyclic _ hem.2.2.2.2 hQ.controlsAcyclic
 
 theorem PlanQuery.edge_rep {x y : PNode R C Prm A} {a : PlannedAction A Prm}
     (hx : repOk Q.reg Q.scope Q.native.idComp Q.native.alias_of

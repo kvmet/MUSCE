@@ -864,6 +864,13 @@ theorem Check.all_bind {α : Type} {s : Multiset α} {f : α → Multiset Check}
   simp only [Check.All, Multiset.mem_bind]
   exact ⟨fun h a ha c hc => h c ⟨a, ha, hc⟩, fun h c ⟨a, ha, hc⟩ => h a ha c hc⟩
 
+/-- Every step of a condition's piece passes when every step of the condition
+passes. Extraction by membership reads one piece without fixing its position
+among the others. -/
+theorem Check.All.mono {s t : Multiset Check} (h : Check.All s) (hts : ∀ c ∈ t, c ∈ s) :
+    Check.All t :=
+  fun c hc => h c (hts c hc)
+
 theorem subset_identities_iff {U : Finset Entity} :
     U ⊆ identities ↔ ∀ x ∈ U, x ≤ maxIdentity := by
   simp [Finset.subset_iff, identities]
@@ -979,6 +986,20 @@ theorem Env.Admitted.result {Γ : Context R C P} {η : Env P} (h : η.Admitted �
     ∀ p ∈ Γ.results, η.resultVal p ∈ Γ.U :=
   Check.all_map.mp (Check.all_add.mp (Check.all_cons.mp h).2).2
 
+/-- The local-scope steps of a formula, one per term: a local it names is
+declared in the formula. They read no context. -/
+def Formula.scopeConds [DecidableEq L] (F : Formula P L R C) : Multiset Check :=
+  (F.atoms : Multiset (Atom P L R C)).bind fun a =>
+    (a.terms : Multiset (Term P L)).map fun t => ⟨t.scopedIn F.locals = true⟩
+
+theorem Formula.wellScoped_of_scopeConds [DecidableEq L] {F : Formula P L R C}
+    (h : Check.All F.scopeConds) : F.WellScoped := by
+  intro a ha t ht x hx
+  have hs := Check.all_map.mp (Check.all_bind.mp h a (Multiset.mem_coe.mpr ha)) t
+    (Multiset.mem_coe.mpr ht)
+  subst hx
+  simpa [Term.scopedIn] using hs
+
 /-- The steps of the formula part of the validation boundary of C-D1.6,
 checked without evaluating the body: the universe bound per member of `U`,
 uniqueness per local declaration, the local-scope check per term, the
@@ -986,9 +1007,7 @@ registered-identifier check per atom, and the term-mode check per term at the
 formula position. -/
 def Formula.admitConds [DecidableEq P] [DecidableEq L] [DecidableEq R] [DecidableEq C]
     (Γ : Context R C P) (F : Formula P L R C) : Multiset Check :=
-  boundConds Γ.U + nodupConds F.locals +
-    (F.atoms : Multiset (Atom P L R C)).bind (fun a =>
-      (a.terms : Multiset (Term P L)).map fun t => ⟨t.scopedIn F.locals = true⟩) +
+  boundConds Γ.U + nodupConds F.locals + F.scopeConds +
     (F.atoms : Multiset (Atom P L R C)).map (fun a => ⟨a.registered Γ⟩) +
     (F.atoms : Multiset (Atom P L R C)).bind fun a =>
       (a.terms : Multiset (Term P L)).map fun t => ⟨t.AdmittedAt Γ .formula⟩
@@ -1020,12 +1039,9 @@ theorem Formula.Admitted.nodup (h : Formula.Admitted Γ F) : F.locals.Nodup :=
   (all_nodupConds _).mp (Check.all_add.mp (Check.all_add.mp (Check.all_add.mp
     (Check.all_add.mp h).1).1).1).2
 
-theorem Formula.Admitted.wellScoped (h : Formula.Admitted Γ F) : F.WellScoped := by
-  intro a ha t ht x hx
-  have hs := Check.all_map.mp (Check.all_bind.mp (Check.all_add.mp (Check.all_add.mp
-    (Check.all_add.mp h).1).1).2 a (Multiset.mem_coe.mpr ha)) t (Multiset.mem_coe.mpr ht)
-  subst hx
-  simpa [Term.scopedIn] using hs
+theorem Formula.Admitted.wellScoped (h : Formula.Admitted Γ F) : F.WellScoped :=
+  Formula.wellScoped_of_scopeConds (Check.all_add.mp (Check.all_add.mp
+    (Check.all_add.mp h).1).1).2
 
 theorem Formula.Admitted.registered (h : Formula.Admitted Γ F) :
     ∀ a ∈ F.atoms, a.registered Γ := fun a ha =>

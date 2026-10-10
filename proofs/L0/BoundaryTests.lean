@@ -1194,7 +1194,10 @@ D4.1 validates the registry's alias admission: no relation forward-component
 is `Id`, and distinct relations have distinct forward-components. A relation
 aliasing `Id` (`c0`) and two relations sharing `marker` are each rejected; a
 single relation aliasing the non-`Id` `marker` is admitted. It also validates
-containment admission: the registry declares containment acyclic. -/
+native kind admission: Containment and Controls are registered acyclic kinds
+(C-D2.8), so the registry declares each acyclic. Over distinct containment,
+Controls, and Focus kinds, leaving either declaration out is rejected; declaring
+both, with Focus undeclared, is admitted. -/
 
 /-- `P9` with `in1` declared and the alias map `alias_of`. -/
 def P14 (alias_of : TRel → Option TComp) : PlanQuery TRel TComp TPrm TA TA Unit :=
@@ -1245,19 +1248,23 @@ def P14F : PlanQuery FRel TComp TPrm TA TA Unit :=
 aliases `Id`. -/
 example : ¬ P14F.Admitted := by decide
 
-/-- `P9` with `in1` declared and the relation metadata `mt`. -/
-def P14C (mt : TRel → RelMeta) : PlanQuery TRel TComp TPrm TA TA Unit :=
-  { P9 {TPrm.in1} with
-    native := ⟨TComp.c0, nof, TRel.containment, TRel.containment,
-      TRel.containment, TComp.marker, mt⟩ }
+/-- `P14F` with no aliases, declaring acyclic exactly the kinds in `rs`. -/
+def P14K (rs : Finset FRel) : PlanQuery FRel TComp TPrm TA TA Unit :=
+  { P14F with
+    native := ⟨TComp.c0, fun _ => none, FRel.controls, FRel.focus,
+      FRel.containment, TComp.marker,
+      fun r => { cascade := Cascade.detach, acyclic := decide (r ∈ rs) }⟩ }
 
-/-- Positive: containment is declared acyclic. -/
-example : (P14C mt6).Admitted := by decide
+/-- Positive: containment and Controls are declared acyclic. -/
+example : (P14K {FRel.containment, FRel.controls}).Admitted := by decide
 
 /-- Negative: containment is not declared acyclic; every other admission step
 passes. -/
-example : ¬ (P14C fun _ => { cascade := Cascade.detach, acyclic := false }).Admitted := by
-  decide
+example : ¬ (P14K {FRel.controls}).Admitted := by decide
+
+/-- Negative: Controls is not declared acyclic; every other admission step
+passes. -/
+example : ¬ (P14K {FRel.containment}).Admitted := by decide
 
 /-! ## 15. Dispatch reads the current authority context (C-D1.7, D5.1)
 
@@ -1392,5 +1399,44 @@ example : (P16 true false).dispatch () ((P16 true false).validator.st []) act6 =
 /-- Both guards true: dispatch passes. -/
 example : (P16 true true).dispatch () ((P16 true true).validator.st []) act6 = .ok :=
   dispatch16 true true
+
+
+/-! ## 17. The goal context declares each parameter once (C-D1.2, C-D1.6, D4.1)
+
+Parameter identifiers are unique across the whole goal context, as in a schema
+context. Declaring `in1` as both an input and a result is rejected, though the
+goal reads only `Input(in1)`; `P9` with `in1` declared once is admitted. -/
+
+/-- `P9` with `in1` declared as a goal input and a goal result. -/
+def P17 : PlanQuery TRel TComp TPrm TA TA Unit :=
+  { P9 {TPrm.in1} with
+    goalCtx := { (P9 {TPrm.in1}).goalCtx with results := {TPrm.in1} } }
+
+/-- Positive: `in1` is declared once. -/
+example : (P9 {TPrm.in1}).Admitted := by decide
+
+/-- Negative: `in1` is declared twice; every other admission step passes. -/
+example : ¬ P17.Admitted := by decide
+
+/-! ## 18. Exclusions name valid typed GroundActions (D4.1, C-D3.8)
+
+D4.1 validates each exclusion before goal truth: its input tuple has the
+declared input arity of its schema, and its actor and inputs lie in `I`. Its
+inputs need not be live. Every affordance of `P9` has the one-input schema
+`α3`. -/
+
+/-- `P9` with `in1` declared and the single exclusion `x`. -/
+def P18 (x : TA × Entity × List Entity) : PlanQuery TRel TComp TPrm TA TA Unit :=
+  { P9 {TPrm.in1} with X := {x} }
+
+/-- Positive: one input, the identity 7, which is not live initially. -/
+example : (P18 (TA.a1, 1, [7])).Valid ∧ (7 : Entity) ∉ (P18 (TA.a1, 1, [7])).init.live :=
+  ⟨⟨by decide, coherent_O9, front6⟩, by decide⟩
+
+/-- Negative: no input for a schema that declares one. -/
+example : ¬ (P18 (TA.a1, 1, [])).Admitted := by decide
+
+/-- Negative: an input outside `I`. -/
+example : ¬ (P18 (TA.a1, 1, [maxIdentity + 1])).Admitted := by decide
 
 end

@@ -187,8 +187,10 @@ instance : Fintype XA := ⟨({XA.noop} : Finset XA), by intro x; cases x; decide
 
 def noAlias : XRel → Option XComp := fun _ => none
 
-/-- Only containment is registered acyclic; `rel` admits the self-target `1`. -/
-def mtX (r : XRel) : RelMeta := ⟨Cascade.detach, decide (r = XRel.containment)⟩
+/-- Containment and Controls are registered acyclic (C-D2.8); `rel` admits the
+self-target `1`. -/
+def mtX (r : XRel) : RelMeta :=
+  ⟨Cascade.detach, decide (r = XRel.containment ∨ r = XRel.controls)⟩
 
 /-- The bounded model's native descriptors. -/
 def nX : Native XRel XComp :=

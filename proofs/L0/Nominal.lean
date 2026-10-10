@@ -1133,19 +1133,23 @@ theorem gCtrlC_eq_finalRel_controls (idComp : C) (alias_of : R → Option C)
 /--
 C-D2.9 (Focus cleanup cannot create a Focus cycle): each retained Focus edge
 `a -> b` reverses to a Controls walk `b -> a`, so a Focus self-reach reverses to
-a Controls self-reach, and Controls is registered acyclic.
+a Controls self-reach, and Controls is registered acyclic. When Controls and
+Focus are one relation, the final Focus graph is the validated Controls graph.
 -/
 theorem cT2_3_focusAcyclic {idComp : C} {alias_of : R → Option C} {controls focus : R}
     {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
     {O : Observation R C} {B : Finset Entity} {β : Prm → Entity}
     (cand : Candidate R C)
     (hv : validC idComp alias_of controls focus cont mark es mt O B β cand)
-    (hCtl : (mt controls).acyclic = true) (hCF : controls ≠ focus) :
+    (hCtl : (mt controls).acyclic = true) :
     GraphAcyclic (finalRel idComp alias_of controls focus es mt O B cand focus) := by
   obtain ⟨_, hacy, _, _⟩ := hv
-  intro e hr
   have hgc : GraphAcyclic (finalRel idComp alias_of controls focus es mt O B cand controls) :=
     hacy controls hCtl
+  by_cases hCF : controls = focus
+  · subst hCF
+    exact hgc
+  intro e hr
   have hflip : GraphReach (gCtrlC mt idComp es controls O B cand) e e :=
     focusReach_flip cand hr
   have hfinal :
@@ -1225,11 +1229,14 @@ theorem AliasesWF.intro {idComp : C} {alias_of : R → Option C}
       obtain ⟨c, hc⟩ := Option.isSome_iff_exists.mp hs
       exact unique r r' c hc (he.trans hc)⟩
 
-/-- The containment admission step (C-D1.3 native invariant 4, C-D2.8): the
-registry declares containment acyclic. The successor theorems take
-`(mt cont).acyclic = true` as a premise; registry admission supplies it. -/
-def containmentConds (mt : R → RelMeta) (cont : R) : Multiset Check :=
-  {⟨(mt cont).acyclic = true⟩}
+/-- The native kind admission steps (C-D1.3 native invariant 4, C-D2.8):
+Containment and Controls are registered acyclic kinds, so the registry
+declares containment acyclic and Controls acyclic, one step each. The
+successor theorems take `(mt cont).acyclic = true` and
+`(mt controls).acyclic = true` as premises; registry admission supplies them. -/
+def nativeKindConds (mt : R → RelMeta) (cont controls : R) : Multiset Check :=
+  ⟨(mt cont).acyclic = true⟩ ::ₘ
+    {⟨(mt controls).acyclic = true⟩}
 
 /-- The structural projection reads `Id` as final liveness (C-D2.9). -/
 theorem projC_idCoherent (idComp : C) (alias_of : R → Option C)

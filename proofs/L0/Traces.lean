@@ -1290,20 +1290,31 @@ structure Query (R C Prm L A Au : Type) where
   M : Entity
   auth : Au
 
+/-- The steps of exclusion validation (D4.1), per exclusion tuple: its input
+tuple has the declared input arity of its affordance's schema, and its actor
+and each input value lie in the identity space `I` (C-D1.1). A valid typed
+GroundAction may name nonlive identities (D4.1). -/
+def Query.exclusionConds (Q : Query R C Prm L A Au) : Multiset Check :=
+  Q.X.val.bind fun x =>
+    ⟨x.2.2.length = (Q.schemas x.1).inputOrder.length⟩ ::ₘ ⟨x.2.1 ≤ maxIdentity⟩ ::ₘ
+      (x.2.2 : Multiset Entity).map fun v => ⟨v ≤ maxIdentity⟩
+
 /-- The steps of query validity (D4.1): the declared policy is a subset of
 `{Deterministic, Contested}` (Opaque is execution-only), the allocator
 maximum lies in and is admitted as the identity space `I` (C-D3.4: the bound
-is what the trace lemmas consume, the equality is the admission rule), and,
+is what the trace lemmas consume, the equality is the admission rule),
 per affordance, its schema's admission steps (`Schema.admitConds`), the actor
 in its universe, and each per-role `Known` domain in that universe (C-D1.1,
-C-D3.2). The schema steps already confine each universe to the identity
-space, so they bound guardless schemas too. -/
+C-D3.2), and the exclusion steps (`Query.exclusionConds`). The schema steps
+already confine each universe to the identity space, so they bound guardless
+schemas too. -/
 def Query.validConds [DecidableEq L] (Q : Query R C Prm L A Au) : Multiset Check :=
   ⟨Q.policy ⊆ {ResolutionMode.deterministic, ResolutionMode.contested}⟩ ::ₘ
     ⟨Q.M ≤ maxIdentity⟩ ::ₘ ⟨Q.M = maxIdentity⟩ ::ₘ
-    (Finset.univ : Finset A).val.bind fun a =>
+    ((Finset.univ : Finset A).val.bind fun a =>
       (Q.schemas a).admitConds + ⟨Q.actor ∈ (Q.schemas a).ctx.U⟩ ::ₘ
-        (Finset.univ : Finset Prm).val.map fun q => ⟨Q.known a q ⊆ (Q.schemas a).ctx.U⟩
+        (Finset.univ : Finset Prm).val.map fun q => ⟨Q.known a q ⊆ (Q.schemas a).ctx.U⟩) +
+    Q.exclusionConds
 
 /-- Query validity (D4.1): every step of `Query.validConds` passes. -/
 def Query.Valid [DecidableEq L] (Q : Query R C Prm L A Au) : Prop :=
@@ -1320,15 +1331,16 @@ section QueryValid
 variable [DecidableEq L] {Q : Query R C Prm L A Au}
 
 theorem Query.Valid.maxLe (hQ : Q.Valid) : Q.M ≤ maxIdentity :=
-  (Check.all_cons.mp (Check.all_cons.mp hQ).2).1
+  (Check.all_cons.mp (Check.all_cons.mp (Check.all_add.mp hQ).1).2).1
 
 theorem Query.Valid.schemas (hQ : Q.Valid) (a : A) : (Q.schemas a).Admitted :=
   (Check.all_add.mp (Check.all_bind.mp (Check.all_cons.mp (Check.all_cons.mp
-    (Check.all_cons.mp hQ).2).2).2 a (Finset.mem_univ a))).1
+    (Check.all_cons.mp (Check.all_add.mp hQ).1).2).2).2 a (Finset.mem_univ a))).1
 
 theorem Query.Valid.actor (hQ : Q.Valid) (a : A) : Q.actor ∈ (Q.schemas a).ctx.U :=
   (Check.all_cons.mp (Check.all_add.mp (Check.all_bind.mp (Check.all_cons.mp
-    (Check.all_cons.mp (Check.all_cons.mp hQ).2).2).2 a (Finset.mem_univ a))).2).1
+    (Check.all_cons.mp (Check.all_cons.mp (Check.all_add.mp hQ).1).2).2).2 a
+      (Finset.mem_univ a))).2).1
 
 end QueryValid
 

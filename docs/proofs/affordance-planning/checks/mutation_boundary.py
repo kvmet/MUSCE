@@ -117,8 +117,23 @@ MUTATIONS = [
      '        | some i => .blocked (.guard i ((Q.schemas a.affordance).guardReasons'
      '.getD 0 ""))',
      "regression"),
-    ("M14 registry admitted without containment declared acyclic", PLAN,
-     "    containmentConds Q.native.mt Q.native.containment\n",
+    ("M14 registry admitted without containment declared acyclic", NOMINAL,
+     "  ⟨(mt cont).acyclic = true⟩ ::ₘ\n",
+     "  ⟨True⟩ ::ₘ\n",
+     "regression"),
+    # `PlanQuery.Admitted.controlsAcyclic` supplies the Controls flag to
+    # `PlanQuery.cT2_3_focusAcyclic`, so the model proof rejects this
+    # mutation before BoundaryTests compiles.
+    ("M15 registry admitted without Controls declared acyclic", NOMINAL,
+     "    {⟨(mt controls).acyclic = true⟩}",
+     "    {⟨True⟩}",
+     "model"),
+    ("M16 goal context admitted with a parameter declared twice", PLAN,
+     "    Q.goalCtx.validConds + nativeKindConds",
+     "    0 + nativeKindConds",
+     "regression"),
+    ("M17 exclusions admitted without arity or identity-space checks", TRACES,
+     "    Q.exclusionConds\n",
      "    0\n",
      "regression"),
 ]
