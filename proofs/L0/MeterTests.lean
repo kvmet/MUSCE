@@ -3,7 +3,10 @@
   C-D2.7 and C-D2.8 walks and of the C-D2.6 effect and vocabulary scans, at
   one unit per visited identity and per inspected effect, the metered repair
   at budgets that run out before, inside, and after a Reparent walk, and the
-  C-D2.7 worklist at budgets that run out inside and after it.
+  C-D2.7 worklist at budgets that run out inside and after it, the reads of
+  every prefix walk of a bounded acyclicity test, and table construction
+  charged one slot choice at a time, exhausted inside a table before its
+  consumer runs.
 -/
 import L0.Enumeration
 
@@ -212,6 +215,86 @@ example : mOps.call ⟨closureWork MComp.idc chainRels dsMt (dsEs 3) dsO ∅ dsC
   rw [closureWork, ← closureWL_snd MComp.idc (rels := chainRels) (fun r => by cases r <;> decide),
     closureWL_atomic,
     dsSort]
+  rfl
+
+/-! ## 5. An acyclicity test charges the reads of every prefix walk
+
+Identities `1`, `2`, `3` are live and Containment steps from `1` to `2` and
+from `2` to `3`. The bounded acyclicity test of `e` decides
+`nth f n e ≠ some e` for each `1 ≤ n ≤ 3`, and each prefix walk reads anew.
+From `1` the walks read 1, 2, and 3 slots (6 reads); from `2`, 1, 2, and 2,
+since the walk ends after `3` (5); from `3`, one read each (3). The three
+identities' tests read 14 slots, where one walk of at most 3 reads per
+identity would charge 9. -/
+
+def cyc3O : Observation MRel MComp where
+  live := {1, 2, 3}
+  relTarget := fun r s => if r = MRel.containment ∧ 1 ≤ s ∧ s ≤ 2 then some (s + 1) else none
+  componentRead := fun _ _ => false
+
+example : cycleReads (cyc3O.containerOf MRel.containment) 3 1 = 6 := by decide
+
+example : cycleReads (cyc3O.containerOf MRel.containment) 3 2 = 5 := by decide
+
+example : cycleReads (cyc3O.containerOf MRel.containment) 3 3 = 3 := by decide
+
+/-- The reads D4.1 validation charges for the containment test (`validReads`). -/
+example : (([1, 2, 3] : List Entity).map
+    (cycleReads (cyc3O.containerOf MRel.containment) 3)).sum = 14 := by decide
+
+/-- The checks a candidate's validation charges for the same test
+(`validTabChecks`): one unit per prefix length and its reads, `9 + 14`. -/
+example : (([1, 2, 3] : List Entity).map fun e =>
+    (allC (cycleChecks (cyc3O.containerOf MRel.containment) 3 e)).1).sum = 23 := by decide
+
+/-! ## 6. A table is built one charged slot choice at a time
+
+Over `U = {1, 2}` with no component slots, a table chooses a target among
+`none`, `1`, and `2` for each of four relation slots (`containment` and
+`link` at `1` and `2`). The generator charges one unit before each choice, so
+the first complete table costs 4 and all 81 tables cost
+`3 + 9 + 27 + 81 = 120`. -/
+
+theorem sort12 : ({1, 2} : Finset Entity).sort (· ≤ ·) = [1, 2] := by
+  rw [show ({1, 2} : Finset Entity) = [1, 2].toFinset by decide]
+  exact (List.toFinset_sort _ (by decide)).mpr (by decide)
+
+theorem finList12 : finList ({1, 2} : Finset Entity) = [⟨1, by decide⟩, ⟨2, by decide⟩] := by
+  refine List.map_injective_iff.mpr Subtype.val_injective ?_
+  have h : (finList ({1, 2} : Finset Entity)).map Subtype.val =
+      ({1, 2} : Finset Entity).sort (· ≤ ·) := by
+    simp only [finList, List.map_map]
+    exact List.attach_map_subtype_val _
+  rw [h, sort12]
+  rfl
+
+/-- A consumer that raises an error when it is reached. -/
+def failK : Unit → Tabulated MRel MComp ({1, 2} : Finset Entity) ∅ → Meter Unit Unit :=
+  fun _ _ => mOps.call ⟨0, .error ()⟩
+
+/-- Three units pay for three of the first table's four slot choices: exhausted
+inside its construction, before the consumer runs. -/
+example : mOps.tabsM chainRels [] {1, 2} ∅ failK () 3 = .error .exhausted := by
+  rw [Ops.tabsM, finList12]
+  rfl
+
+/-- Four units complete the first table, and the consumer raises its error. -/
+example : mOps.tabsM chainRels [] {1, 2} ∅ failK () 4 = .error (.err ()) := by
+  rw [Ops.tabsM, finList12]
+  rfl
+
+/-- A consumer that counts the tables it receives. -/
+def countK : Nat → Tabulated MRel MComp ({1, 2} : Finset Entity) ∅ → Meter Unit Nat :=
+  fun n _ => mOps.ret (n + 1)
+
+/-- All 81 tables cost 120 slot choices: one unit short is exhausted, and the
+full work counts every table. -/
+example : mOps.tabsM chainRels [] {1, 2} ∅ countK 0 119 = .error .exhausted := by
+  rw [Ops.tabsM, finList12]
+  rfl
+
+example : mOps.tabsM chainRels [] {1, 2} ∅ countK 0 120 = .ok (81, 0) := by
+  rw [Ops.tabsM, finList12]
   rfl
 
 end L0.MeterTests

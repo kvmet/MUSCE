@@ -9,7 +9,9 @@
 
   - decidable tests: `NominalInputs.decidable`, `validTab` (`validTab_iff`)
   - the procedure: `enumLabel`, `enumSucc`, run by `runOps` to `labelOut`,
-    `succOut` (`enumLabel_out`, `enumSucc_out`)
+    `succOut` (`enumLabel_out`, `enumSucc_out`), generating result bindings
+    and tables one charged slot choice at a time (`Ops.funsM`, `Ops.betaM`,
+    `Ops.tabsM`; `betaM_out`, `tabsM_out`)
   - correspondence: `mem_labelOut`, `mem_succOut`
   - C-D2.5 at supplied bindings: `nominalStep` (`nominalStep_error`,
     `nominalStep_ok`, `nominalStep_nil`), reached only at certified bindings
@@ -17,7 +19,9 @@
   - the meter: `meterOf_enumLabel`, `enumLabel_atomic`; walks and scans
     charged per visited identity and inspected effect, the death closure as
     C-D2.7's worklist (`closureWork`, `closureWL_snd`, `repairWork`,
-    `validTabChecks`, `certChecks`), and step by step (`allC_atomic`,
+    `validTabChecks`, `certChecks`), each bounded walk test charged every
+    read of every prefix walk it makes (`nthReads`, `cycleChecks`, `cycleReads`,
+    `reachReads`, `areaReads`), and step by step (`allC_atomic`,
     `anyC_atomic`, `repairTarget_atomic`, `closureWL_atomic`)
 -/
 import L0.Traces
@@ -617,26 +621,40 @@ def closureWork (rels : List R) (mt : R → RelMeta) (es : List (ResolvedEffect 
     (O : Observation R C) (B : Finset Entity) (cand : Candidate R C) : Nat :=
   (closureWL idComp rels mt es ((Uset O B).sort (· ≤ ·)) cand.relStar).1
 
-/-- The D4.5 reads of testing that `g` steps from `u` to `s` within `fuel`
-steps: one relation-target read per step, stopping at `s` or at a missing
-edge. -/
-def reachWork (g : Entity → Option Entity) (s : Entity) : Nat → Entity → Nat
+/-- The reads `nth f n e` makes: one read of `f` per step taken from an
+identity, and none once the walk has ended (`nth_succ`). -/
+def nthReads (f : Entity → Option Entity) : Nat → Entity → Nat
   | 0, _ => 0
-  | fuel + 1, u =>
-      match g u with
-      | none => 1
-      | some v => if v = s then 1 else 1 + reachWork g s fuel v
+  | n + 1, e => nthReads f n e + if (nth f n e).isSome then 1 else 0
 
-/-- The D4.5 reads of the Focus slot of C-D2.9 (`focusSlot`): the
-reachability test of a repaired Focus edge `s -> t` with `t ≠ s` walks the
-repaired Controls graph from `t` for at most `|L'|` steps (`reachWork`), the
-bound `graphReach_iff_bounded` gives. -/
+/-- The reads of the bounded acyclicity test of `e` as it is stated,
+`nth f n e ≠ some e` for each `1 ≤ n ≤ k`: every prefix walk read anew
+(`nthReads`). -/
+def cycleReads (f : Entity → Option Entity) (k : Nat) (e : Entity) : Nat :=
+  ((List.range' 1 k).map fun n => nthReads f n e).sum
+
+/-- The bounded acyclicity test of `e` as charged checks: for each
+`1 ≤ n ≤ k`, one unit and the reads of the prefix walk (`nthReads`), decided
+by `nth f n e ≠ some e`. -/
+def cycleChecks (f : Entity → Option Entity) (k : Nat) (e : Entity) : List (Nat × Bool) :=
+  (List.range' 1 k).map fun n => (1 + nthReads f n e, decide (nth f n e ≠ some e))
+
+/-- The reads of the bounded reachability test as it is stated,
+`∃ n ∈ Icc 1 k, nth f n a = some b`: every prefix walk read anew
+(`nthReads`), in increasing `n` up to the first that reaches `b`. -/
+def reachReads (f : Entity → Option Entity) (k : Nat) (a b : Entity) : Nat :=
+  (anyC ((List.range' 1 k).map fun n => (nthReads f n a, decide (nth f n a = some b)))).1
+
+/-- The D4.5 reads of the Focus slot of C-D2.9 (`focusSlot`): a repaired
+Focus edge `s -> t` with `t ≠ s` is kept by the reachability test from `t` to
+`s` in the repaired Controls graph, decided on walks of at most `|L'|` steps
+(`gCtrlC_reach_decidable`), with the reads of each walk (`reachReads`). -/
 def focusSlotWork (controls focus : R) (es : List (ResolvedEffect R C Prm))
     (mt : R → RelMeta) (O : Observation R C) (B : Finset Entity) (cand : Candidate R C)
     (s : Entity) : Nat :=
   match repairedC mt idComp es O B cand focus s with
   | some t => if t = s then 0 else
-      reachWork (gCtrlC mt idComp es controls O B cand) s (liveC mt idComp es O B cand).card t
+      reachReads (gCtrlC mt idComp es controls O B cand) (liveC mt idComp es O B cand).card t s
   | none => 0
 
 /-- The D4.5 work of the C-D2.8 Reparent walk (`reparentWalk`): one unit per
@@ -677,28 +695,35 @@ def repairWork (rels : List R) (controls focus : R) (es : List (ResolvedEffect R
         (liveC mt idComp es O B cand) r s).1).sum +
       focusSlotWork idComp controls focus es mt O B cand s)
 
-/-- The D4.5 reads of the area test `inAreaB` as a walk up the containment
-chain of `O` from `x`: one container read per visited identity other than
-`e`, and one marker read per container found. -/
-def areaWork (cont : R) (mark : C) (O : Observation R C) (e : Entity) : Nat → Entity → Nat
-  | 0, _ => 0
-  | fuel + 1, x =>
-      if x = e then 0 else
-        match O.containerOf cont x with
-        | none => 1
-        | some c => if O.componentRead mark c then 2 else 2 + areaWork cont mark O e fuel c
+/-- The D4.5 reads of the area test `inAreaB` as it is stated: for each chain
+length `n` in increasing order up to the first that succeeds, the container
+reads of the walk to the `n`-th ancestor of `x` (`nthReads`,
+`ancestor_eq_nth`) and, when that ancestor is `e`, for each `1 ≤ k ≤ n` up to
+the first marked stop, the container reads of the walk to the `k`-th ancestor
+and its marker read. -/
+def areaReads (cont : R) (mark : C) (O : Observation R C) (S : Finset Entity) (e x : Entity) :
+    Nat :=
+  (anyC ((List.range (S.card + 1)).map fun n =>
+    (nthReads (O.containerOf cont) n x +
+        if O.ancestor cont n x = some e then
+          (allC ((List.range' 1 n).map fun k =>
+            (nthReads (O.containerOf cont) k x + if (O.ancestor cont k x).isSome then 1 else 0,
+              (O.ancestor cont k x).all fun u => !O.componentRead mark u))).1
+        else 0,
+      decide (O.ancestor cont n x = some e) && (List.range' 1 n).all fun k =>
+        (O.ancestor cont k x).all fun u => !O.componentRead mark u))).1
 
 /-- The D4.5 work of a locus clause's scan of `insert e S` in increasing
-order, up to the first failure: one unit per member visited, its area walk's
-reads (`areaWork`), and, for a member in the area (`inAreaB`), the reads of
+order, up to the first failure: one unit per member visited, its area test's
+reads (`areaReads`), and, for a member in the area (`inAreaB`), the reads of
 its locus lookup (`Observation.locusReads`), whose result `p` tests. -/
 def locusScanWork (cont : R) (mark : C) (O' : Observation R C) (S : Finset Entity) (e : Entity)
     (p : Option Entity → Bool) : Nat :=
   (allC (((insert e S).sort (· ≤ ·)).map fun x =>
     if inAreaB cont mark O' S e x then
-      (1 + areaWork cont mark O' e (S.card + 1) x + O'.locusReads cont mark O'.live.card x,
+      (1 + areaReads cont mark O' S e x + O'.locusReads cont mark O'.live.card x,
         p (O'.locus cont mark x))
-    else (1 + areaWork cont mark O' e (S.card + 1) x, true))).1
+    else (1 + areaReads cont mark O' S e x, true))).1
 
 /-- The C-D2.3 final clause of one effect (`clauseB`) with its D4.5 work: one
 unit for the check and one per read of `O'` it makes. A relation, Create, or
@@ -741,10 +766,11 @@ bounded quantifiers over the listed vocabularies, each decided by the piece of
 (`pinC`); each frame slot of a live subject, one unit for the slot and its
 read of `O` plus its mention test, which charges each effect it inspects
 (`mentionsRelC`, `mentionsCompC`), after the ordinary-component test of a
-component slot (`ordinaryCompC`); one unit for each step of the acyclicity
-walk from each survivor in each acyclic relation, and for each survivor's
-targets in each relation; and each effect's final clause at its counted work
-(`clauseC`). `tabStep` charges them up to the first failure. -/
+component slot (`ordinaryCompC`); one unit for each prefix length of the
+acyclicity test from each survivor in each acyclic relation, with each read of
+that prefix walk (`cycleChecks`); one unit for each survivor's targets in each
+relation; and each effect's final clause at its counted work (`clauseC`).
+`tabStep` charges them up to the first failure. -/
 def validTabChecks (rels : List R) (comps : List C) (controls focus cont : R) (mark : C)
     (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta) (O : Observation R C)
     (B : Finset Entity) (β : Prm → Entity) (cand : Candidate R C) : List (Nat × Bool) :=
@@ -759,9 +785,8 @@ def validTabChecks (rels : List R) (comps : List C) (controls focus cont : R) (m
           es.any (mentionsComp c s) = false → cand.compStar c s = O.componentRead c s)))) ++
     (rels.filter fun r => (mt r).acyclic).flatMap (fun r =>
       ((liveC mt idComp es O B cand).sort (· ≤ ·)).flatMap fun e =>
-        (List.range' 1 (liveC mt idComp es O B cand).card).map fun n =>
-          (1, decide (nth (finalRel idComp alias_of controls focus es mt O B cand r) n e ≠
-            some e))) ++
+        cycleChecks (finalRel idComp alias_of controls focus es mt O B cand r)
+          (liveC mt idComp es O B cand).card e) ++
     rels.flatMap (fun r => ((liveC mt idComp es O B cand).sort (· ≤ ·)).map fun s =>
       (1, (finalRel idComp alias_of controls focus es mt O B cand r s).all
         fun t => decide (t ∈ liveC mt idComp es O B cand))) ++
@@ -1116,6 +1141,35 @@ variable {E V : Type} {m : Type → Type}
 /-- One charged operation with its outcome (D4.5). -/
 def Call.unit {α : Type} (a : α) : Call E α := ⟨1, .ok a⟩
 
+/-- The functions of `funsOn d cod dom` generated one member of `dom` at a
+time: one charged loop iteration (`Ops.foldM`) before each choice of a value
+from `cod`, so a prefix that is later abandoned or cut off is charged, and at
+each complete function `f` the consumer `k` receives `pre f`, where `pre`
+holds the choices made so far (`funsM_out`). -/
+def Ops.funsM (o : Ops E V m) {α β γ : Type} [DecidableEq α] (d : β) (cod : List β)
+    (k : γ → (α → β) → m γ) : List α → ((α → β) → α → β) → γ → m γ
+  | [], pre, acc => k acc (pre fun _ => d)
+  | a :: as, pre, acc => o.foldM (fun acc b =>
+      Ops.funsM o d cod k as (fun f => pre fun x => if x = a then b else f x) acc) cod acc
+
+/-- C-D3.9's result bindings generated slot by slot (`betaList`): one charged
+iteration before each declared result slot's value, and the consumer at each
+complete binding (`betaM_out`). -/
+def Ops.betaM (o : Ops E V m) {γ : Type} (sig : List Prm) (k : γ → (Prm → Entity) → m γ)
+    (acc : γ) : m γ :=
+  o.funsM canonVal (sc.resultDom.sort (· ≤ ·)) k sig id acc
+
+/-- C-D3.9's tables generated slot by slot (`tabsOn`): one charged iteration
+before each relation slot's target and then before each component slot's
+value, and the consumer at each complete table (`tabsM_out`). -/
+def Ops.tabsM (o : Ops E V m) {γ : Type} (rels : List R) (comps : List C)
+    (U W : Finset Entity) (k : γ → Tabulated R C U W → m γ) (acc : γ) : m γ :=
+  o.funsM none (none :: (finList U).map some)
+    (fun acc g => o.funsM false [false, true]
+      (fun acc h => k acc ⟨fun r s => g (r, s), fun c s => h (c, s)⟩)
+      (comps.flatMap fun c => (finList W).map fun s => (c, s)) id acc)
+    (rels.flatMap fun r => (finList U).map fun s => (r, s)) id acc
+
 /-- A table: charge its validation, which is the death closure's worklist
 (`closureWork`), each repair operation and each identity a Reparent walk
 visits (`repairWork`), and then its checks with their reads and scans up to
@@ -1160,7 +1214,8 @@ def certChecks (es : List (ResolvedEffect R C Prm)) (β : Prm → Entity) (F' : 
     ((traceBOf es β).sort (· ≤ ·)).map (fun b => (1, decide (b ∈ Issued F F')))
 
 /-- A result binding: charge its schema, binding, and certificate test at its
-counted work (`certChecks`), then walk its tables. -/
+counted work (`certChecks`), then generate its tables slot by slot
+(`Ops.tabsM`). -/
 def betaStep (o : Ops E V m) (act : PlannedAction A Prm) (vs : List Entity)
     (F' : Entity) (acc : List (SuccTuple R C Prm A)) (β : Prm → Entity) :
     m (List (SuccTuple R C Prm A)) :=
@@ -1171,19 +1226,21 @@ def betaStep (o : Ops E V m) (act : PlannedAction A Prm) (vs : List Entity)
           (traceBOf (reg.effects act.affordance β vs) β) β F ∧
         traceBOf (reg.effects act.affordance β vs) β ⊆ Issued F F'))⟩) fun ok =>
     if ok = true then
-      o.foldM (tabStep ord idComp alias_of controls focus cont mark mt O o
-          (reg.effects act.affordance β vs) act β F')
-        (tabsOn ord.rels ord.comps
-          (Uset O (traceBOf (reg.effects act.affordance β vs) β))
-          (Vset O (traceBOf (reg.effects act.affordance β vs) β)
-            (reg.effects act.affordance β vs))) acc
+      o.tabsM ord.rels ord.comps
+        (Uset O (traceBOf (reg.effects act.affordance β vs) β))
+        (Vset O (traceBOf (reg.effects act.affordance β vs) β)
+          (reg.effects act.affordance β vs))
+        (tabStep ord idComp alias_of controls focus cont mark mt O o
+          (reg.effects act.affordance β vs) act β F') acc
     else o.ret acc
 
 /-- C-D3.9 at one label: charge the mode test, the resolution at one unit
 per input (`resolveWork`), and the applicability and exclusion test at its
 counted work (`appC`), then walk the
-frontier choices and the result bindings. Every loop iteration is charged by
-`Ops.foldM`, so no rejected candidate is scanned without a charge. -/
+frontier choices and generate the result bindings (`Ops.betaM`). Every loop
+iteration and every coordinate choice of a binding or table is charged by
+`Ops.foldM` before it is made, so no candidate is built or rejected without a
+charge. -/
 def enumLabel (o : Ops E V m) (acc : List (SuccTuple R C Prm A))
     (act : PlannedAction A Prm) : m (List (SuccTuple R C Prm A)) :=
   o.bind (o.call (Call.unit (reg.modeAdmitted act.affordance))) fun ok =>
@@ -1196,8 +1253,9 @@ def enumLabel (o : Ops E V m) (acc : List (SuccTuple R C Prm A))
                 ¬Excluded sc.X (act.affordance, sc.actor, vs)))⟩) fun ok' =>
             if ok' = true then
               o.foldM (fun acc F' =>
-                  o.foldM (betaStep reg sc ord idComp alias_of controls focus cont mark mt O F o
-                    act vs F') (betaList sc (reg.resultSig act.affordance)) acc)
+                  o.betaM sc (reg.resultSig act.affordance)
+                    (betaStep reg sc ord idComp alias_of controls focus cont mark mt O F o
+                      act vs F') acc)
                 (frontiers F sc.M) acc
             else o.ret acc
     else o.ret acc
@@ -1226,6 +1284,47 @@ theorem foldM_out_append {α β : Type} (f : List β → α → Run E V (List β
       show (runBind (f acc a) fun b' => runOps.foldM f as b').out = _
       rw [runBind_of_ok (hf acc a), foldM_out_append f h hf as, List.flatMap_cons,
         List.append_assoc]
+
+/-- The generator emits what its consumer emits at each function of
+`funsOn`, in `funsOn`'s order. -/
+theorem funsM_out {α β γ : Type} [DecidableEq α] (d : β) (cod : List β)
+    (k : List γ → (α → β) → Run E V (List γ)) (h : (α → β) → List γ)
+    (hk : ∀ acc f, (k acc f).out = .ok (acc ++ h f)) :
+    ∀ (dom : List α) (pre : (α → β) → α → β) (acc : List γ),
+      ((runOps : Ops E V (Run E V)).funsM d cod k dom pre acc).out =
+        .ok (acc ++ (funsOn d cod dom).flatMap fun f => h (pre f))
+  | [], pre, acc => by simp [Ops.funsM, funsOn, hk]
+  | a :: as, pre, acc => by
+      rw [Ops.funsM, foldM_out_append _ _ (fun acc b => funsM_out d cod k h hk as _ acc),
+        funsOn, List.flatMap_assoc]
+      simp [List.flatMap_map]
+
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] [DecidableEq A] in
+/-- C-D3.9: the result-binding generator emits what its consumer emits at
+each binding of `betaList`, in order. -/
+theorem betaM_out {γ : Type} (sig : List Prm)
+    (k : List γ → (Prm → Entity) → Run E V (List γ)) (h : (Prm → Entity) → List γ) (hk : ∀ acc β, (k acc β).out = .ok (acc ++ h β))
+    (acc : List γ) :
+    ((runOps : Ops E V (Run E V)).betaM sc sig k acc).out =
+      .ok (acc ++ (betaList sc sig).flatMap h) :=
+  funsM_out _ _ k h hk sig id acc
+
+omit [Fintype R] [Fintype C] in
+/-- C-D3.9: the table generator emits what its consumer emits at each table
+of `tabsOn`, in order. -/
+theorem tabsM_out {γ : Type} (rels : List R) (comps : List C) (U W : Finset Entity)
+    (k : List γ → Tabulated R C U W → Run E V (List γ)) (h : Tabulated R C U W → List γ)
+    (hk : ∀ acc t, (k acc t).out = .ok (acc ++ h t)) (acc : List γ) :
+    ((runOps : Ops E V (Run E V)).tabsM rels comps U W k acc).out =
+      .ok (acc ++ (tabsOn rels comps U W).flatMap h) := by
+  rw [Ops.tabsM, funsM_out _ _ _
+      (fun g => (funsOn false [false, true]
+        (comps.flatMap fun c => (finList W).map fun s => (c, s))).flatMap fun f =>
+          h ⟨fun r s => g (r, s), fun c s => f (c, s)⟩)
+      (fun acc g => funsM_out _ _ _ (fun f => h ⟨fun r s => g (r, s), fun c s => f (c, s)⟩)
+        (fun acc f => hk acc _) _ id acc),
+    tabsOn, List.flatMap_assoc]
+  simp [List.flatMap_map]
 
 omit [DecidableEq Prm] [DecidableEq A] in
 theorem tabStep_out (es : List (ResolvedEffect R C Prm)) (act : PlannedAction A Prm)
@@ -1257,9 +1356,8 @@ theorem betaStep_out (act : PlannedAction A Prm) (vs : List Entity) (F' : Entity
         (traceBOf (reg.effects act.affordance β vs) β) β F ∧
       traceBOf (reg.effects act.affordance β vs) β ⊆ Issued F F'
   · rw [ite_eq_left (decide_eq_true hv), ite_eq_left hv]
-    exact foldM_out_append _ _
-      (tabStep_out ord idComp alias_of controls focus cont mark mt O _ act β F')
-      _ acc
+    exact tabsM_out _ _ _ _ _ _
+      (tabStep_out ord idComp alias_of controls focus cont mark mt O _ act β F') acc
   · rw [ite_eq_right (by simpa using hv), ite_eq_right hv, List.append_nil]
     rfl
 
@@ -1282,9 +1380,8 @@ theorem enumLabel_out (acc : List (SuccTuple R C Prm A)) (act : PlannedAction A 
             ¬Excluded sc.X (act.affordance, sc.actor, vs)
         · rw [ite_eq_left (decide_eq_true ha), ite_eq_left ha]
           refine foldM_out_append _ _ (fun acc F' => ?_) _ acc
-          exact foldM_out_append _ _
-            (betaStep_out reg sc ord idComp alias_of controls focus cont mark mt O F act vs F')
-              _ acc
+          exact betaM_out sc _ _ _
+            (betaStep_out reg sc ord idComp alias_of controls focus cont mark mt O F act vs F') acc
         · rw [ite_eq_right (by simpa using ha), ite_eq_right ha, List.append_nil]
           rfl
 
@@ -1382,6 +1479,15 @@ theorem meterOf_optionElim {α β : Type} (r : Option α) (p : Run E V β)
     meterOf (r.elim p q) = r.elim (meterOf p) fun a => meterOf (q a) := by
   cases r <;> rfl
 
+theorem meterOf_funsM {α β γ : Type} [DecidableEq α] (d : β) (cod : List β)
+    (k : γ → (α → β) → Run E V γ) :
+    ∀ (dom : List α) (pre : (α → β) → α → β) (acc : γ),
+      meterOf ((runOps : Ops E V (Run E V)).funsM d cod k dom pre acc) =
+        (meterOps : Ops E V (Meter E)).funsM d cod (fun acc f => meterOf (k acc f)) dom pre acc
+  | [], _, _ => rfl
+  | a :: as, pre, acc => by
+      simp only [Ops.funsM, meterOf_foldM, meterOf_funsM d cod k as]
+
 omit [DecidableEq Prm] [DecidableEq A] in
 theorem meterOf_tabStep (es : List (ResolvedEffect R C Prm)) (act : PlannedAction A Prm)
     (β : Prm → Entity) (F' : Entity) (acc : List (SuccTuple R C Prm A))
@@ -1399,16 +1505,16 @@ theorem meterOf_betaStep (act : PlannedAction A Prm) (vs : List Entity) (F' : En
       (runOps : Ops E V (Run E V)) act vs F' acc β) =
       betaStep reg sc ord idComp alias_of controls focus cont mark mt O F
         (meterOps : Ops E V (Meter E)) act vs F' acc β := by
-  simp only [betaStep, meterOf_bind, meterOf_call, meterOf_ite, meterOf_ret,
-    meterOf_foldM, meterOf_tabStep]
+  simp only [betaStep, Ops.tabsM, meterOf_bind, meterOf_call, meterOf_ite, meterOf_ret,
+    meterOf_funsM, meterOf_tabStep]
 
 theorem meterOf_enumLabel (acc : List (SuccTuple R C Prm A)) (act : PlannedAction A Prm) :
     meterOf (enumLabel reg sc ord idComp alias_of controls focus cont mark mt O F bnd
       (runOps : Ops E V (Run E V)) acc act) =
       enumLabel reg sc ord idComp alias_of controls focus cont mark mt O F bnd
         (meterOps : Ops E V (Meter E)) acc act := by
-  simp only [enumLabel, meterOf_bind, meterOf_call, meterOf_ite, meterOf_ret,
-    meterOf_optionElim, meterOf_foldM, meterOf_betaStep]
+  simp only [enumLabel, Ops.betaM, meterOf_bind, meterOf_call, meterOf_ite, meterOf_ret,
+    meterOf_optionElim, meterOf_foldM, meterOf_funsM, meterOf_betaStep]
 
 theorem meterOf_enumSucc :
     meterOf (enumSucc reg sc ord idComp alias_of controls focus cont mark mt O F bnd

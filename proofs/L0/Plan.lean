@@ -244,22 +244,26 @@ theorem PlanQuery.validB_iff (hS : Q.init.Supported) : Q.validB = true ↔ Q.Val
   exact and_congr_right' (and_congr_left' (Observation.coherentOnLive_iff hS))
 
 /-- The observation reads of the coherence steps (`coherentConds`, D4.5):
-per live identity, its target in each relation and that target's liveness, one
-container read per step of its containment walk, its Id read, the component
-and relation reads of each aliased relation, one target read per step of its
-walk in each other registered acyclic relation, and its Focus read with, when
-it is set, one Controls read per step of the walk from the target. -/
+per live identity, its target in each relation and that target's liveness,
+the reads of its bounded containment acyclicity test with every prefix walk
+read anew (`cycleReads`), its Id read, the component and relation reads of
+each aliased relation, the reads of its acyclicity test in each other
+registered acyclic relation (`cycleReads`), and its Focus read with, when it
+is set to a target other than itself, the reads of the bounded Controls
+reachability test from the target (`reachReads`). -/
 noncomputable def PlanQuery.validReads : Nat :=
   ((Q.init.live.sort (· ≤ ·)).map fun e =>
     ((Finset.univ : Finset R).toList.map fun r =>
         1 + if (Q.init.relTarget r e).isSome then 1 else 0).sum +
-      Q.init.live.card + 1 +
+      cycleReads (Q.init.containerOf Q.native.containment) Q.init.live.card e + 1 +
       2 * ((Finset.univ : Finset R).toList.filter fun r =>
         (Q.native.alias_of r).isSome).length +
-      ((Finset.univ : Finset R).toList.filter fun r =>
-        (Q.native.mt r).acyclic && decide (r ≠ Q.native.containment)).length *
-        Q.init.live.card +
-      1 + if (Q.init.relTarget Q.native.focus e).isSome then Q.init.live.card else 0).sum
+      (((Finset.univ : Finset R).toList.filter fun r =>
+        (Q.native.mt r).acyclic && decide (r ≠ Q.native.containment)).map fun r =>
+          cycleReads (Q.init.relTarget r) Q.init.live.card e).sum +
+      1 + (Q.init.relTarget Q.native.focus e).elim 0 fun t =>
+        if t = e then 0
+        else reachReads (Q.init.relTarget Q.native.controls) Q.init.live.card t e).sum
 
 theorem PlanQuery.Valid.supported {Q : PlanQuery R C Prm L A Au} (h : Q.Valid) :
     Q.init.Supported :=
