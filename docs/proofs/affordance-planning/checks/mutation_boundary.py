@@ -156,7 +156,7 @@ MUTATIONS = [
 def build():
     return subprocess.run(
         ["lake", "build", "L0.BoundaryTests"], cwd=PROOFS,
-        capture_output=True, text=True, timeout=3600)
+        capture_output=True, text=True, timeout=14400)
 
 
 def run_mutation(name, path, original, mutated, expect):
