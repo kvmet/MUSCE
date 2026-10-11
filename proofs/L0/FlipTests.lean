@@ -290,11 +290,11 @@ theorem post_noop {o : Observation XRel XComp} (hO : o.Coherent nX)
     have hv := tabOf_valid XRel.controls XRel.focus XRel.containment XComp.marker mtX [] o _ β₀
       (keepCand o)
       (keepCand_valid rfl hB₀ hO hfocus β₀)
-    let c : SuccChoiceT (qOf o).scope ((qOf o).curO []) ((qOf o).curF []) :=
+    let c : SuccChoiceT (qOf o).reg (qOf o).scope ((qOf o).curO []) ((qOf o).curF []) :=
       ⟨⟨[], mem_queryScope_schemas (Q := (qOf o).toQuery) XA.noop
           (Finset.mem_singleton_self _) [] β₀ (fun _ h => by cases h) rfl
           fun p => nomatch p⟩,
-        ⟨noopAct, noop_mem_acts o⟩, ⟨β₀, fun p => nomatch p⟩,
+        ⟨noopAct, noop_mem_acts o⟩, ⟨β₀, And.intro (fun p _ => nomatch p) (funext fun p => nomatch p)⟩,
         ⟨maxIdentity, le_refl _, le_refl _⟩, tabOf [] o (traceBOf [] β₀) (keepCand o) hw⟩
     have hin : NominalInputs ([] : List (ResolvedEffect XRel XComp Empty)) o
         (traceBOf [] β₀) β₀ maxIdentity :=

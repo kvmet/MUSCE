@@ -793,6 +793,16 @@ theorem funsOn_mem_cod {α β : Type} [DecidableEq α] {d : β} {cod : List β} 
       · simp only [hxa, ite_false]
         exact funsOn_mem_cod hg x ((List.mem_cons.mp hx).resolve_left hxa)
 
+theorem funsOn_off {α β : Type} [DecidableEq α] {d : β} {cod : List β} :
+    ∀ {dom : List α} {f : α → β}, f ∈ funsOn d cod dom → ∀ x, x ∉ dom → f x = d
+  | [], _, hf, _, _ => by rw [List.mem_singleton.mp hf]
+  | a :: as, f, hf, x, hx => by
+      obtain ⟨b, -, hf⟩ := List.mem_flatMap.mp hf
+      obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hf
+      have hxa : x ≠ a := fun h => hx (h ▸ List.mem_cons_self)
+      simp only [hxa, ite_false]
+      exact funsOn_off hg x fun h => hx (List.mem_cons_of_mem a h)
+
 theorem funsOn_complete {α β : Type} [DecidableEq α] {d : β} {cod : List β} :
     ∀ (dom : List α) (g : α → β), (∀ x ∈ dom, g x ∈ cod) →
       ∃ f ∈ funsOn d cod dom, ∀ x ∈ dom, f x = g x
@@ -975,18 +985,18 @@ section Procedure
 variable {R C Prm A : Type} [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C]
   [DecidableEq Prm] [DecidableEq A]
 
-/-- The orders the procedure iterates in: the relation, component, and
-parameter vocabularies, and the query's labels. -/
+/-- The orders the procedure iterates in: the relation and component
+vocabularies and the query's labels. Result bindings iterate a label's
+declared result slots in the registry's declaration order. -/
 structure Order (R C Prm A : Type) where
   rels : List R
   comps : List C
-  prms : List Prm
   acts : List (PlannedAction A Prm)
 
-/-- The orders list every relation, component, and parameter, and exactly
-the scope's labels. -/
+/-- The orders list every relation and component, and exactly the scope's
+labels. -/
 def Order.Covers (ord : Order R C Prm A) (sc : Scope R C Prm A) : Prop :=
-  (∀ r, r ∈ ord.rels) ∧ (∀ c, c ∈ ord.comps) ∧ (∀ q, q ∈ ord.prms) ∧
+  (∀ r, r ∈ ord.rels) ∧ (∀ c, c ∈ ord.comps) ∧
     ∀ a, a ∈ ord.acts ↔ a ∈ sc.acts
 
 /-- An emitted successor: schema, label, result binding, state, frontier. -/
@@ -994,19 +1004,32 @@ abbrev SuccTuple (R C Prm A : Type) :=
   List (ResolvedEffect R C Prm) × PlannedAction A Prm × (Prm → Entity) ×
     Observation R C × Entity
 
-/-- Every joint result binding into the scope's result domain. -/
-def betaList (sc : Scope R C Prm A) (ord : Order R C Prm A) : List (Prm → Entity) :=
-  funsOn 0 (sc.resultDom.sort (· ≤ ·)) ord.prms
+/-- The joint result bindings of the declared result slots `sig`: every
+assignment of the scope's result domain to `sig`, extended by `canonVal`
+(`canonExt`). An empty `sig` gives exactly one binding. -/
+def betaList (sc : Scope R C Prm A) (sig : List Prm) : List (Prm → Entity) :=
+  funsOn canonVal (sc.resultDom.sort (· ≤ ·)) sig
 
 omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] [DecidableEq A] in
-theorem mem_betaList {sc : Scope R C Prm A} {ord : Order R C Prm A}
-    (hq : ∀ q, q ∈ ord.prms) (β : Prm → Entity) :
-    β ∈ betaList sc ord ↔ ∀ q, β q ∈ sc.resultDom := by
+theorem mem_betaList {sc : Scope R C Prm A} {sig : List Prm} (β : Prm → Entity) :
+    β ∈ betaList sc sig ↔ SlotBinding sc sig β := by
   constructor
-  · intro h q
-    exact (Finset.mem_sort _).mp (funsOn_mem_cod h q (hq q))
   · intro h
-    exact mem_funsOn hq fun q => (Finset.mem_sort _).mpr (h q)
+    refine ⟨fun q hq => (Finset.mem_sort _).mp (funsOn_mem_cod h q hq), funext fun q => ?_⟩
+    by_cases hq : q ∈ sig
+    · exact canonExt_of_mem hq
+    · simp only [canonExt, hq, ite_false]
+      exact (funsOn_off h q hq).symm
+  · rintro ⟨hdom, hcan⟩
+    obtain ⟨f, hf, hfg⟩ := funsOn_complete (d := canonVal)
+      (cod := sc.resultDom.sort (· ≤ ·)) sig β
+      fun q hq => (Finset.mem_sort _).mpr (hdom q hq)
+    have hfβ : f = β := funext fun q => by
+      by_cases hq : q ∈ sig
+      · exact hfg q hq
+      · rw [funsOn_off hf q hq, ← hcan]
+        simp [canonExt, hq]
+    exact hfβ ▸ hf
 
 variable (reg : Registry R C Prm A) (sc : Scope R C Prm A) (ord : Order R C Prm A)
   (idComp : C) (alias_of : R → Option C) (controls focus cont : R) (mark : C) (mt : R → RelMeta)
@@ -1051,7 +1074,7 @@ def labelOut (act : PlannedAction A Prm) : List (SuccTuple R C Prm A) :=
       if applicable reg O sc.actor act vs ∧ ¬Excluded sc.X (act.affordance, sc.actor, vs)
       then
         (frontiers F sc.M).flatMap fun F' =>
-          (betaList sc ord).flatMap
+          (betaList sc (reg.resultSig act.affordance)).flatMap
             (betaOut reg sc ord idComp alias_of controls focus cont mark mt O F act vs F')
       else []
   else []
@@ -1174,7 +1197,7 @@ def enumLabel (o : Ops E V m) (acc : List (SuccTuple R C Prm A))
             if ok' = true then
               o.foldM (fun acc F' =>
                   o.foldM (betaStep reg sc ord idComp alias_of controls focus cont mark mt O F o
-                    act vs F') (betaList sc ord) acc)
+                    act vs F') (betaList sc (reg.resultSig act.affordance)) acc)
                 (frontiers F sc.M) acc
             else o.ret acc
     else o.ret acc
@@ -1281,7 +1304,7 @@ theorem mem_labelOut (hcov : ord.Covers sc) {act : PlannedAction A Prm}
     (hact : act ∈ sc.acts) (y : SuccTuple R C Prm A) :
     y ∈ labelOut reg sc ord idComp alias_of controls focus cont mark mt O F bnd act ↔
       y ∈ succSetL reg sc idComp alias_of controls focus cont mark mt O F bnd ∧ y.2.1 = act := by
-  obtain ⟨hr, hc, hq, _⟩ := hcov
+  obtain ⟨hr, hc, _⟩ := hcov
   constructor
   · intro hy
     unfold labelOut at hy
@@ -1310,7 +1333,7 @@ theorem mem_labelOut (hcov : ord.Covers sc) {act : PlannedAction A Prm}
         rw [List.mem_singleton] at hy
         subst hy
         refine ⟨⟨⟨⟨reg.effects act.affordance β vs, hb.1⟩, ⟨act, hact⟩,
-          ⟨β, (mem_betaList hq β).mp hβ⟩, ⟨F', mem_frontiers.mp hF'⟩, t⟩,
+          ⟨β, (mem_betaList β).mp hβ⟩, ⟨F', mem_frontiers.mp hF'⟩, t⟩,
           ⟨⟨vs, hres, rfl, happ.1, happ.2⟩, hm, hb.2.1, hb.2.2,
             (validTab_iff idComp alias_of controls focus cont mark _ mt O _ β t).mp hv⟩, rfl⟩, rfl⟩
   · rintro ⟨⟨c, hem, rfl⟩, hact⟩
@@ -1326,7 +1349,7 @@ theorem mem_labelOut (hcov : ord.Covers sc) {act : PlannedAction A Prm}
     simp only [Option.elim]
     rw [ite_eq_left ⟨happ, hex⟩]
     refine List.mem_flatMap.mpr ⟨F', mem_frontiers.mpr hF', List.mem_flatMap.mpr
-      ⟨β, (mem_betaList hq β).mpr hβ, ?_⟩⟩
+      ⟨β, (mem_betaList β).mpr hβ, ?_⟩⟩
     unfold betaOut
     rw [ite_eq_left ⟨hes, hin, hB⟩]
     refine List.mem_flatMap.mpr ⟨t, mem_tabsOn hr hc t, ?_⟩
@@ -1345,9 +1368,9 @@ theorem mem_succOut (hcov : ord.Covers sc) (y : SuccTuple R C Prm A) :
   constructor
   · rintro ⟨act, hact, hy⟩
     exact ((mem_labelOut reg sc ord idComp alias_of controls focus cont mark mt O F bnd hcov
-      ((hcov.2.2.2 act).mp hact) y).mp hy).1
+      ((hcov.2.2 act).mp hact) y).mp hy).1
   · rintro ⟨c, hc, rfl⟩
-    exact ⟨c.2.1.1, (hcov.2.2.2 _).mpr c.2.1.2,
+    exact ⟨c.2.1.1, (hcov.2.2 _).mpr c.2.1.2,
       (mem_labelOut reg sc ord idComp alias_of controls focus cont mark mt O F bnd hcov
         c.2.1.2 _).mpr
         ⟨⟨c, hc, rfl⟩, rfl⟩⟩

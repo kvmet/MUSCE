@@ -599,7 +599,7 @@ theorem cand6in :
   unfold candidateArgs
   decide
 
-def c6 : SuccChoiceT (queryScope Q6) O6 3 :=
+def c6 : SuccChoiceT regQ (queryScope Q6) O6 3 :=
   ⟨⟨[], mem_queryScope_schemas (Q := Q6) TA.a1
       ((Finset.mem_singleton (a := ResolutionMode.deterministic)).mpr rfl)
       [1] β6
@@ -611,7 +611,7 @@ def c6 : SuccChoiceT (queryScope Q6) O6 3 :=
     ⟨act6, mem_queryScope_acts (Q := Q6) TA.a1
       ((Finset.mem_singleton (a := ResolutionMode.deterministic)).mpr rfl)
       [PlanArgument.known 1] cand6in⟩,
-    ⟨⟨β6, β6mem⟩,
+    ⟨⟨β6, fun q _ => β6mem q, by funext q; cases q <;> rfl⟩,
      ⟨3, by decide, by decide⟩, tab6⟩⟩
 
 theorem emits6 :
@@ -1531,5 +1531,116 @@ refusal. -/
 example : execute P19.validator (w19 (.refused .gate)) 0 (P19.validator.st []) [] [act6] =
     .unsupported 0 (.refused .gate) :=
   (run19 _ (.inr rfl) _).2 _ (by simp [PlanQuery.settle, P19, α19, act6])
+
+/-! ## 20. Result bindings range over declared slots (C-D3.9, C-T3.5)
+
+An action whose schema declares no result has one result binding at every
+frontier choice, though `TPrm` has four parameters. A nominal witness whose
+undeclared binding coordinates are `maxIdentity + 1`, outside `I`, is
+represented by its canonical extension, which keeps its label, states,
+frontiers, and store. -/
+
+/-- `α3` with no declared result. -/
+def α20 : Schema TRel TComp TPrm TA Unit :=
+  { α3 with ctx.results := ∅, resultOrder := [] }
+
+example : Schema.Admitted α20 := by decide
+
+/-- Regression: at `F = M` an empty result signature gives one binding, not
+one per assignment of the four parameters. -/
+example : ((frontiers maxIdentity maxIdentity).flatMap fun _ =>
+    betaList (queryScope { Q6 with schemas := fun _ => α20 })
+      ((registryOf TRel.containment TComp.marker Q6.actor Q6.auth Q6.policy
+        fun _ => α20).resultSig TA.a1)).length = 1 := by decide
+
+private def sc20 : Scope TRel TComp TPrm TA :=
+  { queryScope Q6 with resultDom := [1, 2].toFinset }
+
+private theorem sort20 : sc20.resultDom.sort (· ≤ ·) = [1, 2] :=
+  (List.toFinset_sort _ (by decide)).mpr (by decide)
+
+/-- One declared slot over two identities gives two bindings, each holding
+`canonVal` at every undeclared parameter. -/
+example : (betaList sc20 [TPrm.res1]).length = 2 := by
+  rw [betaList, sort20]
+  decide
+
+example : ∀ β ∈ betaList sc20 [TPrm.res1],
+    β TPrm.in1 = canonVal ∧ β TPrm.in2 = canonVal ∧ β TPrm.res2 = canonVal := by
+  rw [betaList, sort20]
+  decide
+
+/-- A binding of `α3`'s declared result `res1` to 7 whose undeclared
+coordinates are `maxIdentity + 1`. -/
+def β20 : TPrm → Entity
+  | TPrm.res1 => 7
+  | _ => maxIdentity + 1
+
+/-- The all-coordinates range premise fails for `β20`. -/
+example : β20 TPrm.res2 ∉ identities := by
+  simp [β20, identities]
+
+/-- The section 6 step from `O6` at frontier 3 under the binding `β`. -/
+def st20 (β : TPrm → Entity) : TraceStep TRel TComp TPrm TA where
+  act := act6
+  es := []
+  β := β
+  O := O6
+  O' := projC TComp.c0 nof TRel.containment TRel.containment
+    ([] : List (ResolvedEffect TRel TComp TPrm)) mt6 O6 ∅ cand6
+  F := 3
+  F' := 3
+
+/-- The canonical extension of the witness is the step at `β6`. -/
+theorem canon20 : canonStep regQ (st20 β20) = st20 β6 := by
+  show TraceStep.mk _ _ _ _ _ _ _ = TraceStep.mk _ _ _ _ _ _ _
+  congr 1
+  funext q
+  cases q <;> rfl
+
+private theorem nom20 : NomTrace TComp.c0 nof TRel.containment TRel.containment
+    TRel.containment TComp.marker mt6 O6 3 [st20 β20] := by
+  refine ⟨⟨rfl, rfl, trivial⟩, fun i hi => ?_⟩
+  obtain rfl : i = 0 := by simpa using hi
+  have h6 := emits_stepOk (s := st20 β6) (hM_le validQ6) TComp.c0 nof TRel.containment
+    TRel.containment TRel.containment TComp.marker mt6 c6 emits6 rfl rfl rfl rfl rfl rfl
+  exact nominalCertified_congr (β := β6) (β' := β20)
+    (fun q hq => absurd (hq : ResolvedEffect.create q ∈ ([] : List (ResolvedEffect TRel TComp TPrm)))
+      List.not_mem_nil) h6
+
+/-- The witness is represented by its canonical extension, through the
+query-level completeness theorem, whose result premise reads only `res1`. -/
+theorem rep20 : repOk regQ (queryScope Q6) TComp.c0 nof TRel.containment
+    TRel.containment TRel.containment TComp.marker mt6 O6 3
+    ([st20 β20].map (canonStep regQ)) := by
+  have hst : ∀ s ∈ [st20 β20], s = st20 β20 := fun s hs => List.mem_singleton.mp hs
+  refine queryTraceComplete validQ6 TComp.c0 nof TRel.containment TRel.containment
+    TRel.containment TComp.marker mt6 (by decide) nom20
+    (fun s hs => by rw [hst s hs]; decide)
+    (fun s hs q hq => ?_)
+    (fun s hs => by rw [hst s hs]; show (3 : Entity) ≤ maxIdentity; decide)
+    (fun s hs => by rw [hst s hs]; rfl)
+    (fun s hs => by rw [hst s hs]; exact cand6in)
+    (fun i hi vs hvs => ?_) (fun i hi => ?_)
+  · rw [hst s hs] at hq ⊢
+    obtain rfl : q = TPrm.res1 := List.mem_singleton.mp hq
+    exact memI 7 (by decide)
+  · obtain rfl : i = 0 := by simpa using hi
+    have h1 : resolveAction act6 (storeOfSteps regQ [st20 β20] 0) = some [1] := by
+      unfold resolveAction resolveArg
+      rfl
+    obtain rfl : [1] = vs := Option.some.inj (h1.symm.trans hvs)
+    intro v hv
+    rw [List.mem_singleton.mp hv]
+    exact memI 1 (by decide)
+  · obtain rfl : i = 0 := by simpa using hi
+    exact ⟨[1], by unfold resolveAction resolveArg; rfl, rfl, appl6, nX6⟩
+
+/-- The represented trace keeps the witness's store: `(0, res1)` holds 7. -/
+example : storeOfSteps regQ ([st20 β20].map (canonStep regQ)) 1 0 TPrm.res1 = some 7 := by
+  rw [storeOfSteps_canon]
+  show storeOf [occOf α3.resultOrder β20] 0 TPrm.res1 = some 7
+  unfold storeOf prefixKeys prefixKeysAux occOf
+  rfl
 
 end

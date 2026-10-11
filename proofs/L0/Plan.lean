@@ -384,11 +384,10 @@ def PlanQuery.evalGoalC (O : Observation R C) : Nat × Bool :=
 /-- The orders the C-D3.9 procedure iterates in: the vocabularies and the
 query's labels, each listed once. -/
 noncomputable def PlanQuery.ord : Order R C Prm A :=
-  ⟨Finset.univ.toList, Finset.univ.toList, Finset.univ.toList, Q.scope.acts.toList⟩
+  ⟨Finset.univ.toList, Finset.univ.toList, Q.scope.acts.toList⟩
 
 theorem PlanQuery.ord_covers : Q.ord.Covers Q.scope :=
   ⟨fun _ => Finset.mem_toList.mpr (Finset.mem_univ _),
-    fun _ => Finset.mem_toList.mpr (Finset.mem_univ _),
     fun _ => Finset.mem_toList.mpr (Finset.mem_univ _),
     fun _ => Finset.mem_toList⟩
 
@@ -844,43 +843,6 @@ theorem t4_1_witness (hQ : Q.Valid)
     (Nat.not_lt_zero _)⟩ hs
   exact ⟨queryTraceSound hQ.1.query _ _ _ _ _ _ _ hrep, by simpa [labelsOf] using hl⟩
 
-/-- T4.1 (coverage): every completed nominal trace from the initial state
-within the query scope and horizon, whose labels are candidate tuples of the
-declared arity and whose applicability, schema correspondence, and exclusion
-checks pass at every position, is the end of a route from the root with its
-labels and length. -/
-theorem t4_1_cover (hQ : Q.Valid) {steps : List (TraceStep R C Prm A)}
-    (hH : steps.length ≤ Q.H)
-    (htr : NomTrace Q.native.idComp Q.native.alias_of Q.native.controls
-      Q.native.focus Q.native.containment Q.native.marker Q.native.mt Q.init Q.initF steps)
-    (hmode : ∀ s ∈ steps, (Q.schemas s.act.affordance).mode ∈ Q.policy)
-    (hβ : ∀ s ∈ steps, ∀ q, s.β q ∈ identities)
-    (hFM : ∀ s ∈ steps, s.F' ≤ Q.M)
-    (harity : ∀ s ∈ steps,
-      s.act.inputs.length = (Q.schemas s.act.affordance).inputOrder.length)
-    (hcand : ∀ s ∈ steps,
-      s.act.inputs ∈ candidateArgs Q.known s.act.affordance
-        (Q.schemas s.act.affordance).inputOrder Q.H)
-    (hres : ∀ i (hi : i < steps.length) (vs : List Entity),
-      resolveAction (getLt steps i hi).act (storeOfSteps Q.reg steps i) =
-        some vs → (∀ v ∈ vs, v ∈ identities))
-    (happ : ∀ i (hi : i < steps.length), ∃ vs,
-      resolveAction (getLt steps i hi).act (storeOfSteps Q.reg steps i) =
-        some vs ∧
-        (getLt steps i hi).es =
-          Q.reg.effects (getLt steps i hi).act.affordance
-            (getLt steps i hi).β vs ∧
-        applicable Q.reg (getLt steps i hi).O Q.actor (getLt steps i hi).act vs ∧
-        ¬Excluded Q.X ((getLt steps i hi).act.affordance, Q.actor, vs)) :
-    ∃ s, Route Q.model [] s ∧ s.length ≤ Q.H ∧ endOf [] s = steps ∧
-      s.map Prod.fst = labelsOf steps := by
-  obtain ⟨s, hr, hend, hl⟩ := t4_1_rep_route
-    (queryTraceComplete hQ.1.query _ _ _ _ _ _ _ hH htr hmode hβ hFM harity hcand hres happ)
-  refine ⟨s, hr, ?_, hend, hl⟩
-  have := congrArg List.length hl
-  simp only [List.length_map, labelsOf] at this
-  omega
-
 /-! ## D4.2's node tuple -/
 
 variable (Q)
@@ -936,6 +898,74 @@ theorem PlanQuery.tuple_congr {x₁ x₂ : PNode R C Prm A}
     simp only [PlanQuery.app, hO, hb]
   · show Q.weight (labelsOf x₁) a = Q.weight (labelsOf x₂) a
     rw [hl]
+
+theorem lastO_canon (reg : Registry R C Prm A) :
+    ∀ (i : Observation R C) (x : List (TraceStep R C Prm A)),
+      lastO i (x.map (canonStep reg)) = lastO i x
+  | _, [] => rfl
+  | _, s :: rest => lastO_canon reg s.O' rest
+
+theorem lastF_canon (reg : Registry R C Prm A) :
+    ∀ (f : Entity) (x : List (TraceStep R C Prm A)),
+      lastF f (x.map (canonStep reg)) = lastF f x
+  | _, [] => rfl
+  | _, s :: rest => lastF_canon reg s.F' rest
+
+theorem labelsOf_canon (reg : Registry R C Prm A) (x : List (TraceStep R C Prm A)) :
+    labelsOf (x.map (canonStep reg)) = labelsOf x := by
+  simp only [labelsOf, List.map_map]
+  rfl
+
+/-- A node and its canonical extension have the same D4.2 tuple: the
+extension changes only binding coordinates that no store key reads. -/
+theorem PlanQuery.tuple_canon (x : PNode R C Prm A) :
+    Q.tuple (x.map (canonStep Q.reg)) = Q.tuple x := by
+  simp only [PlanQuery.tuple, PlanQuery.curO, PlanQuery.curF, PlanQuery.bnd, lastO_canon,
+    lastF_canon, labelsOf_canon, List.length_map, storeOfSteps_canon]
+
+/-- T4.1 (coverage): every completed nominal trace from the initial state
+within the query scope and horizon, whose declared result values lie in `I`,
+whose labels are candidate tuples of the declared arity, and whose
+applicability, schema correspondence, and exclusion checks pass at every
+position, is represented by the end of a route from the root with its labels
+and length: its canonical extension (`canonStep`), which has the trace's
+D4.2 tuple `(O, F, Bnd, labels)`. Undeclared result coordinates are
+unconstrained. -/
+theorem t4_1_cover (hQ : Q.Valid) {steps : List (TraceStep R C Prm A)}
+    (hH : steps.length ≤ Q.H)
+    (htr : NomTrace Q.native.idComp Q.native.alias_of Q.native.controls
+      Q.native.focus Q.native.containment Q.native.marker Q.native.mt Q.init Q.initF steps)
+    (hmode : ∀ s ∈ steps, (Q.schemas s.act.affordance).mode ∈ Q.policy)
+    (hβ : ∀ s ∈ steps, ∀ q ∈ (Q.schemas s.act.affordance).resultOrder,
+      s.β q ∈ identities)
+    (hFM : ∀ s ∈ steps, s.F' ≤ Q.M)
+    (harity : ∀ s ∈ steps,
+      s.act.inputs.length = (Q.schemas s.act.affordance).inputOrder.length)
+    (hcand : ∀ s ∈ steps,
+      s.act.inputs ∈ candidateArgs Q.known s.act.affordance
+        (Q.schemas s.act.affordance).inputOrder Q.H)
+    (hres : ∀ i (hi : i < steps.length) (vs : List Entity),
+      resolveAction (getLt steps i hi).act (storeOfSteps Q.reg steps i) =
+        some vs → (∀ v ∈ vs, v ∈ identities))
+    (happ : ∀ i (hi : i < steps.length), ∃ vs,
+      resolveAction (getLt steps i hi).act (storeOfSteps Q.reg steps i) =
+        some vs ∧
+        (getLt steps i hi).es =
+          Q.reg.effects (getLt steps i hi).act.affordance
+            (getLt steps i hi).β vs ∧
+        applicable Q.reg (getLt steps i hi).O Q.actor (getLt steps i hi).act vs ∧
+        ¬Excluded Q.X ((getLt steps i hi).act.affordance, Q.actor, vs)) :
+    ∃ s, Route Q.model [] s ∧ s.length ≤ Q.H ∧
+      endOf [] s = steps.map (canonStep Q.reg) ∧
+      Q.tuple (endOf [] s) = Q.tuple steps ∧
+      s.map Prod.fst = labelsOf steps := by
+  obtain ⟨s, hr, hend, hl⟩ := t4_1_rep_route
+    (queryTraceComplete hQ.1.query _ _ _ _ _ _ _ hH htr hmode hβ hFM harity hcand hres happ)
+  rw [labelsOf_canon] at hl
+  refine ⟨s, hr, ?_, hend, by rw [hend]; exact PlanQuery.tuple_canon steps, hl⟩
+  have := congrArg List.length hl
+  simp only [List.length_map, labelsOf] at this
+  omega
 
 /-! ## The reference validator (D5.1 to D5.3) -/
 

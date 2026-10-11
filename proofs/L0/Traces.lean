@@ -88,6 +88,34 @@ def Registry.SigCovers {R C Prm A : Type} (reg : Registry R C Prm A) : Prop :=
   ∀ (a : A) (β : Prm → Entity) (vs : List Entity) (q : Prm),
     .create q ∈ reg.effects a β vs → q ∈ reg.resultSig a
 
+/-- A registry's effects read a result binding only at the declared result
+slots (C-D1.7): bindings that agree there resolve the same effects. Admitted
+schemas supply it (`registryOf_slotLocal`). -/
+def Registry.SlotLocal {R C Prm A : Type} (reg : Registry R C Prm A) : Prop :=
+  ∀ (a : A) (β β' : Prm → Entity) (vs : List Entity),
+    (∀ q ∈ reg.resultSig a, β q = β' q) → reg.effects a β vs = reg.effects a β' vs
+
+/-- The value C-D3.9 gives every parameter outside a label's declared result
+slots. -/
+def canonVal : Entity := 0
+
+/-- C-D3.9's canonical extension of a binding on the declared result slots
+`sig`: `β` on `sig`, `canonVal` elsewhere. -/
+def canonExt {Prm : Type} [DecidableEq Prm] (sig : List Prm) (β : Prm → Entity) :
+    Prm → Entity :=
+  fun q => if q ∈ sig then β q else canonVal
+
+theorem canonExt_of_mem {Prm : Type} [DecidableEq Prm] {sig : List Prm}
+    {β : Prm → Entity} {q : Prm} (hq : q ∈ sig) : canonExt sig β q = β q :=
+  ite_eq_left hq
+
+theorem canonExt_canonExt {Prm : Type} [DecidableEq Prm] (sig : List Prm)
+    (β : Prm → Entity) : canonExt sig (canonExt sig β) = canonExt sig β := by
+  funext q
+  by_cases hq : q ∈ sig
+  · rw [canonExt_of_mem hq]
+  · simp [canonExt, hq]
+
 /-- Modeled applicability (C-D3.2, C-T3.5): a live actor, live Entity inputs,
 authority, and validated guards at the head state. A stored result resolving
 successfully does not prove liveness; that is checked here. -/
@@ -107,6 +135,12 @@ declared result parameter of the affordance, valued by the result binding `β`
 (ordinary results included). Exact arity holds by construction. -/
 def occOf {Prm : Type} (sig : List Prm) (β : Prm → Entity) : Occurrence Prm :=
   ⟨sig.zip (sig.map β)⟩
+
+/-- An occurrence reads its binding only at the declared slots. -/
+theorem occOf_congr {Prm : Type} {sig : List Prm} {β β' : Prm → Entity}
+    (h : ∀ q ∈ sig, β q = β' q) : occOf sig β = occOf sig β' := by
+  unfold occOf
+  rw [List.map_congr_left h]
 
 /-- A step satisfies the certified nominal relation C-D2.5 with the C-D3.5
 certificate. -/
@@ -138,6 +172,93 @@ def storeOfSteps {R C Prm A : Type} [DecidableEq Prm]
     (n : Nat) : Bnd Prm :=
   storeOf ((steps.take n).map fun s =>
     occOf (reg.resultSig s.act.affordance) s.β)
+
+/-! ## Canonical extension of a trace (C-D3.9)
+
+A trace step's binding is read only at the declared result slots of its
+label's affordance: by the store (`occOf_congr`), by the nominal relation and
+its certificate (`nominalCertified_congr`, which reads `Create` slots), and,
+under `Registry.SlotLocal`, by the schema's effects. Its canonical extension
+therefore represents the same trace. -/
+
+/-- A step with its binding canonically extended off the declared result
+slots of its label's affordance; every other field is unchanged. -/
+def canonStep {R C Prm A : Type} [DecidableEq Prm] (reg : Registry R C Prm A)
+    (s : TraceStep R C Prm A) : TraceStep R C Prm A :=
+  { s with β := canonExt (reg.resultSig s.act.affordance) s.β }
+
+theorem storeOfSteps_canon {R C Prm A : Type} [DecidableEq Prm]
+    (reg : Registry R C Prm A) (steps : List (TraceStep R C Prm A)) (n : Nat) :
+    storeOfSteps reg (steps.map (canonStep reg)) n = storeOfSteps reg steps n := by
+  unfold storeOfSteps
+  rw [← List.map_take, List.map_map]
+  refine congrArg storeOf (List.map_congr_left fun s _ => ?_)
+  exact occOf_congr fun q hq => canonExt_of_mem hq
+
+theorem chain_canon {R C Prm A : Type} [DecidableEq Prm] (reg : Registry R C Prm A) :
+    ∀ (steps : List (TraceStep R C Prm A)) (i : Observation R C) (f : Entity),
+      chain i f (steps.map (canonStep reg)) ↔ chain i f steps
+  | [], _, _ => Iff.rfl
+  | s :: rest, i, f => by
+      simp only [List.map_cons, chain]
+      rw [chain_canon reg rest]
+      rfl
+
+theorem createVals_congr {R C Prm : Type} {es : List (ResolvedEffect R C Prm)}
+    {β β' : Prm → Entity} (h : ∀ q ∈ createParams es, β q = β' q) :
+    createVals es β = createVals es β' := by
+  unfold createVals
+  refine List.filterMap_congr fun ef hef => ?_
+  cases ef with
+  | create p => exact congrArg some (h p hef)
+  | _ => rfl
+
+theorem finalClausesC_congr {R C Prm : Type} [Fintype R] [DecidableEq R] [DecidableEq C]
+    {idComp : C} {alias_of : R → Option C} {cont : R} {mark : C}
+    {es : List (ResolvedEffect R C Prm)} {O' : Observation R C} {β β' : Prm → Entity}
+    (h : ∀ q ∈ createParams es, β q = β' q)
+    (hc : finalClausesC idComp alias_of cont mark es O' β) :
+    finalClausesC idComp alias_of cont mark es O' β' := by
+  intro ef hef
+  have hcl := hc ef hef
+  cases ef with
+  | create p =>
+      show β' p ∈ O'.live
+      rw [← h p hef]
+      exact hcl
+  | _ => exact hcl
+
+/-- The certified nominal relation reads its binding only at the `Create`
+parameters of its effects (C-D2.2, C-D2.3). -/
+theorem nominalCertified_congr {R C Prm : Type} [Fintype R] [DecidableEq R] [DecidableEq C]
+    {idComp : C} {alias_of : R → Option C} {controls focus cont : R} {mark : C}
+    {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta} {O O' : Observation R C}
+    {β β' : Prm → Entity} {F F' : Entity} (h : ∀ q ∈ createParams es, β q = β' q)
+    (hN : NominalCertified idComp alias_of controls focus cont mark es mt O
+      (traceBOf es β) β O' F F') :
+    NominalCertified idComp alias_of controls focus cont mark es mt O
+      (traceBOf es β') β' O' F F' := by
+  have hcv := createVals_congr h
+  have hB : traceBOf es β' = traceBOf es β := by unfold traceBOf; rw [hcv]
+  rw [hB]
+  obtain ⟨⟨⟨⟨hfront, hfresh, hBeq, hinj⟩, hlive, hsub⟩, ⟨cand, hc⟩, hcl⟩, hcert, hIss⟩ := hN
+  obtain ⟨hv, hO'⟩ := (ofCandidate_eq_some idComp alias_of controls focus cont mark es mt O
+    (traceBOf es β) β cand O').mp hc
+  refine ⟨⟨⟨⟨hfront, hfresh, by rw [hBeq, hcv], hinj.congr fun q hq => h q hq⟩, hlive, hsub⟩,
+    ⟨cand, (ofCandidate_eq_some idComp alias_of controls focus cont mark es mt O
+      (traceBOf es β) β' cand O').mpr
+        ⟨⟨hv.1, hv.2.1, hv.2.2.1, finalClausesC_congr h hv.2.2.2⟩, hO'⟩⟩,
+    finalClausesC_congr h hcl⟩, hcert, hIss⟩
+
+/-- A certified step whose `Create` parameters are declared results stays
+certified under its canonical extension. -/
+theorem stepOk_canon {R C Prm A : Type} [Fintype R] [DecidableEq R] [DecidableEq C]
+    [DecidableEq Prm] {idComp : C} {alias_of : R → Option C} {controls focus cont : R}
+    {mark : C} {mt : R → RelMeta} (reg : Registry R C Prm A) {s : TraceStep R C Prm A}
+    (hcr : ∀ q, ResolvedEffect.create q ∈ s.es → q ∈ reg.resultSig s.act.affordance)
+    (h : stepOk idComp alias_of controls focus cont mark mt s) :
+    stepOk idComp alias_of controls focus cont mark mt (canonStep reg s) :=
+  nominalCertified_congr (fun q hq => (canonExt_of_mem (hcr q hq)).symm) h
 
 /-! ## C-T3.4: the covariance lift over a completed trace -/
 
@@ -678,29 +799,43 @@ structure Scope (R C Prm A : Type) where
   X : Finset (A × Entity × List Entity)
   M : Entity
 
-/-- The finite result-binding space: all functions into the finite identity
-domain (C-D3.10's finite `I`). -/
-def βSpace {R C Prm A : Type} (sc : Scope R C Prm A) : Type :=
-  { β : Prm → Entity // ∀ q, β q ∈ sc.resultDom }
+/-- A C-D3.9 joint result binding for the declared result slots `sig`: each
+declared slot takes a value in the finite result domain (C-D3.10's `I`), and
+the binding is its own canonical extension, so every other parameter holds
+`canonVal`. An empty `sig` admits exactly one binding. -/
+def SlotBinding {R C Prm A : Type} [DecidableEq Prm] (sc : Scope R C Prm A)
+    (sig : List Prm) (β : Prm → Entity) : Prop :=
+  (∀ q ∈ sig, β q ∈ sc.resultDom) ∧ canonExt sig β = β
 
-noncomputable instance βSpace.fintype {R C Prm A : Type} [Fintype Prm]
-    (sc : Scope R C Prm A) : Fintype (βSpace sc) := by
-  classical
-  exact Fintype.ofEquiv (Prm → { e : Entity // e ∈ sc.resultDom })
-    ⟨fun g => ⟨fun q => (g q).1, fun q => (g q).2⟩,
-      fun f q => ⟨f.1 q, f.2 q⟩,
-      fun _ => rfl, fun _ => rfl⟩
+/-- The finite result-binding space of the declared result slots `sig`. -/
+def βSpace {R C Prm A : Type} [DecidableEq Prm] (sc : Scope R C Prm A)
+    (sig : List Prm) : Type :=
+  { β : Prm → Entity // SlotBinding sc sig β }
+
+/-- A binding of `βSpace` is determined by its values on the declared slots. -/
+instance βSpace.finite {R C Prm A : Type} [Fintype Prm] [DecidableEq Prm]
+    (sc : Scope R C Prm A) (sig : List Prm) : Finite (βSpace sc sig) := by
+  refine Finite.of_injective (fun b : βSpace sc sig => fun q : { q // q ∈ sig } =>
+    (⟨b.1 q.1, b.2.1 q.1 q.2⟩ : { e // e ∈ sc.resultDom })) fun b₁ b₂ h => ?_
+  apply Subtype.ext
+  rw [← b₁.2.2, ← b₂.2.2]
+  funext q
+  by_cases hq : q ∈ sig
+  · rw [canonExt_of_mem hq, canonExt_of_mem hq]
+    exact congrArg Subtype.val (congrFun h ⟨q, hq⟩)
+  · simp [canonExt, hq]
 
 /-- The C-D3.9 choice record at one state with frontier `F`: a participating
-schema, a declared label, a joint Entity result binding from the finite
-domain, a frontier choice in `{F, ..., M}`, and the tabulated structural
-candidate over `U` and `V`. Every component is a finite choice (C-D3.10), so
-the enumeration terminates by exhaustion of this finite product. -/
-def SuccChoiceT {R C Prm A : Type} (sc : Scope R C Prm A)
-    (O : Observation R C) (F : Entity) : Type :=
+schema, a declared label, a joint Entity result binding of the label's
+declared result slots from the finite domain, a frontier choice in
+`{F, ..., M}`, and the tabulated structural candidate over `U` and `V`. Every
+component is a finite choice (C-D3.10), so the enumeration terminates by
+exhaustion of this finite product. -/
+def SuccChoiceT {R C Prm A : Type} [DecidableEq Prm] (reg : Registry R C Prm A)
+    (sc : Scope R C Prm A) (O : Observation R C) (F : Entity) : Type :=
   Σ es : { es // es ∈ sc.schemas },
-  Σ _ : { act : PlannedAction A Prm // act ∈ sc.acts },
-  Σ β : βSpace sc,
+  Σ act : { act : PlannedAction A Prm // act ∈ sc.acts },
+  Σ β : βSpace sc (reg.resultSig act.1.affordance),
   Σ _ : { F' // F ≤ F' ∧ F' ≤ sc.M },
     Tabulated R C (Uset O (traceBOf es.1 β.1))
       (Vset O (traceBOf es.1 β.1) es.1)
@@ -723,11 +858,11 @@ state's frontier, the Create set lies in the issued interval of the chosen
 `F'`, and the tabulated candidate validates. The successor-side binding
 conditions follow from validation (`cT2_4_sound`). -/
 def emits {R C Prm A : Type} [Fintype R] [Fintype C] [DecidableEq R]
-    [DecidableEq C]
+    [DecidableEq C] [DecidableEq Prm]
     (reg : Registry R C Prm A) (sc : Scope R C Prm A) (idComp : C)
     (alias_of : R → Option C) (controls focus cont : R) (mark : C) (mt : R → RelMeta)
     (O : Observation R C) (F : Entity) (bnd : Bnd Prm)
-    (c : SuccChoiceT sc O F) : Prop :=
+    (c : SuccChoiceT reg sc O F) : Prop :=
   let es := c.1.1
   let act := c.2.1.1
   let β := c.2.2.1.1
@@ -745,10 +880,10 @@ def emits {R C Prm A : Type} [Fintype R] [Fintype C] [DecidableEq R]
 /-- The successor a choice emits: its schema, label, result binding,
 projected state, and next frontier. -/
 noncomputable def succEmit {R C Prm A : Type} [Fintype R] [DecidableEq R]
-    [DecidableEq C] (sc : Scope R C Prm A)
+    [DecidableEq C] [DecidableEq Prm] {reg : Registry R C Prm A} (sc : Scope R C Prm A)
     (idComp : C) (alias_of : R → Option C) (controls focus : R)
     (mt : R → RelMeta) (O : Observation R C) (F : Entity)
-    (c : SuccChoiceT sc O F) :
+    (c : SuccChoiceT reg sc O F) :
     List (ResolvedEffect R C Prm) × PlannedAction A Prm × (Prm → Entity) ×
       Observation R C × Entity :=
   (c.1.1, c.2.1.1, c.2.2.1.1,
@@ -761,7 +896,7 @@ noncomputable def succEmit {R C Prm A : Type} [Fintype R] [DecidableEq R]
 /-- The enumerated successor set of C-D3.9 at one state, labeled by schema,
 planned action, and result binding. -/
 def succSetL {R C Prm A : Type} [Fintype R] [Fintype C] [DecidableEq R]
-    [DecidableEq C]
+    [DecidableEq C] [DecidableEq Prm]
     (reg : Registry R C Prm A) (sc : Scope R C Prm A) (idComp : C)
     (alias_of : R → Option C) (controls focus cont : R) (mark : C) (mt : R → RelMeta)
     (O : Observation R C) (F : Entity) (bnd : Bnd Prm) :
@@ -773,29 +908,29 @@ def succSetL {R C Prm A : Type} [Fintype R] [Fintype C] [DecidableEq R]
 /-- The enumerated successor set is finite: its range is a finite type. The
 procedure that lists it is `succOut` in `L0/Enumeration.lean` (`mem_succOut`). -/
 theorem succSetL_finite {R C Prm A : Type} [Fintype R] [Fintype C]
-    [Fintype Prm] [DecidableEq R] [DecidableEq C]
+    [Fintype Prm] [DecidableEq R] [DecidableEq C] [DecidableEq Prm]
     (reg : Registry R C Prm A) (sc : Scope R C Prm A) (idComp : C)
     (alias_of : R → Option C) (controls focus cont : R) (mark : C) (mt : R → RelMeta)
     (O : Observation R C) (F : Entity) (bnd : Bnd Prm) :
     Set.Finite (succSetL reg sc idComp alias_of controls focus cont mark mt O F bnd) := by
   classical
-  haveI : Finite (SuccChoiceT sc O F) := by
+  haveI : Finite (SuccChoiceT reg sc O F) := by
     unfold SuccChoiceT
     exact inferInstance
   refine Set.Finite.subset
-    (Set.finite_range (succEmit sc idComp alias_of controls focus mt O F)) ?_
+    (Set.finite_range (succEmit (reg := reg) sc idComp alias_of controls focus mt O F)) ?_
   rintro t ⟨c, _, rfl⟩
   exact ⟨c, rfl⟩
 
 /-- C-T3.5 (soundness, one step): an emitted choice is a certified nominal
 successor. -/
 theorem emits_stepOk {R C Prm A : Type} [Fintype R] [Fintype C]
-    [DecidableEq R] [DecidableEq C] {reg : Registry R C Prm A}
+    [DecidableEq R] [DecidableEq C] [DecidableEq Prm] {reg : Registry R C Prm A}
     {sc : Scope R C Prm A}
     (hM : sc.M ≤ maxIdentity)
     (idComp : C) (alias_of : R → Option C) (controls focus cont : R) (mark : C)
     (mt : R → RelMeta) {O : Observation R C} {F : Entity} {bnd : Bnd Prm}
-    (c : SuccChoiceT sc O F) (hem : emits reg sc idComp alias_of controls
+    (c : SuccChoiceT reg sc O F) (hem : emits reg sc idComp alias_of controls
       focus cont mark mt O F bnd c)
     {s : TraceStep R C Prm A} (hO : s.O = O) (hes : s.es = c.1.1)
     (hβ : s.β = c.2.2.1.1) (hF' : s.F' = c.2.2.2.1.1) (hF : s.F = F)
@@ -813,7 +948,7 @@ theorem emits_stepOk {R C Prm A : Type} [Fintype R] [Fintype C]
 label, and result values lie in the query scope and whose applicability and
 exclusion checks pass is emitted. -/
 theorem cT3_9_step_complete {R C Prm A : Type} [Fintype R] [Fintype C]
-    [DecidableEq R] [DecidableEq C] {reg : Registry R C Prm A}
+    [DecidableEq R] [DecidableEq C] [DecidableEq Prm] {reg : Registry R C Prm A}
     {sc : Scope R C Prm A}
     (hM : sc.M ≤ maxIdentity)
     (idComp : C) (alias_of : R → Option C) (controls focus cont : R) (mark : C)
@@ -823,7 +958,7 @@ theorem cT3_9_step_complete {R C Prm A : Type} [Fintype R] [Fintype C]
     (hN : NominalCertified idComp alias_of controls focus cont mark es mt O
       (traceBOf es β) β s.O' F F')
     (hσ : es ∈ sc.schemas) (hact : s.act ∈ sc.acts)
-    (hβ : ∀ q, β q ∈ sc.resultDom) (hFM : F' ≤ sc.M)
+    (hβ : SlotBinding sc (reg.resultSig s.act.affordance) β) (hFM : F' ≤ sc.M)
     (hes : s.es = es) (hβs : s.β = β) (hF's : s.F' = F')
     (hO : s.O = O) (hFs : s.F = F)
     (hres : ∃ vs, resolveAction s.act bnd = some vs ∧
@@ -854,7 +989,7 @@ theorem cT3_9_step_complete {R C Prm A : Type} [Fintype R] [Fintype C]
   have hproj' : projC idComp alias_of controls focus s.es mt s.O B
       (Tabulated.ofTab (Uset s.O B) (Vset s.O B s.es) ct) = s.O' := by
     rw [hprojEq, ← hO'e]
-  let cterm : SuccChoiceT sc s.O s.F :=
+  let cterm : SuccChoiceT reg sc s.O s.F :=
     ⟨⟨s.es, hσ⟩, ⟨s.act, hact⟩, ⟨s.β, hβ⟩, ⟨s.F', ⟨hcert.1, hFM⟩⟩, ct⟩
   have hE : emits reg sc idComp alias_of controls focus cont mark mt s.O s.F bnd
       cterm := by
@@ -884,7 +1019,8 @@ def repOk {R C Prm A : Type} [Fintype R] [Fintype C] [DecidableEq R]
               (getLt steps i h).O (getLt steps i h).F c
 
 /-- C-T3.5's query scope over a trace, position by position: the schema,
-label, result values, and frontier choice lie in the scope; the label
+label, and frontier choice lie in the scope, the result binding is a slot
+binding of the label's declared result slots (`SlotBinding`); the label
 resolves against the store of that position's prefix to a tuple whose
 registry effects are the step's schema, which is modeled applicable and not
 excluded; and the resolution mode is admitted. -/
@@ -893,7 +1029,7 @@ def TraceInScope {R C Prm A : Type} [DecidableEq Prm]
     (steps : List (TraceStep R C Prm A)) : Prop :=
   (∀ s ∈ steps, s.es ∈ sc.schemas) ∧
     (∀ s ∈ steps, s.act ∈ sc.acts) ∧
-    (∀ s ∈ steps, ∀ q, s.β q ∈ sc.resultDom) ∧
+    (∀ s ∈ steps, SlotBinding sc (reg.resultSig s.act.affordance) s.β) ∧
     (∀ s ∈ steps, s.F' ≤ sc.M) ∧
     (∀ i (hi : i < steps.length),
       ∃ vs, resolveAction (getLt steps i hi).act
@@ -937,7 +1073,8 @@ theorem cT3_5_trace_sound {R C Prm A : Type} [Fintype R] [Fintype C]
       stepOk idComp alias_of controls focus cont mark mt (getLt steps i hi) ∧
         (getLt steps i hi).es ∈ sc.schemas ∧
         (getLt steps i hi).act ∈ sc.acts ∧
-        (∀ q, (getLt steps i hi).β q ∈ sc.resultDom) ∧
+        SlotBinding sc (reg.resultSig (getLt steps i hi).act.affordance)
+          (getLt steps i hi).β ∧
         (getLt steps i hi).F' ≤ sc.M ∧
         reg.modeAdmitted (getLt steps i hi).act.affordance = true ∧
         ∃ vs, resolveAction (getLt steps i hi).act
@@ -956,7 +1093,7 @@ theorem cT3_5_trace_sound {R C Prm A : Type} [Fintype R] [Fintype C]
       (s := getLt steps i hi) rfl h1 h3 h5 rfl h4
     obtain ⟨⟨vs, hres, hes, happ, hex⟩, hmode, -⟩ := hem
     refine ⟨hok, by rw [h1]; exact c.1.2, by rw [h2]; exact c.2.1.2,
-      by rw [h3]; exact c.2.2.1.2, by rw [h5]; exact c.2.2.2.1.2.2,
+      by rw [h2, h3]; exact c.2.2.1.2, by rw [h5]; exact c.2.2.2.1.2.2,
       by rw [h2]; exact hmode, vs, by rw [h2]; exact hres,
       by rw [h1, h2, h3]; exact hes, by rw [h2]; exact happ,
       by rw [h2]; exact hex⟩
@@ -968,9 +1105,10 @@ theorem cT3_5_trace_sound {R C Prm A : Type} [Fintype R] [Fintype C]
     fun i hi => (hpos i hi).2.2.2.2.2.2,
     forall_mem_of_getLt fun i hi => (hpos i hi).2.2.2.2.2.1⟩
 
-/-- C-T3.5 (concrete-value nominal to represented): every completed nominal
-trace whose schemas, labels, result values, and frontier choices lie in the
-query scope, whose admitted resolution modes hold, and whose modeled
+/-- C-T3.5 (concrete-value nominal to represented, slot bindings): every
+completed nominal trace whose schemas, labels, and frontier choices lie in the
+query scope, whose result bindings are slot bindings (`SlotBinding`), whose
+admitted resolution modes hold, and whose modeled
 applicability, schema correspondence, and exclusion checks pass at every
 position against the store of that position's prefix, is represented. This
 correspondence holds for every finite trace meeting the premises; the
@@ -988,7 +1126,7 @@ theorem cT3_5_trace_complete {R C Prm A : Type} [Fintype R] [Fintype C]
     (htr : NomTrace idComp alias_of controls focus cont mark mt init initF steps)
     (hσ : ∀ s ∈ steps, s.es ∈ sc.schemas)
     (hact : ∀ s ∈ steps, s.act ∈ sc.acts)
-    (hβ : ∀ s ∈ steps, ∀ q, s.β q ∈ sc.resultDom)
+    (hβ : ∀ s ∈ steps, SlotBinding sc (reg.resultSig s.act.affordance) s.β)
     (hFM : ∀ s ∈ steps, s.F' ≤ sc.M)
     (happ : ∀ i (hi : i < steps.length),
         ∃ vs, resolveAction (getLt steps i hi).act
@@ -1026,6 +1164,68 @@ theorem cT3_5_trace_iff {R C Prm A : Type} [Fintype R] [Fintype C]
     fun ⟨htr, hσ, hact, hβ, hFM, happ, hmode⟩ =>
       cT3_5_trace_complete hM idComp alias_of controls focus cont mark mt htr hσ hact hβ
         hFM happ hmode⟩
+
+/-- C-T3.5 (concrete-value nominal to represented): every completed nominal
+trace whose declared result values lie in the result domain, and which meets
+the other premises of `cT3_5_trace_complete`, is represented by its canonical
+extension (`canonStep`). That trace differs only in each binding's undeclared
+coordinates, which it sets to `canonVal`; its labels, schemas, states,
+frontiers, and prefix stores (`storeOfSteps_canon`) are the original's. The
+original's undeclared coordinates are unconstrained, `maxIdentity + 1`
+included. The registry facts are schema admission (`registryOf_sigCovers`,
+`registryOf_slotLocal`). -/
+theorem cT3_5_trace_canon {R C Prm A : Type} [Fintype R] [Fintype C]
+    [DecidableEq R] [DecidableEq C] [DecidableEq Prm]
+    {reg : Registry R C Prm A} {sc : Scope R C Prm A}
+    (hcov : reg.SigCovers) (hloc : reg.SlotLocal)
+    (hM : sc.M ≤ maxIdentity)
+    (idComp : C) (alias_of : R → Option C) (controls focus cont : R) (mark : C)
+    (mt : R → RelMeta) {init : Observation R C} {initF : Entity}
+    {steps : List (TraceStep R C Prm A)}
+    (htr : NomTrace idComp alias_of controls focus cont mark mt init initF steps)
+    (hσ : ∀ s ∈ steps, s.es ∈ sc.schemas)
+    (hact : ∀ s ∈ steps, s.act ∈ sc.acts)
+    (hβ : ∀ s ∈ steps, ∀ q ∈ reg.resultSig s.act.affordance, s.β q ∈ sc.resultDom)
+    (hFM : ∀ s ∈ steps, s.F' ≤ sc.M)
+    (happ : ∀ i (hi : i < steps.length),
+        ∃ vs, resolveAction (getLt steps i hi).act
+            (storeOfSteps reg steps i) = some vs ∧
+          (getLt steps i hi).es =
+            reg.effects (getLt steps i hi).act.affordance
+              (getLt steps i hi).β vs ∧
+          applicable reg (getLt steps i hi).O sc.actor
+            (getLt steps i hi).act vs ∧
+          ¬Excluded sc.X
+            ((getLt steps i hi).act.affordance, sc.actor, vs))
+    (hmode : ∀ s ∈ steps, reg.modeAdmitted s.act.affordance = true) :
+    repOk reg sc idComp alias_of controls focus cont mark mt init initF
+      (steps.map (canonStep reg)) := by
+  have hget : ∀ i (hi : i < (steps.map (canonStep reg)).length) (hi' : i < steps.length),
+      getLt (steps.map (canonStep reg)) i hi = canonStep reg (getLt steps i hi') :=
+    fun i hi hi' => get_map (canonStep reg) steps i hi hi'
+  have hlen : ∀ i, i < (steps.map (canonStep reg)).length → i < steps.length :=
+    fun i hi => by simpa using hi
+  have hmem : ∀ {P : TraceStep R C Prm A → Prop}, (∀ s ∈ steps, P (canonStep reg s)) →
+      ∀ s ∈ steps.map (canonStep reg), P s := by
+    intro P h s hs
+    obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hs
+    exact h t ht
+  refine cT3_5_trace_complete hM idComp alias_of controls focus cont mark mt
+    ⟨(chain_canon reg steps init initF).mpr htr.1, fun i hi => ?_⟩
+    (hmem hσ) (hmem hact)
+    (hmem fun s hs => ⟨fun q (hq : q ∈ reg.resultSig s.act.affordance) => by
+        show canonExt (reg.resultSig s.act.affordance) s.β q ∈ sc.resultDom
+        rw [canonExt_of_mem hq]
+        exact hβ s hs q hq,
+      canonExt_canonExt _ _⟩)
+    (hmem hFM) (fun i hi => ?_) (hmem hmode)
+  · rw [hget i hi (hlen i hi)]
+    obtain ⟨vs, -, hes, -, -⟩ := happ i (hlen i hi)
+    exact stepOk_canon reg (fun q hq => hcov _ _ vs q (hes ▸ hq)) (htr.2 i (hlen i hi))
+  · rw [hget i hi (hlen i hi), storeOfSteps_canon]
+    obtain ⟨vs, hres, hes, happ', hex⟩ := happ i (hlen i hi)
+    exact ⟨vs, hres, hes.trans (hloc _ _ _ vs fun q hq => (canonExt_of_mem hq).symm),
+      happ', hex⟩
 
 /-! ## C-T3.3 and C-D3.4 across a trace -/
 
@@ -1270,6 +1470,47 @@ theorem registryOf_sigCovers [DecidableEq L] {actor : Entity} {auth : Au}
     {α : A → Schema R C Prm L Au} (hadm : ∀ a, Schema.Admitted (α a)) :
     (registryOf cont mark actor auth policy α).SigCovers :=
   fun a β vs q hq => schema_sig_covers (hadm a) actor vs β q hq
+
+/-- An admitted effect term reads the result binding only at declared
+results: `Result(p)` is admitted in effect scope only for a declared `p`
+(C-D1.2). -/
+theorem resolve_schemaEnv_congr {α : Schema R C Prm L Au} {actor : Entity}
+    {vs : List Entity} {β β' : Prm → Entity} {ρ : L → Entity}
+    (h : ∀ q ∈ α.ctx.results, β q = β' q) {t : Term Prm L}
+    (ht : t.AdmittedAt α.ctx .effect) :
+    resolve t (schemaEnv α actor vs β) ρ = resolve t (schemaEnv α actor vs β') ρ := by
+  cases t with
+  | result q => exact h q ht
+  | «local» x => exact ht.elim
+  | _ => rfl
+
+/-- Admitted schemas read a result binding only at their declared result
+slots (C-D1.2, C-D1.7): every `Result` term and every `Create` of an admitted
+effect names a declared result, and `Schema.Admitted` makes the declared
+results exactly the result order. -/
+theorem registryOf_slotLocal [DecidableEq L] {actor : Entity} {auth : Au}
+    {policy : Finset ResolutionMode}
+    {α : A → Schema R C Prm L Au} (hadm : ∀ a, Schema.Admitted (α a)) :
+    (registryOf cont mark actor auth policy α).SlotLocal := by
+  intro a β β' vs h
+  have hr : ∀ q ∈ (α a).ctx.results, β q = β' q :=
+    fun q hq => h q ((hadm a).results q hq)
+  show (α a).effectList.map _ = (α a).effectList.map _
+  refine List.map_congr_left fun ef hef => ?_
+  have had := (hadm a).effects ef hef
+  cases ef <;>
+    simp only [Effect.Admitted, Check.All, Effect.admitConds, Multiset.insert_eq_cons,
+      Multiset.forall_mem_cons, Multiset.mem_singleton, forall_eq] at had <;>
+    simp only [resolveEffect]
+  case setRelation e r t =>
+    rw [resolve_schemaEnv_congr hr had.2.1, resolve_schemaEnv_congr hr had.2.2]
+  case clearRelation e r => rw [resolve_schemaEnv_congr hr had.2]
+  case setComponent e c => rw [resolve_schemaEnv_congr hr had.2]
+  case removeComponent e c => rw [resolve_schemaEnv_congr hr had.2]
+  case setLocus e t =>
+    rw [resolve_schemaEnv_congr hr had.1, resolve_schemaEnv_congr hr had.2]
+  case clearLocus e => rw [resolve_schemaEnv_congr hr had]
+  case destroy e => rw [resolve_schemaEnv_congr hr had]
 
 /-- A planning query (C-D3.3, D4.1): the fixed actor, the admitted
 resolution-mode policy, one schema per affordance, the eligible `Known`
@@ -1516,14 +1757,16 @@ theorem queryTraceSound [DecidableEq L] {Q : Query R C Prm L A Au} (hQ : Query.V
 
 set_option linter.unusedVariables false in
 /-- C-T3.5 (completeness) at the query boundary: every completed nominal
-trace within the query's scope whose steps are policy-admitted, whose result
-values, resolved input values, and frontier choices lie in the query's
+trace within the query's scope whose steps are policy-admitted, whose declared
+result values, resolved input values, and frontier choices lie in the query's
 declared domains, whose planned labels are candidate tuples of the declared
 arity, and whose schema correspondence, modeled applicability, and exclusion
 checks pass at every position against that position's prefix store, is
-represented. The correspondence machinery itself (cT3_5_trace_complete) needs
-no length bound; `hH` is the query's scope condition that fixes which traces
-this statement covers, and the Section 4 planner enforces it during search. -/
+represented by its canonical extension (`cT3_5_trace_canon`). Undeclared
+result coordinates are unconstrained. The correspondence machinery itself
+(cT3_5_trace_complete) needs no length bound; `hH` is the query's scope
+condition that fixes which traces this statement covers, and the Section 4
+planner enforces it during search. -/
 theorem queryTraceComplete [DecidableEq L] {Q : Query R C Prm L A Au} (hQ : Query.Valid Q)
     (idComp : C) (alias_of : R → Option C) (controls focus cont : R) (mark : C)
     (mt : R → RelMeta)
@@ -1532,7 +1775,8 @@ theorem queryTraceComplete [DecidableEq L] {Q : Query R C Prm L A Au} (hQ : Quer
     (hH : steps.length ≤ Q.H)
     (htr : NomTrace idComp alias_of controls focus cont mark mt init initF steps)
     (hmode : ∀ s ∈ steps, (Q.schemas s.act.affordance).mode ∈ Q.policy)
-    (hβ : ∀ s ∈ steps, ∀ q, s.β q ∈ identities)
+    (hβ : ∀ s ∈ steps, ∀ q ∈ (Q.schemas s.act.affordance).resultOrder,
+      s.β q ∈ identities)
     (hFM : ∀ s ∈ steps, s.F' ≤ Q.M)
     (harity : ∀ s ∈ steps,
       s.act.inputs.length = (Q.schemas s.act.affordance).inputOrder.length)
@@ -1557,26 +1801,35 @@ theorem queryTraceComplete [DecidableEq L] {Q : Query R C Prm L A Au} (hQ : Quer
         ¬Excluded Q.X
           ((getLt steps i hi).act.affordance, Q.actor, vs)) :
     repOk (registryOf cont mark Q.actor Q.auth Q.policy Q.schemas) (queryScope Q)
-      idComp alias_of controls focus cont mark mt init initF steps := by
+      idComp alias_of controls focus cont mark mt init initF
+      (steps.map (canonStep (registryOf cont mark Q.actor Q.auth Q.policy Q.schemas))) := by
+  have hloc := registryOf_slotLocal (cont := cont) (mark := mark) (actor := Q.actor)
+    (auth := Q.auth) (policy := Q.policy) hQ.schemas
   have hσ : ∀ s ∈ steps, s.es ∈ (queryScope Q).schemas := by
     intro s hs
     obtain ⟨⟨i, hi⟩, hget⟩ := List.mem_iff_get (l := steps) |>.mp hs
     obtain rfl : getLt steps i hi = s := hget
     obtain ⟨vs, hresolve, hes, _, _⟩ := happ i hi
-    rw [hes]
-    exact mem_queryScope_schemas (getLt steps i hi).act.affordance
-      (hmode _ (getLt_mem steps i hi)) vs (getLt steps i hi).β
+    set sig := (Q.schemas (getLt steps i hi).act.affordance).resultOrder
+    rw [hes, hloc _ _ (canonExt sig (getLt steps i hi).β) vs
+      fun q hq => (canonExt_of_mem hq).symm]
+    refine mem_queryScope_schemas (getLt steps i hi).act.affordance
+      (hmode _ (getLt_mem steps i hi)) vs _
       (hres i hi vs hresolve)
       ((resolveAction_length hresolve).trans
-        (harity _ (getLt_mem steps i hi)))
-      (hβ _ (getLt_mem steps i hi))
+        (harity _ (getLt_mem steps i hi))) fun q => ?_
+    by_cases hq : q ∈ sig
+    · rw [canonExt_of_mem hq]
+      exact hβ _ (getLt_mem steps i hi) q hq
+    · simp only [canonExt, hq, ite_false, canonVal, identities, Finset.mem_Icc]
+      exact ⟨le_rfl, Nat.zero_le _⟩
   have hact : ∀ s ∈ steps, s.act ∈ (queryScope Q).acts := by
     intro s hs
     exact mem_queryScope_acts s.act.affordance (hmode s hs) s.act.inputs
       (hcand s hs)
-  refine cT3_5_trace_complete (hM_le hQ)
+  exact cT3_5_trace_canon (registryOf_sigCovers hQ.schemas) hloc (hM_le hQ)
     idComp alias_of controls focus cont mark mt htr
-    hσ hact (fun s hs q => hβ s hs q)
+    hσ hact hβ
     (fun s hs => hFM s hs) happ
     (fun s hs => decide_eq_true_iff.mpr (hmode s hs))
 
