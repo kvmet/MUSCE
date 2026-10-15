@@ -7,8 +7,9 @@ failure is inside the model's own proofs (e.g. making `Term.fixedUnder`
 vacuous makes `resolveEffects_fixes` a false theorem, which the model proof
 rejects at the source) shows the definition is load-bearing in the proof,
 not that the regressions cover it. Every `regression` mutation must produce
-errors in `L0/BoundaryTests.lean` with the model files still compiling;
-that is what establishes regression coverage.
+errors in its test module (`L0/BoundaryTests.lean` unless the entry names
+another, such as `L0/MeterTests.lean` for a D4.5 charge) with the model files
+still compiling; that is what establishes regression coverage.
 
 Expectations are per mutation and explicit: `regression` (rejected by the
 tests in BoundaryTests) or `model` (the mutated definition breaks a model
@@ -36,11 +37,17 @@ PROOFS = ROOT / "proofs"
 NOMINAL = PROOFS / "L0" / "Nominal.lean"
 TRACES = PROOFS / "L0" / "Traces.lean"
 PLAN = PROOFS / "L0" / "Plan.lean"
+ENUMERATION = PROOFS / "L0" / "Enumeration.lean"
 
-MODEL_ERROR = re.compile(r"error: (L0/(?:Nominal|Traces|Allocation|Plan)\.lean:\d+):\d+")
-TEST_ERROR = re.compile(r"error: L0/BoundaryTests\.lean:\d+:\d+")
+MODEL_ERROR = re.compile(
+    r"error: (L0/(?:Nominal|Traces|Allocation|Enumeration|Plan)\.lean:\d+):\d+")
 
-# (name, file, exact original text, mutated text, expected site)
+
+def test_error(module):
+    return re.compile(rf"error: L0/{module}\.lean:\d+:\d+")
+
+
+# (name, file, exact original text, mutated text, expected site[, test module])
 MUTATIONS = [
     ("M1 stale guard domain (no live intersection)", NOMINAL,
      "  | some K => O.live ∩ K\n",
@@ -150,28 +157,34 @@ MUTATIONS = [
      ".error .deterministicRefusal\n      else .refused rsn\n",
      "      .refused rsn\n",
      "model"),
+    # The label generator's output theorems hold at any charge, so the model
+    # compiles and only MeterTests section 7's budgets reject the mutation.
+    ("M20 label generator's mode test charged nothing", ENUMERATION,
+     "    o.bind (o.call (Call.unit (admitted a))) fun ok =>\n",
+     "    o.bind (o.call ⟨0, .ok (admitted a)⟩) fun ok =>\n",
+     "regression", "MeterTests"),
 ]
 
 
-def build():
+def build(module="BoundaryTests"):
     return subprocess.run(
-        ["lake", "build", "L0.BoundaryTests"], cwd=PROOFS,
+        ["lake", "build", f"L0.{module}"], cwd=PROOFS,
         capture_output=True, text=True, timeout=14400)
 
 
-def run_mutation(name, path, original, mutated, expect):
+def run_mutation(name, path, original, mutated, expect, module="BoundaryTests"):
     text = path.read_text()
     count = text.count(original)
     assert count == 1, f"{name}: anchor found {count} times, expected 1"
     path.write_text(text.replace(original, mutated))
     try:
-        result = build()
+        result = build(module)
         out = result.stdout + result.stderr
         if result.returncode == 0:
             print(f"FAIL: {name}: build succeeded with the faulty definition")
             return False
         model_failed = MODEL_ERROR.search(out) is not None
-        tests_failed = TEST_ERROR.search(out) is not None
+        tests_failed = test_error(module).search(out) is not None
         if expect == "regression":
             if model_failed:
                 print(f"FAIL: {name}: only the model proof rejected it "
@@ -180,9 +193,9 @@ def run_mutation(name, path, original, mutated, expect):
                 return False
             if not tests_failed:
                 print(f"FAIL: {name}: build failed but no error was reported "
-                      f"in L0/BoundaryTests.lean")
+                      f"in L0/{module}.lean")
                 return False
-            print(f"ok: {name}: rejected in L0/BoundaryTests.lean "
+            print(f"ok: {name}: rejected in L0/{module}.lean "
                   f"(regression coverage)")
             return True
         if not model_failed:
@@ -209,10 +222,9 @@ def main():
         return 1
     print("baseline: L0.BoundaryTests builds clean")
 
-    failed = [name for (name, path, orig, mut, exp) in MUTATIONS
-              if not run_mutation(name, path, orig, mut, exp)]
-    for path in (NOMINAL, TRACES):
-        result = build()
+    failed = [m[0] for m in MUTATIONS if not run_mutation(*m)]
+    for module in ("BoundaryTests", "MeterTests"):
+        result = build(module)
         assert result.returncode == 0, "restore failed to rebuild clean"
     if failed:
         print(f"{len(failed)} mutation(s) misattributed or survived: {failed}")

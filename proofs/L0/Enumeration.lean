@@ -11,8 +11,11 @@
   - the procedure: `enumLabel`, `enumSucc`, run by `runOps` to `labelOut`,
     `succOut` (`enumLabel_out`, `enumSucc_out`), generating result bindings
     and tables one charged slot choice at a time (`Ops.funsM`, `Ops.betaM`,
-    `Ops.tabsM`; `betaM_out`, `tabsM_out`)
-  - correspondence: `mem_labelOut`, `mem_succOut`
+    `Ops.tabsM`; `betaM_out`, `tabsM_out`); input labels generated one
+    charged input choice at a time (`Ops.tuplesM`, `Ops.labelsM`;
+    `tuplesM_out`, `labelsM_out`)
+  - correspondence: `mem_labelOut`, `mem_succOut`, given that the scope's
+    schemas cover its labels (`Scope.SchemasCover`)
   - C-D2.5 at supplied bindings: `nominalStep` (`nominalStep_error`,
     `nominalStep_ok`, `nominalStep_nil`), reached only at certified bindings
     (`betaOut_nominalStep`)
@@ -897,6 +900,20 @@ theorem mem_frontiers {F M F' : Nat} : F' ∈ frontiers F M ↔ F ≤ F' ∧ F' 
   rw [frontiers, List.mem_range'_1]
   constructor <;> intro h <;> omega
 
+/-- Every tuple whose `i`-th coordinate is a member of the `i`-th list, the
+last coordinate varying fastest. -/
+def tuplesOf {β : Type} : List (List β) → List (List β)
+  | [] => [[]]
+  | cs :: css => cs.flatMap fun b => (tuplesOf css).map (b :: ·)
+
+theorem mem_tuplesOf {β : Type} :
+    ∀ {css : List (List β)} {t : List β}, t ∈ tuplesOf css ↔ List.Forall₂ (· ∈ ·) t css
+  | [], t => by cases t <;> simp [tuplesOf]
+  | cs :: css, t => by
+      cases t with
+      | nil => simp [tuplesOf]
+      | cons b t => simp [tuplesOf, mem_tuplesOf]
+
 end Lists
 
 /-! ## C-D2.5 at supplied bindings
@@ -1024,6 +1041,18 @@ def Order.Covers (ord : Order R C Prm A) (sc : Scope R C Prm A) : Prop :=
   (∀ r, r ∈ ord.rels) ∧ (∀ c, c ∈ ord.comps) ∧
     ∀ a, a ∈ ord.acts ↔ a ∈ sc.acts
 
+/-- The scope's schemas hold the schema of each of its labels whose mode is
+admitted, at every resolution of its inputs into `I` and every result binding
+of its declared result slots: a participating affordance's schema is its own
+(C-D3.9), so the procedure tests no schema membership. The procedure reaches
+a binding only at live inputs below a frontier at most `M` (`applicable`,
+`FrontierAt`). -/
+def Scope.SchemasCover (reg : Registry R C Prm A) (sc : Scope R C Prm A) : Prop :=
+  ∀ act ∈ sc.acts, reg.modeAdmitted act.affordance = true →
+    ∀ (bnd : Bnd Prm) (vs : List Entity), resolveAction act bnd = some vs →
+      (∀ v ∈ vs, v ≤ maxIdentity) → ∀ β, SlotBinding sc (reg.resultSig act.affordance) β →
+        reg.effects act.affordance β vs ∈ sc.schemas
+
 /-- An emitted successor: schema, label, result binding, state, frontier. -/
 abbrev SuccTuple (R C Prm A : Type) :=
   List (ResolvedEffect R C Prm) × PlannedAction A Prm × (Prm → Entity) ×
@@ -1074,12 +1103,10 @@ def tabOut (es : List (ResolvedEffect R C Prm)) (act : PlannedAction A Prm)
   else []
 
 /-- The successors one result binding emits at frontier choice `F'`: its
-schema lies in the scope, its bindings and Create certificate hold, and then
-every validating table. -/
+bindings and Create certificate hold, and then every validating table. -/
 def betaOut (act : PlannedAction A Prm) (vs : List Entity) (F' : Entity)
     (β : Prm → Entity) : List (SuccTuple R C Prm A) :=
-  if reg.effects act.affordance β vs ∈ sc.schemas ∧
-      NominalInputs (reg.effects act.affordance β vs) O
+  if NominalInputs (reg.effects act.affordance β vs) O
         (traceBOf (reg.effects act.affordance β vs) β) β F ∧
       traceBOf (reg.effects act.affordance β vs) β ⊆ Issued F F' then
     (tabsOn ord.rels ord.comps
@@ -1100,7 +1127,7 @@ def labelOut (act : PlannedAction A Prm) : List (SuccTuple R C Prm A) :=
       then
         (frontiers F sc.M).flatMap fun F' =>
           (betaList sc (reg.resultSig act.affordance)).flatMap
-            (betaOut reg sc ord idComp alias_of controls focus cont mark mt O F act vs F')
+            (betaOut reg ord idComp alias_of controls focus cont mark mt O F act vs F')
       else []
   else []
 
@@ -1109,21 +1136,20 @@ def succOut : List (SuccTuple R C Prm A) :=
   ord.acts.flatMap (labelOut reg sc ord idComp alias_of controls focus cont mark mt O F bnd)
 
 omit [DecidableEq A] in
-/-- C-D3.9 applies C-D2.5 only at bindings that pass its schema and Create
+/-- C-D3.9 applies C-D2.5 only at bindings that pass its binding and Create
 certificate tests: there `nominalStep` returns a list, never an error, and
 the binding emits exactly that list's successors. -/
 theorem betaOut_nominalStep (act : PlannedAction A Prm) (vs : List Entity) (F' : Entity)
     (β : Prm → Entity)
-    (h : reg.effects act.affordance β vs ∈ sc.schemas ∧
-      NominalInputs (reg.effects act.affordance β vs) O
+    (h : NominalInputs (reg.effects act.affordance β vs) O
         (traceBOf (reg.effects act.affordance β vs) β) β F ∧
       traceBOf (reg.effects act.affordance β vs) β ⊆ Issued F F') :
     ∃ l, nominalStep ord.rels ord.comps idComp alias_of controls focus cont mark mt O F
         (reg.effects act.affordance β vs) (traceBOf (reg.effects act.affordance β vs) β)
         β = .ok l ∧
-      betaOut reg sc ord idComp alias_of controls focus cont mark mt O F act vs F' β =
+      betaOut reg ord idComp alias_of controls focus cont mark mt O F act vs F' β =
         l.map fun O' => (reg.effects act.affordance β vs, act, β, O', F') := by
-  refine ⟨_, ite_eq_left h.2.1, ?_⟩
+  refine ⟨_, ite_eq_left h.1, ?_⟩
   unfold betaOut
   rw [ite_eq_left h]
   generalize tabsOn ord.rels ord.comps _ _ = ts
@@ -1170,6 +1196,31 @@ def Ops.tabsM (o : Ops E V m) {γ : Type} (rels : List R) (comps : List C)
       (comps.flatMap fun c => (finList W).map fun s => (c, s)) id acc)
     (rels.flatMap fun r => (finList U).map fun s => (r, s)) id acc
 
+/-- The tuples of `tuplesOf css` generated one coordinate at a time: one
+charged loop iteration (`Ops.foldM`) before each choice from the next
+coordinate's list, so a tuple that is later rejected or cut off is charged,
+and at each complete tuple the consumer `k` receives `pre` extended by the
+choices (`tuplesM_out`). -/
+def Ops.tuplesM (o : Ops E V m) {β γ : Type} (k : γ → List β → m γ) :
+    List (List β) → List β → γ → m γ
+  | [], pre, acc => k acc pre
+  | cs :: css, pre, acc =>
+      o.foldM (fun acc b => Ops.tuplesM o k css (pre ++ [b]) acc) cs acc
+
+/-- C-D3.9's input labels generated one charged choice at a time: one charged
+iteration (`Ops.foldM`) per affordance of `affs` and one unit for its mode
+test (`admitted`), then for an admitted affordance its input tuples built
+position by position over the choices of each declared input
+(`Ops.tuplesM`), with the consumer `leaf` at each complete label
+(`labelsM_out`). -/
+def Ops.labelsM (o : Ops E V m) {γ : Type} (affs : List A) (admitted : A → Bool)
+    (choices : A → List (List (PlanArgument Prm))) (leaf : γ → PlannedAction A Prm → m γ)
+    (acc : γ) : m γ :=
+  o.foldM (fun acc a =>
+    o.bind (o.call (Call.unit (admitted a))) fun ok =>
+      if ok = true then o.tuplesM (fun acc args => leaf acc ⟨a, args⟩) (choices a) [] acc
+      else o.ret acc) affs acc
+
 /-- A table: charge its validation, which is the death closure's worklist
 (`closureWork`), each repair operation and each identity a Reparent walk
 visits (`repairWork`), and then its checks with their reads and scans up to
@@ -1196,33 +1247,29 @@ def tabStep (o : Ops E V m) (es : List (ResolvedEffect R C Prm))
         o.ret (acc ++ [y])
     else o.ret acc
 
-/-- The schema, binding, and certificate test of a result binding with its
-D4.5 work, in test order up to the first failure: one unit for the schema
-lookup and one for the frontier's range; one per live identity compared with
-the frontier and per member of `B` tested fresh; one per effect scanned to
-collect the `Create` values that form `B`; one per pair of effects tested for
-injectivity (`createPair`); and one per member of `B` tested against the
-issued range. Each step is decided by the piece of `NominalInputs` or of the
-certificate at that instance. -/
-def certChecks (es : List (ResolvedEffect R C Prm)) (β : Prm → Entity) (F' : Entity)
-    (inSchemas : Bool) : List (Nat × Bool) :=
-  (1, inSchemas) :: (1, decide (1 ≤ F ∧ F ≤ maxIdentity)) ::
+/-- The binding and certificate test of a result binding with its D4.5 work,
+in test order up to the first failure: one unit for the frontier's range; one
+per live identity compared with the frontier and per member of `B` tested
+fresh; one per effect scanned to collect the `Create` values that form `B`;
+one per pair of effects tested for injectivity (`createPair`); and one per
+member of `B` tested against the issued range. Each step is decided by the
+piece of `NominalInputs` or of the certificate at that instance. -/
+def certChecks (es : List (ResolvedEffect R C Prm)) (β : Prm → Entity) (F' : Entity) :
+    List (Nat × Bool) :=
+  (1, decide (1 ≤ F ∧ F ≤ maxIdentity)) ::
     (O.live.sort (· ≤ ·)).map (fun e => (1, decide (e < F))) ++
     ((traceBOf es β).sort (· ≤ ·)).map (fun b => (1, decide (F ≤ b ∧ b ≤ maxIdentity))) ++
     [(es.length, decide (traceBOf es β = (createVals es β).toFinset))] ++
     es.flatMap (fun ef => es.map fun ef' => (1, createPair β ef ef')) ++
     ((traceBOf es β).sort (· ≤ ·)).map (fun b => (1, decide (b ∈ Issued F F')))
 
-/-- A result binding: charge its schema, binding, and certificate test at its
-counted work (`certChecks`), then generate its tables slot by slot
-(`Ops.tabsM`). -/
+/-- A result binding: charge its binding and certificate test at its counted
+work (`certChecks`), then generate its tables slot by slot (`Ops.tabsM`). -/
 def betaStep (o : Ops E V m) (act : PlannedAction A Prm) (vs : List Entity)
     (F' : Entity) (acc : List (SuccTuple R C Prm A)) (β : Prm → Entity) :
     m (List (SuccTuple R C Prm A)) :=
-  o.bind (o.call ⟨(allC (certChecks O F (reg.effects act.affordance β vs) β F'
-        (decide (reg.effects act.affordance β vs ∈ sc.schemas)))).1,
-      .ok (decide (reg.effects act.affordance β vs ∈ sc.schemas ∧
-        NominalInputs (reg.effects act.affordance β vs) O
+  o.bind (o.call ⟨(allC (certChecks O F (reg.effects act.affordance β vs) β F')).1,
+      .ok (decide (NominalInputs (reg.effects act.affordance β vs) O
           (traceBOf (reg.effects act.affordance β vs) β) β F ∧
         traceBOf (reg.effects act.affordance β vs) β ⊆ Issued F F'))⟩) fun ok =>
     if ok = true then
@@ -1254,7 +1301,7 @@ def enumLabel (o : Ops E V m) (acc : List (SuccTuple R C Prm A))
             if ok' = true then
               o.foldM (fun acc F' =>
                   o.betaM sc (reg.resultSig act.affordance)
-                    (betaStep reg sc ord idComp alias_of controls focus cont mark mt O F o
+                    (betaStep reg ord idComp alias_of controls focus cont mark mt O F o
                       act vs F') acc)
                 (frontiers F sc.M) acc
             else o.ret acc
@@ -1309,6 +1356,39 @@ theorem betaM_out {γ : Type} (sig : List Prm)
       .ok (acc ++ (betaList sc sig).flatMap h) :=
   funsM_out _ _ k h hk sig id acc
 
+/-- The tuple generator emits what its consumer emits at each tuple of
+`tuplesOf`, in `tuplesOf`'s order. -/
+theorem tuplesM_out {β γ : Type} (k : List γ → List β → Run E V (List γ)) (h : List β → List γ)
+    (hk : ∀ acc t, (k acc t).out = .ok (acc ++ h t)) :
+    ∀ (css : List (List β)) (pre : List β) (acc : List γ),
+      ((runOps : Ops E V (Run E V)).tuplesM k css pre acc).out =
+        .ok (acc ++ (tuplesOf css).flatMap fun t => h (pre ++ t))
+  | [], pre, acc => by simp [Ops.tuplesM, tuplesOf, hk]
+  | cs :: css, pre, acc => by
+      rw [Ops.tuplesM, foldM_out_append _ _ (fun acc b => tuplesM_out k h hk css (pre ++ [b]) acc),
+        tuplesOf, List.flatMap_assoc]
+      simp [List.flatMap_map]
+
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] [DecidableEq Prm]
+  [DecidableEq A] in
+/-- C-D3.9: the label generator emits what its leaf emits at each input
+tuple of each admitted affordance, in order. -/
+theorem labelsM_out {γ : Type} (affs : List A) (admitted : A → Bool)
+    (choices : A → List (List (PlanArgument Prm)))
+    (leaf : List γ → PlannedAction A Prm → Run E V (List γ)) (h : PlannedAction A Prm → List γ)
+    (hk : ∀ acc a, (leaf acc a).out = .ok (acc ++ h a)) (acc : List γ) :
+    ((runOps : Ops E V (Run E V)).labelsM affs admitted choices leaf acc).out =
+      .ok (acc ++ affs.flatMap fun a =>
+        if admitted a = true then (tuplesOf (choices a)).flatMap fun args => h ⟨a, args⟩
+        else []) := by
+  refine foldM_out_append _ _ (fun acc a => ?_) affs acc
+  show (if admitted a = true then
+      (runOps : Ops E V (Run E V)).tuplesM (fun acc args => leaf acc ⟨a, args⟩) (choices a) [] acc
+    else (runOps : Ops E V (Run E V)).ret acc).out = _
+  cases admitted a
+  · simp [runOps]
+  · simpa using tuplesM_out _ _ (fun acc args => hk acc ⟨a, args⟩) (choices a) [] acc
+
 omit [Fintype R] [Fintype C] in
 /-- C-D3.9: the table generator emits what its consumer emits at each table
 of `tabsOn`, in order. -/
@@ -1345,14 +1425,13 @@ theorem tabStep_out (es : List (ResolvedEffect R C Prm)) (act : PlannedAction A 
 omit [DecidableEq A] in
 theorem betaStep_out (act : PlannedAction A Prm) (vs : List Entity) (F' : Entity)
     (acc : List (SuccTuple R C Prm A)) (β : Prm → Entity) :
-    (betaStep reg sc ord idComp alias_of controls focus cont mark mt O F
+    (betaStep reg ord idComp alias_of controls focus cont mark mt O F
       (runOps : Ops E V (Run E V)) act vs F' acc β).out =
       .ok (acc ++
-        betaOut reg sc ord idComp alias_of controls focus cont mark mt O F act vs F' β) := by
+        betaOut reg ord idComp alias_of controls focus cont mark mt O F act vs F' β) := by
   unfold betaStep betaOut
   rw [out_bind_ok]
-  by_cases hv : reg.effects act.affordance β vs ∈ sc.schemas ∧
-      NominalInputs (reg.effects act.affordance β vs) O
+  by_cases hv : NominalInputs (reg.effects act.affordance β vs) O
         (traceBOf (reg.effects act.affordance β vs) β) β F ∧
       traceBOf (reg.effects act.affordance β vs) β ⊆ Issued F F'
   · rw [ite_eq_left (decide_eq_true hv), ite_eq_left hv]
@@ -1381,7 +1460,7 @@ theorem enumLabel_out (acc : List (SuccTuple R C Prm A)) (act : PlannedAction A 
         · rw [ite_eq_left (decide_eq_true ha), ite_eq_left ha]
           refine foldM_out_append _ _ (fun acc F' => ?_) _ acc
           exact betaM_out sc _ _ _
-            (betaStep_out reg sc ord idComp alias_of controls focus cont mark mt O F act vs F') acc
+            (betaStep_out reg ord idComp alias_of controls focus cont mark mt O F act vs F') acc
         · rw [ite_eq_right (by simpa using ha), ite_eq_right ha, List.append_nil]
           rfl
 
@@ -1396,8 +1475,11 @@ theorem enumSucc_out :
 /-! ### The emitted lists are exactly the C-D3.9 successor set -/
 
 /-- C-D3.9 at one label: for a label of the scope, the procedure's output is
-exactly the label's part of the enumerated successor set. -/
-theorem mem_labelOut (hcov : ord.Covers sc) {act : PlannedAction A Prm}
+exactly the label's part of the enumerated successor set. An emitted schema
+is a participating one by `Scope.SchemasCover`: a binding is reached only at
+inputs that are live in `O` and so lie below the tested frontier. -/
+theorem mem_labelOut (hcov : ord.Covers sc) (hsc : sc.SchemasCover reg)
+    {act : PlannedAction A Prm}
     (hact : act ∈ sc.acts) (y : SuccTuple R C Prm A) :
     y ∈ labelOut reg sc ord idComp alias_of controls focus cont mark mt O F bnd act ↔
       y ∈ succSetL reg sc idComp alias_of controls focus cont mark mt O F bnd ∧ y.2.1 = act := by
@@ -1429,12 +1511,16 @@ theorem mem_labelOut (hcov : ord.Covers sc) {act : PlannedAction A Prm}
         · exact absurd hy (by simp)
         rw [List.mem_singleton] at hy
         subst hy
-        refine ⟨⟨⟨⟨reg.effects act.affordance β vs, hb.1⟩, ⟨act, hact⟩,
+        have hes : reg.effects act.affordance β vs ∈ sc.schemas :=
+          hsc act hact hm bnd vs hres
+            (fun v hv => ((hb.1.1.2.2 v (happ.1.2.1 v hv)).le).trans hb.1.1.2.1)
+            β ((mem_betaList β).mp hβ)
+        refine ⟨⟨⟨⟨reg.effects act.affordance β vs, hes⟩, ⟨act, hact⟩,
           ⟨β, (mem_betaList β).mp hβ⟩, ⟨F', mem_frontiers.mp hF'⟩, t⟩,
-          ⟨⟨vs, hres, rfl, happ.1, happ.2⟩, hm, hb.2.1, hb.2.2,
+          ⟨⟨vs, hres, rfl, happ.1, happ.2⟩, hm, hb.1, hb.2,
             (validTab_iff idComp alias_of controls focus cont mark _ mt O _ β t).mp hv⟩, rfl⟩, rfl⟩
   · rintro ⟨⟨c, hem, rfl⟩, hact⟩
-    rcases c with ⟨⟨es, hes⟩, ⟨act', hact'⟩, b, ⟨F', hF'⟩, t⟩
+    rcases c with ⟨⟨es, _⟩, ⟨act', hact'⟩, b, ⟨F', hF'⟩, t⟩
     change act' = act at hact
     subst hact
     obtain ⟨⟨vs, hres, hesEq, happ, hex⟩, hm, hin, hB, hv⟩ := hem
@@ -1448,7 +1534,7 @@ theorem mem_labelOut (hcov : ord.Covers sc) {act : PlannedAction A Prm}
     refine List.mem_flatMap.mpr ⟨F', mem_frontiers.mpr hF', List.mem_flatMap.mpr
       ⟨β, (mem_betaList β).mpr hβ, ?_⟩⟩
     unfold betaOut
-    rw [ite_eq_left ⟨hes, hin, hB⟩]
+    rw [ite_eq_left ⟨hin, hB⟩]
     refine List.mem_flatMap.mpr ⟨t, mem_tabsOn hr hc t, ?_⟩
     unfold tabOut
     rw [ite_eq_left ((validTab_iff idComp alias_of controls focus cont mark _ mt O _ β t).mpr hv)]
@@ -1457,18 +1543,19 @@ theorem mem_labelOut (hcov : ord.Covers sc) {act : PlannedAction A Prm}
 /-- C-D3.9 and C-T3.5 (termination and exactness): the procedure's output,
 as a set, is the enumerated successor set. Termination is the totality of
 `enumSucc`, a structural fold over finite lists. -/
-theorem mem_succOut (hcov : ord.Covers sc) (y : SuccTuple R C Prm A) :
+theorem mem_succOut (hcov : ord.Covers sc) (hsc : sc.SchemasCover reg)
+    (y : SuccTuple R C Prm A) :
     y ∈ succOut reg sc ord idComp alias_of controls focus cont mark mt O F bnd ↔
       y ∈ succSetL reg sc idComp alias_of controls focus cont mark mt O F bnd := by
   unfold succOut
   rw [List.mem_flatMap]
   constructor
   · rintro ⟨act, hact, hy⟩
-    exact ((mem_labelOut reg sc ord idComp alias_of controls focus cont mark mt O F bnd hcov
+    exact ((mem_labelOut reg sc ord idComp alias_of controls focus cont mark mt O F bnd hcov hsc
       ((hcov.2.2 act).mp hact) y).mp hy).1
   · rintro ⟨c, hc, rfl⟩
     exact ⟨c.2.1.1, (hcov.2.2 _).mpr c.2.1.2,
-      (mem_labelOut reg sc ord idComp alias_of controls focus cont mark mt O F bnd hcov
+      (mem_labelOut reg sc ord idComp alias_of controls focus cont mark mt O F bnd hcov hsc
         c.2.1.2 _).mpr
         ⟨⟨c, hc, rfl⟩, rfl⟩⟩
 
@@ -1488,6 +1575,25 @@ theorem meterOf_funsM {α β γ : Type} [DecidableEq α] (d : β) (cod : List β
   | a :: as, pre, acc => by
       simp only [Ops.funsM, meterOf_foldM, meterOf_funsM d cod k as]
 
+theorem meterOf_tuplesM {β γ : Type} (k : γ → List β → Run E V γ) :
+    ∀ (css : List (List β)) (pre : List β) (acc : γ),
+      meterOf ((runOps : Ops E V (Run E V)).tuplesM k css pre acc) =
+        (meterOps : Ops E V (Meter E)).tuplesM (fun acc t => meterOf (k acc t)) css pre acc
+  | [], _, _ => rfl
+  | cs :: css, pre, acc => by
+      simp only [Ops.tuplesM, meterOf_foldM, meterOf_tuplesM k css]
+
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] [DecidableEq Prm]
+  [DecidableEq A] in
+theorem meterOf_labelsM {γ : Type} (affs : List A) (admitted : A → Bool)
+    (choices : A → List (List (PlanArgument Prm))) (leaf : γ → PlannedAction A Prm → Run E V γ)
+    (acc : γ) :
+    meterOf ((runOps : Ops E V (Run E V)).labelsM affs admitted choices leaf acc) =
+      (meterOps : Ops E V (Meter E)).labelsM affs admitted choices
+        (fun acc a => meterOf (leaf acc a)) acc := by
+  simp only [Ops.labelsM, meterOf_foldM, meterOf_bind, meterOf_call, meterOf_ite, meterOf_ret,
+    meterOf_tuplesM]
+
 omit [DecidableEq Prm] [DecidableEq A] in
 theorem meterOf_tabStep (es : List (ResolvedEffect R C Prm)) (act : PlannedAction A Prm)
     (β : Prm → Entity) (F' : Entity) (acc : List (SuccTuple R C Prm A))
@@ -1501,9 +1607,9 @@ theorem meterOf_tabStep (es : List (ResolvedEffect R C Prm)) (act : PlannedActio
 omit [DecidableEq A] in
 theorem meterOf_betaStep (act : PlannedAction A Prm) (vs : List Entity) (F' : Entity)
     (acc : List (SuccTuple R C Prm A)) (β : Prm → Entity) :
-    meterOf (betaStep reg sc ord idComp alias_of controls focus cont mark mt O F
+    meterOf (betaStep reg ord idComp alias_of controls focus cont mark mt O F
       (runOps : Ops E V (Run E V)) act vs F' acc β) =
-      betaStep reg sc ord idComp alias_of controls focus cont mark mt O F
+      betaStep reg ord idComp alias_of controls focus cont mark mt O F
         (meterOps : Ops E V (Meter E)) act vs F' acc β := by
   simp only [betaStep, Ops.tabsM, meterOf_bind, meterOf_call, meterOf_ite, meterOf_ret,
     meterOf_funsM, meterOf_tabStep]

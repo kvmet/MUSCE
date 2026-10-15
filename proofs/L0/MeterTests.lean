@@ -4,9 +4,10 @@
   one unit per visited identity and per inspected effect, the metered repair
   at budgets that run out before, inside, and after a Reparent walk, and the
   C-D2.7 worklist at budgets that run out inside and after it, the reads of
-  every prefix walk of a bounded acyclicity test, and table construction
+  every prefix walk of a bounded acyclicity test, table construction
   charged one slot choice at a time, exhausted inside a table before its
-  consumer runs.
+  consumer runs, and input labels built one charged choice at a time,
+  exhausted inside a label before its applicability leaf runs.
 -/
 import L0.Enumeration
 
@@ -296,5 +297,47 @@ example : mOps.tabsM chainRels [] {1, 2} ∅ countK 0 119 = .error .exhausted :=
 example : mOps.tabsM chainRels [] {1, 2} ∅ countK 0 120 = .ok (81, 0) := by
   rw [Ops.tabsM, finList12]
   rfl
+
+/-! ## 7. An input label is built one charged choice at a time
+
+Affordance `a1` has two inputs with two and three choices, and `a2`'s mode is
+not admitted. The label generator charges one unit per affordance and one for
+its mode test, then one before each input choice of `a1`, so the first
+complete label costs 4 and all six labels cost `(2 + 2 + 6) + 2 = 12`. -/
+
+inductive MAff | a1 | a2 deriving DecidableEq
+
+def admittedM : MAff → Bool
+  | MAff.a1 => true
+  | MAff.a2 => false
+
+def choicesM : MAff → List (List (PlanArgument MPrm))
+  | MAff.a1 => [[.known 1, .known 2], [.known 3, .resultRef 0 MPrm.p, .resultRef 1 MPrm.p]]
+  | MAff.a2 => [[.known 1]]
+
+/-- A leaf that raises an error when a completed label reaches it. -/
+def failLeaf : Unit → PlannedAction MAff MPrm → Meter Unit Unit :=
+  fun _ _ => mOps.call ⟨0, .error ()⟩
+
+/-- Three units pay for `a1`, its mode test, and its first input's choice:
+exhausted inside the first label's construction, before the leaf runs. -/
+example : mOps.labelsM [MAff.a1, MAff.a2] admittedM choicesM failLeaf () 3 =
+    .error .exhausted := rfl
+
+/-- Four units complete the first label, and the leaf raises its error. -/
+example : mOps.labelsM [MAff.a1, MAff.a2] admittedM choicesM failLeaf () 4 =
+    .error (.err ()) := rfl
+
+/-- A leaf that counts the labels it receives. -/
+def countLeaf : Nat → PlannedAction MAff MPrm → Meter Unit Nat :=
+  fun n _ => mOps.ret (n + 1)
+
+/-- One unit short of the full work: exhausted. -/
+example : mOps.labelsM [MAff.a1, MAff.a2] admittedM choicesM countLeaf 0 11 =
+    .error .exhausted := rfl
+
+/-- One unit more than the full work: all six labels with one unit left. -/
+example : mOps.labelsM [MAff.a1, MAff.a2] admittedM choicesM countLeaf 0 13 =
+    .ok (6, 1) := rfl
 
 end L0.MeterTests
