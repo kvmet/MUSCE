@@ -217,8 +217,9 @@ driver executes each through the app's shared affordance implementation. A stale
 or destroyed input fails live-state
 revalidation and triggers replanning before applicability is established. A
 deterministic refusal after live inputs, an admitting gate, and true guards is a
-contract violation. A contested failure excludes that exact `(affordance, actor,
-inputs)` grounding for the current search and replans from live world state.
+contract violation, reported as an error that stops the pursuit without
+exclusion. A contested failure excludes that exact `(affordance, actor, inputs)`
+grounding for the current search and replans from live world state.
 Opaque affordances never enter the effect index.
 
 Committed earlier effects remain in the world, so replanning begins from the

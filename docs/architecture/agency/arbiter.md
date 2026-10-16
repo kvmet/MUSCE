@@ -91,19 +91,19 @@ loop {                                   // once per scheduled agent turn
     let mut driver = Driver::new(actor, goal.condition().clone());
     let progress = loop {
         match driver.next(&planner, registry, &known, world) {
-            Next::Action(action) => driver.record(perform_as_beat(action)),
+            Next::Action(action) => driver.record(&perform(action)),
             Next::Complete(progress) => break progress,
         }
     };
     match progress {
-        Progress::Achieved | Progress::Abandoned => arbiter.release(),
+        Progress::Achieved | Progress::Abandoned | Progress::Failed => arbiter.release(),
     }
 }
 ```
 
 `select` chooses and commits; the [driver](execution.md) plans and yields grounded
 actions; the app executes each through the same `perform` path a player hits;
-`release` frees the commitment when the pursuit ends either way. The reference
+`release` frees the commitment however the pursuit ends. The reference
 magpie composes these pieces on the simulation tick.
 
 ## Falsifiability

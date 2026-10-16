@@ -321,9 +321,29 @@ fn grounding_and_gate_checks_run_before_guards_and_handler() {
     let registry = builder.build(&world).unwrap();
     let action = GroundAction::new(id("touch"), actor, vec![Value::Entity(dead)]);
 
+    assert_eq!(
+        registry
+            .perform(&mut world, &mut Vec::new(), &Verdict::guest(), &action)
+            .unwrap(),
+        PerformOutcome::Refused(Refusal::DeadInput {
+            slot: 0,
+            entity: dead
+        })
+    );
+    let orphan = GroundAction::new(id("touch"), dead, vec![Value::Entity(actor)]);
+    assert_eq!(
+        registry
+            .perform(&mut world, &mut Vec::new(), &Verdict::guest(), &orphan)
+            .unwrap(),
+        PerformOutcome::Refused(Refusal::DeadActor(dead))
+    );
+    let malformed = GroundAction::new(id("touch"), dead, Vec::new());
     assert!(matches!(
-        registry.perform(&mut world, &mut Vec::new(), &Verdict::guest(), &action),
-        Err(PerformError::DeadInput { .. })
+        registry.perform(&mut world, &mut Vec::new(), &Verdict::guest(), &malformed),
+        Err(PerformError::InputCount {
+            expected: 1,
+            actual: 0
+        })
     ));
     assert_eq!(called.load(Ordering::SeqCst), 0);
 }
@@ -441,6 +461,111 @@ fn deterministic_refusal_is_contract_drift_but_contested_refusal_is_normal() {
         ),
         Ok(PerformOutcome::Refused(Refusal::Resolution { .. }))
     ));
+}
+
+struct Stuck {
+    narrated: Arc<AtomicUsize>,
+}
+
+impl AffordanceDefinition for Stuck {
+    type Inputs = ();
+    type Results = ();
+    type Observations = ();
+
+    fn schema(&self) -> AffordanceSchema {
+        schema(
+            "stuck",
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Gate::Open,
+            Resolution::Contested,
+        )
+    }
+
+    fn decode_inputs(&self, _action: &GroundAction) -> Result<Self::Inputs, AdapterError> {
+        Ok(())
+    }
+
+    fn observe(
+        &self,
+        _world: &World,
+        _actor: EntityId,
+        _inputs: &Self::Inputs,
+    ) -> Self::Observations {
+    }
+
+    fn execute(
+        &self,
+        _ctx: &mut PerformCtx<'_>,
+        _inputs: &Self::Inputs,
+    ) -> TypedHandlerOutcome<Self::Results> {
+        TypedHandlerOutcome::failed("typed write lost")
+    }
+
+    fn encode_results(&self, _results: &Self::Results) -> ActionOutcome {
+        ActionOutcome::empty()
+    }
+
+    fn narrate(
+        &self,
+        _ctx: &mut NarrationCtx<'_>,
+        _inputs: &Self::Inputs,
+        _results: &Self::Results,
+        _observations: &Self::Observations,
+    ) {
+        self.narrated.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+#[test]
+fn handler_failure_is_an_error_even_when_contested() {
+    let mut world = World::new();
+    let actor = actor(&mut world);
+    let narrated = Arc::new(AtomicUsize::new(0));
+    let mut builder = AffordanceRegistryBuilder::new(StateRegistry::new());
+    builder
+        .register(
+            schema(
+                "raw_stuck",
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Gate::Open,
+                Resolution::Contested,
+            ),
+            |_ctx, _action| HandlerOutcome::failed("raw write lost"),
+        )
+        .unwrap();
+    builder
+        .register_typed(Stuck {
+            narrated: Arc::clone(&narrated),
+        })
+        .unwrap();
+    let registry = builder.build(&world).unwrap();
+
+    for (name, expected) in [
+        ("raw_stuck", "raw write lost"),
+        ("stuck", "typed write lost"),
+    ] {
+        let mut out = Vec::new();
+        let result = registry.perform(
+            &mut world,
+            &mut out,
+            &Verdict::guest(),
+            &GroundAction::new(id(name), actor, Vec::new()),
+        );
+        assert!(
+            matches!(
+                &result,
+                Err(PerformError::HandlerFailed { affordance, diagnostic })
+                    if affordance.as_str() == name && &**diagnostic == expected
+            ),
+            "got: {result:?}"
+        );
+        assert!(out.is_empty());
+    }
+    assert_eq!(narrated.load(Ordering::SeqCst), 0);
 }
 
 #[test]

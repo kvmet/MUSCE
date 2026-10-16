@@ -183,10 +183,10 @@ sequence, and no claim about unobserved intermediate slots or future behavior.
 ## Source correspondence
 
 [perform.rs](../../../musce_action/src/perform.rs) `perform` is the single
-dispatch path. `validate_grounding` checks arity, actor and Entity-input
-liveness, and registered symbol domains, and the gate then guards run per
-attempt, matching D5.1 items 2 to 4; item 1 has no counterpart because
-production inputs are concrete (no store). There is no
+dispatch path. `validate_grounding` rejects a malformed grounding (arity, sort,
+registered symbol domain) as an error; then actor and Entity-input liveness, the
+gate, and guards run per attempt, matching D5.1 items 2 to 4 in order; item 1
+has no counterpart because production inputs are concrete (no store). There is no
 exclusion re-check (item 5), and the symbol-input check admits no planner
 grounding under the Section 1 preamble. `validate_results` checks arity and sort
 only; the C-D3.5 Create freshness certificate is not enforced at commit, and
@@ -200,8 +200,9 @@ only by re-planning against an expanded `known` list: today every result handoff
 is a fresh query rather than D5.2 binding extension.
 
 [driver.rs](../../../musce_agency/src/driver.rs) runs a stored plan until empty,
-then re-derives; `record(Refused)` excludes the refused grounding and drops the
-tail, matching D5.5. There is no post-commit support test (D5.3 unimplemented);
+then re-derives; `record` of a refusal excludes the refused grounding and drops
+the tail, and `record` of an error drops the tail and stops the pursuit as
+`Failed` without exclusion, matching D5.5. There is no post-commit support test (D5.3 unimplemented);
 the retry cap (`MAX_REPLANS`) is app policy as D5.5 allows.
 
 The mutate phase is infallible once run
@@ -213,7 +214,9 @@ step's mutation behind when a later step fails, which D5.2 permits: stopping and
 withholding bindings, not rollback. The [map](implementation-correspondence.md)
 records these and the handler duty.
 `PerformError`, `Refusal`, and `PerformOutcome` (perform.rs) cover much of D5.6:
-production `Refused(Gate)` and `Refused(Guard)` correspond to D5.1 `Blocked`, a
-non-deterministic handler refusal (`Refusal::Resolution`) to D5.2 `Refused`, and
-a Deterministic handler refusal to `PerformError::DeterministicRefusal`, a
-D5.2 `Error`, not a refusal; post-commit `Mismatch` does not exist.
+production `Refused(DeadActor)`, `Refused(DeadInput)`, `Refused(Gate)`, and
+`Refused(Guard)` correspond to D5.1 `Blocked`, a non-deterministic handler
+refusal (`Refusal::Resolution`) to D5.2 `Refused`, and a Deterministic handler
+refusal (`PerformError::DeterministicRefusal`) or a handler's reported commit
+failure (`PerformError::HandlerFailed`) to a D5.2 `Error`, not a refusal;
+post-commit `Mismatch` does not exist.

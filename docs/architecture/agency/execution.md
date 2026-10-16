@@ -2,14 +2,15 @@
 
 > Status: **canonical pursuit state machine built.** It owns no world or registry
 > borrow, yields one grounded canonical action at a time, detects a goal reached
-> ahead of a conservative plan tail, records committed or refused beats, excludes
-> refused groundings, and replans from live state. Result references and cross-tick
-> scheduling remain deferred until a consumer needs them.
+> ahead of a conservative plan tail, classifies each perform result, excludes
+> refused groundings, replans from live state, and stops on a perform error.
+> Result references and cross-tick scheduling remain deferred until a consumer
+> needs them.
 
 The driver is the executing half of agency. Given a committed goal, it asks the
 planner for a transient plan, runs its steps through the app's shared affordance
 implementation, and replans when a contested step fails or live state invalidates
-the remaining plan.
+the remaining plan. A perform error stops the pursuit instead.
 
 ## Grounded beats
 
@@ -26,22 +27,25 @@ struct Step {
 
 Each input is validated against the affordance signature, and every entity input
 must still be live. A result reference is resolved before its dependent step
-executes. A missing or destroyed entity invalidates the proposed beat before gate
+executes. A missing or destroyed entity blocks the proposed beat before gate
 or guard evaluation; execution performs no grammar interpretation or entity name
 resolution.
 
-The app maps the perform outcome onto:
+The caller passes the perform result to `Driver::record` unchanged, so the
+classification lives in one place:
 
-```text
-Beat = Committed | Refused
-```
+| Perform result | Driver |
+|---|---|
+| `Ok(Committed(_))` | keeps the plan tail |
+| `Ok(Refused(_))`: dead actor or input, gate, guard, contested resolution | excludes the exact grounding, drops the tail, replans |
+| `Err(PerformError)` | drops the tail without exclusion; the next `next` returns `Progress::Failed` |
 
-The generic driver records whether the pending attempt committed. Failed
-input-liveness validation triggers replanning. A
-deterministic refusal or structural executor failure after live inputs, an
-admitting gate, and true guards is a contract violation, not a normal `Beat`.
+A deterministic refusal or a handler's reported commit failure after live
+inputs, an admitting gate, and true guards is a `PerformError`, never a refusal.
+An error says nothing about whether the grounding applies, so it excludes
+nothing.
 
-## Replan on invalidation or contested failure
+## Replan on a refusal
 
 The planner is a proposer. A symbolic plan may be invalidated by:
 
@@ -54,7 +58,7 @@ The planner and structural executor share relation invariants such as acyclicity
 An opaque execution-only rule is permitted only on an affordance excluded from the
 planner's effect index.
 
-On a contested failure or failed live-state revalidation, the driver:
+On a refusal, the driver:
 
 1. records the exact grounded step in an exclusion set;
 2. reads the current live world;
@@ -75,18 +79,19 @@ world truth, so the replacement plan begins from the partial result.
 
 ## Termination
 
-Each contested failure adds a distinct resolved input grounding to the exclusion
+Each refusal adds a distinct resolved input grounding to the exclusion
 set. Candidate domains are finite and knowledge-scoped, and the planner has its
 own node/depth bounds. `MAX_REPLANS` provides an outer bound.
 
 The driver therefore reports:
 
 ```text
-Progress = Achieved | Abandoned
+Progress = Achieved | Abandoned | Failed
 ```
 
 An already-satisfied goal produces an empty plan and `Achieved`. Exhausting every
-route produces `Abandoned`.
+route produces `Abandoned`. A perform error produces `Failed`, and a failed
+pursuit stays failed.
 
 ## Tick integration
 
@@ -135,8 +140,8 @@ loop {
     let known = app_knowledge(world, actor);
     match pursuit.next(&planner, registry, &known, world) {
         Next::Action(action) => {
-            let beat = perform_through_context(action);
-            pursuit.record(beat);
+            let result = perform_through_context(action);
+            pursuit.record(&result);
         }
         Next::Complete(progress) => break progress,
     }
@@ -161,6 +166,8 @@ Tests must prove:
 - another grounding of the same affordance may recover;
 - replanning observes effects committed before the contested failure;
 - an unreachable goal terminates as `Abandoned`;
+- a perform error stops the pursuit as `Failed` without excluding the grounding
+  or attempting another;
 - deterministic applicable steps commit and bind well-typed results;
 - gauge effects cross a qualitative region strictly in their advertised direction.
 

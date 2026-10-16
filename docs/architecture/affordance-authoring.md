@@ -90,7 +90,9 @@ ground inputs + live entity inputs + admitting gate + true guards
 
 The handler cannot add an ordinary gameplay veto. A structural executor error or
 refusal after the antecedent holds is contract drift and fails executable-oracle
-tests. `Contested` explicitly permits a valid attempt to fail without committing;
+tests. A handler whose commit hits a structural error returns
+`TypedHandlerOutcome::failed(diagnostic)`; the performer reports it as an error,
+never as a refusal. `Contested` explicitly permits a valid attempt to fail without committing;
 `Opaque` is executable but absent from the planner's effect index.
 
 ## Generated Rust interface

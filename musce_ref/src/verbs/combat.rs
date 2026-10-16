@@ -102,24 +102,25 @@ pub(crate) fn health_level(health: &Health) -> Option<GaugeLevel> {
 
 /// Apply at least the actor's Strength while guaranteeing a transition into a
 /// lower registered health region. The region boundary, not raw damage distance,
-/// is the canonical effect contract.
-pub(crate) fn strike_health(health: Health, strength: u8) -> u16 {
-    let level = health_level(&health).expect("the health gauge guard admitted this target");
-    let boundary: u8 = match level.get() {
+/// is the canonical effect contract. `None` when `health` has no gauge reading.
+pub(crate) fn strike_health(health: Health, strength: u8) -> Option<u16> {
+    let boundary: u8 = match health_level(&health)?.get() {
         u8::MAX => 254,
         64..=254 => 63,
         1..=63 => 0,
-        0 => return 0,
+        0 => return Some(0),
     };
     let boundary_hp = if boundary == 0 {
         0
     } else {
         ((u32::from(boundary) + 1) * u32::from(health.max) - 1) / u32::from(u8::MAX)
     };
-    health
-        .current
-        .saturating_sub(u16::from(strength.max(1)))
-        .min(boundary_hp as u16)
+    Some(
+        health
+            .current
+            .saturating_sub(u16::from(strength.max(1)))
+            .min(boundary_hp as u16),
+    )
 }
 
 /// `attack <target>` (also `kill`): parse a visible target into the app's canonical
@@ -158,7 +159,7 @@ mod tests {
     use crate::kinds::{Creature, Item, Player};
     use musce::action::schema::{Condition, Formula, Term, Value};
     use musce::action::{Audience, Ctx, Outbound};
-    use musce::agency::{Beat, Driver, Next, Planner, Progress, UnitCost};
+    use musce::agency::{Driver, Next, Planner, Progress, UnitCost};
     use musce::wire::ConnectionId;
     use musce::world::hecs::EntityBuilder;
     use musce::world::{Description, EntityId, Fact, Locus, Name, World};
@@ -451,13 +452,12 @@ mod tests {
                             &mut out,
                         );
                         ctx.perform(&musce::action::Verdict::guest(), &action)
-                            .unwrap()
                     };
                     assert!(matches!(
                         outcome,
-                        musce::action::PerformOutcome::Committed(_)
+                        Ok(musce::action::PerformOutcome::Committed(_))
                     ));
-                    driver.record(Beat::Committed);
+                    driver.record(&outcome);
                 }
                 Next::Complete(progress) => break progress,
             }

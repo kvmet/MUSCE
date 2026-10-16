@@ -18,8 +18,8 @@
 use musce::action::schema::{
     ComponentId, Condition, Formula, Local, LocalId, OptionalEntity, RelationId, Term, ValueSort,
 };
-use musce::action::{PerformOutcome, SystemCtx, Verdict};
-use musce::agency::{Arbiter, Beat, Driver, Goal, Next, Planner, Progress, UnitCost};
+use musce::action::{SystemCtx, Verdict};
+use musce::agency::{Arbiter, Driver, Goal, Next, Planner, Progress, UnitCost};
 use musce::world::{Cascade, Containment, Controls, EntityId, Id, NamedComponent, Relation, World};
 use serde::{Deserialize, Serialize};
 
@@ -286,15 +286,11 @@ fn pursue_goal(ctx: &mut SystemCtx<'_>, bird: EntityId, goal: &Formula) -> Progr
         };
         match next {
             Next::Action(action) => {
-                let beat = match ctx.perform(&Verdict::guest(), &action) {
-                    Ok(PerformOutcome::Committed(_)) => Beat::Committed,
-                    Ok(PerformOutcome::Refused(_)) => Beat::Refused,
-                    Err(error) => {
-                        tracing::error!(error = %error, "hoard pursuit action failed");
-                        Beat::Refused
-                    }
-                };
-                pursuit.record(beat);
+                let result = ctx.perform(&Verdict::guest(), &action);
+                if let Err(error) = &result {
+                    tracing::error!(error = %error, "hoard pursuit action failed");
+                }
+                pursuit.record(&result);
             }
             Next::Complete(progress) => return progress,
         }
@@ -646,6 +642,108 @@ mod tests {
             "commitment cuts the thrash: committed {treated_moves} moves vs \
              uncommitted {control_moves}"
         );
+    }
+
+    /// A Deterministic handler refusing after its guards passed is a contract error,
+    /// not a refusal: the pursuit stops as `Failed` instead of excluding that bead
+    /// and taking the second one in the same call.
+    #[test]
+    fn a_perform_error_stops_the_pursuit_instead_of_replanning() {
+        use musce::action::schema::{
+            ActionOutcome, AffordanceId, AffordanceSchema, Effect, Guard, Parameter, ParameterId,
+            ParameterMode, Resolution,
+        };
+        use musce::action::state::StateRegistry;
+        use musce::action::{AffordanceRegistryBuilder, Gate, HandlerOutcome};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let mut f = fixture();
+        let second = spawn(&mut f.world, |b| {
+            b.add(Item);
+            b.add(Shiny);
+            b.add(Name("a brass button".into()));
+        });
+        f.world.move_entity(second, f.room).unwrap();
+
+        let item = ParameterId::new("item").unwrap();
+        let snatch = AffordanceSchema::new(
+            AffordanceId::new("snatch").unwrap(),
+            "snatch",
+            vec![
+                Parameter::new(
+                    item.clone(),
+                    "item",
+                    ValueSort::Entity,
+                    ParameterMode::Input,
+                    0,
+                )
+                .unwrap(),
+            ],
+            vec![Guard::new(
+                Formula::all(vec![Condition::ComponentPresent {
+                    entity: Term::Input(item.clone()),
+                    component: ComponentId::new(Shiny::TAG).unwrap(),
+                    present: true,
+                }]),
+                "That doesn't glitter.",
+            )],
+            vec![Effect::SetRelation {
+                source: Term::Input(item),
+                relation: RelationId::new(Containment::TARGET_TAG).unwrap(),
+                target: Term::Actor,
+            }],
+            Gate::Open,
+            Resolution::Deterministic,
+        );
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&attempts);
+        let mut state = StateRegistry::new();
+        state.register_relation::<Containment>().unwrap();
+        state.register_component::<Shiny>().unwrap();
+        let mut builder = AffordanceRegistryBuilder::new(state);
+        builder
+            .register(snatch, move |ctx, action| {
+                if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+                    return HandlerOutcome::refused("the first bead slips away");
+                }
+                let item = action.inputs()[0].as_entity().unwrap();
+                ctx.world.move_entity(item, ctx.actor()).unwrap();
+                HandlerOutcome::committed(ActionOutcome::empty())
+            })
+            .unwrap();
+        let registry = builder.build(&f.world).unwrap();
+        let goal = Formula::new(
+            vec![Local::new(LocalId::new("x").unwrap(), ValueSort::Entity)],
+            vec![
+                Condition::RelationTarget {
+                    source: Term::Local(LocalId::new("x").unwrap()),
+                    relation: RelationId::new(Containment::TARGET_TAG).unwrap(),
+                    target: OptionalEntity::Is(Term::Actor),
+                },
+                Condition::ComponentPresent {
+                    entity: Term::Local(LocalId::new("x").unwrap()),
+                    component: ComponentId::new(Shiny::TAG).unwrap(),
+                    present: true,
+                },
+            ],
+        );
+
+        let mut out = Vec::new();
+        let mut ctx = SystemCtx::new(
+            &mut f.world,
+            &registry,
+            HOARD_EVERY,
+            SystemTime::UNIX_EPOCH,
+            &[],
+            &mut out,
+        );
+        let progress = pursue_goal(&mut ctx, f.magpie, &goal);
+
+        assert_eq!(progress, Progress::Failed);
+        assert_eq!(attempts.load(Ordering::SeqCst), 1);
+        assert_eq!(f.world.container_of(f.bead), Some(f.room));
+        assert_eq!(f.world.container_of(second), Some(f.room));
     }
 
     /// The no-commitment control loop: the same shared metabolism, drives, and pursuit

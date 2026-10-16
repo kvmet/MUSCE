@@ -8,7 +8,7 @@ mod driver;
 mod planner;
 
 pub use arbiter::{Arbiter, Goal, Urgency};
-pub use driver::{Beat, Driver, Next, Progress};
+pub use driver::{Driver, Next, Progress};
 pub use planner::{Plan, Planner, Step};
 
 pub type Cost = u32;

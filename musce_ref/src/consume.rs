@@ -17,8 +17,8 @@
 //! on is the one new engine-side capability.
 
 use musce::action::schema::{ComponentId, Condition, Formula, Term};
-use musce::action::{PerformOutcome, SystemCtx, Verdict};
-use musce::agency::{Beat, Driver, Goal, Next, Planner, UnitCost};
+use musce::action::{SystemCtx, Verdict};
+use musce::agency::{Driver, Goal, Next, Planner, UnitCost};
 use musce::world::{Controls, EntityId, Id, NamedComponent, World};
 use serde::{Deserialize, Serialize};
 
@@ -121,15 +121,11 @@ fn pursue_goal(ctx: &mut SystemCtx<'_>, eater: EntityId, goal: &Formula) {
         };
         match next {
             Next::Action(action) => {
-                let beat = match ctx.perform(&Verdict::guest(), &action) {
-                    Ok(PerformOutcome::Committed(_)) => Beat::Committed,
-                    Ok(PerformOutcome::Refused(_)) => Beat::Refused,
-                    Err(error) => {
-                        tracing::error!(error = %error, "consume pursuit action failed");
-                        Beat::Refused
-                    }
-                };
-                pursuit.record(beat);
+                let result = ctx.perform(&Verdict::guest(), &action);
+                if let Err(error) = &result {
+                    tracing::error!(error = %error, "consume pursuit action failed");
+                }
+                pursuit.record(&result);
             }
             Next::Complete(_) => return,
         }

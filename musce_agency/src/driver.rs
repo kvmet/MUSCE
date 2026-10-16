@@ -1,21 +1,18 @@
 //! Scheduler-independent canonical pursuit state.
 
-use musce_action::AffordanceRegistry;
 use musce_action::schema::{Formula, GroundAction};
+use musce_action::{AffordanceRegistry, PerformError, PerformOutcome};
 use musce_core::{EntityId, World};
 
 use crate::Planner;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Beat {
-    Committed,
-    Refused,
-}
-
+/// `Failed` follows a perform error: the pursuit stopped without excluding the
+/// grounding, because an error says nothing about whether it applies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Progress {
     Achieved,
     Abandoned,
+    Failed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +33,7 @@ pub struct Driver {
     excluded: Vec<GroundAction>,
     pending: Option<GroundAction>,
     replans: usize,
+    failed: bool,
 }
 
 impl Driver {
@@ -47,6 +45,7 @@ impl Driver {
             excluded: Vec::new(),
             pending: None,
             replans: 0,
+            failed: false,
         }
     }
 
@@ -61,6 +60,9 @@ impl Driver {
             self.pending.is_none(),
             "record the pending beat before requesting another"
         );
+        if self.failed {
+            return Next::Complete(Progress::Failed);
+        }
         if planner.goal_holds(registry, self.actor, &self.goal, known, world) {
             self.remaining.clear();
             return Next::Complete(Progress::Achieved);
@@ -92,11 +94,20 @@ impl Driver {
         self.next(planner, registry, known, world)
     }
 
-    pub fn record(&mut self, beat: Beat) {
+    /// Classify the pending beat's perform result. A refusal excludes the
+    /// grounding and replans; an error stops the pursuit as `Failed`.
+    pub fn record(&mut self, result: &Result<PerformOutcome, PerformError>) {
         let action = self.pending.take().expect("no pursuit beat is pending");
-        if beat == Beat::Refused {
-            self.excluded.push(action);
-            self.remaining.clear();
+        match result {
+            Ok(PerformOutcome::Committed(_)) => {}
+            Ok(PerformOutcome::Refused(_)) => {
+                self.excluded.push(action);
+                self.remaining.clear();
+            }
+            Err(_) => {
+                self.remaining.clear();
+                self.failed = true;
+            }
         }
     }
 }
@@ -110,8 +121,7 @@ mod tests {
     };
     use musce_action::state::StateRegistry;
     use musce_action::{
-        AffordanceRegistryBuilder, Gate, HandlerOutcome, Outbound, PerformOutcome, SystemCtx,
-        Verdict,
+        AffordanceRegistryBuilder, Gate, HandlerOutcome, Outbound, Refusal, SystemCtx, Verdict,
     };
     use musce_core::hecs::EntityBuilder;
     use musce_core::{Containment, Description, Locus, NamedComponent, Relation};
@@ -135,7 +145,7 @@ mod tests {
         pursuit.pending = Some(refused.clone());
         pursuit.remaining.push(stale);
 
-        pursuit.record(Beat::Refused);
+        pursuit.record(&Ok(PerformOutcome::Refused(Refusal::Gate)));
 
         assert_eq!(pursuit.excluded, vec![refused]);
         assert!(pursuit.remaining.is_empty());
@@ -150,10 +160,33 @@ mod tests {
         pursuit.pending = Some(pending);
         pursuit.remaining.push(next.clone());
 
-        pursuit.record(Beat::Committed);
+        pursuit.record(&Ok(PerformOutcome::Committed(ActionOutcome::empty())));
 
         assert!(pursuit.excluded.is_empty());
         assert_eq!(pursuit.remaining, vec![next]);
+    }
+
+    #[test]
+    fn an_error_stops_the_pursuit_without_excluding_the_grounding() {
+        let world = World::new();
+        let registry = AffordanceRegistry::empty(&world).unwrap();
+        let planner = Planner::new(&UnitCost);
+        let failing = action("try", EntityId(2));
+        let mut pursuit = Driver::new(EntityId(1), Formula::default());
+        pursuit.pending = Some(failing.clone());
+        pursuit.remaining.push(action("finish", EntityId(3)));
+
+        pursuit.record(&Err(PerformError::DeterministicRefusal {
+            affordance: failing.affordance().clone(),
+            reason: "late veto".into(),
+        }));
+
+        assert!(pursuit.excluded.is_empty());
+        assert!(pursuit.remaining.is_empty());
+        assert_eq!(
+            pursuit.next(&planner, &registry, &[], &world),
+            Next::Complete(Progress::Failed)
+        );
     }
 
     struct ExecutionFixture {
@@ -304,7 +337,7 @@ mod tests {
         world: &mut World,
         registry: &AffordanceRegistry,
         action: &GroundAction,
-    ) -> Result<PerformOutcome, musce_action::PerformError> {
+    ) -> Result<PerformOutcome, PerformError> {
         let mut out: Vec<Outbound> = Vec::new();
         let mut ctx = SystemCtx::new(world, registry, 0, SystemTime::UNIX_EPOCH, &[], &mut out);
         ctx.perform(&Verdict::guest(), action)
@@ -322,11 +355,9 @@ mod tests {
             panic!("expected take");
         };
         assert_eq!(take.affordance().as_str(), "take");
-        assert!(matches!(
-            perform(&mut fixture.world, &fixture.registry, &take).unwrap(),
-            PerformOutcome::Committed(_)
-        ));
-        driver.record(Beat::Committed);
+        let result = perform(&mut fixture.world, &fixture.registry, &take);
+        assert!(matches!(result, Ok(PerformOutcome::Committed(_))));
+        driver.record(&result);
 
         let Next::Action(refused) =
             driver.next(&planner, &fixture.registry, &known, &fixture.world)
@@ -334,11 +365,9 @@ mod tests {
             panic!("expected contested finish");
         };
         assert_eq!(refused.inputs(), [Value::Entity(fixture.bad)]);
-        assert!(matches!(
-            perform(&mut fixture.world, &fixture.registry, &refused).unwrap(),
-            PerformOutcome::Refused(_)
-        ));
-        driver.record(Beat::Refused);
+        let result = perform(&mut fixture.world, &fixture.registry, &refused);
+        assert!(matches!(result, Ok(PerformOutcome::Refused(_))));
+        driver.record(&result);
 
         let Next::Action(replacement) =
             driver.next(&planner, &fixture.registry, &known, &fixture.world)
@@ -351,11 +380,9 @@ mod tests {
             fixture.world.container_of(fixture.item),
             Some(fixture.actor)
         );
-        assert!(matches!(
-            perform(&mut fixture.world, &fixture.registry, &replacement).unwrap(),
-            PerformOutcome::Committed(_)
-        ));
-        driver.record(Beat::Committed);
+        let result = perform(&mut fixture.world, &fixture.registry, &replacement);
+        assert!(matches!(result, Ok(PerformOutcome::Committed(_))));
+        driver.record(&result);
         assert_eq!(
             driver.next(&planner, &fixture.registry, &known, &fixture.world),
             Next::Complete(Progress::Achieved)
@@ -375,8 +402,12 @@ mod tests {
         };
         assert_eq!(stale.inputs(), [Value::Entity(fixture.bad)]);
         fixture.world.despawn(fixture.bad);
-        assert!(perform(&mut fixture.world, &fixture.registry, &stale).is_err());
-        driver.record(Beat::Refused);
+        let result = perform(&mut fixture.world, &fixture.registry, &stale);
+        assert!(matches!(
+            result,
+            Ok(PerformOutcome::Refused(Refusal::DeadInput { slot: 0, entity })) if entity == fixture.bad
+        ));
+        driver.record(&result);
 
         let Next::Action(replacement) =
             driver.next(&planner, &fixture.registry, &known, &fixture.world)
@@ -384,11 +415,9 @@ mod tests {
             panic!("expected live replacement");
         };
         assert_eq!(replacement.inputs(), [Value::Entity(fixture.good)]);
-        assert!(matches!(
-            perform(&mut fixture.world, &fixture.registry, &replacement).unwrap(),
-            PerformOutcome::Committed(_)
-        ));
-        driver.record(Beat::Committed);
+        let result = perform(&mut fixture.world, &fixture.registry, &replacement);
+        assert!(matches!(result, Ok(PerformOutcome::Committed(_))));
+        driver.record(&result);
         assert_eq!(
             driver.next(&planner, &fixture.registry, &known, &fixture.world),
             Next::Complete(Progress::Achieved)

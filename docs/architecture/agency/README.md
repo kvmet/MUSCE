@@ -130,10 +130,11 @@ steps with structural requirements are declined until cascade regression exists.
 Execution calls the same app implementation as a player command or pointing
 action. It first revalidates that every entity input is live, then rechecks the
 gate and declarative guards before following the declared resolution mode. A
-stale input triggers replanning. Live inputs, an admitting gate, and true guards
-require a deterministic act to commit; refusal after that point is a contract
-violation. A contested failure triggers replanning from live state. Opaque acts do
-not enter planning.
+stale input is a refusal and triggers replanning. Live inputs, an admitting gate,
+and true guards require a deterministic act to commit; refusal after that point is
+a contract violation, reported as an error. A contested failure triggers
+replanning from live state. A perform error stops the pursuit without replanning.
+Opaque acts do not enter planning.
 
 Planning is single-actor. A step always names the planning `Actor`; it never
 silently schedules another entity's action. Cooperation is modeled as an act the

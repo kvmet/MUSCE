@@ -37,8 +37,8 @@ handler resolves noun phrases into a partial input substitution; a pointing
 client supplies typed values; a planner unifies an effect with a goal and solves
 the remaining inputs. Once all inputs are ground and live, the shared performer
 evaluates the gate and guards immediately before resolution. A stale or destroyed
-input invalidates the proposed action before the deterministic contract's
-antecedent is established; it triggers replanning rather than contract drift.
+input blocks the proposed action before the deterministic contract's antecedent
+is established; it is a refusal that triggers replanning, not contract drift.
 
 A condition whose state slot no registered effect changes still belongs in guards
 as a candidate filter. Being unachievable does not justify hiding applicability
@@ -67,6 +67,26 @@ explicit exception to guaranteed commitment, not a general handler-veto hatch.
 `Committed` means the act completed successfully; it need not imply a persistent
 world mutation. Speech can commit with empty effects and shared narration while
 remaining absent from the planner's reverse effect index.
+
+## Perform outcomes
+
+`perform` returns `Result<PerformOutcome, PerformError>`. A refusal is a normal
+non-commit; an error is never reported as one.
+
+| Check or handler result | Outcome |
+|---|---|
+| unknown affordance, or malformed grounding: arity, sort, symbol domain | `Err` |
+| dead actor, then dead Entity input | `Refused(DeadActor)`, `Refused(DeadInput)` |
+| gate, then guards in order | `Refused(Gate)`, `Refused(Guard)` |
+| guard evaluation failure | `Err(Evaluation)` |
+| handler `Committed` with well-formed results | `Committed` |
+| contested or opaque handler `Refused` | `Refused(Resolution)` |
+| deterministic handler `Refused` | `Err(DeterministicRefusal)` |
+| handler `Failed(diagnostic)`, any resolution | `Err(HandlerFailed)` |
+| malformed results or adapter failure | `Err` |
+
+A contested or opaque handler may refuse only before its first write. The
+performer does not detect a later refusal; the handler owns that duty.
 
 The structural transition model rejects invalid assignments such as cycles in an
 acyclic relation. The planner must reject the same invalid successor; the
@@ -147,7 +167,7 @@ and sort errors knowable during Rust compilation; registration handles errors th
 depend on the assembled app vocabulary, such as unknown ids or duplicate
 registrations.
 The built performer treats a deterministic handler refusal and malformed result
-bindings as contract errors. `EffectOracle` enforces advertised post-commit
+bindings as contract errors, and a handler's `Failed` as a commit error. `EffectOracle` enforces advertised post-commit
 effects that registration cannot infer from arbitrary Rust handler code. It is a
 test utility rather than a performer phase: discovering drift after mutation
 cannot retroactively roll the mutation back.

@@ -241,7 +241,9 @@ also declares `Deterministic`, `Contested`, or `Opaque` resolution. For a
 deterministic act, ground inputs whose entity values are live plus an admitting
 gate plus true guards require a successful commit; contested failure is explicit,
 and opaque acts do not enter planning. Advertised effects are unconditional
-promises of every successful commit.
+promises of every successful commit. A perform ends as a commit, a refusal (a
+pre-handler block or a contested declination), or an error; the outcome table is
+in [affordance-contracts.md](affordance-contracts.md#perform-outcomes).
 
 The complete applicability contract, structural-invariant boundary, conditional
 reaction rule, and executable-oracle obligations are specified in

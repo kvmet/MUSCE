@@ -172,6 +172,12 @@ before the first mutation. Once mutation begins, every advertised effect is an
 unconditional promise of the successful commit; threshold-triggered or delayed
 consequences belong to reactions.
 
+A handler that still cannot complete its commit reports `Failed(diagnostic)`,
+never a refusal or a panic. The performer returns it as
+`PerformError::HandlerFailed` in every resolution mode, so the caller stops
+instead of treating the attempt as declined. A write made before the failure
+stays: the error stops the caller and is not rolled back.
+
 `relate` in `world.rs` already embodies this: it returns `Err` for missing
 entities and cycles up front, and only then runs `remove_source` / `insert_one` /
 `add_source`, none of which can bail.

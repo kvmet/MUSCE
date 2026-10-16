@@ -153,6 +153,7 @@ impl std::error::Error for AdapterError {}
 pub enum TypedHandlerOutcome<T> {
     Committed(T),
     Refused(Box<str>),
+    Failed(Box<str>),
 }
 
 impl<T> TypedHandlerOutcome<T> {
@@ -162,6 +163,10 @@ impl<T> TypedHandlerOutcome<T> {
 
     pub fn refused(reason: impl Into<String>) -> Self {
         Self::Refused(reason.into().into_boxed_str())
+    }
+
+    pub fn failed(diagnostic: impl Into<String>) -> Self {
+        Self::Failed(diagnostic.into().into_boxed_str())
     }
 }
 
@@ -197,10 +202,14 @@ pub trait AffordanceDefinition: Send + Sync + 'static {
 }
 
 /// The result returned by an app implementation after all shared checks pass.
+/// `Refused` carries player text and is legal only before the first write of a
+/// Contested or Opaque handler. `Failed` carries a diagnostic for a commit the
+/// handler could not complete; the performer reports it as an error.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HandlerOutcome {
     Committed(ActionOutcome),
     Refused(Box<str>),
+    Failed(Box<str>),
 }
 
 impl HandlerOutcome {
@@ -210,6 +219,10 @@ impl HandlerOutcome {
 
     pub fn refused(reason: impl Into<String>) -> Self {
         Self::Refused(reason.into().into_boxed_str())
+    }
+
+    pub fn failed(diagnostic: impl Into<String>) -> Self {
+        Self::Failed(diagnostic.into().into_boxed_str())
     }
 }
 
@@ -312,6 +325,7 @@ impl<D: AffordanceDefinition> Invocation for TypedInvocation<'_, D> {
                 Ok(HandlerOutcome::Committed(outcome))
             }
             TypedHandlerOutcome::Refused(reason) => Ok(HandlerOutcome::Refused(reason)),
+            TypedHandlerOutcome::Failed(diagnostic) => Ok(HandlerOutcome::Failed(diagnostic)),
         }
     }
 
@@ -457,7 +471,10 @@ impl AffordanceRegistry {
             .get(action.affordance())
             .ok_or_else(|| PerformError::UnknownAffordance(action.affordance().clone()))?;
 
-        validate_grounding(&entry.schema, &self.state, world, action)?;
+        validate_grounding(&entry.schema, &self.state, action)?;
+        if let Some(refusal) = dead_grounding(world, action) {
+            return Ok(PerformOutcome::Refused(refusal));
+        }
 
         if !entry.schema.gate().permits(verdict) {
             return Ok(PerformOutcome::Refused(Refusal::Gate));
@@ -516,6 +533,10 @@ impl AffordanceRegistry {
             HandlerOutcome::Refused(reason) => {
                 Ok(PerformOutcome::Refused(Refusal::Resolution { reason }))
             }
+            HandlerOutcome::Failed(diagnostic) => Err(PerformError::HandlerFailed {
+                affordance: action.affordance().clone(),
+                diagnostic,
+            }),
         }
     }
 }
@@ -602,9 +623,13 @@ impl<'a> NarrationCtx<'a> {
     }
 }
 
-/// A normal non-commit from the shared checks or a non-deterministic handler.
+/// A normal non-commit. Every variant but `Resolution` is a pre-handler block,
+/// checked in declaration order; `Resolution` is a Contested or Opaque handler
+/// declining before its first write.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
+    DeadActor(EntityId),
+    DeadInput { slot: usize, entity: EntityId },
     Gate,
     Guard { index: usize, reason: Box<str> },
     Resolution { reason: Box<str> },
@@ -617,7 +642,8 @@ pub enum PerformOutcome {
     Refused(Refusal),
 }
 
-/// Malformed or stale grounding, evaluation failure, or handler contract drift.
+/// Malformed grounding, evaluation failure, handler failure, or handler contract
+/// drift.
 #[derive(Debug)]
 pub enum PerformError {
     UnknownAffordance(AffordanceId),
@@ -625,7 +651,6 @@ pub enum PerformError {
         caller: EntityId,
         action: EntityId,
     },
-    DeadActor(EntityId),
     InputCount {
         expected: usize,
         actual: usize,
@@ -634,10 +659,6 @@ pub enum PerformError {
         slot: usize,
         expected: crate::schema::ValueSort,
         actual: crate::schema::ValueSort,
-    },
-    DeadInput {
-        slot: usize,
-        entity: EntityId,
     },
     UnknownSymbol {
         slot: usize,
@@ -663,6 +684,10 @@ pub enum PerformError {
         affordance: AffordanceId,
         reason: Box<str>,
     },
+    HandlerFailed {
+        affordance: AffordanceId,
+        diagnostic: Box<str>,
+    },
 }
 
 impl fmt::Display for PerformError {
@@ -672,7 +697,6 @@ impl fmt::Display for PerformError {
             PerformError::ActorMismatch { caller, action } => {
                 write!(f, "caller actor {caller:?} cannot perform as {action:?}")
             }
-            PerformError::DeadActor(actor) => write!(f, "action actor {actor:?} is not live"),
             PerformError::InputCount { expected, actual } => {
                 write!(f, "grounding has {actual} inputs, expected {expected}")
             }
@@ -684,12 +708,6 @@ impl fmt::Display for PerformError {
                 f,
                 "input slot {slot} has sort {actual:?}, expected {expected:?}"
             ),
-            PerformError::DeadInput { slot, entity } => {
-                write!(
-                    f,
-                    "entity input at slot {slot} names dead entity {entity:?}"
-                )
-            }
             PerformError::UnknownSymbol { slot } => write!(
                 f,
                 "symbol input at slot {slot} is not in its registered domain"
@@ -720,6 +738,10 @@ impl fmt::Display for PerformError {
                 f,
                 "deterministic affordance {affordance} refused after its guards passed: {reason}"
             ),
+            PerformError::HandlerFailed {
+                affordance,
+                diagnostic,
+            } => write!(f, "affordance {affordance} failed to commit: {diagnostic}"),
         }
     }
 }
@@ -743,12 +765,8 @@ impl From<EvaluationError> for PerformError {
 fn validate_grounding(
     schema: &AffordanceSchema,
     state: &StateRegistry,
-    world: &World,
     action: &GroundAction,
 ) -> Result<(), PerformError> {
-    if !world.contains(action.actor()) {
-        return Err(PerformError::DeadActor(action.actor()));
-    }
     let expected = schema.inputs().count();
     if action.inputs().len() != expected {
         return Err(PerformError::InputCount {
@@ -766,19 +784,28 @@ fn validate_grounding(
                 actual: value.sort(),
             });
         }
-        if let Value::Entity(entity) = value
-            && !world.contains(*entity)
-        {
-            return Err(PerformError::DeadInput {
-                slot,
-                entity: *entity,
-            });
-        }
         if matches!(value, Value::Symbol(symbol) if !state.has_symbol(symbol)) {
             return Err(PerformError::UnknownSymbol { slot });
         }
     }
     Ok(())
+}
+
+fn dead_grounding(world: &World, action: &GroundAction) -> Option<Refusal> {
+    if !world.contains(action.actor()) {
+        return Some(Refusal::DeadActor(action.actor()));
+    }
+    action
+        .inputs()
+        .iter()
+        .enumerate()
+        .find_map(|(slot, value)| match value {
+            Value::Entity(entity) if !world.contains(*entity) => Some(Refusal::DeadInput {
+                slot,
+                entity: *entity,
+            }),
+            _ => None,
+        })
 }
 
 fn validate_results(

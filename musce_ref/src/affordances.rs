@@ -60,6 +60,12 @@ pub(crate) fn perform_command(ctx: &mut Ctx<'_>, action: &GroundAction, fallback
         Ok(PerformOutcome::Refused(Refusal::Gate)) => {
             ctx.emit_self(EventKind::Feedback, "You aren't allowed to do that.");
         }
+        Ok(PerformOutcome::Refused(Refusal::DeadInput { .. })) => {
+            ctx.emit_self(EventKind::Feedback, "That is no longer here.");
+        }
+        Ok(PerformOutcome::Refused(Refusal::DeadActor(_))) => {
+            ctx.emit_self(EventKind::Feedback, fallback);
+        }
         Err(error) => {
             tracing::error!(error = %error, affordance = %action.affordance(), "canonical action failed");
             ctx.emit_self(EventKind::Feedback, fallback);
@@ -225,12 +231,20 @@ fn execute_attack(
     inputs: &AttackInputs,
 ) -> TypedHandlerOutcome<AttackResults> {
     let strength = attacker_strength(ctx.world, ctx.actor());
-    ctx.world
-        .modify::<Health>(inputs.target, |health| {
-            health.current = strike_health(*health, strength);
-        })
-        .expect("the canonical attack guard names a live target with Health");
-    TypedHandlerOutcome::committed(AttackResults {})
+    let Some(health) = ctx.world.get::<Health>(inputs.target).map(|health| *health) else {
+        return TypedHandlerOutcome::failed("attack target has no Health");
+    };
+    let Some(struck) = strike_health(health, strength) else {
+        return TypedHandlerOutcome::failed("attack target has no health gauge reading");
+    };
+    match ctx
+        .world
+        .modify::<Health>(inputs.target, |health| health.current = struck)
+    {
+        Ok(true) => TypedHandlerOutcome::committed(AttackResults {}),
+        Ok(false) => TypedHandlerOutcome::failed("attack target lost Health before the strike"),
+        Err(error) => TypedHandlerOutcome::failed(error.to_string()),
+    }
 }
 
 fn narrate_attack(
@@ -315,10 +329,7 @@ fn execute_move<R>(
         Err(ExecError::Relation(RelationError::Cycle { .. })) => {
             TypedHandlerOutcome::refused(refusal)
         }
-        Err(error) => {
-            tracing::error!(error = %error, "canonical movement hit an unexpected structural error");
-            TypedHandlerOutcome::refused(refusal)
-        }
+        Err(error) => TypedHandlerOutcome::failed(error.to_string()),
     }
 }
 
@@ -333,13 +344,14 @@ fn execute_take(ctx: &mut PerformCtx<'_>, inputs: &TakeInputs) -> TypedHandlerOu
 }
 
 fn execute_drop(ctx: &mut PerformCtx<'_>, inputs: &DropInputs) -> TypedHandlerOutcome<DropResults> {
-    execute_move(
-        ctx,
-        inputs.item,
-        inputs.destination,
-        DropResults {},
-        "You can't drop that.",
-    )
+    let action = Action::Move {
+        entity: inputs.item,
+        into: inputs.destination,
+    };
+    match execute(ctx.world, action) {
+        Ok(_) => TypedHandlerOutcome::committed(DropResults {}),
+        Err(error) => TypedHandlerOutcome::failed(error.to_string()),
+    }
 }
 
 fn execute_put(ctx: &mut PerformCtx<'_>, inputs: &PutInputs) -> TypedHandlerOutcome<PutResults> {
@@ -353,13 +365,13 @@ fn execute_put(ctx: &mut PerformCtx<'_>, inputs: &PutInputs) -> TypedHandlerOutc
 }
 
 fn execute_eat(ctx: &mut PerformCtx<'_>, inputs: &EatInputs) -> TypedHandlerOutcome<EatResults> {
-    ctx.world
-        .remove::<Edible>(inputs.food)
-        .expect("the canonical eat guard names live edible food");
-    ctx.world
-        .insert(ctx.actor(), Fed)
-        .expect("the canonical performer supplies a live actor");
-    TypedHandlerOutcome::committed(EatResults {})
+    if let Err(error) = ctx.world.remove::<Edible>(inputs.food) {
+        return TypedHandlerOutcome::failed(error.to_string());
+    }
+    match ctx.world.insert(ctx.actor(), Fed) {
+        Ok(()) => TypedHandlerOutcome::committed(EatResults {}),
+        Err(error) => TypedHandlerOutcome::failed(error.to_string()),
+    }
 }
 
 fn narrate_item(

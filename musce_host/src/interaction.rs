@@ -205,6 +205,8 @@ pub(crate) fn performed_to_wire(
 
 pub(crate) fn refusal_text(refusal: Refusal) -> String {
     match refusal {
+        Refusal::DeadActor(_) => "You can't do that.".into(),
+        Refusal::DeadInput { .. } => "That is no longer here.".into(),
         Refusal::Gate => "You aren't allowed to do that.".into(),
         Refusal::Guard { reason, .. } | Refusal::Resolution { reason } => reason.into(),
     }
