@@ -1,7 +1,8 @@
 # Lean coverage map (criterion 7)
 
-> Status: complete, pending review. Every required row of Sections 1 through
-> 6 is Full against `proofs/L0/`; D6.2 (C2) is owed by Extension 1.
+> Status: complete and reviewed. Every required row of Sections 1 through 6
+> is Full against `proofs/L0/`, and the completion gate's separate review
+> approved the map at `d585062`. D6.2 (C2) is owed by Extension 1.
 
 Criterion 7 and the [Lean completion gate](README.md#lean-completion-gate) define
 completion. Each row maps a specification item to its Lean counterpart with a

@@ -65,6 +65,16 @@ to `musce_proto/bindings/` (gitignored) and the committed bindings go stale. See
 
 Do not make references to removed code.
 
+## Message wording
+
+Every pronoun points to a noun in the same sentence; if it doesn't, write the
+noun. Every clause tells the reader something they don't already have. Read a
+message alone, as its reader sees it: if a clause only makes sense next to the
+code or conversation that produced it, cut it. Don't put a field in a message
+unless the reader acts on it.
+Bad: `The door (Kade), 95 minutes, nobody has it`
+Good: `The door (Kade), waiting 95 minutes`
+
 ## Status markers
 
 A doc describing unbuilt design carries a `> Status:` blockquote directly under
