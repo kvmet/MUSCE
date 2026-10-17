@@ -71,8 +71,8 @@ MUTATIONS = [
      "⟨True⟩ ::ₘ",
      "regression"),
     ("M5 result references offered past the reference window", TRACES,
-     "        (Finset.range j ×ˢ (Finset.univ : Finset Prm)).image",
-     "        (Finset.range (j + 1) ×ˢ (Finset.univ : Finset Prm)).image",
+     "    (Finset.range j ×ˢ (Finset.univ : Finset Prm)).image",
+     "    (Finset.range (j + 1) ×ˢ (Finset.univ : Finset Prm)).image",
      "regression"),
     # `Term.fixedUnder := True` makes `resolveEffects_fixes` false; the model
     # proof must reject it, so this one can only be caught at the definition.

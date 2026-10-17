@@ -428,13 +428,11 @@ noncomputable def PlanQuery.appWork (x : PNode R C Prm A) (a : PlannedAction A P
   resolveWork (Q.bnd x) a.inputs + (resolveAction a (Q.bnd x)).elim 0 fun vs =>
     (appC Q.reg (Q.curO x) Q.actor a vs Q.X).1
 
-/-- The choices for an input of affordance `a` whose declared role is `q`
-(C-D3.3): its eligible `Known` values in increasing order, then a reference
-to each parameter of each occurrence inside the window `Q.H`. -/
-noncomputable def PlanQuery.argChoices (a : A) (q : Prm) : List (PlanArgument Prm) :=
-  ((Q.known a q).sort (· ≤ ·)).map PlanArgument.known ++
-    (List.range Q.H).flatMap fun j =>
-      (Finset.univ : Finset Prm).toList.map (PlanArgument.resultRef j)
+/-- The choices for each input of affordance `a`, position by position over
+its declared input order: the position's choices inside the window `Q.H`
+(`argChoiceSet`, C-D3.3), listed. -/
+noncomputable def PlanQuery.argChoices (a : A) : List (List (PlanArgument Prm)) :=
+  List.ofFn fun i => (argChoiceSet Q.known a (Q.schemas a).inputOrder Q.H i).toList
 
 open Classical in
 /-- A completed label at node `x`: charge its test (`appWork`) and keep it
@@ -454,7 +452,7 @@ leaf (`labelLeaf`). -/
 noncomputable def PlanQuery.labelGen {E V : Type} {m : Type → Type} (o : Ops E V m)
     (x : PNode R C Prm A) : m (List (PlannedAction A Prm)) :=
   o.labelsM (Finset.univ : Finset A).toList Q.reg.modeAdmitted
-    (fun a => (Q.schemas a).inputOrder.map (Q.argChoices a)) (Q.labelLeaf o x) []
+    Q.argChoices (Q.labelLeaf o x) []
 
 /-- The label generator at a node, run uncut: its charged work and its
 labels. -/
@@ -508,7 +506,7 @@ tuples over `argChoices`, in order, kept where the label applies. -/
 theorem PlanQuery.labels_out (x : PNode R C Prm A) :
     (Q.iface.labels x).out = .ok ((Finset.univ : Finset A).toList.flatMap fun a =>
       if Q.reg.modeAdmitted a = true then
-        (tuplesOf ((Q.schemas a).inputOrder.map (Q.argChoices a))).flatMap fun args =>
+        (tuplesOf (Q.argChoices a)).flatMap fun args =>
           if Q.appTest x ⟨a, args⟩ then [⟨a, args⟩] else []
       else []) := by
   show (Q.labelGen runOps x).out = _
@@ -539,39 +537,23 @@ theorem PlanQuery.labels_atomic (x : PNode R C Prm A) :
 
 variable {Q}
 
-/-- An input choice is a `Known` value of the input's role or a reference
-inside the window `Q.H` (C-D3.3). -/
-theorem PlanQuery.mem_argChoices {a : A} {q : Prm} {b : PlanArgument Prm} :
-    b ∈ Q.argChoices a q ↔ b ∈ (Q.known a q).image PlanArgument.known ∪
-      (Finset.range Q.H ×ˢ (Finset.univ : Finset Prm)).image
-        (fun p => PlanArgument.resultRef p.1 p.2) := by
-  simp only [PlanQuery.argChoices, List.mem_append, List.mem_map, Finset.mem_sort,
-    List.mem_flatMap, List.mem_range, Finset.mem_toList, Finset.mem_univ, true_and,
-    Finset.mem_union, Finset.mem_image, Finset.mem_product, Finset.mem_range, Prod.exists,
-    and_true]
-  constructor
-  · rintro (h | ⟨j, hj, p, rfl⟩)
-    · exact Or.inl h
-    · exact Or.inr ⟨j, p, hj, rfl⟩
-  · rintro (h | ⟨j, p, hj, rfl⟩)
-    · exact Or.inl h
-    · exact Or.inr ⟨j, hj, p, rfl⟩
-
-/-- C-D3.3: the generated input tuples of affordance `a` over a declared
-input order are exactly its candidate tuples (`candidateArgs`). -/
-theorem PlanQuery.mem_argTuples {a : A} {order : List Prm} {t : List (PlanArgument Prm)} :
-    t ∈ tuplesOf (order.map (Q.argChoices a)) ↔ t ∈ candidateArgs Q.known a order Q.H := by
-  rw [mem_tuplesOf, List.forall₂_map_right_iff, List.forall₂_iff_get, candidateArgs,
+/-- C-D3.3: the generated input tuples of affordance `a` are exactly its
+candidate tuples (`candidateArgs`). -/
+theorem PlanQuery.mem_argTuples {a : A} {t : List (PlanArgument Prm)} :
+    t ∈ tuplesOf (Q.argChoices a) ↔
+      t ∈ candidateArgs Q.known a (Q.schemas a).inputOrder Q.H := by
+  rw [mem_tuplesOf, PlanQuery.argChoices, List.forall₂_iff_get, candidateArgs,
     Finset.mem_image]
   constructor
   · rintro ⟨hl, ht⟩
-    refine ⟨fun i _ => t.get ⟨i, by have := i.2; omega⟩, Finset.mem_pi.mpr fun i _ =>
-      PlanQuery.mem_argChoices.mp (ht i _ i.2), ?_⟩
-    exact List.ext_get (by simp [hl]) fun n h₁ h₂ => by simp
+    rw [List.length_ofFn] at hl
+    refine ⟨fun i _ => t.get ⟨i, by omega⟩, Finset.mem_pi.mpr fun i _ => ?_, ?_⟩
+    · simpa using ht i (by omega) (by simp)
+    · exact List.ext_get (by simp [hl]) fun n h₁ h₂ => by simp
   · rintro ⟨f, hf, rfl⟩
     refine ⟨by simp, fun n h₁ h₂ => ?_⟩
-    simp only [List.get_eq_getElem, List.getElem_ofFn]
-    exact PlanQuery.mem_argChoices.mpr (Finset.mem_pi.mp hf ⟨n, h₂⟩ (Finset.mem_univ _))
+    simp only [List.get_eq_getElem, List.getElem_ofFn, Finset.mem_toList]
+    exact Finset.mem_pi.mp hf ⟨n, by simpa using h₂⟩ (Finset.mem_univ _)
 
 /-- T4.1 (labels): the generator returns exactly the applicable labels. -/
 theorem PlanQuery.mem_labels {x : PNode R C Prm A} {ls : List (PlannedAction A Prm)}

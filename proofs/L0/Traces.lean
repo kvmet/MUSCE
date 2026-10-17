@@ -1574,9 +1574,6 @@ variable [DecidableEq L] {Q : Query R C Prm L A Au}
 theorem Query.Valid.maxLe (hQ : Q.Valid) : Q.M ≤ maxIdentity :=
   (Check.all_cons.mp (Check.all_cons.mp (Check.all_add.mp hQ).1).2).1
 
-theorem Query.Valid.maxEq (hQ : Q.Valid) : Q.M = maxIdentity :=
-  (Check.all_cons.mp (Check.all_cons.mp (Check.all_cons.mp (Check.all_add.mp hQ).1).2).2).1
-
 theorem Query.Valid.schemas (hQ : Q.Valid) (a : A) : (Q.schemas a).Admitted :=
   (Check.all_add.mp (Check.all_bind.mp (Check.all_cons.mp (Check.all_cons.mp
     (Check.all_cons.mp (Check.all_add.mp hQ).1).2).2).2 a (Finset.mem_univ a))).1
@@ -1641,17 +1638,22 @@ theorem exists_known_of_mem_knownAt {known : A → Prm → Finset Entity} {a : A
   simp only [knownAt] at h
   aesop
 
+/-- The choices at position `i` of an occurrence of affordance `a` with
+declared input order `order` at prefix length `j`: a `Known` value from the
+position's eligible domain, or a reference to a declared result of an earlier
+occurrence (C-D3.3, C-D3.1). -/
+def argChoiceSet (known : A → Prm → Finset Entity) (a : A) (order : List Prm)
+    (j : Nat) (i : Fin order.length) : Finset (PlanArgument Prm) :=
+  (knownAt known a order i).image PlanArgument.known ∪
+    (Finset.range j ×ˢ (Finset.univ : Finset Prm)).image
+      (fun p => PlanArgument.resultRef p.1 p.2)
+
 /-- The candidate input tuples of an occurrence of affordance `a` with
-declared input order `order` at prefix length `j`: each position takes a
-`Known` value from the eligible domain of the input role declared at that
-position, or references a declared result of an earlier occurrence (C-D3.3,
-C-D3.1). -/
+declared input order `order` at prefix length `j`: each position takes one of
+its choices (`argChoiceSet`) (C-D3.3, C-D3.1). -/
 def candidateArgs (known : A → Prm → Finset Entity) (a : A)
     (order : List Prm) (j : Nat) : Finset (List (PlanArgument Prm)) :=
-  ((Finset.univ : Finset (Fin order.length)).pi fun i =>
-      (knownAt known a order i).image PlanArgument.known ∪
-        (Finset.range j ×ˢ (Finset.univ : Finset Prm)).image
-          (fun p => PlanArgument.resultRef p.1 p.2)).image
+  ((Finset.univ : Finset (Fin order.length)).pi (argChoiceSet known a order j)).image
     fun f => List.ofFn (fun i => f i (Finset.mem_univ i))
 
 /-- The finite query scope of C-D3.9 read off the query: the participation

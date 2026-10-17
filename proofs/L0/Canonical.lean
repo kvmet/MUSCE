@@ -297,6 +297,30 @@ theorem relocate_certified (idComp : C) (alias_of : R → Option C) (controls fo
       · exact ⟨hok0, hcan0⟩
       · exact hrest t ht
 
+/-- Each step of a relocated trace has a final frontier at most that of an
+original step, when relocation starts at or below the original frontier: a
+certified step issues at least as many identities as it has Create values. -/
+theorem relocate_frontier_le (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (mt : R → RelMeta) (σ : Entity ≃ Entity) :
+    ∀ (steps : List (TraceStep R C Prm A)) (O : Observation R C) (F f : Entity),
+      chain O F steps → (∀ s ∈ steps, stepOk idComp alias_of controls focus cont mark mt s) →
+      f ≤ F → ∀ t ∈ relocate σ f steps, ∃ s ∈ steps, t.F' ≤ s.F'
+  | [], _, _, _, _, _, _, _, h => absurd h List.not_mem_nil
+  | s :: rest, _, F, f, hc, hok, hfF, t, ht => by
+      obtain ⟨-, hF, hc'⟩ := hc
+      have hs := hok s List.mem_cons_self
+      have hn := length_createSlots_le hs
+      have hle : f + (createSlots s).length ≤ s.F' := by
+        have := hs.2.1.1
+        rw [hF] at this hn
+        simp only [Entity] at *
+        omega
+      rcases List.mem_cons.mp ht with rfl | ht
+      · exact ⟨s, List.mem_cons_self, hle⟩
+      · obtain ⟨x, hx, hxle⟩ := relocate_frontier_le idComp alias_of controls focus mt σ rest
+          s.O' s.F' _ hc' (fun x hx => hok x (List.mem_cons_of_mem s hx)) hle t ht
+        exact ⟨x, List.mem_cons_of_mem s hx, hxle⟩
+
 /-- The Create values of a chained trace of certified steps are pairwise
 distinct and lie between the initial frontier and `maxIdentity`. -/
 theorem createSlots_trace (idComp : C) (alias_of : R → Option C) (controls focus : R)
@@ -536,7 +560,7 @@ theorem cT3_6_canonical (hQ : Q.Valid) (hN : Q.NamedBelow) (hG : Q.GateBlind)
   rw [hinit] at hchain'
   set steps' := relocate σ Q.initF steps with hsteps'
   have hlen' : steps'.length = steps.length := length_relocate σ _ _
-  obtain ⟨hσsc, hactsc, hβsc, -, happ, hmodesc⟩ := hsc
+  obtain ⟨hσsc, hactsc, hβsc, hFsc, happ, hmodesc⟩ := hsc
   have hpart : ∀ x ∈ steps, x.act.affordance ∈ Q.part := fun x hx =>
     (known_of_mem_acts (hactsc x hx)).1
   have hactFix : ∀ x ∈ steps, mapPlannedAction σ x.act = x.act := by
@@ -606,7 +630,12 @@ theorem cT3_6_canonical (hQ : Q.Valid) (hN : Q.NamedBelow) (hG : Q.GateBlind)
     (hmem' fun x hx _ => of_decide_eq_true (hmodesc x hx))
     (hmem' fun x hx _ q hq => mem_identities_map (fun e he => hlow e (Or.inr he))
       ((hβsc x hx).1 q hq))
-    (fun t ht => by rw [hQ.1.query.maxEq]; exact (hok' t ht).1.2.1.2)
+    (fun t ht => by
+      obtain ⟨x, hx, hle⟩ := relocate_frontier_le (cont := Q.native.containment)
+        (mark := Q.native.marker) Q.native.idComp Q.native.alias_of Q.native.controls
+        Q.native.focus Q.native.mt σ steps Q.init Q.initF Q.initF htr.1
+        (forall_mem_of_getLt htr.2) le_rfl t ht
+      exact hle.trans (hFsc x hx))
     (hmem' fun x hx _ => length_of_mem_candidateArgs (candidateArgs_of_mem_acts (hactsc x hx)))
     (hmem' fun x hx _ => candidateArgs_of_mem_acts (hactsc x hx))
     (fun i hi vs' hres' v hv => by
