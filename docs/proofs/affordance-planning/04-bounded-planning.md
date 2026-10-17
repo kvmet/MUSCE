@@ -1,8 +1,8 @@
 # 4. Bounded planning
 
 > Status: rewritten over the approved Entity-only core; reviewed and approved,
-> except the D4.7 update for C-T3.6, which is written, pending review.
-> Production correspondence remains open.
+> except the D4.7 update for C-T3.6 and D4.8, which are written, pending
+> review. Production correspondence remains open.
 
 This section searches the nominal model from Sections 1 through 3 over the exact
 unreduced representation of C-D3.6. Its objective
@@ -207,8 +207,47 @@ hold over the exact unreduced representation of C-D3.6 and C-T3.5.
 Until an obligation is discharged, its reduction stays out of the search.
 Merging stays open: Section 3 showed conditions 1 and 3 alone admit
 truth-flipping merges. D4.6 is unchanged and still enumerates every frontier
-and Create value; a reduced procedure that uses C-T3.6 owes its own
-correspondence to D4.6 and is not yet specified.
+and Create value. D4.8 is the reduced procedure that uses C-T3.6, and T4.6
+gives its correspondence to D4.6.
+
+## D4.8 Canonical successor procedure
+
+> Status: written, pending review.
+
+D4.8 is D4.6 with each call `nominal_successors(Q, x, a, meter)` replaced by
+`canonical_successors(Q, x, a, meter)`. It is used only on a query that meets
+C-T3.6's two premises. On any other query the caller runs D4.6.
+
+Premise 1 (named below the frontier) is checked by validation.
+`validate_entire_query` also decides, one charged step each (D4.5), that each
+member of `N`, each member of `E`, and the fixed binding of each goal term lies
+below `initF`. A failed step is a validation Error (D4.4): D4.8 gives no answer
+for that query, and the caller runs D4.6.
+
+Premise 2 (gate blind) is a declared property of the registry's gates, taken as
+given. A gate is an app callback (C-D1.7), so no finite test decides it. Owner:
+the app that supplies the gates; conformance is open. A false declaration can
+make D4.8 return NoRoute, or a costlier route, where D4.6 returns a cheaper
+route (C-T3.6's gate countermodel).
+
+`canonical_successors` tests a label as C-D3.9 does: its mode, its
+resolution, its applicability, and its exclusion, each with its D4.5 charge.
+Let `cq` be the label schema's Create parameters, each once, in the order of
+their last Create effect (the order of `createSlots`). `cq` depends only on the
+schema, so it is computed once with the registry's validated certificates
+(D4.1). Then:
+
+1. Charge one unit and test `F + |cq| <= M`. If the test fails, the label has
+   no successor.
+2. The frontier choice is `F' = F + |cq|`. The parameter at position `i` of
+   `cq` is bound to `F + i`.
+3. Every other declared result slot ranges over `I` as in C-D3.9, with one
+   charged choice per value.
+4. Each binding is tested and tabulated as in C-D3.9, with the same charges.
+
+No other frontier choice or Create value is built, tested, or charged. The
+output, as a set, is exactly the members of C-D3.9's successor set whose step
+is canonical (C-T3.6).
 
 ## Source correspondence
 

@@ -38,9 +38,11 @@ NOMINAL = PROOFS / "L0" / "Nominal.lean"
 TRACES = PROOFS / "L0" / "Traces.lean"
 PLAN = PROOFS / "L0" / "Plan.lean"
 ENUMERATION = PROOFS / "L0" / "Enumeration.lean"
+REDUCED = PROOFS / "L0" / "Reduced.lean"
 
 MODEL_ERROR = re.compile(
-    r"error: (L0/(?:Nominal|Traces|Allocation|Enumeration|Plan)\.lean:\d+):\d+")
+    r"error: (L0/(?:Nominal|Traces|Allocation|Enumeration|Plan|Canonical|Reduced)"
+    r"\.lean:\d+):\d+")
 
 
 def test_error(module):
@@ -163,6 +165,19 @@ MUTATIONS = [
      "    o.bind (o.call (Call.unit (admitted a))) fun ok =>\n",
      "    o.bind (o.call ⟨0, .ok (admitted a)⟩) fun ok =>\n",
      "regression", "MeterTests"),
+    # `canonBetaM_out` holds at any charge, so the model compiles and only
+    # MeterTests section 8's budgets reject the mutation.
+    ("M21 canonical frontier test charged nothing", REDUCED,
+     "  o.bind (o.call (Call.unit (decide (F + cq.length ≤ sc.M)))) fun ok =>\n",
+     "  o.bind (o.call ⟨0, .ok (decide (F + cq.length ≤ sc.M))⟩) fun ok =>\n",
+     "regression", "MeterTests"),
+    # `PlanQuery.validCB_iff` states that D4.8 validation decides C-T3.6
+    # premise 1, so the model proof rejects this mutation before BoundaryTests
+    # section 22 compiles.
+    ("M22 reduced validation without premise 1", REDUCED,
+     "def PlanQuery.validCB : Bool := Q.validB && decide Q.NamedBelow\n",
+     "def PlanQuery.validCB : Bool := Q.validB\n",
+     "model"),
 ]
 
 

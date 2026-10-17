@@ -1117,19 +1117,24 @@ def betaOut (act : PlannedAction A Prm) (vs : List Entity) (F' : Entity)
         act β F')
   else []
 
-/-- The successors one label emits: its mode is admitted, it resolves, it
-is applicable and not excluded, and then every frontier choice and result
-binding. -/
-def labelOut (act : PlannedAction A Prm) : List (SuccTuple R C Prm A) :=
+/-- The successors a label emits when its mode is admitted, it resolves to
+inputs `vs`, and it is applicable and not excluded at `vs`: `inner vs`. -/
+def labelGate {γ : Type} (act : PlannedAction A Prm) (inner : List Entity → List γ) :
+    List γ :=
   if reg.modeAdmitted act.affordance = true then
     (resolveAction act bnd).elim [] fun vs =>
       if applicable reg O sc.actor act vs ∧ ¬Excluded sc.X (act.affordance, sc.actor, vs)
-      then
-        (frontiers F sc.M).flatMap fun F' =>
-          (betaList sc (reg.resultSig act.affordance)).flatMap
-            (betaOut reg ord idComp alias_of controls focus cont mark mt O F act vs F')
+      then inner vs
       else []
   else []
+
+/-- The successors one label emits: its gate (`labelGate`) and then every
+frontier choice and result binding. -/
+def labelOut (act : PlannedAction A Prm) : List (SuccTuple R C Prm A) :=
+  labelGate reg sc O bnd act fun vs =>
+    (frontiers F sc.M).flatMap fun F' =>
+      (betaList sc (reg.resultSig act.affordance)).flatMap
+        (betaOut reg ord idComp alias_of controls focus cont mark mt O F act vs F')
 
 /-- The successors of every label, in the order's label order. -/
 def succOut : List (SuccTuple R C Prm A) :=
@@ -1281,15 +1286,12 @@ def betaStep (o : Ops E V m) (act : PlannedAction A Prm) (vs : List Entity)
           (reg.effects act.affordance β vs) act β F') acc
     else o.ret acc
 
-/-- C-D3.9 at one label: charge the mode test, the resolution at one unit
-per input (`resolveWork`), and the applicability and exclusion test at its
-counted work (`appC`), then walk the
-frontier choices and generate the result bindings (`Ops.betaM`). Every loop
-iteration and every coordinate choice of a binding or table is charged by
-`Ops.foldM` before it is made, so no candidate is built or rejected without a
-charge. -/
-def enumLabel (o : Ops E V m) (acc : List (SuccTuple R C Prm A))
-    (act : PlannedAction A Prm) : m (List (SuccTuple R C Prm A)) :=
+/-- C-D3.9's gate at one label (`labelGate`): charge the mode test, the
+resolution at one unit per input (`resolveWork`), and the applicability and
+exclusion test at its counted work (`appC`), then run `choose` at the
+resolved inputs. -/
+def labelM (o : Ops E V m) {γ : Type} (choose : List Entity → γ → m γ) (acc : γ)
+    (act : PlannedAction A Prm) : m γ :=
   o.bind (o.call (Call.unit (reg.modeAdmitted act.affordance))) fun ok =>
     if ok = true then
       o.bind (o.call ⟨resolveWork bnd act.inputs, .ok (resolveAction act bnd)⟩)
@@ -1298,14 +1300,25 @@ def enumLabel (o : Ops E V m) (acc : List (SuccTuple R C Prm A))
           o.bind (o.call ⟨(appC reg O sc.actor act vs sc.X).1,
               .ok (decide (applicable reg O sc.actor act vs ∧
                 ¬Excluded sc.X (act.affordance, sc.actor, vs)))⟩) fun ok' =>
-            if ok' = true then
-              o.foldM (fun acc F' =>
-                  o.betaM sc (reg.resultSig act.affordance)
-                    (betaStep reg ord idComp alias_of controls focus cont mark mt O F o
-                      act vs F') acc)
-                (frontiers F sc.M) acc
-            else o.ret acc
+            if ok' = true then choose vs acc else o.ret acc
     else o.ret acc
+
+/-- C-D3.9's frontier choices `F..M` (`frontiers`), each followed by the
+result bindings of `sig` (`Ops.betaM`), with the consumer `k F'` at each
+binding. -/
+def Ops.frontierBetaM (o : Ops E V m) {γ : Type} (sig : List Prm)
+    (k : Entity → γ → (Prm → Entity) → m γ) (acc : γ) : m γ :=
+  o.foldM (fun acc F' => o.betaM sc sig (k F') acc) (frontiers F sc.M) acc
+
+/-- C-D3.9 at one label: its gate (`labelM`), then every frontier choice and
+result binding (`Ops.frontierBetaM`). Every loop iteration and every
+coordinate choice of a binding or table is charged by `Ops.foldM` before it
+is made, so no candidate is built or rejected without a charge. -/
+def enumLabel (o : Ops E V m) (acc : List (SuccTuple R C Prm A))
+    (act : PlannedAction A Prm) : m (List (SuccTuple R C Prm A)) :=
+  labelM reg sc O bnd o (fun vs acc =>
+    o.frontierBetaM sc F (reg.resultSig act.affordance)
+      (betaStep reg ord idComp alias_of controls focus cont mark mt O F o act vs) acc) acc act
 
 /-- C-D3.9 at one state: every label in the order's label order. -/
 def enumSucc (o : Ops E V m) : m (List (SuccTuple R C Prm A)) :=
@@ -1440,11 +1453,15 @@ theorem betaStep_out (act : PlannedAction A Prm) (vs : List Entity) (F' : Entity
   · rw [ite_eq_right (by simpa using hv), ite_eq_right hv, List.append_nil]
     rfl
 
-theorem enumLabel_out (acc : List (SuccTuple R C Prm A)) (act : PlannedAction A Prm) :
-    (enumLabel reg sc ord idComp alias_of controls focus cont mark mt O F bnd
-      (runOps : Ops E V (Run E V)) acc act).out =
-      .ok (acc ++ labelOut reg sc ord idComp alias_of controls focus cont mark mt O F bnd act) := by
-  unfold enumLabel labelOut
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] [DecidableEq Prm] in
+/-- C-D3.9: the label gate emits what `choose` emits at the resolved inputs
+when the label passes the gate, and nothing otherwise. -/
+theorem labelM_out {γ : Type} (choose : List Entity → List γ → Run E V (List γ))
+    (inner : List Entity → List γ) (hk : ∀ vs acc, (choose vs acc).out = .ok (acc ++ inner vs))
+    (acc : List γ) (act : PlannedAction A Prm) :
+    (labelM reg sc O bnd (runOps : Ops E V (Run E V)) choose acc act).out =
+      .ok (acc ++ labelGate reg sc O bnd act inner) := by
+  unfold labelM labelGate
   rw [out_bind_unit]
   cases hm : reg.modeAdmitted act.affordance
   · rw [ite_eq_right (by simp), ite_eq_right (by simp), List.append_nil]
@@ -1458,11 +1475,27 @@ theorem enumLabel_out (acc : List (SuccTuple R C Prm A)) (act : PlannedAction A 
         by_cases ha : applicable reg O sc.actor act vs ∧
             ¬Excluded sc.X (act.affordance, sc.actor, vs)
         · rw [ite_eq_left (decide_eq_true ha), ite_eq_left ha]
-          refine foldM_out_append _ _ (fun acc F' => ?_) _ acc
-          exact betaM_out sc _ _ _
-            (betaStep_out reg ord idComp alias_of controls focus cont mark mt O F act vs F') acc
+          exact hk vs acc
         · rw [ite_eq_right (by simpa using ha), ite_eq_right ha, List.append_nil]
           rfl
+
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] [DecidableEq A] in
+/-- C-D3.9: the frontier and binding generator emits what its consumer emits
+at each frontier choice and each binding of `betaList`, in order. -/
+theorem frontierBetaM_out {γ : Type} (sig : List Prm)
+    (k : Entity → List γ → (Prm → Entity) → Run E V (List γ))
+    (h : Entity → (Prm → Entity) → List γ) (hk : ∀ F' acc β, (k F' acc β).out = .ok (acc ++ h F' β))
+    (acc : List γ) :
+    ((runOps : Ops E V (Run E V)).frontierBetaM sc F sig k acc).out =
+      .ok (acc ++ (frontiers F sc.M).flatMap fun F' => (betaList sc sig).flatMap (h F')) :=
+  foldM_out_append _ _ (fun acc F' => betaM_out sc sig _ _ (hk F') acc) _ acc
+
+theorem enumLabel_out (acc : List (SuccTuple R C Prm A)) (act : PlannedAction A Prm) :
+    (enumLabel reg sc ord idComp alias_of controls focus cont mark mt O F bnd
+      (runOps : Ops E V (Run E V)) acc act).out =
+      .ok (acc ++ labelOut reg sc ord idComp alias_of controls focus cont mark mt O F bnd act) :=
+  labelM_out reg sc O bnd _ _ (fun vs acc => frontierBetaM_out sc F _ _ _
+    (betaStep_out reg ord idComp alias_of controls focus cont mark mt O F act vs) acc) acc act
 
 theorem enumSucc_out :
     (enumSucc reg sc ord idComp alias_of controls focus cont mark mt O F bnd
@@ -1486,7 +1519,7 @@ theorem mem_labelOut (hcov : ord.Covers sc) (hsc : sc.SchemasCover reg)
   obtain ⟨hr, hc, _⟩ := hcov
   constructor
   · intro hy
-    unfold labelOut at hy
+    unfold labelOut labelGate at hy
     split_ifs at hy with hm
     swap
     · exact absurd hy (by simp)
@@ -1527,7 +1560,7 @@ theorem mem_labelOut (hcov : ord.Covers sc) (hsc : sc.SchemasCover reg)
     obtain ⟨β, hβ⟩ := b
     dsimp only at hesEq hres happ hex hm hin hB hv
     subst hesEq
-    unfold labelOut
+    unfold labelOut labelGate
     rw [ite_eq_left hm, hres]
     simp only [Option.elim]
     rw [ite_eq_left ⟨happ, hex⟩]
@@ -1614,13 +1647,28 @@ theorem meterOf_betaStep (act : PlannedAction A Prm) (vs : List Entity) (F' : En
   simp only [betaStep, Ops.tabsM, meterOf_bind, meterOf_call, meterOf_ite, meterOf_ret,
     meterOf_funsM, meterOf_tabStep]
 
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] [DecidableEq Prm] in
+theorem meterOf_labelM {γ : Type} (choose : List Entity → γ → Run E V γ) (acc : γ)
+    (act : PlannedAction A Prm) :
+    meterOf (labelM reg sc O bnd (runOps : Ops E V (Run E V)) choose acc act) =
+      labelM reg sc O bnd (meterOps : Ops E V (Meter E)) (fun vs acc => meterOf (choose vs acc))
+        acc act := by
+  simp only [labelM, meterOf_bind, meterOf_call, meterOf_ite, meterOf_ret, meterOf_optionElim]
+
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] [DecidableEq A] in
+theorem meterOf_frontierBetaM {γ : Type} (sig : List Prm)
+    (k : Entity → γ → (Prm → Entity) → Run E V γ) (acc : γ) :
+    meterOf ((runOps : Ops E V (Run E V)).frontierBetaM sc F sig k acc) =
+      (meterOps : Ops E V (Meter E)).frontierBetaM sc F sig
+        (fun F' acc β => meterOf (k F' acc β)) acc := by
+  simp only [Ops.frontierBetaM, Ops.betaM, meterOf_foldM, meterOf_funsM]
+
 theorem meterOf_enumLabel (acc : List (SuccTuple R C Prm A)) (act : PlannedAction A Prm) :
     meterOf (enumLabel reg sc ord idComp alias_of controls focus cont mark mt O F bnd
       (runOps : Ops E V (Run E V)) acc act) =
       enumLabel reg sc ord idComp alias_of controls focus cont mark mt O F bnd
         (meterOps : Ops E V (Meter E)) acc act := by
-  simp only [enumLabel, Ops.betaM, meterOf_bind, meterOf_call, meterOf_ite, meterOf_ret,
-    meterOf_optionElim, meterOf_foldM, meterOf_funsM, meterOf_betaStep]
+  simp only [enumLabel, meterOf_labelM, meterOf_frontierBetaM, meterOf_betaStep]
 
 theorem meterOf_enumSucc :
     meterOf (enumSucc reg sc ord idComp alias_of controls focus cont mark mt O F bnd

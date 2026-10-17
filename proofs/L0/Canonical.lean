@@ -488,14 +488,41 @@ theorem canonical_canonStep (reg : Registry R C Prm A) {t : TraceStep R C Prm A}
 
 variable (Q : PlanQuery R C Prm L A Au)
 
+/-- C-T3.6 premise 1, one step per piece: each member of `N` (the actor, the
+constants of the goal and of each participating schema, the knowledge-mask
+members, and every `Known` value), each member of the exclusion data `E`, and
+the fixed binding of each goal term lies below the root frontier. D4.8
+decides these steps in validation. -/
+def PlanQuery.namedBelowConds : Multiset Check :=
+  Q.N.val.map (fun e => ⟨e < Q.initF⟩) + Q.E.val.map (fun e => ⟨e < Q.initF⟩) +
+    (Q.goal.terms : Multiset (Term Prm L)).map fun t =>
+      ⟨∀ v ∈ t.freeVal Q.goalEnv, v < Q.initF⟩
+
 /-- C-T3.6 premise 1: every identity the query names lies below the root
-frontier: `N` (the actor, the constants of the goal and of each participating
-schema, the knowledge-mask members, and every `Known` value), the exclusion
-data `E`, and the goal's fixed bindings. -/
-structure PlanQuery.NamedBelow : Prop where
-  named : ∀ e ∈ Q.N, e < Q.initF
-  data : ∀ e ∈ Q.E, e < Q.initF
-  goalFree : ∀ t ∈ Q.goal.terms, ∀ v, t.freeVal Q.goalEnv = some v → v < Q.initF
+frontier (`namedBelowConds`). -/
+def PlanQuery.NamedBelow : Prop :=
+  Check.All Q.namedBelowConds
+
+instance PlanQuery.NamedBelow.decidable : Decidable Q.NamedBelow :=
+  inferInstanceAs (Decidable (Check.All _))
+
+theorem PlanQuery.namedBelow_iff : Q.NamedBelow ↔
+    (∀ e ∈ Q.N, e < Q.initF) ∧ (∀ e ∈ Q.E, e < Q.initF) ∧
+      ∀ t ∈ Q.goal.terms, ∀ v, t.freeVal Q.goalEnv = some v → v < Q.initF := by
+  simp only [PlanQuery.NamedBelow, PlanQuery.namedBelowConds, Check.all_add, Check.all_map,
+    Finset.mem_val, Multiset.mem_coe, Option.mem_def, and_assoc]
+
+theorem PlanQuery.NamedBelow.named {Q : PlanQuery R C Prm L A Au} (h : Q.NamedBelow) :
+    ∀ e ∈ Q.N, e < Q.initF :=
+  (Q.namedBelow_iff.mp h).1
+
+theorem PlanQuery.NamedBelow.data {Q : PlanQuery R C Prm L A Au} (h : Q.NamedBelow) :
+    ∀ e ∈ Q.E, e < Q.initF :=
+  (Q.namedBelow_iff.mp h).2.1
+
+theorem PlanQuery.NamedBelow.goalFree {Q : PlanQuery R C Prm L A Au} (h : Q.NamedBelow) :
+    ∀ t ∈ Q.goal.terms, ∀ v, t.freeVal Q.goalEnv = some v → v < Q.initF :=
+  (Q.namedBelow_iff.mp h).2.2
 
 /-- C-T3.6 premise 2: every participating gate gives the same verdict at the
 actor and inputs moved by any bijection that fixes each identity below the

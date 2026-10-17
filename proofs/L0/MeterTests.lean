@@ -6,10 +6,11 @@
   C-D2.7 worklist at budgets that run out inside and after it, the reads of
   every prefix walk of a bounded acyclicity test, table construction
   charged one slot choice at a time, exhausted inside a table before its
-  consumer runs, and input labels built one charged choice at a time,
-  exhausted inside a label before its applicability leaf runs.
+  consumer runs, input labels built one charged choice at a time,
+  exhausted inside a label before its applicability leaf runs, and D4.8's
+  canonical frontier and bindings against C-D3.9's full ones.
 -/
-import L0.Enumeration
+import L0.Reduced
 
 namespace L0.MeterTests
 
@@ -339,5 +340,58 @@ example : mOps.labelsM [MAff.a1, MAff.a2] admittedM choicesM countLeaf 0 11 =
 /-- One unit more than the full work: all six labels with one unit left. -/
 example : mOps.labelsM [MAff.a1, MAff.a2] admittedM choicesM countLeaf 0 13 =
     .ok (6, 1) := rfl
+
+/-! ## 8. D4.8 charges only the canonical frontier and bindings
+
+A label declares the result slots `made` and `kept`, and only `made` is
+created. The result domain is `{1, 2}`, the frontier is `2`, and `M = 4`.
+C-D3.9 charges one unit per frontier choice among `2, 3, 4` and six per
+frontier for the bindings (two choices for `made`, then two for `kept` after
+each), `3 * 7 = 21` units for 12 bindings. D4.8 charges one unit for the
+canonical frontier `3` and two for `kept`'s choices, 3 units for 2 bindings,
+each with `made` at `2`. -/
+
+inductive CPrm | made | kept deriving DecidableEq
+
+def sc8 : Scope MRel MComp CPrm MAff := ⟨0, ∅, ∅, {1, 2}, ∅, 4⟩
+
+theorem sort8 : sc8.resultDom.sort (· ≤ ·) = [1, 2] := sort12
+
+/-- A consumer that counts the bindings it receives. -/
+def countB : Entity → Nat → (CPrm → Entity) → Meter Unit Nat :=
+  fun _ n _ => mOps.ret (n + 1)
+
+/-- C-D3.9's frontier choices and bindings: one unit short of 21 is
+exhausted, and 21 units reach all 12 bindings. -/
+example : mOps.frontierBetaM sc8 2 [CPrm.made, CPrm.kept] countB 0 20 = .error .exhausted := by
+  simp only [Ops.frontierBetaM, Ops.betaM, sort8]
+  rfl
+
+example : mOps.frontierBetaM sc8 2 [CPrm.made, CPrm.kept] countB 0 21 = .ok (12, 0) := by
+  simp only [Ops.frontierBetaM, Ops.betaM, sort8]
+  rfl
+
+/-- D4.8's canonical frontier and bindings: one unit short of 3 is exhausted,
+and 3 units reach both bindings. -/
+example : mOps.canonBetaM sc8 2 [CPrm.made, CPrm.kept] [CPrm.made] countB 0 2 =
+    .error .exhausted := by
+  rw [Ops.canonBetaM, Ops.betaM, sort8]
+  rfl
+
+example : mOps.canonBetaM sc8 2 [CPrm.made, CPrm.kept] [CPrm.made] countB 0 3 = .ok (2, 0) := by
+  rw [Ops.canonBetaM, Ops.betaM, sort8]
+  rfl
+
+/-- A consumer that records the frontier and the two slot values. -/
+def recordB : Entity → List (Entity × Entity × Entity) → (CPrm → Entity) →
+    Meter Unit (List (Entity × Entity × Entity)) :=
+  fun F' acc β => mOps.ret (acc ++ [(F', β CPrm.made, β CPrm.kept)])
+
+/-- The canonical frontier is `3`, `made` takes the slot `2`, and `kept`
+ranges over the result domain. -/
+example : mOps.canonBetaM sc8 2 [CPrm.made, CPrm.kept] [CPrm.made] recordB [] 3 =
+    .ok ([(3, 2, 1), (3, 2, 2)], 0) := by
+  rw [Ops.canonBetaM, Ops.betaM, sort8]
+  rfl
 
 end L0.MeterTests

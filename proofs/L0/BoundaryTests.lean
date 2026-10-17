@@ -13,6 +13,7 @@ import L0.Nominal
 import L0.Traces
 import L0.Plan
 import L0.Canonical
+import L0.Reduced
 
 namespace L0.BoundaryTests
 
@@ -1994,6 +1995,13 @@ theorem known21 :
     obtain rfl : [3] = vs := Option.some.inj hres
     exact absurd (hlv 3 List.mem_cons_self) (by decide)
 
+theorem named21P : P21p.NamedBelow := P21p.namedBelow_iff.mpr
+  ⟨by decide, by decide, fun t ht v hv => by
+    change t ∈ [Term.constant 1] at ht
+    rw [List.mem_singleton] at ht
+    subst ht
+    cases hv⟩
+
 /-- Positive: with both premises met, the non-canonical route has a canonical
 route with the same labels and cost. -/
 theorem pos21 : ∃ s s', Succ P21p.model P21p.H [] s ∧ (∃ t ∈ endOf [] s, ¬ t.Canonical) ∧
@@ -2001,14 +2009,34 @@ theorem pos21 : ∃ s s', Succ P21p.model P21p.H [] s ∧ (∃ t ∈ endOf [] s,
       cost P21p.model [] s' = cost P21p.model [] s ∧ ∀ t ∈ endOf [] s', t.Canonical := by
   obtain ⟨s, hs, -, hnc⟩ := route21 gateT ∅ ref21 valid21P
     (by unfold candidateArgs; decide) rfl rfl
-  have hN : P21p.NamedBelow :=
-    ⟨by decide, by decide, fun t ht v hv => by
-      change t ∈ [Term.constant 1] at ht
-      rw [List.mem_singleton] at ht
-      subst ht
-      cases hv⟩
-  obtain ⟨s', hs', hl, -, hcost, hc⟩ := cT3_6_canonical valid21P hN
+  obtain ⟨s', hs', hl, -, hcost, hc⟩ := cT3_6_canonical valid21P named21P
     (fun _ _ a _ _ => by cases a <;> rfl) hs
   exact ⟨s, s', hs, hnc, hs', hl, hcost, hc⟩
+
+/-! ## 22. D4.8 validation decides C-T3.6 premise 1 (D4.8)
+
+D4.8 runs only under C-T3.6's premises, and its validation decides premise 1
+over its named pieces. Section 21's query with the `Known` input 3 at the
+root frontier passes D4.1 validation and fails D4.8's; the query without it
+passes both. -/
+
+/-- Regression: D4.8 validation rejects the query whose named identity 3 is
+at the root frontier, which D4.1 validation accepts. -/
+theorem reduced22 :
+    P21k.ifaceC.validate.out = .error .invalid ∧ P21k.iface.validate.out = .ok () := by
+  have hv : P21k.validB = true := (P21k.validB_iff valid21K.supported).mpr valid21K
+  have hn : P21k.validCB = false := by
+    rw [PlanQuery.validCB, hv, Bool.true_and]
+    exact decide_eq_false known21.2.2
+  refine ⟨?_, ?_⟩
+  · simp [PlanQuery.ifaceC, hn]
+  · simp [PlanQuery.iface, hv]
+
+/-- Positive: D4.8 validation accepts the query whose named identities lie
+below the root frontier. -/
+theorem reduced22P : P21p.ifaceC.validate.out = .ok () := by
+  have hv : P21p.validCB = true :=
+    (P21p.validCB_iff valid21P.supported).mpr ⟨valid21P, named21P⟩
+  simp [PlanQuery.ifaceC, hv]
 
 end
