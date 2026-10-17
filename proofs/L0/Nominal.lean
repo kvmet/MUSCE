@@ -71,6 +71,43 @@ def efEntities {R C Prm : Type} (ef : ResolvedEffect R C Prm) : List Entity :=
   | .create _ => []
   | .destroy e => [e]
 
+/-- The covariant transport of a resolved effect: every identity it names
+moves with `p`. A `Create` names a result parameter, not an identity. -/
+def ResolvedEffect.map (p : Entity ≃ Entity) : ResolvedEffect R C Prm → ResolvedEffect R C Prm
+  | .setRelation e r t => .setRelation (p e) r (p t)
+  | .clearRelation e r => .clearRelation (p e) r
+  | .setComponent e c => .setComponent (p e) c
+  | .removeComponent e c => .removeComponent (p e) c
+  | .setLocus e t => .setLocus (p e) (p t)
+  | .clearLocus e => .clearLocus (p e)
+  | .create q => .create q
+  | .destroy e => .destroy (p e)
+
+theorem ResolvedEffect.map_symm_map (p : Entity ≃ Entity) (ef : ResolvedEffect R C Prm) :
+    (ef.map p).map p.symm = ef := by
+  cases ef <;> simp [ResolvedEffect.map]
+
+theorem ResolvedEffect.map_injective (p : Entity ≃ Entity) :
+    Function.Injective (ResolvedEffect.map (R := R) (C := C) (Prm := Prm) p) :=
+  Function.LeftInverse.injective (ResolvedEffect.map_symm_map p)
+
+theorem ResolvedEffect.map_of_fixes {p : Entity ≃ Entity} {ef : ResolvedEffect R C Prm}
+    (h : ∀ v ∈ efEntities ef, p v = v) : ef.map p = ef := by
+  cases ef <;> simp_all [ResolvedEffect.map, efEntities]
+
+/-- An effect list with every named identity moved by `p`. -/
+abbrev mapEffects (p : Entity ≃ Entity) (es : List (ResolvedEffect R C Prm)) :
+    List (ResolvedEffect R C Prm) :=
+  es.map (ResolvedEffect.map p)
+
+theorem mem_mapEffects (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}
+    {ef : ResolvedEffect R C Prm} : ef.map p ∈ mapEffects p es ↔ ef ∈ es :=
+  List.mem_map_of_injective (ResolvedEffect.map_injective p)
+
+theorem mapEffects_symm (p : Entity ≃ Entity) (es : List (ResolvedEffect R C Prm)) :
+    mapEffects p.symm (mapEffects p es) = es := by
+  simp [List.map_map, Function.comp_def, ResolvedEffect.map_symm_map]
+
 end Effects
 
 /-! ## The admitted schema/query boundary (C-D1.2, C-D1.6, C-D1.7)
@@ -1711,6 +1748,72 @@ theorem InArea.map_inv (p : Entity ≃ Entity) {O : Observation R C} {e x}
   have := InArea.map p.symm h
   rwa [Observation.map_symm_map, Equiv.symm_apply_apply, Equiv.symm_apply_apply] at this
 
+/-- Fixing every named identity leaves the effect list unchanged. -/
+theorem mapEffects_of_fixes {p : Entity ≃ Entity} {es : List (ResolvedEffect R C Prm)}
+    (h : FixesEffects p es) : mapEffects p es = es :=
+  (List.map_congr_left fun ef hef => ResolvedEffect.map_of_fixes (h ef hef)).trans
+    (List.map_id es)
+
+/-- C-T3.4 (clause component, covariant form): every C-D2.3 final clause of
+`es` that holds of `(O', beta)` holds of `(pi O', pi beta)` for the effects
+moved by `pi`. Each clause reads its named identities and the live set, and
+both move together. -/
+theorem cT3_4_clauses_cov {idComp : C} {alias_of : R → Option C}
+    {es : List (ResolvedEffect R C Prm)}
+    {O' : Observation R C} {β : Prm → Entity} (p : Entity ≃ Entity)
+    (hC : finalClausesC idComp alias_of cont mark es O' β) :
+    finalClausesC idComp alias_of cont mark (mapEffects p es) (Observation.map p O')
+      (p ∘ β) := by
+  intro ef' hef'
+  obtain ⟨ef, hef, rfl⟩ := List.mem_map.mp hef'
+  have hCef := hC ef hef
+  cases ef with
+  | setRelation e r t =>
+      show (Observation.map p O').relTarget r (p e) = some (p t)
+      rw [Observation.relation_map, hCef]
+      rfl
+  | clearRelation e r =>
+      show (Observation.map p O').relTarget r (p e) = none
+      rw [Observation.relation_map, hCef]
+      rfl
+  | setComponent e c =>
+      show (c = idComp → p e ∈ (Observation.map p O').live) ∧
+          (∀ r, alias_of r = some c → ∃ t, (Observation.map p O').relTarget r (p e) = some t) ∧
+          (ordinaryComp idComp alias_of c → (Observation.map p O').componentRead c (p e))
+      obtain ⟨h1, h2, h3⟩ := hCef
+      refine ⟨fun hc => (mem_map_live p O' e).mpr (h1 hc), fun r har => ?_,
+        fun hoc => by rw [Observation.component_map]; exact h3 hoc⟩
+      obtain ⟨t, ht⟩ := h2 r har
+      exact ⟨p t, by rw [Observation.relation_map, ht]; rfl⟩
+  | removeComponent e c =>
+      show (c = idComp → p e ∉ (Observation.map p O').live) ∧
+          (∀ r, alias_of r = some c → (Observation.map p O').relTarget r (p e) = none) ∧
+          (ordinaryComp idComp alias_of c → ¬ (Observation.map p O').componentRead c (p e))
+      obtain ⟨h1, h2, h3⟩ := hCef
+      refine ⟨fun hc hmem => h1 hc ((mem_map_live p O' e).mp hmem), fun r har => ?_,
+        fun hoc => by rw [Observation.component_map]; exact h3 hoc⟩
+      rw [Observation.relation_map, h2 r har]
+      rfl
+  | setLocus e t =>
+      show ∀ x, InArea cont mark (Observation.map p O') (p e) x →
+        (Observation.map p O').locus cont mark x = some (p t)
+      intro x hx
+      obtain ⟨y, rfl⟩ := p.surjective x
+      rw [Observation.locus_map, hCef y (InArea.map_inv p hx)]
+      rfl
+  | clearLocus e =>
+      show ∀ x, InArea cont mark (Observation.map p O') (p e) x →
+        (Observation.map p O').locus cont mark x = none
+      intro x hx
+      obtain ⟨y, rfl⟩ := p.surjective x
+      rw [Observation.locus_map, hCef y (InArea.map_inv p hx)]
+      rfl
+  | create q =>
+      exact Finset.mem_image.mpr ⟨β q, hCef, rfl⟩
+  | destroy e =>
+      show p e ∉ (Observation.map p O').live
+      exact fun h => hCef ((mem_map_live p O' e).mp h)
+
 /-- C-T3.4 (clause component): every C-D2.3 final clause holds of
 `(pi O', pi beta)` exactly when it holds of `(O', beta)`. The fixed effects
 name only identities in `N`, and the liveness clauses transport by covariance
@@ -1721,92 +1824,8 @@ theorem cT3_4_clauses {idComp : C} {alias_of : R → Option C}
     (hEs : FixesEffects p es)
     (hC : finalClausesC idComp alias_of cont mark es O' β) :
     finalClausesC idComp alias_of cont mark es (Observation.map p O') (p ∘ β) := by
-  intro ef hef
-  obtain hCef := hC ef hef
-  obtain hEef : ∀ v ∈ efEntities ef, p v = v := hEs ef hef
-  cases ef with
-  | setRelation e r t =>
-      have he : p e = e := hEef e (by simp [efEntities])
-      have ht : p t = t := hEef t (by simp [efEntities])
-      show (Observation.map p O').relTarget r e = some t
-      rw [← he, Observation.relation_map, hCef]
-      have ho : Option.map (⇑p) (some t) = some (p t) := rfl
-      rw [ho, ht]
-  | clearRelation e r =>
-      have he : p e = e := hEef e (by simp [efEntities])
-      show (Observation.map p O').relTarget r e = none
-      rw [← he, Observation.relation_map, hCef]
-      have ho : Option.map (⇑p) none = none := rfl
-      rw [ho]
-  | setComponent e c =>
-      have he : p e = e := hEef e (by simp [efEntities])
-      obtain ⟨h1, h2, h3⟩ := hCef
-      show (c = idComp → e ∈ (Observation.map p O').live) ∧
-          (∀ r, alias_of r = some c → ∃ t, (Observation.map p O').relTarget r e = some t) ∧
-          (ordinaryComp idComp alias_of c → (Observation.map p O').componentRead c e)
-      refine ⟨fun hc => Finset.mem_image.mpr ⟨e, h1 hc, he⟩, ?_,
-        fun hoc => by rw [← he, Observation.component_map]; exact h3 hoc⟩
-      intro r har
-      obtain ⟨t, ht⟩ := h2 r har
-      exact ⟨p t, by rw [← he, Observation.relation_map, ht]; rfl⟩
-  | removeComponent e c =>
-      have he : p e = e := hEef e (by simp [efEntities])
-      have he' : p.symm e = e :=
-        Eq.trans (Eq.symm (congrArg p.symm he)) (Equiv.symm_apply_apply p e)
-      obtain ⟨h1, h2, h3⟩ := hCef
-      show (c = idComp → e ∉ (Observation.map p O').live) ∧
-          (∀ r, alias_of r = some c → (Observation.map p O').relTarget r e = none) ∧
-          (ordinaryComp idComp alias_of c → ¬ (Observation.map p O').componentRead c e)
-      refine ⟨fun hc hmem => h1 hc ?_, ?_,
-        fun hoc => by rw [← he, Observation.component_map]; exact h3 hoc⟩
-      · obtain ⟨y, hy, hy'⟩ := Finset.mem_image.mp hmem
-        have hey : y = p.symm e := by rw [← hy', Equiv.symm_apply_apply]
-        exact (hey.trans he' ▸ hy)
-      · intro r har
-        rw [← he, Observation.relation_map, h2 r har]
-        exact rfl
-  | setLocus e t =>
-      have he : p e = e := hEef e (by simp [efEntities])
-      have ht : p t = t := hEef t (by simp [efEntities])
-      have he' : p.symm e = e :=
-        Eq.trans (Eq.symm (congrArg p.symm he)) (Equiv.symm_apply_apply p e)
-      intro x hx
-      have hx2 : InArea cont mark (Observation.map p O') (p (p.symm e)) (p (p.symm x)) := by
-        convert hx using 2 <;> simp
-      have hy := InArea.map_inv p hx2
-      rw [he'] at hy
-      have h5 := Observation.locus_map (cont := cont) (mark := mark) p O' (p.symm x)
-      rw [hCef (p.symm x) hy] at h5
-      have h6 : Option.map (⇑p) (some t) = some t := by
-        rw [show Option.map (⇑p) (some t) = some (p t) from rfl, ht]
-      rw [h6] at h5
-      rw [← Equiv.apply_symm_apply p x]
-      exact h5
-  | clearLocus e =>
-      have he : p e = e := hEef e (by simp [efEntities])
-      have he' : p.symm e = e :=
-        Eq.trans (Eq.symm (congrArg p.symm he)) (Equiv.symm_apply_apply p e)
-      intro x hx
-      have hx2 : InArea cont mark (Observation.map p O') (p (p.symm e)) (p (p.symm x)) := by
-        convert hx using 2 <;> simp
-      have hy := InArea.map_inv p hx2
-      rw [he'] at hy
-      have h5 := Observation.locus_map (cont := cont) (mark := mark) p O' (p.symm x)
-      rw [hCef (p.symm x) hy] at h5
-      have h6 : Option.map (⇑p) none = none := rfl
-      rw [h6] at h5
-      rw [← Equiv.apply_symm_apply p x]
-      exact h5
-  | create q =>
-      exact Finset.mem_image.mpr ⟨β q, hCef, rfl⟩
-  | destroy e =>
-      have he : p e = e := hEef e (by simp [efEntities])
-      have he' : p.symm e = e :=
-        Eq.trans (Eq.symm (congrArg p.symm he)) (Equiv.symm_apply_apply p e)
-      intro hmem
-      obtain ⟨y, hy, hy'⟩ := Finset.mem_image.mp hmem
-      have hey : y = p.symm e := by rw [← hy', Equiv.symm_apply_apply]
-      exact absurd (hey.trans he' ▸ hy) hCef
+  have h := cT3_4_clauses_cov p hC
+  rwa [mapEffects_of_fixes hEs] at h
 
 /-- Membership along an image transport. -/
 theorem mem_image_map (p : Entity ≃ Entity) (S : Finset Entity) (x : Entity) :
@@ -1890,17 +1909,17 @@ theorem Candidate.map_symm (p : Entity ≃ Entity) (cand : Candidate R C) :
     show cs c (p.symm (p j)) = cs c j
     rw [Equiv.symm_apply_apply p j]
 
+/-- `U = O.L ∪ B` transports when `B` moves with the live set. -/
+theorem Uset_cov (p : Entity ≃ Entity) (O : Observation R C) (B : Finset Entity) :
+    Uset (Observation.map p O) (B.image p) = (Uset O B).image p :=
+  (Finset.image_union (f := ⇑p) O.live B).symm
+
 /-- `U = O.L ∪ B` transports: the relabeling fixes `B`. -/
 theorem Uset_map (p : Entity ≃ Entity) (O : Observation R C) (B : Finset Entity)
     (hB : fixes p B) :
     Uset (Observation.map p O) B = (Uset O B).image p := by
-  calc Uset (Observation.map p O) B
-      = Finset.image (⇑p) O.live ∪ Finset.image (⇑p) B := by
-        show Finset.image (⇑p) O.live ∪ B = Finset.image (⇑p) O.live ∪ Finset.image (⇑p) B
-        rw [image_fix p B hB]
-    _ = Finset.image (⇑p) O.live ∪ Finset.image (⇑p) B := by rw [image_fix p B hB]
-    _ = Finset.image (⇑p) (O.live ∪ B) := (Finset.image_union (f := ⇑p) O.live B).symm
-    _ = (Uset O B).image p := rfl
+  have h := Uset_cov p O B
+  rwa [image_fix p B hB] at h
 
 /-- Pointwise `Bool` agreement gives `any` agreement. -/
 theorem any_congr_prop {α : Type} {l : List α} {p q : α → Bool}
@@ -1911,44 +1930,48 @@ theorem any_congr_prop {α : Type} {l : List α} {p q : α → Bool}
       rw [List.any_cons, List.any_cons, h a List.mem_cons_self,
         ih (fun b hb => h b (by rw [List.mem_cons]; exact Or.inr hb))]
 
+/-- A moved effect names the moved point as a root exactly when the original
+names the original point. -/
+theorem namesRoot_map (p : Entity ≃ Entity) (idComp : C) (v : Entity)
+    (ef : ResolvedEffect R C Prm) :
+    namesRoot idComp (p v) (ef.map p) = namesRoot idComp v ef := by
+  cases ef <;> simp [namesRoot, ResolvedEffect.map]
+
+/-- Reading a `Destroy`/`RemoveComponent (Id)` test of the moved effects
+through `p v` equals reading the original effects through `v`. -/
+theorem d0Test_cov (p : Entity ≃ Entity) (es : List (ResolvedEffect R C Prm))
+    (idComp : C) (v : Entity) :
+    (mapEffects p es).any (namesRoot idComp (p v)) = es.any (namesRoot idComp v) := by
+  rw [mapEffects, List.any_map]
+  exact any_congr_prop fun ef _ => namesRoot_map p idComp v ef
+
 /-- Reading a `Destroy`/`RemoveComponent (Id)` test through the point `p v`
 equals reading it through `v`: the named identities are fixed. -/
 theorem d0Test_congr (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}
     (hEs : FixesEffects p es) (idComp : C) (v : Entity) :
-    es.any (namesRoot idComp (p v)) = es.any (namesRoot idComp v) :=
-  any_congr_prop fun ef hef => by
-    obtain hE := hEs ef hef
-    have key : ∀ e, p e = e → (decide (e = p v) = decide (e = v)) := by
-      intro e he
-      have he' : p.symm e = e :=
-        (congrArg (⇑p.symm) he).symm.trans (Equiv.symm_apply_apply p e)
-      by_cases a : e = p v
-      · have ev : e = v := (he'.symm.trans (congrArg (⇑p.symm) a)).trans
-          (Equiv.symm_apply_apply p v)
-        have hv : p v = v := ((congrArg (⇑p) ev.symm).trans he).trans ev
-        simp [a, hv]
-      · by_cases b : e = v
-        · exact absurd (he.symm.trans (congrArg (⇑p) b)) a
-        · simp [a, b]
-    cases ef with
-    | destroy e => exact key e (hE e (by simp [efEntities]))
-    | removeComponent e c =>
-        simp only [namesRoot]
-        rw [key e (hE e (by simp [efEntities]))]
-    | _ => rfl
+    es.any (namesRoot idComp (p v)) = es.any (namesRoot idComp v) := by
+  have h := d0Test_cov p es idComp v
+  rwa [mapEffects_of_fixes hEs] at h
 
-/-- The closure roots transport: effects are fixed by `hEs`. -/
-theorem D0Of_map (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}
-    (hEs : FixesEffects p es) (idComp : C) (U : Finset Entity) :
-    D0Of idComp es (U.image p) = (D0Of idComp es U).image p := by
+/-- The closure roots transport with the moved effects. -/
+theorem D0Of_cov (p : Entity ≃ Entity) (es : List (ResolvedEffect R C Prm))
+    (idComp : C) (U : Finset Entity) :
+    D0Of idComp (mapEffects p es) (U.image p) = (D0Of idComp es U).image p := by
   apply Finset.ext
   intro s
   simp only [D0Of, Finset.mem_filter, Finset.mem_image]
   constructor
   · rintro ⟨⟨u, hu, rfl⟩, hd⟩
-    exact ⟨u, ⟨hu, by rw [← d0Test_congr p hEs idComp u]; exact hd⟩, rfl⟩
+    exact ⟨u, ⟨hu, by rw [← d0Test_cov p es idComp u]; exact hd⟩, rfl⟩
   · rintro ⟨u, ⟨hu, hd⟩, rfl⟩
-    exact ⟨⟨u, hu, rfl⟩, by rw [d0Test_congr p hEs idComp u]; exact hd⟩
+    exact ⟨⟨u, hu, rfl⟩, by rw [d0Test_cov p es idComp u]; exact hd⟩
+
+/-- The closure roots transport: effects are fixed by `hEs`. -/
+theorem D0Of_map (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}
+    (hEs : FixesEffects p es) (idComp : C) (U : Finset Entity) :
+    D0Of idComp es (U.image p) = (D0Of idComp es U).image p := by
+  have h := D0Of_cov p es idComp U
+  rwa [mapEffects_of_fixes hEs] at h
 
 /-- Exact predecessor enumeration transports along the walk. -/
 theorem predsOf_map (p : Entity ≃ Entity) (P : R → Entity → Option Entity)
@@ -2010,23 +2033,23 @@ theorem iterate_image_of_commute (p : Entity ≃ Entity)
         Function.iterate_succ_apply' f n S
       rw [h1, ih S, hcomm, ← h2]
 
-/-- The death closure transports. -/
-theorem closureC_map (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}
-    (hEs : FixesEffects p es) (idComp : C) (mt : R → RelMeta)
-    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C)
-    (hB : fixes p B) :
-    closureC mt idComp es (Observation.map p O) B (Candidate.map p cand) =
+/-- The death closure transports with the moved effects and Create set. -/
+theorem closureC_cov (p : Entity ≃ Entity) (es : List (ResolvedEffect R C Prm))
+    (idComp : C) (mt : R → RelMeta)
+    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C) :
+    closureC mt idComp (mapEffects p es) (Observation.map p O) (B.image p)
+        (Candidate.map p cand) =
       (closureC mt idComp es O B cand).image p := by
   classical
   unfold closureC
   rw [show (Candidate.map p cand).relStar = fun r' => GraphMap p (cand.relStar r') from
     funext fun r' => rfl]
-  rw [Uset_map p O B hB]
+  rw [Uset_cov p O B]
   have hcard : ((Uset O B).image p).card = (Uset O B).card :=
     Finset.card_image_of_injective _ p.injective
   rw [hcard]
-  have hD0 : D0Of idComp es ((Uset O B).image p) =
-      (D0Of idComp es (Uset O B)).image p := D0Of_map p hEs idComp (Uset O B)
+  have hD0 : D0Of idComp (mapEffects p es) ((Uset O B).image p) =
+      (D0Of idComp es (Uset O B)).image p := D0Of_cov p es idComp (Uset O B)
   have hpr : ∀ r t, predsOf (fun r' => GraphMap p (cand.relStar r'))
       ((Uset O B).image p) r (p t) =
       (predsOf (cand.relStar) (Uset O B) r t).image p :=
@@ -2034,7 +2057,7 @@ theorem closureC_map (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)
   have hcomm : ∀ D,
       closeStep (rsOf mt)
         (predsOf (fun r' => GraphMap p (cand.relStar r')) ((Uset O B).image p))
-        (D0Of idComp es ((Uset O B).image p)) (D.image p)
+        (D0Of idComp (mapEffects p es) ((Uset O B).image p)) (D.image p)
         = (closeStep (rsOf mt) (predsOf cand.relStar (Uset O B))
             (D0Of idComp es (Uset O B)) D).image p := by
     intro D
@@ -2049,8 +2072,30 @@ theorem closureC_map (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)
       (D0Of idComp es (Uset O B)) D)
     (fun D => closeStep (rsOf mt)
       (predsOf (fun r' => GraphMap p (cand.relStar r')) ((Uset O B).image p))
-      (D0Of idComp es ((Uset O B).image p)) D) hcomm]
+      (D0Of idComp (mapEffects p es) ((Uset O B).image p)) D) hcomm]
   rfl
+
+/-- The death closure transports. -/
+theorem closureC_map (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}
+    (hEs : FixesEffects p es) (idComp : C) (mt : R → RelMeta)
+    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C)
+    (hB : fixes p B) :
+    closureC mt idComp es (Observation.map p O) B (Candidate.map p cand) =
+      (closureC mt idComp es O B cand).image p := by
+  have h := closureC_cov p es idComp mt O B cand
+  rwa [mapEffects_of_fixes hEs, image_fix p B hB] at h
+
+/-- The survivor set transports with the moved effects and Create set. -/
+theorem liveC_cov (p : Entity ≃ Entity) (es : List (ResolvedEffect R C Prm))
+    (idComp : C) (mt : R → RelMeta)
+    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C) :
+    liveC mt idComp (mapEffects p es) (Observation.map p O) (B.image p)
+        (Candidate.map p cand) =
+      (liveC mt idComp es O B cand).image p := by
+  unfold liveC
+  rw [closureC_cov p es idComp mt O B cand, Uset_cov p O B]
+  exact (Finset.image_sdiff (f := ⇑p) (Uset O B)
+    (closureC mt idComp es O B cand) p.injective).symm
 
 /-- The survivor set transports. -/
 theorem liveC_map (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}
@@ -2059,10 +2104,8 @@ theorem liveC_map (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}
     (hB : fixes p B) :
     liveC mt idComp es (Observation.map p O) B (Candidate.map p cand) =
       (liveC mt idComp es O B cand).image p := by
-  unfold liveC
-  rw [closureC_map p hEs idComp mt O B cand hB, Uset_map p O B hB]
-  exact (Finset.image_sdiff (f := ⇑p) (Uset O B)
-    (closureC mt idComp es O B cand) p.injective).symm
+  have h := liveC_cov p es idComp mt O B cand
+  rwa [mapEffects_of_fixes hEs, image_fix p B hB] at h
 
 /-- The reparent walk transports step by step. -/
 theorem reparentWalk_map (p : Entity ≃ Entity) (f : Entity → Option Entity)
@@ -2106,6 +2149,22 @@ theorem repairTarget_map (p : Entity ≃ Entity) (mt : R → RelMeta)
           reparentWalk_map]
       · rw [if_neg hrr, if_neg hrr, Option.map_none]
 
+/-- The repaired graph transports with the moved effects and Create set. -/
+theorem repairedC_cov (p : Entity ≃ Entity) (es : List (ResolvedEffect R C Prm))
+    (idComp : C) (mt : R → RelMeta)
+    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C) (r : R) (s : Entity) :
+    repairedC mt idComp (mapEffects p es) (Observation.map p O) (B.image p)
+        (Candidate.map p cand) r (p s) =
+      (repairedC mt idComp es O B cand r s).map p := by
+  classical
+  unfold repairedC
+  have hrel : (Candidate.map p cand).relStar = fun r' => GraphMap p (cand.relStar r') :=
+    funext fun r' => rfl
+  rw [hrel, closureC_cov p es idComp mt O B cand,
+    liveC_cov p es idComp mt O B cand,
+    repairTarget_map p mt (cand.relStar) (closureC mt idComp es O B cand)
+      (liveC mt idComp es O B cand) r s]
+
 /-- The repaired graph transports. -/
 theorem repairedC_map (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}
     (hEs : FixesEffects p es) (idComp : C) (mt : R → RelMeta)
@@ -2113,14 +2172,25 @@ theorem repairedC_map (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm
     (hB : fixes p B) (r : R) (s : Entity) :
     repairedC mt idComp es (Observation.map p O) B (Candidate.map p cand) r (p s) =
       (repairedC mt idComp es O B cand r s).map p := by
+  have h := repairedC_cov p es idComp mt O B cand r s
+  rwa [mapEffects_of_fixes hEs, image_fix p B hB] at h
+
+/-- The repaired Controls graph transports with the moved effects and Create
+set. -/
+theorem gCtrlC_cov (p : Entity ≃ Entity) (es : List (ResolvedEffect R C Prm))
+    (idComp : C) (mt : R → RelMeta) (controls : R)
+    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C) (s : Entity) :
+    gCtrlC mt idComp (mapEffects p es) controls (Observation.map p O) (B.image p)
+        (Candidate.map p cand) (p s) =
+      (gCtrlC mt idComp es controls O B cand s).map p := by
   classical
-  unfold repairedC
-  have hrel : (Candidate.map p cand).relStar = fun r' => GraphMap p (cand.relStar r') :=
-    funext fun r' => rfl
-  rw [hrel, closureC_map p hEs idComp mt O B cand hB,
-    liveC_map p hEs idComp mt O B cand hB,
-    repairTarget_map p mt (cand.relStar) (closureC mt idComp es O B cand)
-      (liveC mt idComp es O B cand) r s]
+  unfold gCtrlC
+  rw [liveC_cov p es idComp mt O B cand,
+    repairedC_cov p es idComp mt O B cand controls s]
+  by_cases hs : s ∈ liveC mt idComp es O B cand
+  · rw [if_pos ((mem_image_map p _ s).mpr hs), if_pos hs]
+  · rw [if_neg (fun h => hs ((mem_image_map p _ s).mp h)), if_neg hs]
+    rfl
 
 /-- The repaired Controls graph transports. -/
 theorem gCtrlC_map (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}
@@ -2129,14 +2199,8 @@ theorem gCtrlC_map (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}
     (hB : fixes p B) (s : Entity) :
     gCtrlC mt idComp es controls (Observation.map p O) B (Candidate.map p cand) (p s) =
       (gCtrlC mt idComp es controls O B cand s).map p := by
-  classical
-  unfold gCtrlC
-  rw [liveC_map p hEs idComp mt O B cand hB,
-    repairedC_map p hEs idComp mt O B cand hB controls s]
-  by_cases hs : s ∈ liveC mt idComp es O B cand
-  · rw [if_pos ((mem_image_map p _ s).mpr hs), if_pos hs]
-  · rw [if_neg (fun h => hs ((mem_image_map p _ s).mp h)), if_neg hs]
-    rfl
+  have h := gCtrlC_cov p es idComp mt controls O B cand s
+  rwa [mapEffects_of_fixes hEs, image_fix p B hB] at h
 
 /-- Walks transport along the renaming. -/
 theorem GraphReach.fmap (p : Entity ≃ Entity) {f : Entity → Option Entity} :
@@ -2171,50 +2235,63 @@ theorem GraphAcyclic.fmap_inv (p : Entity ≃ Entity) {f : Entity → Option Ent
   exact h (p e) (GraphReach.fmap p hr)
 
 /-- Pointwise form of the Controls-graph transport. -/
+theorem gCtrlC_eq_GraphMap_cov (p : Entity ≃ Entity) (es : List (ResolvedEffect R C Prm))
+    (idComp : C) (mt : R → RelMeta) (controls : R)
+    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C) :
+    gCtrlC mt idComp (mapEffects p es) controls (Observation.map p O) (B.image p)
+        (Candidate.map p cand) =
+      GraphMap p (gCtrlC mt idComp es controls O B cand) := by
+  funext j
+  rw [← Equiv.apply_symm_apply p j,
+    gCtrlC_cov p es idComp mt controls O B cand (p.symm j),
+    GraphMap_apply]
+
+/-- Pointwise form of the Controls-graph transport. -/
 theorem gCtrlC_eq_GraphMap (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)}
     (hEs : FixesEffects p es) (idComp : C) (mt : R → RelMeta) (controls : R)
     (O : Observation R C) (B : Finset Entity) (cand : Candidate R C)
     (hB : fixes p B) :
     gCtrlC mt idComp es controls (Observation.map p O) B (Candidate.map p cand) =
       GraphMap p (gCtrlC mt idComp es controls O B cand) := by
-  funext j
-  rw [← Equiv.apply_symm_apply p j,
-    gCtrlC_map p hEs idComp mt controls O B cand hB (p.symm j),
-    GraphMap_apply]
+  have h := gCtrlC_eq_GraphMap_cov p es idComp mt controls O B cand
+  rwa [mapEffects_of_fixes hEs, image_fix p B hB] at h
 
-/-- The Focus slot transports. -/
-theorem focusSlot_map (idComp : C) (alias_of : R → Option C) (controls focus : R)
+/-- The Focus slot transports with the moved effects and Create set. -/
+theorem focusSlot_cov (idComp : C) (alias_of : R → Option C) (controls focus : R)
     (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
     (O : Observation R C) (B : Finset Entity) (cand : Candidate R C)
-    (p : Entity ≃ Entity) (hEs : FixesEffects p es) (hB : fixes p B)
-    (s : Entity) :
-    focusSlot idComp alias_of controls focus es mt (Observation.map p O) B
-        (Candidate.map p cand) (p s)
+    (p : Entity ≃ Entity) (s : Entity) :
+    focusSlot idComp alias_of controls focus (mapEffects p es) mt (Observation.map p O)
+        (B.image p) (Candidate.map p cand) (p s)
       = (focusSlot idComp alias_of controls focus es mt O B cand s).map p := by
   classical
   have hgr : ∀ {a b}, GraphReach
-      (gCtrlC mt idComp es controls (Observation.map p O) B (Candidate.map p cand))
+      (gCtrlC mt idComp (mapEffects p es) controls (Observation.map p O) (B.image p)
+        (Candidate.map p cand))
       (p a) (p b) ↔ GraphReach (gCtrlC mt idComp es controls O B cand) a b := by
     intro a b
     constructor
     · intro h
-      rw [gCtrlC_eq_GraphMap p hEs idComp mt controls O B cand hB] at h
+      rw [gCtrlC_eq_GraphMap_cov p es idComp mt controls O B cand] at h
       simpa [Equiv.apply_symm_apply] using GraphReach.fmap_inv p h
     · intro h
-      rw [gCtrlC_eq_GraphMap p hEs idComp mt controls O B cand hB]
+      rw [gCtrlC_eq_GraphMap_cov p es idComp mt controls O B cand]
       exact GraphReach.fmap p h
   rcases hst : repairedC mt idComp es O B cand focus s with _|t
-  · rw [show focusSlot idComp alias_of controls focus es mt (Observation.map p O) B
+  · rw [show focusSlot idComp alias_of controls focus (mapEffects p es) mt
+        (Observation.map p O) (B.image p)
         (Candidate.map p cand) (p s) = none from by
-        unfold focusSlot; rw [repairedC_map p hEs idComp mt O B cand hB focus s, hst]; rfl,
+        unfold focusSlot; rw [repairedC_cov p es idComp mt O B cand focus s, hst]; rfl,
       show focusSlot idComp alias_of controls focus es mt O B cand s = none from by
         unfold focusSlot; rw [hst]]
     rfl
-  · rw [show focusSlot idComp alias_of controls focus es mt (Observation.map p O) B
+  · rw [show focusSlot idComp alias_of controls focus (mapEffects p es) mt
+        (Observation.map p O) (B.image p)
         (Candidate.map p cand) (p s) =
-        (if p t ≠ p s ∧ GraphReach (gCtrlC mt idComp es controls (Observation.map p O)
-          B (Candidate.map p cand)) (p t) (p s) then some (p t) else none) from by
-        unfold focusSlot; rw [repairedC_map p hEs idComp mt O B cand hB focus s, hst]; rfl,
+        (if p t ≠ p s ∧ GraphReach (gCtrlC mt idComp (mapEffects p es) controls
+          (Observation.map p O) (B.image p) (Candidate.map p cand)) (p t) (p s)
+          then some (p t) else none) from by
+        unfold focusSlot; rw [repairedC_cov p es idComp mt O B cand focus s, hst]; rfl,
       show focusSlot idComp alias_of controls focus es mt O B cand s =
         (if t ≠ s ∧ GraphReach (gCtrlC mt idComp es controls O B cand) t s
           then some t else none) from by unfold focusSlot; rw [hst]]
@@ -2226,6 +2303,51 @@ theorem focusSlot_map (idComp : C) (alias_of : R → Option C) (controls focus :
         if_neg (fun hqr => hcond ⟨fun he => hqr.1 (congrArg p he), hgr.1 hqr.2⟩)]
       rfl
 
+/-- The Focus slot transports. -/
+theorem focusSlot_map (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
+    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C)
+    (p : Entity ≃ Entity) (hEs : FixesEffects p es) (hB : fixes p B)
+    (s : Entity) :
+    focusSlot idComp alias_of controls focus es mt (Observation.map p O) B
+        (Candidate.map p cand) (p s)
+      = (focusSlot idComp alias_of controls focus es mt O B cand s).map p := by
+  have h := focusSlot_cov idComp alias_of controls focus es mt O B cand p s
+  rwa [mapEffects_of_fixes hEs, image_fix p B hB] at h
+
+/-- The final relation slots transport with the moved effects and Create
+set. -/
+theorem finalRel_cov (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
+    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C)
+    (p : Entity ≃ Entity) (r : R) (s : Entity) :
+    finalRel idComp alias_of controls focus (mapEffects p es) mt (Observation.map p O)
+        (B.image p) (Candidate.map p cand) r (p s)
+      = (finalRel idComp alias_of controls focus es mt O B cand r s).map p := by
+  classical
+  by_cases hs : s ∈ liveC mt idComp es O B cand
+  · have hs' : p s ∈ liveC mt idComp (mapEffects p es) (Observation.map p O) (B.image p)
+        (Candidate.map p cand) := by
+      rw [liveC_cov p es idComp mt O B cand]
+      exact (mem_image_map p _ s).mpr hs
+    rcases eq_or_ne r focus with hrf | hrf
+    · rw [finalRel_focus_live idComp alias_of controls focus (mapEffects p es) mt
+        (Observation.map p O) (B.image p) (Candidate.map p cand) hrf hs',
+        finalRel_focus_live idComp alias_of controls focus es mt O B cand hrf hs,
+        focusSlot_cov idComp alias_of controls focus es mt O B cand p s]
+    · rw [finalRel_other idComp alias_of controls focus (mapEffects p es) mt
+        (Observation.map p O) (B.image p) (Candidate.map p cand) hrf hs',
+        finalRel_other idComp alias_of controls focus es mt O B cand hrf hs,
+        repairedC_cov p es idComp mt O B cand r s]
+  · have hns' : p s ∉ liveC mt idComp (mapEffects p es) (Observation.map p O) (B.image p)
+        (Candidate.map p cand) := by
+      rw [liveC_cov p es idComp mt O B cand]
+      exact fun h => hs ((mem_image_map p _ s).mp h)
+    rw [finalRel_dead idComp alias_of controls focus (mapEffects p es) mt
+      (Observation.map p O) (B.image p) (Candidate.map p cand) hns',
+      finalRel_dead idComp alias_of controls focus es mt O B cand hs]
+    rfl
+
 /-- The final relation slots transport. -/
 theorem finalRel_map (idComp : C) (alias_of : R → Option C) (controls focus : R)
     (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
@@ -2235,27 +2357,8 @@ theorem finalRel_map (idComp : C) (alias_of : R → Option C) (controls focus : 
     finalRel idComp alias_of controls focus es mt (Observation.map p O) B
         (Candidate.map p cand) r (p s)
       = (finalRel idComp alias_of controls focus es mt O B cand r s).map p := by
-  classical
-  by_cases hs : s ∈ liveC mt idComp es O B cand
-  · have hs' : p s ∈ liveC mt idComp es (Observation.map p O) B (Candidate.map p cand) := by
-      rw [liveC_map p hEs idComp mt O B cand hB]
-      exact (mem_image_map p _ s).mpr hs
-    rcases eq_or_ne r focus with hrf | hrf
-    · rw [finalRel_focus_live idComp alias_of controls focus es mt
-        (Observation.map p O) B (Candidate.map p cand) hrf hs',
-        finalRel_focus_live idComp alias_of controls focus es mt O B cand hrf hs,
-        focusSlot_map idComp alias_of controls focus es mt O B cand p hEs hB s]
-    · rw [finalRel_other idComp alias_of controls focus es mt (Observation.map p O) B
-        (Candidate.map p cand) hrf hs',
-        finalRel_other idComp alias_of controls focus es mt O B cand hrf hs,
-        repairedC_map p hEs idComp mt O B cand hB r s]
-  · have hns' : p s ∉ liveC mt idComp es (Observation.map p O) B (Candidate.map p cand) := by
-      rw [liveC_map p hEs idComp mt O B cand hB]
-      exact fun h => hs ((mem_image_map p _ s).mp h)
-    rw [finalRel_dead idComp alias_of controls focus es mt (Observation.map p O) B
-      (Candidate.map p cand) hns',
-      finalRel_dead idComp alias_of controls focus es mt O B cand hs]
-    rfl
+  have h := finalRel_cov idComp alias_of controls focus es mt O B cand p r s
+  rwa [mapEffects_of_fixes hEs, image_fix p B hB] at h
 
 /-- Relation-component presence transports. -/
 theorem relPresent_map (p : Entity ≃ Entity) (alias_of : R → Option C)
@@ -2293,6 +2396,44 @@ theorem compC_map (p : Entity ≃ Entity) (idComp : C) (alias_of : R → Option 
         rw [Equiv.symm_apply_apply p s]
       · rw [if_neg (fun h => hs ((mem_image_map p live s).mp h)), if_neg hs]
 
+/-- The structural projection commutes with the transport of the effects,
+the Create set, the observation, and the candidate: the projection of the
+transported inputs is the transport of the projection (C-T3.4). -/
+theorem projC_cov (idComp : C) (alias_of : R → Option C) (controls focus : R)
+    (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
+    (O : Observation R C) (B : Finset Entity) (cand : Candidate R C)
+    (p : Entity ≃ Entity) :
+    projC idComp alias_of controls focus (mapEffects p es) mt (Observation.map p O)
+        (B.image p) (Candidate.map p cand) =
+      Observation.map p (projC idComp alias_of controls focus es mt O B cand) := by
+  classical
+  have hfinalGf : finalRel idComp alias_of controls focus (mapEffects p es) mt
+      (Observation.map p O) (B.image p) (Candidate.map p cand)
+      = fun r => GraphMap p (finalRel idComp alias_of controls focus es mt O B cand r) := by
+    funext r j
+    rw [← Equiv.apply_symm_apply p j,
+      finalRel_cov idComp alias_of controls focus es mt O B cand p r (p.symm j),
+      GraphMap_apply]
+  apply Observation.ext
+  · exact liveC_cov p es idComp mt O B cand
+  · funext r j
+    show finalRel idComp alias_of controls focus (mapEffects p es) mt (Observation.map p O)
+        (B.image p) (Candidate.map p cand) r j
+        = Option.map (⇑p) (finalRel idComp alias_of controls focus es mt O B cand r
+          (p.symm j))
+    exact congrFun (congrFun hfinalGf r) j
+  · funext c j
+    show compC idComp alias_of (fun c' x => cand.compStar c' (p.symm x))
+        (liveC mt idComp (mapEffects p es) (Observation.map p O) (B.image p)
+          (Candidate.map p cand))
+        (finalRel idComp alias_of controls focus (mapEffects p es) mt (Observation.map p O)
+          (B.image p) (Candidate.map p cand)) c j
+        = compC idComp alias_of cand.compStar (liveC mt idComp es O B cand)
+          (finalRel idComp alias_of controls focus es mt O B cand) c (p.symm j)
+    rw [liveC_cov p es idComp mt O B cand, hfinalGf,
+      compC_map p idComp alias_of cand.compStar (liveC mt idComp es O B cand)
+        (finalRel idComp alias_of controls focus es mt O B cand) c j]
+
 /-- The structural projection commutes with the transport: the projection of
 the transported observation and candidate is the transport of the projection
 (C-T3.4). -/
@@ -2303,42 +2444,8 @@ theorem projC_map (idComp : C) (alias_of : R → Option C) (controls focus : R)
     projC idComp alias_of controls focus es mt (Observation.map p O) B
         (Candidate.map p cand) =
       Observation.map p (projC idComp alias_of controls focus es mt O B cand) := by
-  classical
-  have hfinalG : ∀ r, finalRel idComp alias_of controls focus es mt
-      (Observation.map p O) B (Candidate.map p cand) r
-      = GraphMap p (finalRel idComp alias_of controls focus es mt O B cand r) := by
-    intro r
-    funext j
-    rw [← Equiv.apply_symm_apply p j,
-      finalRel_map idComp alias_of controls focus es mt O B cand p hEs hB r (p.symm j),
-      GraphMap_apply]
-  have hfinalGf : finalRel idComp alias_of controls focus es mt
-      (Observation.map p O) B (Candidate.map p cand)
-      = fun r => GraphMap p (finalRel idComp alias_of controls focus es mt O B cand r) := by
-    funext r
-    exact hfinalG r
-  apply Observation.ext
-  · exact liveC_map p hEs idComp mt O B cand hB
-  · funext r j
-    show finalRel idComp alias_of controls focus es mt (Observation.map p O)
-        B (Candidate.map p cand) r j
-        = Option.map (⇑p) (finalRel idComp alias_of controls focus es mt O B cand r
-          (p.symm j))
-    obtain ⟨s, rfl⟩ := Equiv.surjective p j
-    rw [Equiv.symm_apply_apply p s,
-      finalRel_map idComp alias_of controls focus es mt O B cand p hEs hB r s]
-  · funext c j
-    show compC idComp alias_of (fun c' x => cand.compStar c' (p.symm x))
-        (liveC mt idComp es (Observation.map p O) B (Candidate.map p cand))
-        (finalRel idComp alias_of controls focus es mt (Observation.map p O)
-          B (Candidate.map p cand)) c j
-        = compC idComp alias_of cand.compStar (liveC mt idComp es O B cand)
-          (finalRel idComp alias_of controls focus es mt O B cand) c (p.symm j)
-    obtain ⟨s, rfl⟩ := Equiv.surjective p j
-    rw [Equiv.symm_apply_apply p s, liveC_map p hEs idComp mt O B cand hB, hfinalGf,
-      compC_map p idComp alias_of cand.compStar (liveC mt idComp es O B cand)
-        (finalRel idComp alias_of controls focus es mt O B cand) c (p s),
-      Equiv.symm_apply_apply p s]
+  have h := projC_cov idComp alias_of controls focus es mt O B cand p
+  rwa [mapEffects_of_fixes hEs, image_fix p B hB] at h
 
 /-- A pin naming an identity also names its image: `p` fixes every identity an
 effect names. -/
@@ -2388,14 +2495,54 @@ theorem pinsCompFalse_map (p : Entity ≃ Entity) {es : List (ResolvedEffect R C
   exact ⟨ef, hef, heq.trans
     (congrArg (fun e => ResolvedEffect.removeComponent e c) hpx.symm)⟩
 
-/-- Candidate well-formedness transports: pins constrain only fixed
-identities, and the frame reads transport. -/
-theorem Candidate.WF.map {idComp : C} {alias_of : R → Option C}
+/-- A moved pin names the moved identities exactly when the original pin
+names the originals. -/
+theorem pinsRelSet_cov (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)} {r : R}
+    {x t : Entity} : pinsRelSet (mapEffects p es) r (p x) (p t) ↔ pinsRelSet es r x t := by
+  simp only [pinsRelSet, exists_eq_right]
+  exact mem_mapEffects p (ef := .setRelation x r t)
+
+theorem pinsRelClear_cov (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)} {r : R}
+    {x : Entity} : pinsRelClear (mapEffects p es) r (p x) ↔ pinsRelClear es r x := by
+  simp only [pinsRelClear, exists_eq_right]
+  exact mem_mapEffects p (ef := .clearRelation x r)
+
+theorem pinsCompTrue_cov (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)} {c : C}
+    {x : Entity} : pinsCompTrue (mapEffects p es) c (p x) ↔ pinsCompTrue es c x := by
+  simp only [pinsCompTrue, exists_eq_right]
+  exact mem_mapEffects p (ef := .setComponent x c)
+
+theorem pinsCompFalse_cov (p : Entity ≃ Entity) {es : List (ResolvedEffect R C Prm)} {c : C}
+    {x : Entity} : pinsCompFalse (mapEffects p es) c (p x) ↔ pinsCompFalse es c x := by
+  simp only [pinsCompFalse, exists_eq_right]
+  exact mem_mapEffects p (ef := .removeComponent x c)
+
+theorem relByCompSet_cov (p : Entity ≃ Entity) {alias_of : R → Option C}
+    {es : List (ResolvedEffect R C Prm)} {r : R} {x : Entity} :
+    relByCompSet alias_of (mapEffects p es) r (p x) ↔ relByCompSet alias_of es r x := by
+  constructor
+  · rintro ⟨_, hef, c, rfl, ha⟩
+    exact ⟨_, (mem_mapEffects p (ef := .setComponent x c)).mp hef, c, rfl, ha⟩
+  · rintro ⟨_, hef, c, rfl, ha⟩
+    exact ⟨_, (mem_mapEffects p).mpr hef, c, rfl, ha⟩
+
+theorem relByCompClear_cov (p : Entity ≃ Entity) {alias_of : R → Option C}
+    {es : List (ResolvedEffect R C Prm)} {r : R} {x : Entity} :
+    relByCompClear alias_of (mapEffects p es) r (p x) ↔ relByCompClear alias_of es r x := by
+  constructor
+  · rintro ⟨_, hef, c, rfl, ha⟩
+    exact ⟨_, (mem_mapEffects p (ef := .removeComponent x c)).mp hef, c, rfl, ha⟩
+  · rintro ⟨_, hef, c, rfl, ha⟩
+    exact ⟨_, (mem_mapEffects p).mpr hef, c, rfl, ha⟩
+
+/-- Candidate well-formedness transports with the moved effects: every pin
+and every frame read moves with the candidate. -/
+theorem Candidate.WF.cov {idComp : C} {alias_of : R → Option C}
     {es : List (ResolvedEffect R C Prm)} {O : Observation R C}
     {U : Finset Entity} (cand : Candidate R C)
-    (hw : cand.WF idComp alias_of es O U) (p : Entity ≃ Entity)
-    (hEs : FixesEffects p es) :
-    (Candidate.map p cand).WF idComp alias_of es (Observation.map p O) (U.image p) where
+    (hw : cand.WF idComp alias_of es O U) (p : Entity ≃ Entity) :
+    (Candidate.map p cand).WF idComp alias_of (mapEffects p es) (Observation.map p O)
+      (U.image p) where
   targets := by
     intro r s hs
     obtain ⟨v, hv, rfl⟩ := Finset.mem_image.mp hs
@@ -2412,76 +2559,119 @@ theorem Candidate.WF.map {idComp : C} {alias_of : R → Option C}
     rw [hw.outside r (p.symm s) hv, Option.map_none]
   setPins := by
     intro r s t hp
-    obtain ⟨ef, hef, heq⟩ := hp
-    have hps : p s = s := hEs ef hef s (by
-      rw [heq]; simp [efEntities])
-    have hpt : p t = t := hEs ef hef t (by
-      rw [heq]; simp [efEntities])
-    have hps' : p.symm s = s := (congrArg p.symm hps).symm.trans
-      (Equiv.symm_apply_apply p s)
-    rw [Candidate.relStar_map', hps', hw.setPins r s t ⟨ef, hef, heq⟩, Option.map_some,
-      hpt]
+    obtain ⟨s, rfl⟩ := p.surjective s
+    obtain ⟨t, rfl⟩ := p.surjective t
+    rw [Candidate.relStar_map, hw.setPins r s t ((pinsRelSet_cov p).mp hp), Option.map_some]
   clearPins := by
     intro r s hp
-    obtain ⟨ef, hef, heq⟩ := hp
-    have hps : p s = s := hEs ef hef s (by
-      rw [heq]; simp [efEntities])
-    have hps' : p.symm s = s := (congrArg p.symm hps).symm.trans
-      (Equiv.symm_apply_apply p s)
-    rw [Candidate.relStar_map', hps', hw.clearPins r s ⟨ef, hef, heq⟩, Option.map_none]
+    obtain ⟨s, rfl⟩ := p.surjective s
+    rw [Candidate.relStar_map, hw.clearPins r s ((pinsRelClear_cov p).mp hp),
+      Option.map_none]
   compSetPins := by
     intro r s hp
-    obtain ⟨ef, hef, c, heq, halias⟩ := hp
-    have hps : p s = s := hEs ef hef s (by
-      rw [heq]; simp [efEntities])
-    have hps' : p.symm s = s := (congrArg p.symm hps).symm.trans
-      (Equiv.symm_apply_apply p s)
-    obtain ⟨t, htU, h2⟩ := hw.compSetPins r s ⟨ef, hef, c, heq, halias⟩
+    obtain ⟨s, rfl⟩ := p.surjective s
+    obtain ⟨t, htU, h2⟩ := hw.compSetPins r s ((relByCompSet_cov p).mp hp)
     exact ⟨p t, Finset.mem_image.mpr ⟨t, htU, rfl⟩, by
-      rw [Candidate.relStar_map', hps', h2, Option.map_some]⟩
+      rw [Candidate.relStar_map, h2, Option.map_some]⟩
   compClearPins := by
     intro r s hp
-    obtain ⟨ef, hef, c, heq, halias⟩ := hp
-    have hps : p s = s := hEs ef hef s (by
-      rw [heq]; simp [efEntities])
-    have hps' : p.symm s = s := (congrArg p.symm hps).symm.trans
-      (Equiv.symm_apply_apply p s)
-    rw [Candidate.relStar_map', hps', hw.compClearPins r s ⟨ef, hef, c, heq, halias⟩,
+    obtain ⟨s, rfl⟩ := p.surjective s
+    rw [Candidate.relStar_map, hw.compClearPins r s ((relByCompClear_cov p).mp hp),
       Option.map_none]
   compTrue := by
     intro c s hoc hp
-    obtain ⟨ef, hef, heq⟩ := hp
-    have hps : p s = s := hEs ef hef s (by
-      rw [heq]; simp [efEntities])
-    have hps' : p.symm s = s := (congrArg p.symm hps).symm.trans
-      (Equiv.symm_apply_apply p s)
-    rw [Candidate.compStar_map', hps', hw.compTrue c s hoc ⟨ef, hef, heq⟩]
+    obtain ⟨s, rfl⟩ := p.surjective s
+    rw [Candidate.compStar_map, hw.compTrue c s hoc ((pinsCompTrue_cov p).mp hp)]
   compFalse := by
     intro c s hoc hp
-    obtain ⟨ef, hef, heq⟩ := hp
-    have hps : p s = s := hEs ef hef s (by
-      rw [heq]; simp [efEntities])
-    have hps' : p.symm s = s := (congrArg p.symm hps).symm.trans
-      (Equiv.symm_apply_apply p s)
-    rw [Candidate.compStar_map', hps', hw.compFalse c s hoc ⟨ef, hef, heq⟩]
+    obtain ⟨s, rfl⟩ := p.surjective s
+    rw [Candidate.compStar_map, hw.compFalse c s hoc ((pinsCompFalse_cov p).mp hp)]
   frameRel := by
     intro s hs r hp
     obtain ⟨v, hv, rfl⟩ := Finset.mem_image.mp hs
     have hnp : (¬ ∃ t, pinsRelSet es r v t) ∧ ¬ pinsRelClear es r v ∧
-        ¬ relByCompSet alias_of es r v ∧ ¬ relByCompClear alias_of es r v := by
-      refine ⟨fun ⟨t, hp2⟩ => hp.1 ⟨t, pinsRelSet_map p hEs r hp2⟩,
-        fun h => hp.2.1 (pinsRelClear_map p hEs r h),
-        fun h => hp.2.2.1 (relByCompSet_map p hEs r h),
-        fun h => hp.2.2.2 (relByCompClear_map p hEs r h)⟩
+        ¬ relByCompSet alias_of es r v ∧ ¬ relByCompClear alias_of es r v :=
+      ⟨fun ⟨t, hp2⟩ => hp.1 ⟨p t, (pinsRelSet_cov p).mpr hp2⟩,
+        fun h => hp.2.1 ((pinsRelClear_cov p).mpr h),
+        fun h => hp.2.2.1 ((relByCompSet_cov p).mpr h),
+        fun h => hp.2.2.2 ((relByCompClear_cov p).mpr h)⟩
     rw [Candidate.relStar_map, hw.frameRel v hv r hnp, Observation.relation_map]
   frameComp := by
     intro s hs c hoc hp
     obtain ⟨v, hv, rfl⟩ := Finset.mem_image.mp hs
     have hnp : (¬ pinsCompTrue es c v) ∧ (¬ pinsCompFalse es c v) :=
-      ⟨fun h => hp.1 (pinsCompTrue_map p hEs c h), fun h => hp.2 (pinsCompFalse_map p hEs c h)⟩
+      ⟨fun h => hp.1 ((pinsCompTrue_cov p).mpr h), fun h => hp.2 ((pinsCompFalse_cov p).mpr h)⟩
     rw [Candidate.compStar_map, hw.frameComp v hv c hoc hnp,
       Observation.component_map]
 
+/-- Candidate well-formedness transports: pins constrain only fixed
+identities, and the frame reads transport. -/
+theorem Candidate.WF.map {idComp : C} {alias_of : R → Option C}
+    {es : List (ResolvedEffect R C Prm)} {O : Observation R C}
+    {U : Finset Entity} (cand : Candidate R C)
+    (hw : cand.WF idComp alias_of es O U) (p : Entity ≃ Entity)
+    (hEs : FixesEffects p es) :
+    (Candidate.map p cand).WF idComp alias_of es (Observation.map p O) (U.image p) := by
+  have h := Candidate.WF.cov cand hw p
+  rwa [mapEffects_of_fixes hEs] at h
+
+/-- Validation transports forward with the moved effects and Create set;
+`validC_cov` runs it in both directions. -/
+theorem validC_cov_of (idComp : C) (alias_of : R → Option C) (controls focus cont : R)
+    (mark : C)
+    (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
+    (O : Observation R C) (B : Finset Entity) (β : Prm → Entity)
+    (cand : Candidate R C) (p : Entity ≃ Entity)
+    (h : validC idComp alias_of controls focus cont mark es mt O B β cand) :
+    validC idComp alias_of controls focus cont mark (mapEffects p es) mt (Observation.map p O)
+      (B.image p) (p ∘ β) (Candidate.map p cand) := by
+  classical
+  have hfinalG : ∀ r, finalRel idComp alias_of controls focus (mapEffects p es) mt
+      (Observation.map p O) (B.image p) (Candidate.map p cand) r
+      = GraphMap p (finalRel idComp alias_of controls focus es mt O B cand r) := by
+    intro r
+    funext j
+    rw [← Equiv.apply_symm_apply p j,
+      finalRel_cov idComp alias_of controls focus es mt O B cand p r (p.symm j),
+      GraphMap_apply]
+  obtain ⟨hwf, hacy, hend, hcl⟩ := h
+  refine ⟨?_, fun r hmt => ?_, fun r s t ht => ?_, ?_⟩
+  · rw [Uset_cov p O B]
+    exact Candidate.WF.cov cand hwf p
+  · rw [hfinalG]
+    exact GraphAcyclic.fmap p (hacy r hmt)
+  · rw [← Equiv.apply_symm_apply p s, hfinalG, GraphMap_apply] at ht
+    rcases h2 : finalRel idComp alias_of controls focus es mt O B cand r (p.symm s)
+        with _|u
+    · rw [h2, Option.map_none] at ht
+      exact absurd ht (by simp)
+    · rw [h2, Option.map_some] at ht
+      have ht' : p u = t := Option.some.inj ht
+      subst ht'
+      rw [liveC_cov p es idComp mt O B cand]
+      exact Finset.mem_image.mpr ⟨u, hend r (p.symm s) u h2, rfl⟩
+  · rw [projC_cov idComp alias_of controls focus es mt O B cand p]
+    exact cT3_4_clauses_cov p hcl
+
+/-- Validation commutes with the transport of the effects, the Create set,
+the observation, the binding, and the candidate. -/
+theorem validC_cov (idComp : C) (alias_of : R → Option C) (controls focus cont : R)
+    (mark : C)
+    (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
+    (O : Observation R C) (B : Finset Entity) (β : Prm → Entity)
+    (cand : Candidate R C) (p : Entity ≃ Entity) :
+    validC idComp alias_of controls focus cont mark (mapEffects p es) mt (Observation.map p O)
+        (B.image p) (p ∘ β) (Candidate.map p cand) ↔
+      validC idComp alias_of controls focus cont mark es mt O B β cand := by
+  refine ⟨fun h => ?_, validC_cov_of idComp alias_of controls focus cont mark es mt O B β
+    cand p⟩
+  have hB : (B.image p).image p.symm = B := by
+    rw [Finset.image_image, Equiv.symm_comp_self, Finset.image_id]
+  have hβ : p.symm ∘ (p ∘ β) = β := by
+    funext q
+    exact Equiv.symm_apply_apply p (β q)
+  have h' := validC_cov_of idComp alias_of controls focus cont mark _ mt _ _ _ _ p.symm h
+  rwa [mapEffects_symm, Observation.map_symm_map, hB, hβ, Candidate.map_symm] at h'
 
 /-- Validation commutes with the transport. -/
 theorem validC_map (idComp : C) (alias_of : R → Option C) (controls focus cont : R)
@@ -2493,74 +2683,32 @@ theorem validC_map (idComp : C) (alias_of : R → Option C) (controls focus cont
     validC idComp alias_of controls focus cont mark es mt (Observation.map p O) B (p ∘ β)
         (Candidate.map p cand) ↔
       validC idComp alias_of controls focus cont mark es mt O B β cand := by
+  have h := validC_cov idComp alias_of controls focus cont mark es mt O B β cand p
+  rwa [mapEffects_of_fixes hEs, image_fix p B hB] at h
+
+/-- Construction with validation commutes with the transport of the effects,
+the Create set, the observation, the binding, and the candidate (C-T3.4). -/
+theorem ofCandidate_cov (idComp : C) (alias_of : R → Option C) (controls focus cont : R)
+    (mark : C)
+    (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta)
+    (O : Observation R C) (B : Finset Entity) (β : Prm → Entity)
+    (cand : Candidate R C) (p : Entity ≃ Entity) :
+    ofCandidate idComp alias_of controls focus cont mark (mapEffects p es) mt
+        (Observation.map p O) (B.image p) (p ∘ β) (Candidate.map p cand)
+      = (ofCandidate idComp alias_of controls focus cont mark es mt O B β cand).map
+        (Observation.map p) := by
   classical
-  have hU : Uset (Observation.map p O) B = (Uset O B).image p := Uset_map p O B hB
-  have hfinalG : ∀ r, finalRel idComp alias_of controls focus es mt
-      (Observation.map p O) B (Candidate.map p cand) r
-      = GraphMap p (finalRel idComp alias_of controls focus es mt O B cand r) := by
-    intro r
-    funext j
-    rw [← Equiv.apply_symm_apply p j,
-      finalRel_map idComp alias_of controls focus es mt O B cand p hEs hB r (p.symm j),
-      GraphMap_apply]
-  have hU' : ((Uset O B).image p).image p.symm = Uset O B := by
-    rw [Finset.image_image, Equiv.symm_comp_self, Finset.image_id]
-  have hfn : p.symm ∘ (p ∘ β) = β := by
-    funext q
-    show p.symm (p (β q)) = β q
-    rw [Equiv.symm_apply_apply]
-  constructor
-  · intro h
-    obtain ⟨hwf, hacy, hend, hcl⟩ := h
-    rw [hU] at hwf
-    have hwf' : (Candidate.map p.symm (Candidate.map p cand)).WF idComp alias_of es
-        (Observation.map p.symm (Observation.map p O))
-        (((Uset O B).image p).image p.symm) :=
-      Candidate.WF.map (Candidate.map p cand) hwf p.symm hEs.symm
-    rw [Candidate.map_symm, Observation.map_symm_map, hU'] at hwf'
-    refine ⟨hwf', ?_, ?_, ?_⟩
-    · intro r hmt
-      have h2 : GraphAcyclic (GraphMap p (finalRel idComp alias_of controls focus es mt
-          O B cand r)) := by
-        rw [← hfinalG r]
-        exact hacy r hmt
-      exact GraphAcyclic.fmap_inv p h2
-    · intro r s t ht
-      have h2 : finalRel idComp alias_of controls focus es mt (Observation.map p O)
-          B (Candidate.map p cand) r (p s) = some (p t) := by
-        rw [hfinalG, GraphMap_apply, ht, Option.map_some]
-      have := hend r (p s) (p t) h2
-      rw [liveC_map p hEs idComp mt O B cand hB] at this
-      exact (mem_image_map p _ t).mp this
-    · have hcl' := cT3_4_clauses p.symm hEs.symm hcl
-      rw [projC_map idComp alias_of controls focus es mt O B cand p hEs hB,
-        Observation.map_symm_map, hfn] at hcl'
-      exact hcl'
-  · intro h
-    obtain ⟨hwf, hacy, hend, hcl⟩ := h
-    have hwf' : Candidate.WF idComp alias_of es (Observation.map p O)
-        (Uset (Observation.map p O) B) (Candidate.map p cand) := by
-      rw [Uset_map p O B hB]
-      exact Candidate.WF.map cand hwf p hEs
-    refine ⟨hwf', ?_, ?_, ?_⟩
-    · intro r hmt
-      rw [hfinalG]
-      exact GraphAcyclic.fmap p (hacy r hmt)
-    · intro r s t ht
-      rw [← Equiv.apply_symm_apply p s] at ht
-      rw [hfinalG, GraphMap_apply] at ht
-      rcases h2 : finalRel idComp alias_of controls focus es mt O B cand r (p.symm s)
-          with _|u
-      · rw [h2, Option.map_none] at ht
-        exact absurd ht (by simp)
-      · rw [h2, Option.map_some] at ht
-        have ht' : p u = t := Option.some.inj ht
-        subst ht'
-        rw [liveC_map p hEs idComp mt O B cand hB]
-        exact Finset.mem_image.mpr ⟨u, hend r (p.symm s) u h2, rfl⟩
-    · have := cT3_4_clauses p hEs hcl
-      rw [projC_map idComp alias_of controls focus es mt O B cand p hEs hB]
-      exact this
+  by_cases hv : validC idComp alias_of controls focus cont mark es mt O B β cand
+  · unfold ofCandidate
+    rw [dif_pos
+        ((validC_cov idComp alias_of controls focus cont mark es mt O B β cand p).mpr hv),
+      dif_pos hv,
+      projC_cov idComp alias_of controls focus es mt O B cand p]
+    rfl
+  · unfold ofCandidate
+    rw [dif_neg (fun hh => hv ((validC_cov idComp alias_of controls focus cont mark es mt O B β
+        cand p).mp hh)), dif_neg hv]
+    rfl
 
 /-- Construction with validation commutes with the transport: building on the
 transported observation and candidate gives the transport of the build on the
@@ -2575,18 +2723,21 @@ theorem ofCandidate_map (idComp : C) (alias_of : R → Option C) (controls focus
         (p ∘ β) (Candidate.map p cand)
       = (ofCandidate idComp alias_of controls focus cont mark es mt O B β cand).map
         (Observation.map p) := by
-  classical
-  by_cases hv : validC idComp alias_of controls focus cont mark es mt O B β cand
-  · unfold ofCandidate
-    rw [dif_pos
-        ((validC_map idComp alias_of controls focus cont mark es mt O B β cand p hEs hB).mpr hv),
-      dif_pos hv,
-      projC_map idComp alias_of controls focus es mt O B cand p hEs hB]
-    rfl
-  · unfold ofCandidate
-    rw [dif_neg (fun hh => hv ((validC_map idComp alias_of controls focus cont mark es mt O B β cand
-        p hEs hB).mp hh)), dif_neg hv]
-    rfl
+  have h := ofCandidate_cov idComp alias_of controls focus cont mark es mt O B β cand p
+  rwa [mapEffects_of_fixes hEs, image_fix p B hB] at h
+
+/-- The moved effects declare the same `Create` parameters. -/
+theorem createParams_mapEffects (p : Entity ≃ Entity) (es : List (ResolvedEffect R C Prm)) :
+    createParams (mapEffects p es) = createParams es := by
+  ext q
+  exact mem_mapEffects p (ef := .create q)
+
+/-- The moved effects read the same binding values at their `Create`
+parameters. -/
+theorem createVals_mapEffects (p : Entity ≃ Entity) (es : List (ResolvedEffect R C Prm))
+    (β : Prm → Entity) : createVals (mapEffects p es) β = createVals es β := by
+  rw [createVals, createVals, mapEffects, List.filterMap_map]
+  exact List.filterMap_congr fun ef _ => by cases ef <;> rfl
 
 end Covariance
 

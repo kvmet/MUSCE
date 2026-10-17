@@ -12,6 +12,7 @@ import L0.Allocation
 import L0.Nominal
 import L0.Traces
 import L0.Plan
+import L0.Canonical
 
 namespace L0.BoundaryTests
 
@@ -1642,5 +1643,372 @@ example : storeOfSteps regQ ([st20 β20].map (canonStep regQ)) 1 0 TPrm.res1 = s
   show storeOf [occOf α3.resultOrder β20] 0 TPrm.res1 = some 7
   unfold storeOf prefixKeys prefixKeysAux occOf
   rfl
+
+/-! ## 21. Allocation canonicalization needs both premises (C-T3.6)
+
+From live `{1}` at frontier 2, `make` Creates `res1` and `use` destroys the
+actor, given one input. In the route `make; use` where `make` allocates the
+temporary 2 and gives its result 3, `use` takes 3 and the goal
+`Exists(1, false)` holds. A canonical `make` gives its result 2. With a gate
+that admits only input 3 (premise 2 false) or a `Known` input 3 (premise 1
+false), the route has no canonical route with the same labels. With both
+premises met, C-T3.6 maps the non-canonical route to a canonical route of the
+same cost. -/
+
+/-- Live `{1}`, with `c0` read as the `Id` component. -/
+def O21 : Observation TRel TComp :=
+  { live := {1},
+    relTarget := fun _ _ => none,
+    componentRead := fun c e => decide (c = TComp.c0 ∧ e ∈ ({1} : Finset Entity)) }
+
+def es21a : List (ResolvedEffect TRel TComp TPrm) := [.create TPrm.res1]
+
+def β21 : TPrm → Entity
+  | TPrm.res1 => 3
+  | _ => 0
+
+def tab21a : Tabulated TRel TComp (Uset O21 (traceBOf es21a β21))
+    (Vset O21 (traceBOf es21a β21) es21a) :=
+  { relTab := fun _ _ => none
+    compTab := fun c v => decide (c = TComp.c0 ∧ v.1 ∈ ({1, 3} : Finset Entity)) }
+
+/-- After `make`: 3 is live. -/
+def O21a : Observation TRel TComp :=
+  projC TComp.c0 nof TRel.containment TRel.containment es21a mt6 O21
+    (traceBOf es21a β21) (Tabulated.ofTab _ _ tab21a)
+
+def es21b : List (ResolvedEffect TRel TComp TPrm) := [.destroy 1]
+
+def tab21b : Tabulated TRel TComp (Uset O21a (traceBOf es21b fun _ => 0))
+    (Vset O21a (traceBOf es21b fun _ => 0) es21b) :=
+  { relTab := fun _ _ => none
+    compTab := fun c v => decide (c = TComp.c0 ∧ v.1 = 3) }
+
+/-- After `use`: the actor 1 is destroyed. -/
+def O21b : Observation TRel TComp :=
+  projC TComp.c0 nof TRel.containment TRel.containment es21b mt6 O21a
+    (traceBOf es21b fun _ => 0) (Tabulated.ofTab _ _ tab21b)
+
+theorem nom21a : NominalCertified TComp.c0 nof TRel.containment TRel.containment
+    TRel.containment TComp.marker es21a mt6 O21 (traceBOf es21a β21) β21 O21a 2 4 :=
+  ⟨cT2_4_sound (by decide)
+    ((ofCandidate_eq_some _ _ _ _ _ _ _ _ _ _ _ _ _).mpr
+      ⟨(validTab_iff _ _ _ _ _ _ _ _ _ _ _ tab21a).mp (by decide), rfl⟩),
+    ⟨by decide, by decide⟩, by decide⟩
+
+theorem nom21b : NominalCertified TComp.c0 nof TRel.containment TRel.containment
+    TRel.containment TComp.marker es21b mt6 O21a (traceBOf es21b fun _ => 0) (fun _ => 0)
+    O21b 4 4 :=
+  ⟨cT2_4_sound (by decide)
+    ((ofCandidate_eq_some _ _ _ _ _ _ _ _ _ _ _ _ _).mpr
+      ⟨(validTab_iff _ _ _ _ _ _ _ _ _ _ _ tab21b).mp (by decide), rfl⟩),
+    ⟨by decide, by decide⟩, by decide⟩
+
+def αMake : Schema TRel TComp TPrm TA Unit :=
+  { ctx := { inputs := ∅, results := {TPrm.res1}, rels := ∅,
+             comps := {TComp.c0, TComp.marker}, U := {0, 1, 2, 3} },
+    inputOrder := [], resultOrder := [TPrm.res1],
+    mode := ResolutionMode.deterministic, gate := fun _ _ _ => true,
+    guards := [], guardMasks := [], guardReasons := [],
+    effectList := [Effect.create TPrm.res1] }
+
+def αUse (gate : Unit → Entity → List Entity → Bool) : Schema TRel TComp TPrm TA Unit :=
+  { ctx := { inputs := {TPrm.in1}, results := ∅, rels := ∅,
+             comps := {TComp.c0, TComp.marker}, U := {0, 1, 2, 3} },
+    inputOrder := [TPrm.in1], resultOrder := [],
+    mode := ResolutionMode.deterministic, gate := gate,
+    guards := [], guardMasks := [], guardReasons := [],
+    effectList := [Effect.destroy Term.actor] }
+
+def goal21 : Formula TPrm TA TRel TComp := ⟨[], [Atom.existsE (Term.constant 1) false]⟩
+
+/-- `make` (`a1`) Creates `res1`; `use` (`a2`) takes `in1`, whose `Known`
+domain is `kn`, passes `gate`, and destroys the actor. -/
+def P21 (gate : Unit → Entity → List Entity → Bool) (kn : Finset Entity) :
+    PlanQuery TRel TComp TPrm TA TA Unit :=
+  { actor := 1
+    policy := {ResolutionMode.deterministic}
+    schemas := fun a => match a with
+      | TA.a1 => αMake
+      | TA.a2 => αUse gate
+    known := fun a q => if a = TA.a2 ∧ q = TPrm.in1 then kn else ∅
+    H := 2
+    X := ∅
+    M := maxIdentity
+    auth := ()
+    native := ⟨TComp.c0, nof, TRel.containment, TRel.containment,
+      TRel.containment, TComp.marker, mt6⟩
+    goalCtx := { inputs := ∅, results := ∅, rels := ∅, comps := ∅, U := {0, 1, 2} }
+    goal := goal21
+    goalInputs := fun _ => 1
+    goalMask := none
+    weight := fun _ _ => 1
+    init := O21
+    initF := 2 }
+
+/-- A gate that admits only the input tuple `[3]`. -/
+def gate3 : Unit → Entity → List Entity → Bool := fun _ _ vs => decide (vs = [3])
+
+/-- A gate that admits every input. -/
+def gateT : Unit → Entity → List Entity → Bool := fun _ _ _ => true
+
+
+private def nat21 : Native TRel TComp :=
+  ⟨TComp.c0, nof, TRel.containment, TRel.containment, TRel.containment, TComp.marker, mt6⟩
+
+private theorem noReach_O21 {a b : Entity}
+    (h : GraphReach (O21.relTarget TRel.containment) a b) : False := by
+  induction h with
+  | edge h => simp [O21] at h
+  | trans _ _ ih _ => exact ih
+
+private theorem coherent_O21 : O21.Coherent nat21 where
+  valid :=
+    { liveTargets := fun _ _ _ h => by simp [O21] at h
+      deadSource := fun _ _ _ => rfl
+      deadComponent := fun _ _ h => by simp_all [O21]
+      acyclic := fun _ h => noReach_O21 h }
+  liveIdentities := by
+    intro e he
+    have h1 : e = 1 := by simpa [O21] using he
+    rw [h1]
+    exact memI 1 (by unfold maxIdentity; decide)
+  idRead _ := by simp [O21, nat21]
+  forwardRead _ _ _ h := by simp [nat21, nof] at h
+  acyclic r _ hc := by cases r; exact absurd rfl hc
+  focusValid _ _ h := by simp [O21] at h
+
+private theorem front21 : FrontierAt 2 O21 :=
+  ⟨by decide, by unfold maxIdentity; decide, fun e he => by
+    have h1 : e = 1 := by simpa [O21] using he
+    rw [h1]; decide⟩
+
+theorem valid21G : (P21 gate3 ∅).Valid := ⟨by decide, coherent_O21, front21⟩
+theorem valid21K : (P21 gateT {3}).Valid := ⟨by decide, coherent_O21, front21⟩
+theorem valid21P : (P21 gateT ∅).Valid := ⟨by decide, coherent_O21, front21⟩
+
+def make21 : PlannedAction TA TPrm := PlannedAction.mk TA.a1 []
+
+def use21 (arg : PlanArgument TPrm) : PlannedAction TA TPrm := PlannedAction.mk TA.a2 [arg]
+
+def ref21 : PlanArgument TPrm := .resultRef 0 TPrm.res1
+
+/-- `make` from frontier 2 allocates the temporary 2 and gives `res1` the
+identity 3 (`F' = 4`). -/
+def st21a : TraceStep TRel TComp TPrm TA := ⟨make21, es21a, β21, O21, O21a, 2, 4⟩
+
+/-- `use arg` destroys the actor and allocates nothing. -/
+def st21b (arg : PlanArgument TPrm) : TraceStep TRel TComp TPrm TA :=
+  ⟨use21 arg, es21b, fun _ => 0, O21a, O21b, 4, 4⟩
+
+theorem goal21_iff (O : Observation TRel TComp) (η : Env TPrm) (D : Finset Entity) :
+    formulaTrue TRel.containment TComp.marker O η goal21 D ↔ 1 ∉ O.live := by
+  unfold formulaTrue
+  by_cases h1 : (1 : Entity) ∈ O.live
+  · simp only [h1, not_true_eq_false, iff_false, not_exists]
+    rintro ρ ⟨-, h⟩
+    have := h _ (List.mem_singleton_self _)
+    simp [atomTrue, resolve, h1] at this
+  · simp only [h1, not_false_eq_true, iff_true]
+    exact ⟨fun _ => 0, by simp [goal21], by simp [goal21, atomTrue, resolve, h1]⟩
+
+theorem nil_mem_candidateArgs (known : TA → TPrm → Finset Entity) (a : TA) (j : Nat) :
+    [] ∈ candidateArgs known a [] j :=
+  Finset.mem_image.mpr ⟨fun i => i.elim0, Finset.mem_pi.mpr fun i => i.elim0, rfl⟩
+
+/-- The route `make; use arg` reaches the goal and its first step is not
+canonical, when `arg` is a candidate that resolves to 3 in the store holding
+3 and the gate admits `[3]`. -/
+theorem route21 (gate : Unit → Entity → List Entity → Bool) (kn : Finset Entity)
+    (arg : PlanArgument TPrm) (hQ : (P21 gate kn).Valid)
+    (harg : [arg] ∈ candidateArgs (P21 gate kn).known TA.a2 [TPrm.in1] 2)
+    (hres : resolveAction (use21 arg) (storeOf [⟨[(TPrm.res1, 3)]⟩]) = some [3])
+    (hgate : gate () 1 [3] = true) :
+    ∃ s, Succ (P21 gate kn).model (P21 gate kn).H [] s ∧
+      s.map Prod.fst = [make21, use21 arg] ∧ ∃ t ∈ endOf [] s, ¬ t.Canonical := by
+  have htr : NomTrace TComp.c0 nof TRel.containment TRel.containment TRel.containment
+      TComp.marker mt6 O21 2 [st21a, st21b arg] :=
+    ⟨⟨rfl, rfl, rfl, rfl, trivial⟩, fun i hi => match i, hi with
+      | 0, _ => nom21a
+      | 1, _ => nom21b⟩
+  have hnX : ∀ t, ¬ Excluded (P21 gate kn).X t := fun t h => by
+    change t ∈ (∅ : Finset _) at h
+    simp at h
+  obtain ⟨s, hr, hH, hend, -, hlab⟩ := t4_1_cover hQ (steps := [st21a, st21b arg]) le_rfl htr
+    (fun s hs => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
+      rcases hs with rfl | rfl <;> exact Finset.mem_singleton_self _)
+    (fun s hs q hq => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
+      rcases hs with rfl | rfl
+      · change q ∈ [TPrm.res1] at hq
+        rw [List.mem_singleton] at hq
+        subst hq
+        exact memI 3 (by unfold maxIdentity; decide)
+      · change q ∈ ([] : List TPrm) at hq
+        simp at hq)
+    (fun s hs => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
+      rcases hs with rfl | rfl <;> (show (4 : Entity) ≤ maxIdentity; unfold maxIdentity; decide))
+    (fun s hs => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
+      rcases hs with rfl | rfl <;> rfl)
+    (fun s hs => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
+      rcases hs with rfl | rfl
+      · exact nil_mem_candidateArgs _ _ _
+      · exact harg)
+    (fun i hi vs h v hv => match i, hi with
+      | 0, _ => by
+        change resolveAction make21 _ = some vs at h
+        obtain rfl : [] = vs := Option.some.inj h
+        exact absurd hv List.not_mem_nil
+      | 1, _ => by
+        change resolveAction (use21 arg) (storeOf [⟨[(TPrm.res1, 3)]⟩]) = some vs at h
+        rw [hres] at h
+        obtain rfl : [3] = vs := Option.some.inj h
+        rw [List.mem_singleton.mp hv]
+        exact memI 3 (by unfold maxIdentity; decide))
+    (fun i hi => match i, hi with
+      | 0, _ => ⟨[], rfl, rfl,
+          ⟨show (1 : Entity) ∈ O21.live by decide, fun v hv => absurd hv List.not_mem_nil,
+            rfl, rfl⟩, hnX _⟩
+      | 1, _ => ⟨[3], hres, rfl,
+          ⟨show (1 : Entity) ∈ O21a.live by decide, fun v hv => by
+            rw [List.mem_singleton.mp hv]
+            show (3 : Entity) ∈ O21a.live
+            decide, hgate, rfl⟩, hnX _⟩)
+  refine ⟨s, ⟨hr, hH, ?_⟩, hlab, canonStep (P21 gate kn).reg st21a, ?_, fun h => ?_⟩
+  · show (P21 gate kn).goalAt (lastO O21 (endOf [] s))
+    rw [hend]
+    exact (goal21_iff _ _ _).mpr (show (1 : Entity) ∉ O21b.live by decide)
+  · rw [hend]
+    exact List.mem_cons_self
+  · have h1 : 4 = 2 + (createSlots (canonStep (P21 gate kn).reg st21a)).length := h.1
+    have h2 : (createSlots (canonStep (P21 gate kn).reg st21a)).length ≤ 1 :=
+      (List.dedup_sublist _).length_le
+    omega
+
+/-- In a route of `P21 gate kn` labeled `make; use arg` whose steps are
+canonical, `make` gives its result 2, so `use` resolves its input in the store
+holding 2, keeps it live in `{1, 2}`, and passes the gate. -/
+theorem canon21 {gate : Unit → Entity → List Entity → Bool} {kn : Finset Entity}
+    {arg : PlanArgument TPrm} (hQ : (P21 gate kn).Valid)
+    {s : Trace (PNode TRel TComp TPrm TA) (PlannedAction TA TPrm)}
+    (hs : Succ (P21 gate kn).model (P21 gate kn).H [] s)
+    (hl : s.map Prod.fst = [make21, use21 arg]) (hc : ∀ t ∈ endOf [] s, t.Canonical) :
+    ∃ vs, resolveAction (use21 arg) (storeOf [⟨[(TPrm.res1, 2)]⟩]) = some vs ∧
+      (∀ v ∈ vs, v ∈ ({1, 2} : Finset Entity)) ∧ gate () 1 vs = true := by
+  obtain ⟨hrep, hlab⟩ := t4_1_route_rep (Q := P21 gate kn) (x := [])
+    ⟨trivial, fun i h => absurd h (Nat.not_lt_zero _)⟩ hs.1
+  obtain ⟨htr, hsc⟩ := cT3_5_trace_sound (hM_le hQ.1.query) _ _ _ _ _ _ _ hrep
+  rw [hl] at hlab
+  generalize endOf [] s = steps at htr hsc hlab hc
+  rcases steps with _ | ⟨t0, _ | ⟨t1, _ | ⟨t2, rest⟩⟩⟩ <;> simp [labelsOf] at hlab
+  obtain ⟨h0, h1⟩ := hlab
+  obtain ⟨⟨hO0, hF0, hO1, -, -⟩, hok⟩ := htr
+  obtain ⟨⟨⟨-, -, hsub⟩, -, -⟩, -, -⟩ := hok 0 (by simp)
+  obtain ⟨vs0, -, hes0, -⟩ := hsc.2.2.2.2.1 0 (by simp)
+  have hes : t0.es = [ResolvedEffect.create TPrm.res1] := by
+    change t0.es = (P21 gate kn).reg.effects t0.act.affordance t0.β vs0 at hes0
+    rw [h0] at hes0
+    exact hes0
+  have hsl : createSlots t0 = [t0.β TPrm.res1] := by
+    unfold createSlots
+    rw [hes]
+    exact List.dedup_eq_self.mpr (List.nodup_singleton _)
+  obtain ⟨-, hcs⟩ := hc t0 List.mem_cons_self
+  rw [hsl, hF0] at hcs
+  have hβ' : t0.β TPrm.res1 = (P21 gate kn).initF := by simpa using hcs
+  have hβ : t0.β TPrm.res1 = 2 := hβ'
+  obtain ⟨vs, hres, -, ⟨-, hlv, hauth, -⟩, -⟩ := hsc.2.2.2.2.1 1 (by simp)
+  have hstore : storeOfSteps (P21 gate kn).reg [t0, t1] 1 = storeOf [⟨[(TPrm.res1, 2)]⟩] := by
+    show storeOf [occOf ((P21 gate kn).reg.resultSig t0.act.affordance) t0.β] = _
+    rw [h0, ← hβ]
+    rfl
+  change resolveAction t1.act (storeOfSteps (P21 gate kn).reg [t0, t1] 1) = some vs at hres
+  rw [h1, hstore] at hres
+  have hg : (P21 gate kn).reg.authority t1.act.affordance vs = true := hauth
+  rw [h1] at hg
+  refine ⟨vs, hres, fun v hv => ?_, hg⟩
+  have hv' : v ∈ t0.O'.live := hO1 ▸ hlv v hv
+  rcases Finset.mem_union.mp (hsub hv') with h | h
+  · change v ∈ t0.O.live at h
+    rw [hO0] at h
+    change v ∈ ({1} : Finset Entity) at h
+    simp_all
+  · change v ∈ (createVals t0.es t0.β).toFinset at h
+    rw [hes] at h
+    simp [createVals, hβ] at h
+    simp [h]
+
+abbrev P21g : PlanQuery TRel TComp TPrm TA TA Unit := P21 gate3 ∅
+abbrev P21k : PlanQuery TRel TComp TPrm TA TA Unit := P21 gateT {3}
+abbrev P21p : PlanQuery TRel TComp TPrm TA TA Unit := P21 gateT ∅
+
+/-- Regression (premise 2): the route exists, no canonical route has its
+labels, and the gate is not blind. -/
+theorem gate21 :
+    (∃ s, Succ P21g.model P21g.H [] s ∧ s.map Prod.fst = [make21, use21 ref21]) ∧
+      (¬ ∃ s', Succ P21g.model P21g.H [] s' ∧ s'.map Prod.fst = [make21, use21 ref21] ∧
+        ∀ t ∈ endOf [] s', t.Canonical) ∧
+      ¬ P21g.GateBlind := by
+  refine ⟨?_, ?_, fun hG => ?_⟩
+  · obtain ⟨s, hs, hl, -⟩ := route21 gate3 ∅ ref21 valid21G
+      (by unfold candidateArgs; decide) rfl rfl
+    exact ⟨s, hs, hl⟩
+  · rintro ⟨s', hs', hl', hc'⟩
+    obtain ⟨vs, hres, -, hg⟩ := canon21 valid21G hs' hl' hc'
+    have h2 : resolveAction (use21 ref21) (storeOf [⟨[(TPrm.res1, 2)]⟩]) = some [2] := rfl
+    rw [h2] at hres
+    obtain rfl : [2] = vs := Option.some.inj hres
+    exact absurd hg (by decide)
+  · have h4 : (4 : Entity) ≤ maxIdentity := by unfold maxIdentity; decide
+    have hne : ∀ e : Entity, e < P21g.initF ∨ maxIdentity ≤ e → e ≠ 2 ∧ e ≠ 3 := by
+      intro e he
+      change e < 2 ∨ maxIdentity ≤ e at he
+      simp only [Entity] at *
+      omega
+    have h := hG (Equiv.swap 2 3) (fun e he => Equiv.swap_apply_of_ne_of_ne
+      (hne e he).1 (hne e he).2) TA.a2 (by decide) [2]
+    have h1 : Equiv.swap (2 : Entity) 3 1 = 1 := Equiv.swap_apply_of_ne_of_ne (by decide) (by decide)
+    have h2 : Equiv.swap (2 : Entity) 3 2 = 3 := Equiv.swap_apply_left _ _
+    change gate3 () (Equiv.swap 2 3 1) ([2].map (Equiv.swap 2 3)) = gate3 () 1 [2] at h
+    rw [List.map_cons, List.map_nil, h1, h2] at h
+    exact absurd h (by decide)
+
+/-- Regression (premise 1): the route through the `Known` input 3 exists, no
+canonical route has its labels, and 3 is a named identity at `initF` or
+above. -/
+theorem known21 :
+    (∃ s, Succ P21k.model P21k.H [] s ∧ s.map Prod.fst = [make21, use21 (.known 3)]) ∧
+      (¬ ∃ s', Succ P21k.model P21k.H [] s' ∧ s'.map Prod.fst = [make21, use21 (.known 3)] ∧
+        ∀ t ∈ endOf [] s', t.Canonical) ∧
+      ¬ P21k.NamedBelow := by
+  refine ⟨?_, ?_, fun hN => absurd (hN.named 3 (by decide)) (by decide)⟩
+  · obtain ⟨s, hs, hl, -⟩ := route21 gateT {3} (.known 3) valid21K
+      (by unfold candidateArgs; decide) rfl rfl
+    exact ⟨s, hs, hl⟩
+  · rintro ⟨s', hs', hl', hc'⟩
+    obtain ⟨vs, hres, hlv, -⟩ := canon21 valid21K hs' hl' hc'
+    obtain rfl : [3] = vs := Option.some.inj hres
+    exact absurd (hlv 3 List.mem_cons_self) (by decide)
+
+/-- Positive: with both premises met, the non-canonical route has a canonical
+route with the same labels and cost. -/
+theorem pos21 : ∃ s s', Succ P21p.model P21p.H [] s ∧ (∃ t ∈ endOf [] s, ¬ t.Canonical) ∧
+    Succ P21p.model P21p.H [] s' ∧ s'.map Prod.fst = s.map Prod.fst ∧
+      cost P21p.model [] s' = cost P21p.model [] s ∧ ∀ t ∈ endOf [] s', t.Canonical := by
+  obtain ⟨s, hs, -, hnc⟩ := route21 gateT ∅ ref21 valid21P
+    (by unfold candidateArgs; decide) rfl rfl
+  have hN : P21p.NamedBelow :=
+    ⟨by decide, by decide, fun t ht v hv => by
+      change t ∈ [Term.constant 1] at ht
+      rw [List.mem_singleton] at ht
+      subst ht
+      cases hv⟩
+  obtain ⟨s', hs', hl, -, hcost, hc⟩ := cT3_6_canonical valid21P hN
+    (fun _ _ a _ _ => by cases a <;> rfl) hs
+  exact ⟨s, s', hs, hnc, hs', hl, hcost, hc⟩
 
 end

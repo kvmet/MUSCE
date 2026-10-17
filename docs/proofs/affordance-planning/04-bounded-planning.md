@@ -1,6 +1,7 @@
 # 4. Bounded planning
 
-> Status: rewritten over the approved Entity-only core; reviewed and approved.
+> Status: rewritten over the approved Entity-only core; reviewed and approved,
+> except the D4.7 update for C-T3.6, which is written, pending review.
 > Production correspondence remains open.
 
 This section searches the nominal model from Sections 1 through 3 over the exact
@@ -193,15 +194,21 @@ hold over the exact unreduced representation of C-D3.6 and C-T3.5.
    known: renaming a stored result value can make it forever unlive
    (C-T3.4's counterexample). Any prefix-level relabeling owes a
    continuation-preservation proof covering exactly this case.
+   Discharged in one restricted form (C-T3.6, written, pending review): under
+   C-T3.6's two premises, every goal route has a route with the same labels
+   and cost whose every step is canonical. Restricting each step's frontier
+   and Create values to the canonical choice therefore loses no goal route's
+   labels or cost. Non-Create result values keep their full range.
 2. Merging. A merge owes a precise congruence form of C-D3.7 condition 2 that
    excludes the merge-onto-named and read-disagreement countermodels, then
    proofs that it preserves formula truth, nominal successors, continuations,
    exclusions, and weights.
 
-Until an obligation is discharged, its reduction stays out of the search. No
-existing proof closes either obligation: the completed-trace relabeling theorem
-fixes exactly the future Create identities a prefix lacks, and Section 3 showed
-conditions 1 and 3 alone admit truth-flipping merges.
+Until an obligation is discharged, its reduction stays out of the search.
+Merging stays open: Section 3 showed conditions 1 and 3 alone admit
+truth-flipping merges. D4.6 is unchanged and still enumerates every frontier
+and Create value; a reduced procedure that uses C-T3.6 owes its own
+correspondence to D4.6 and is not yet specified.
 
 ## Source correspondence
 

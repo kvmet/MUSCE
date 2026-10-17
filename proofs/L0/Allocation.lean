@@ -1036,6 +1036,35 @@ theorem cT3_4_certified [Fintype R] [DecidableEq R] [DecidableEq C]
   exact ⟨fun ⟨hN, hc, hB'⟩ => ⟨hIff.mp hN, hc, hB'⟩,
     fun ⟨hN, hc, hB'⟩ => ⟨hIff.mpr hN, hc, hB'⟩⟩
 
+/-- C-T3.6 (step component): a certified step stays certified when one
+bijection moves its effects, Create set, states, and binding together, at any
+new frontier pair whose certificate issues the moved Create set and whose
+start lies above the moved head state. A frontier is a counter that only the
+certificate and the frontier form constrain. -/
+theorem nominalCertified_cov [Fintype R] [DecidableEq R] [DecidableEq C]
+    {idComp : C} {alias_of : R → Option C}
+    {controls focus : R} {mt : R → RelMeta} {O O' : Observation R C}
+    {B : Finset Entity} {β : Prm → Entity} {F F' f f' : Entity}
+    (p : Entity ≃ Entity)
+    (hN : NominalCertified idComp alias_of controls focus cont mark es mt O B β O' F F')
+    (hfront : FrontierAt f (Observation.map p O)) (hc : Certificate f f')
+    (hiss : B.image p ⊆ Issued f f') :
+    NominalCertified idComp alias_of controls focus cont mark (mapEffects p es) mt
+      (Observation.map p O) (B.image p) (p ∘ β) (Observation.map p O') f f' := by
+  obtain ⟨⟨⟨⟨-, -, hBeq, hinj⟩, hlive, hsub⟩, ⟨cand, hcand⟩, hcl⟩, -, -⟩ := hN
+  refine ⟨⟨⟨⟨hfront, certificate_freshAt_subset hc hiss, ?_, ?_⟩, ?_, ?_⟩,
+    ⟨Candidate.map p cand, ?_⟩, cT3_4_clauses_cov p hcl⟩, hc, hiss⟩
+  · rw [createVals_mapEffects, createVals_comp, toFinset_map, ← hBeq]
+  · rw [createParams_mapEffects]
+    exact fun a ha b hb hab => hinj ha hb (p.injective hab)
+  · intro b hb
+    obtain ⟨b0, hb0, rfl⟩ := Finset.mem_image.mp hb
+    exact Finset.mem_image.mpr ⟨b0, hlive b0 hb0, rfl⟩
+  · rw [Uset_cov]
+    exact Finset.image_subset_image hsub
+  · rw [ofCandidate_cov, hcand]
+    rfl
+
 end Relabeling
 
 

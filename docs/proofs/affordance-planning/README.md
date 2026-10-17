@@ -201,9 +201,9 @@ Sections 1 through 4 are rewritten to the core and approved. The step-4 rewrite 
 `04-*.md` citations to C-numbering and dropped the Text/Symbol residue; old
 D3.7 (Text equality classes) and old T3.4 (Text representation) stay retired,
 with C-D3.7 (identity reduction conditions and the witness floor) and C-T3.4
-(the relabeling lemma) new under those numbers. Search reductions are open:
-D4.7 records the prefix-canonicalization continuation proof and the merge
-congruence criterion (register P4); the reference procedure uses neither.
+(the relabeling lemma) new under those numbers. D4.7 records the prefix-canonicalization continuation proof, discharged in
+C-T3.6's restricted form (written, pending review), and the merge congruence
+criterion, which stays open (register P4); the reference procedure uses neither.
 The Layer 0 rework is fully approved; T6.1 stands on it.
 
 Section 4 proves bounded nominal route completeness and minimum supplied cost,

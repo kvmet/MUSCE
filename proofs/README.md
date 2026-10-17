@@ -63,7 +63,9 @@ nodes are represented traces, `Post_Q` runs the C-D3.9 procedure of
 dispatch evaluates guards with C-T1.3's procedure. It proves T4.1, T5.1, and
 C1 over the model (`c1`). `L0/FlipTests.lean` builds the T5.4(2) flipping
 steps over that model, and `L0/MeterTests.lean` checks the D4.5 charges on
-walks and scans, including exhaustion partway through. The
+walks and scans, including exhaustion partway through.
+`L0/Canonical.lean` holds C-T3.6, allocation canonicalization over completed
+routes (`cT3_6_canonical`, written, pending review). The
 [coverage map](../docs/proofs/affordance-planning/lean-coverage.md) records
 each specification item's Lean counterpart and verdict. Ground truth
 is the docs, not the Rust; a disagreement is a bug in the Lean.
@@ -74,9 +76,10 @@ Build with `lake build L0` (Mathlib required). The C-T3.4 components
 successor set (`succSetL_finite`), the C-D3.9 procedure's exactness
 (`mem_succOut`) and meter (`enumLabel_atomic`), finiteness of represented
 traces within `H` (`cD3_10_traces_finite`), the C-D3.10 state-count bound
-(`cD3_10_bound`), and the one-step and trace-level
+(`cD3_10_bound`), the one-step and trace-level
 correspondence theorems (`emits_stepOk`, `cT3_9_step_complete`,
-`cT3_5_trace_sound`, `cT3_5_trace_complete`) are proved as stated with no
+`cT3_5_trace_sound`, `cT3_5_trace_complete`), and allocation
+canonicalization (`cT3_6_canonical`) are proved as stated with no
 `sorry`; each
 depends only on `[propext, Classical.choice, Quot.sound]`.
 

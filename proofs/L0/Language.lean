@@ -553,9 +553,11 @@ theorem mem_map_live (p : Entity ≃ Entity) (O : Observation R C) (a) :
   rw [Finset.mem_image]
   exact ⟨fun ⟨w, hw, hpe⟩ => (p.injective hpe) ▸ hw, fun h => ⟨_, h, rfl⟩⟩
 
-/-- Each atomic read is covariant under transport, so atom truth is. -/
-theorem atomTrue_map (hfix : ∀ t ∈ a.terms, resolve t η ρ' = p (resolve t η σ)) :
-    atomTrue cont mark (O.map p) η ρ' a ↔ atomTrue cont mark O η σ a := by
+/-- Each atomic read is covariant under transport, so atom truth is. The
+transported side may read its terms under its own environment `η'`. -/
+theorem atomTrue_map_env {η' : Env P}
+    (hfix : ∀ t ∈ a.terms, resolve t η' ρ' = p (resolve t η σ)) :
+    atomTrue cont mark (O.map p) η' ρ' a ↔ atomTrue cont mark O η σ a := by
   have hp := p.injective
   cases a with
   | relIs e r t =>
@@ -608,6 +610,10 @@ theorem atomTrue_map (hfix : ∀ t ∈ a.terms, resolve t η ρ' = p (resolve t 
       rw [atomTrue, atomTrue, hfix u (by simp [Atom.terms]), hfix v (by simp [Atom.terms])]
       exact ⟨fun h huv => h (congrArg p huv), fun h hpe => h (hp hpe)⟩
 
+theorem atomTrue_map (hfix : ∀ t ∈ a.terms, resolve t η ρ' = p (resolve t η σ)) :
+    atomTrue cont mark (O.map p) η ρ' a ↔ atomTrue cont mark O η σ a :=
+  atomTrue_map_env hfix
+
 /-- C-T1.4: renaming invariance. `O.map p` is exactly the observation `O'` of
 the statement (`L' = p(L)`, covariant relation and component reads, covariant
 derived locus). The domain `D` ranges over either policy's value for the
@@ -646,6 +652,46 @@ theorem cT1_4 (p : Entity ≃ Entity) (F : Formula P L R C) (D : Finset Entity)
       show atomTrue cont mark (Observation.map p O) η (⇑p ∘ σ) a
       rw [atomTrue_map (σ := σ) (fun t ht => resolve_cov (hfree a ha' t ht) σ)]
       exact ha a ha'
+
+/-- The covariant transport of an environment: every bound value moves. -/
+def Env.map (p : Entity ≃ Entity) (η : Env P) : Env P :=
+  ⟨p η.actor, p ∘ η.inputVal, p ∘ η.resultVal⟩
+
+/-- Resolution is covariant when the environment and the locals move together
+and the term is not a constant the bijection moves. -/
+theorem resolve_envMap {t : Term P L} (hc : ∀ i, t = .constant i → p i = i)
+    (ρ : L → Entity) : resolve t (η.map p) (p ∘ ρ) = p (resolve t η ρ) := by
+  match t with
+  | .actor => rfl
+  | .input _ => rfl
+  | .result _ => rfl
+  | .local _ => rfl
+  | .constant i => exact (hc i rfl).symm
+
+/-- C-T1.4 with the environment transported alongside the observation: a
+formula whose constants the bijection fixes has the same truth, whatever its
+free terms are bound to. -/
+theorem cT1_4_env (p : Entity ≃ Entity) (F : Formula P L R C) (D : Finset Entity)
+    (hconst : F.constsFixed p) :
+    formulaTrue cont mark (O.map p) (η.map p) F (D.image p) ↔
+      formulaTrue cont mark O η F D := by
+  have hfix : ∀ a ∈ F.atoms, ∀ ρ : L → Entity, ∀ t ∈ a.terms,
+      resolve t (η.map p) (p ∘ ρ) = p (resolve t η ρ) :=
+    fun a ha ρ t ht => resolve_envMap (hconst a ha t ht) ρ
+  constructor
+  · rintro ⟨ρ', hD, ha⟩
+    refine ⟨fun x => p.symm (ρ' x), fun x hx => ?_, fun a ha' => ?_⟩
+    · obtain ⟨d, hd, hpe⟩ := Finset.mem_image.mp (hD x hx)
+      show p.symm (ρ' x) ∈ D
+      rw [← hpe, Equiv.symm_apply_apply]
+      exact hd
+    · have hρ : (p ∘ fun x => p.symm (ρ' x)) = ρ' :=
+        funext fun x => Equiv.apply_symm_apply p (ρ' x)
+      rw [← atomTrue_map_env (fun t ht => hρ ▸ hfix a ha' _ t ht)]
+      exact ha a ha'
+  · rintro ⟨ρ, hD, ha⟩
+    exact ⟨p ∘ ρ, fun x hx => Finset.mem_image.mpr ⟨ρ x, hD x hx, rfl⟩,
+      fun a ha' => (atomTrue_map_env (hfix a ha' ρ)).mpr (ha a ha')⟩
 
 /-- C-T1.4 at the canonical domain: truth in `O` over `L` equals truth in
 `O.map p` over `p(L) = L'`. -/

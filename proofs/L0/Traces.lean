@@ -1574,6 +1574,9 @@ variable [DecidableEq L] {Q : Query R C Prm L A Au}
 theorem Query.Valid.maxLe (hQ : Q.Valid) : Q.M ≤ maxIdentity :=
   (Check.all_cons.mp (Check.all_cons.mp (Check.all_add.mp hQ).1).2).1
 
+theorem Query.Valid.maxEq (hQ : Q.Valid) : Q.M = maxIdentity :=
+  (Check.all_cons.mp (Check.all_cons.mp (Check.all_cons.mp (Check.all_add.mp hQ).1).2).2).1
+
 theorem Query.Valid.schemas (hQ : Q.Valid) (a : A) : (Q.schemas a).Admitted :=
   (Check.all_add.mp (Check.all_bind.mp (Check.all_cons.mp (Check.all_cons.mp
     (Check.all_cons.mp (Check.all_add.mp hQ).1).2).2).2 a (Finset.mem_univ a))).1
