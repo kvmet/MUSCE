@@ -491,8 +491,8 @@ variable (Q : PlanQuery R C Prm L A Au)
 /-- C-T3.6 premise 1, one step per piece: each member of `N` (the actor, the
 constants of the goal and of each participating schema, the knowledge-mask
 members, and every `Known` value), each member of the exclusion data `E`, and
-the fixed binding of each goal term lies below the root frontier. D4.8
-decides these steps in validation. -/
+the fixed binding of each goal term lies below the root frontier. D4.9
+decides these steps after D4.1's validation. -/
 def PlanQuery.namedBelowConds : Multiset Check :=
   Q.N.val.map (fun e => ⟨e < Q.initF⟩) + Q.E.val.map (fun e => ⟨e < Q.initF⟩) +
     (Q.goal.terms : Multiset (Term Prm L)).map fun t =>

@@ -2013,30 +2013,29 @@ theorem pos21 : ∃ s s', Succ P21p.model P21p.H [] s ∧ (∃ t ∈ endOf [] s,
     (fun _ _ a _ _ => by cases a <;> rfl) hs
   exact ⟨s, s', hs, hnc, hs', hl, hcost, hc⟩
 
-/-! ## 22. D4.8 validation decides C-T3.6 premise 1 (D4.8)
+/-! ## 22. The planning entry point decides C-T3.6 premise 1 (D4.9)
 
-D4.8 runs only under C-T3.6's premises, and its validation decides premise 1
-over its named pieces. Section 21's query with the `Known` input 3 at the
-root frontier passes D4.1 validation and fails D4.8's; the query without it
-passes both. -/
+D4.9 decides premise 1 after D4.1's validation and runs D4.8 only when it
+holds. Section 21's query with the `Known` input 3 at the root frontier is
+valid and fails premise 1, so D4.9 runs D4.6 and returns a route, not an
+error; the query without that input runs D4.8. -/
 
-/-- Regression: D4.8 validation rejects the query whose named identity 3 is
-at the root frontier, which D4.1 validation accepts. -/
+/-- Regression: the query whose named identity 3 is at the root frontier runs
+D4.6's search through the entry point, which returns a route. -/
 theorem reduced22 :
-    P21k.ifaceC.validate.out = .error .invalid ∧ P21k.iface.validate.out = .ok () := by
-  have hv : P21k.validB = true := (P21k.validB_iff valid21K.supported).mpr valid21K
-  have hn : P21k.validCB = false := by
-    rw [PlanQuery.validCB, hv, Bool.true_and]
-    exact decide_eq_false known21.2.2
-  refine ⟨?_, ?_⟩
-  · simp [PlanQuery.ifaceC, hn]
-  · simp [PlanQuery.iface, hv]
+    (P21k.plan runOps).out = (search runOps P21k.iface P21k.H).out ∧
+      ∃ tr c, (P21k.plan runOps).out = .ok (some (tr, c)) := by
+  refine ⟨by rw [PlanQuery.plan_out valid21K, ite_eq_right known21.2.2], ?_⟩
+  obtain ⟨r, hr⟩ := t4_6_plan_complete valid21K
+  have hnone := (t4_6_plan valid21K (fun _ _ a _ _ => by cases a <;> rfl) hr).1
+  obtain ⟨s, hs, -⟩ := known21.1
+  rcases r with _ | ⟨tr, c⟩
+  · exact absurd ⟨s, hs⟩ (hnone.mp rfl)
+  · exact ⟨tr, c, hr⟩
 
-/-- Positive: D4.8 validation accepts the query whose named identities lie
-below the root frontier. -/
-theorem reduced22P : P21p.ifaceC.validate.out = .ok () := by
-  have hv : P21p.validCB = true :=
-    (P21p.validCB_iff valid21P.supported).mpr ⟨valid21P, named21P⟩
-  simp [PlanQuery.ifaceC, hv]
+/-- Positive: the query whose named identities lie below the root frontier
+runs D4.8's search through the entry point. -/
+theorem reduced22P : (P21p.plan runOps).out = (search runOps P21p.ifaceC P21p.H).out := by
+  rw [PlanQuery.plan_out valid21P, ite_eq_left named21P]
 
 end

@@ -171,13 +171,20 @@ MUTATIONS = [
      "  o.bind (o.call (Call.unit (decide (F + cq.length ≤ sc.M)))) fun ok =>\n",
      "  o.bind (o.call ⟨0, .ok (decide (F + cq.length ≤ sc.M))⟩) fun ok =>\n",
      "regression", "MeterTests"),
-    # `PlanQuery.validCB_iff` states that D4.8 validation decides C-T3.6
-    # premise 1, so the model proof rejects this mutation before BoundaryTests
+    # `PlanQuery.plan_out` states that D4.9 runs D4.6 when C-T3.6 premise 1
+    # fails, so the model proof rejects this mutation before BoundaryTests
     # section 22 compiles.
-    ("M22 reduced validation without premise 1", REDUCED,
-     "def PlanQuery.validCB : Bool := Q.validB && decide Q.NamedBelow\n",
-     "def PlanQuery.validCB : Bool := Q.validB\n",
+    ("M22 entry point runs D4.8 without deciding premise 1", REDUCED,
+     "  o.bind (o.call ⟨Multiset.card Q.namedBelowConds, "
+     ".ok (decide Q.NamedBelow)⟩) fun nb =>\n",
+     "  o.bind (o.call ⟨Multiset.card Q.namedBelowConds, .ok true⟩) fun nb =>\n",
      "model"),
+    # `canonBetaM_out` holds at any scan charge, so the model compiles and only
+    # MeterTests section 8's budgets reject the mutation.
+    ("M23 Create-order scan charged nothing", REDUCED,
+     "  o.bind (o.call ⟨cqC.1, .ok cqC.2⟩) fun cq =>\n",
+     "  o.bind (o.call ⟨0, .ok cqC.2⟩) fun cq =>\n",
+     "regression", "MeterTests"),
 ]
 
 

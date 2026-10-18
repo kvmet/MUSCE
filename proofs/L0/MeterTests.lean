@@ -8,7 +8,8 @@
   charged one slot choice at a time, exhausted inside a table before its
   consumer runs, input labels built one charged choice at a time,
   exhausted inside a label before its applicability leaf runs, and D4.8's
-  canonical frontier and bindings against C-D3.9's full ones.
+  Create-order scan, canonical frontier, and bindings against C-D3.9's full
+  frontiers and bindings.
 -/
 import L0.Reduced
 
@@ -341,17 +342,29 @@ example : mOps.labelsM [MAff.a1, MAff.a2] admittedM choicesM countLeaf 0 11 =
 example : mOps.labelsM [MAff.a1, MAff.a2] admittedM choicesM countLeaf 0 13 =
     .ok (6, 1) := rfl
 
-/-! ## 8. D4.8 charges only the canonical frontier and bindings
+/-! ## 8. D4.8 charges only the Create-order scan, the canonical frontier, and bindings
 
-A label declares the result slots `made` and `kept`, and only `made` is
-created. The result domain is `{1, 2}`, the frontier is `2`, and `M = 4`.
-C-D3.9 charges one unit per frontier choice among `2, 3, 4` and six per
-frontier for the bindings (two choices for `made`, then two for `kept` after
-each), `3 * 7 = 21` units for 12 bindings. D4.8 charges one unit for the
-canonical frontier `3` and two for `kept`'s choices, 3 units for 2 bindings,
-each with `made` at `2`. -/
+A label declares the result slots `made` and `kept`, and its schema's two
+effects Create `made` and destroy the actor. The result domain is `{1, 2}`,
+the frontier is `2`, and `M = 4`. C-D3.9 charges one unit per frontier choice
+among `2, 3, 4` and six per frontier for the bindings (two choices for `made`,
+then two for `kept` after each), `3 * 7 = 21` units for 12 bindings. D4.8
+charges one unit per effect scanned for the Create order `[made]`, one for the
+canonical frontier `3`, and two for `kept`'s choices, `2 + 1 + 2 = 5` units
+for 2 bindings, each with `made` at `2`. -/
 
 inductive CPrm | made | kept deriving DecidableEq
+
+/-- The label's schema: two effects, Creating only `made`. -/
+def σ8 : Schema MRel MComp CPrm MAff Unit :=
+  { ctx := { inputs := ∅, results := {CPrm.made, CPrm.kept}, rels := ∅, comps := ∅,
+             U := {1, 2} },
+    inputOrder := [], resultOrder := [CPrm.made, CPrm.kept],
+    mode := ResolutionMode.deterministic, gate := fun _ _ _ => true,
+    guards := [], guardMasks := [], guardReasons := [],
+    effectList := [Effect.create CPrm.made, Effect.destroy Term.actor] }
+
+theorem order8 : σ8.createOrderC = (2, [CPrm.made]) := rfl
 
 def sc8 : Scope MRel MComp CPrm MAff := ⟨0, ∅, ∅, {1, 2}, ∅, 4⟩
 
@@ -371,15 +384,16 @@ example : mOps.frontierBetaM sc8 2 [CPrm.made, CPrm.kept] countB 0 21 = .ok (12,
   simp only [Ops.frontierBetaM, Ops.betaM, sort8]
   rfl
 
-/-- D4.8's canonical frontier and bindings: one unit short of 3 is exhausted,
-and 3 units reach both bindings. -/
-example : mOps.canonBetaM sc8 2 [CPrm.made, CPrm.kept] [CPrm.made] countB 0 2 =
+/-- D4.8's Create-order scan, canonical frontier, and bindings: one unit
+short of 5 is exhausted, and 5 units reach both bindings. -/
+example : mOps.canonBetaM sc8 2 [CPrm.made, CPrm.kept] σ8.createOrderC countB 0 4 =
     .error .exhausted := by
-  rw [Ops.canonBetaM, Ops.betaM, sort8]
+  simp only [Ops.canonBetaM, order8, Ops.betaM, sort8]
   rfl
 
-example : mOps.canonBetaM sc8 2 [CPrm.made, CPrm.kept] [CPrm.made] countB 0 3 = .ok (2, 0) := by
-  rw [Ops.canonBetaM, Ops.betaM, sort8]
+example : mOps.canonBetaM sc8 2 [CPrm.made, CPrm.kept] σ8.createOrderC countB 0 5 =
+    .ok (2, 0) := by
+  simp only [Ops.canonBetaM, order8, Ops.betaM, sort8]
   rfl
 
 /-- A consumer that records the frontier and the two slot values. -/
@@ -389,9 +403,9 @@ def recordB : Entity → List (Entity × Entity × Entity) → (CPrm → Entity)
 
 /-- The canonical frontier is `3`, `made` takes the slot `2`, and `kept`
 ranges over the result domain. -/
-example : mOps.canonBetaM sc8 2 [CPrm.made, CPrm.kept] [CPrm.made] recordB [] 3 =
+example : mOps.canonBetaM sc8 2 [CPrm.made, CPrm.kept] σ8.createOrderC recordB [] 5 =
     .ok ([(3, 2, 1), (3, 2, 2)], 0) := by
-  rw [Ops.canonBetaM, Ops.betaM, sort8]
+  simp only [Ops.canonBetaM, order8, Ops.betaM, sort8]
   rfl
 
 end L0.MeterTests

@@ -1,9 +1,11 @@
 /-
-  Layer 0 reduced planning: D4.8 and T4.6 of
+  Layer 0 reduced planning: D4.8, D4.9, and T4.6 of
   `docs/proofs/affordance-planning/04-bounded-planning.md` and
   `04-planning-proof.md`. Under C-T3.6's premises the search may enumerate
   only canonical successors: one frontier `F + |B|`, each Create parameter at
-  its canonical slot, every other result value over the result domain.
+  its canonical slot, every other result value over the result domain. The
+  planning entry point decides premise 1 and runs the reduced search when it
+  holds and the reference search when it does not.
 
   A disagreement between these definitions and the specification is a bug in
   this file; the specification is ground truth.
@@ -11,10 +13,11 @@
   - D4.8 successors: `canonBeta`, `freeSlots`, `labelOutC`, the procedure
     `enumLabelC` (`enumLabelC_out`, `enumLabelC_atomic`), and its spec theorem
     `mem_labelOutC`
-  - D4.8 validation: `PlanQuery.validCB` over `PlanQuery.namedBelowConds`
-    (`PlanQuery.validCB_iff`, `PlanQuery.validC_of_validate`)
+  - D4.8 Create order: `Schema.createOrder`, counted as `Schema.createOrderC`
   - D4.8 search: `PlanQuery.ifaceC`, `PlanQuery.modelC`; T4.6 `t4_6_sound`,
     `t4_6_noErr`, `t4_6_reduced`, `t4_6_complete`, `t4_6_meter`
+  - D4.9 entry point: `PlanQuery.plan`, deciding `PlanQuery.namedBelowConds`;
+    T4.6 `t4_6_plan`, `t4_6_plan_complete`, `t4_6_plan_meter`
 -/
 import L0.Canonical
 
@@ -138,21 +141,24 @@ def labelOutC (cps : A → List Prm) (act : PlannedAction A Prm) : List (SuccTup
 
 variable {E V : Type} {m : Type → Type}
 
-/-- D4.8's frontier and binding choice: charge one unit for the canonical
+/-- D4.8's frontier and binding choice: charge the scan for the Create slot
+order `cq` (`cqC`, its work and the order), then one unit for the canonical
 frontier `F + |cq|` compared with `M`, then generate the bindings of the free
 slots (`Ops.betaM`), with the consumer `k` at the canonical frontier and each
 canonical binding. No other frontier or Create value is built or charged. -/
-def Ops.canonBetaM (o : Ops E V m) {γ : Type} (sig cq : List Prm)
+def Ops.canonBetaM (o : Ops E V m) {γ : Type} (sig : List Prm) (cqC : Nat × List Prm)
     (k : Entity → γ → (Prm → Entity) → m γ) (acc : γ) : m γ :=
+  o.bind (o.call ⟨cqC.1, .ok cqC.2⟩) fun cq =>
   o.bind (o.call (Call.unit (decide (F + cq.length ≤ sc.M)))) fun ok =>
     if ok = true then
       o.betaM sc (freeSlots sig cq) (fun acc g => k (F + cq.length) acc (canonBeta F cq g)) acc
     else o.ret acc
 
-/-- D4.8 at one label: C-D3.9's gate (`labelM`), then the canonical frontier
-and bindings (`Ops.canonBetaM`), each binding tested and tabulated as in
-C-D3.9 (`betaStep`). -/
-def enumLabelC (o : Ops E V m) (cps : A → List Prm) (acc : List (SuccTuple R C Prm A))
+/-- D4.8 at one label: C-D3.9's gate (`labelM`), then the Create-order scan,
+the canonical frontier, and the bindings (`Ops.canonBetaM`), each binding tested and tabulated as in
+C-D3.9 (`betaStep`). `cps` gives each affordance's Create slot order with the
+work of the scan that finds it. -/
+def enumLabelC (o : Ops E V m) (cps : A → Nat × List Prm) (acc : List (SuccTuple R C Prm A))
     (act : PlannedAction A Prm) : m (List (SuccTuple R C Prm A)) :=
   labelM reg sc O bnd o (fun vs acc =>
     o.canonBetaM sc F (reg.resultSig act.affordance) (cps act.affordance)
@@ -161,15 +167,17 @@ def enumLabelC (o : Ops E V m) (cps : A → List Prm) (acc : List (SuccTuple R C
 /-! ### The uncut run emits the list -/
 
 omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] [DecidableEq A] in
-theorem canonBetaM_out {γ : Type} (sig cq : List Prm)
+theorem canonBetaM_out {γ : Type} (sig : List Prm) (w : Nat) (cq : List Prm)
     (k : Entity → List γ → (Prm → Entity) → Run E V (List γ))
     (h : Entity → (Prm → Entity) → List γ) (hk : ∀ F' acc β, (k F' acc β).out = .ok (acc ++ h F' β))
     (acc : List γ) :
-    ((runOps : Ops E V (Run E V)).canonBetaM sc F sig cq k acc).out =
+    ((runOps : Ops E V (Run E V)).canonBetaM sc F sig (w, cq) k acc).out =
       .ok (acc ++ if F + cq.length ≤ sc.M then
         (betaList sc (freeSlots sig cq)).flatMap fun g => h (F + cq.length) (canonBeta F cq g)
       else []) := by
   unfold Ops.canonBetaM
+  rw [runOps_bind, runOps_call, runBind_of_ok rfl]
+  dsimp only
   rw [runOps_bind, runOps_call, runBind_of_ok rfl]
   dsimp only
   by_cases hF : F + cq.length ≤ sc.M
@@ -179,26 +187,27 @@ theorem canonBetaM_out {γ : Type} (sig cq : List Prm)
   · rw [ite_eq_right (by simpa using hF), ite_eq_right hF, List.append_nil]
     rfl
 
-theorem enumLabelC_out (cps : A → List Prm) (acc : List (SuccTuple R C Prm A))
+theorem enumLabelC_out (cps : A → Nat × List Prm) (acc : List (SuccTuple R C Prm A))
     (act : PlannedAction A Prm) :
     (enumLabelC reg sc ord idComp alias_of controls focus cont mark mt O F bnd
       (runOps : Ops E V (Run E V)) cps acc act).out =
-      .ok (acc ++ labelOutC reg sc ord idComp alias_of controls focus cont mark mt O F bnd cps act) :=
-  labelM_out reg sc O bnd _ _ (fun vs acc => canonBetaM_out sc F _ _ _ _
+      .ok (acc ++ labelOutC reg sc ord idComp alias_of controls focus cont mark mt O F bnd
+        (fun a => (cps a).2) act) :=
+  labelM_out reg sc O bnd _ _ (fun vs acc => canonBetaM_out sc F _ _ _ _ _
     (betaStep_out reg ord idComp alias_of controls focus cont mark mt O F act vs) acc) acc act
 
 /-! ### The meter (D4.5) -/
 
 omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] [DecidableEq A] in
-theorem meterOf_canonBetaM {γ : Type} (sig cq : List Prm)
+theorem meterOf_canonBetaM {γ : Type} (sig : List Prm) (cqC : Nat × List Prm)
     (k : Entity → γ → (Prm → Entity) → Run E V γ) (acc : γ) :
-    meterOf ((runOps : Ops E V (Run E V)).canonBetaM sc F sig cq k acc) =
-      (meterOps : Ops E V (Meter E)).canonBetaM sc F sig cq
+    meterOf ((runOps : Ops E V (Run E V)).canonBetaM sc F sig cqC k acc) =
+      (meterOps : Ops E V (Meter E)).canonBetaM sc F sig cqC
         (fun F' acc β => meterOf (k F' acc β)) acc := by
   simp only [Ops.canonBetaM, Ops.betaM, meterOf_bind, meterOf_call, meterOf_ite, meterOf_ret,
     meterOf_funsM]
 
-theorem meterOf_enumLabelC (cps : A → List Prm) (acc : List (SuccTuple R C Prm A))
+theorem meterOf_enumLabelC (cps : A → Nat × List Prm) (acc : List (SuccTuple R C Prm A))
     (act : PlannedAction A Prm) :
     meterOf (enumLabelC reg sc ord idComp alias_of controls focus cont mark mt O F bnd
       (runOps : Ops E V (Run E V)) cps acc act) =
@@ -208,7 +217,7 @@ theorem meterOf_enumLabelC (cps : A → List Prm) (acc : List (SuccTuple R C Prm
 
 /-- D4.5 (atomic call) for D4.8: one call charging the reduced procedure's
 counted work meters exactly as the procedure charging each operation. -/
-theorem enumLabelC_atomic (cps : A → List Prm) (acc : List (SuccTuple R C Prm A))
+theorem enumLabelC_atomic (cps : A → Nat × List Prm) (acc : List (SuccTuple R C Prm A))
     (act : PlannedAction A Prm) :
     (meterOps : Ops E V (Meter E)).call
         ⟨(enumLabelC reg sc ord idComp alias_of controls focus cont mark mt O F bnd
@@ -397,6 +406,11 @@ order of their last `Create` effect (`createSlots`). -/
 def Schema.createOrder (α : Schema R C Prm L Au) : List Prm :=
   (α.effectList.filterMap Effect.createParam).dedup
 
+/-- `createOrder` counted (D4.5): one unit per effect scanned, with the
+order. -/
+def Schema.createOrderC (α : Schema R C Prm L Au) : Nat × List Prm :=
+  (α.effectList.length, α.createOrder)
+
 omit [Fintype R] [Fintype C] [Fintype Prm] [Fintype A] [DecidableEq R] [DecidableEq C]
   [DecidableEq L] [DecidableEq A] in
 /-- Resolution keeps each `Create` parameter, so a schema's slot order is the
@@ -412,17 +426,13 @@ theorem createList_resolveEffects (α : Schema R C Prm L Au) (actor : Entity) (v
 
 variable (Q : PlanQuery R C Prm L A Au)
 
-/-- D4.8 validation: D4.1's validation (`validB`) and C-T3.6 premise 1
-decided over its named pieces (`namedBelowConds`). -/
-def PlanQuery.validCB : Bool := Q.validB && decide Q.NamedBelow
-
 /-- D4.8 at a node and label, run uncut: its charged work and its emitted
 tuples. -/
 noncomputable def PlanQuery.postRunC (x : PNode R C Prm A) (a : PlannedAction A Prm) :
     Run PlanErr Unit (List (SuccTuple R C Prm A)) :=
   enumLabelC Q.reg Q.scope Q.ord Q.native.idComp Q.native.alias_of Q.native.controls
     Q.native.focus Q.native.containment Q.native.marker Q.native.mt (Q.curO x) (Q.curF x)
-    (Q.bnd x) runOps (fun a => (Q.schemas a).createOrder) [] a
+    (Q.bnd x) runOps (fun a => (Q.schemas a).createOrderC) [] a
 
 /-- D4.8's successors listed: the nodes the reduced procedure's tuples extend
 `x` to. -/
@@ -432,14 +442,11 @@ noncomputable def PlanQuery.postListC (x : PNode R C Prm A)
     Q.native.focus Q.native.containment Q.native.marker Q.native.mt (Q.curO x) (Q.curF x)
     (Q.bnd x) (fun a => (Q.schemas a).createOrder) a).map fun t => x ++ [Q.stepOf x t]
 
-/-- D4.8's callbacks: D4.6's, with validation adding one charged step per
-member of `namedBelowConds` and deciding `validCB`, and `post` charging and
-returning the reduced procedure (`enumLabelC`, `enumLabelC_atomic`). -/
+/-- D4.8's callbacks: D4.6's, with `post` charging and returning the reduced
+procedure (`enumLabelC`, `enumLabelC_atomic`). -/
 noncomputable def PlanQuery.ifaceC :
     Iface PlanErr (PNode R C Prm A) (PlannedAction A Prm) :=
   { Q.iface with
-    validate := ⟨Q.iface.validate.work + Multiset.card Q.namedBelowConds,
-      if Q.validCB then .ok () else .error .invalid⟩
     post := fun x a => ⟨(Q.postRunC x a).work,
       (Q.postRunC x a).out.map (List.map fun t => x ++ [Q.stepOf x t])⟩ }
 
@@ -452,18 +459,6 @@ def PlanQuery.modelC : Model (PNode R C Prm A) (PlannedAction A Prm) :=
       y = x ++ [Q.stepOf x t] }
 
 variable {Q}
-
-theorem PlanQuery.validCB_iff (hS : Q.init.Supported) :
-    Q.validCB = true ↔ Q.Valid ∧ Q.NamedBelow := by
-  rw [PlanQuery.validCB, Bool.and_eq_true, Q.validB_iff hS, decide_eq_true_iff]
-
-/-- On a supported initial observation, D4.8 validation succeeds only on a
-valid query whose named identities lie below the root frontier. -/
-theorem PlanQuery.validC_of_validate (hS : Q.init.Supported)
-    (h : Q.ifaceC.validate.out = .ok ()) : Q.Valid ∧ Q.NamedBelow := by
-  refine (Q.validCB_iff hS).mp ?_
-  by_contra hn
-  simp [PlanQuery.ifaceC, hn] at h
 
 theorem PlanQuery.postC_out (x : PNode R C Prm A) (a : PlannedAction A Prm) :
     (Q.ifaceC.post x a).out = .ok (Q.postListC x a) := by
@@ -504,11 +499,10 @@ theorem t4_6_sound (hQ : Q.Valid) (hN : Q.NamedBelow) : Sound Q.ifaceC Q.modelC 
     exact PlanQuery.mem_postListC hQ happ.1
   weight := (t4_1_sound hQ).weight
 
-/-- T4.6 (no operational error): over such a query, every reduced call
+/-- T4.6 (no operational error): over a valid query, every reduced call
 returns. -/
-theorem t4_6_noErr (hQ : Q.Valid) (hN : Q.NamedBelow) : NoErr Q.ifaceC where
-  validate := by
-    simp [PlanQuery.ifaceC, (Q.validCB_iff hQ.supported).mpr ⟨hQ, hN⟩]
+theorem t4_6_noErr (hQ : Q.Valid) : NoErr Q.ifaceC where
+  validate := (t4_1_noErr hQ).validate
   goal := (t4_1_noErr hQ).goal
   labels := (t4_1_noErr hQ).labels
   post x a := ⟨_, Q.postC_out x a⟩
@@ -583,13 +577,84 @@ theorem t4_6_reduced (hQ : Q.Valid) (hN : Q.NamedBelow) (hG : Q.GateBlind)
 reduced search over such a query returns a semantic result. -/
 theorem t4_6_complete (hQ : Q.Valid) (hN : Q.NamedBelow) :
     ∃ r, (search runOps Q.ifaceC Q.H).out = .ok r :=
-  t4_3_complete (t4_6_sound hQ hN) (t4_6_noErr hQ hN) Q.H
+  t4_3_complete (t4_6_sound hQ hN) (t4_6_noErr hQ) Q.H
 
 /-- T4.6 (the meter, T4.5 for D4.8): with `B` units, the metered reduced
 search is the uncut reduced search cut at `B`. -/
 theorem t4_6_meter (B : Nat) :
     search meterOps Q.ifaceC Q.H B = meterOf (search runOps Q.ifaceC Q.H) B :=
   t4_5_meter Q.ifaceC Q.H B
+
+/-! ## D4.9: the planning entry point -/
+
+variable (Q) in
+/-- D4.9: D4.1's validation (`iface.validate`), then C-T3.6 premise 1 decided
+over its named pieces, one charged step per member of `namedBelowConds`, then
+D4.6's traversal from the root over D4.8's callbacks (`ifaceC`) when it holds
+and over D4.6's (`iface`) when it does not. -/
+noncomputable def PlanQuery.plan {m : Type → Type}
+    (o : Ops PlanErr (Trace (PNode R C Prm A) (PlannedAction A Prm)) m) :
+    m (Option (Trace (PNode R C Prm A) (PlannedAction A Prm) × Nat)) :=
+  o.bind (o.call Q.iface.validate) fun _ =>
+  o.bind (o.call ⟨Multiset.card Q.namedBelowConds, .ok (decide Q.NamedBelow)⟩) fun nb =>
+  visit o (if nb = true then Q.ifaceC else Q.iface) Q.H Q.iface.root 0 [] none
+
+/-- On a valid query, D4.9 returns the outcome of D4.8's search when C-T3.6
+premise 1 holds and of D4.6's when it does not. -/
+theorem PlanQuery.plan_out (hQ : Q.Valid) :
+    (Q.plan runOps).out =
+      (search runOps (if Q.NamedBelow then Q.ifaceC else Q.iface) Q.H).out := by
+  have hv := (t4_1_noErr hQ).validate
+  unfold PlanQuery.plan
+  rw [search_run, runOps_bind, runOps_call, runBind_of_ok hv, runOps_bind, runOps_call,
+    runBind_of_ok rfl]
+  by_cases hN : Q.NamedBelow
+  · simp only [decide_eq_true hN, ite_true, ite_eq_left hN]
+    rw [runBind_of_ok (p := ⟨_, [], Q.ifaceC.validate.out⟩) hv]
+    rfl
+  · simp only [decide_eq_false hN, Bool.false_eq_true, ite_false, ite_eq_right hN]
+    rw [runBind_of_ok (p := ⟨_, [], Q.iface.validate.out⟩) hv]
+
+/-- T4.6 for D4.9: a completed planning run is correct for the unreduced
+model. Under a valid query whose gates are blind to unnamed identities, it
+returns no route exactly when the model has no successful route within the
+horizon, and a returned route is a successful route at its exact cost, of
+minimum cost among all of them: by `t4_6_reduced` when C-T3.6 premise 1 holds
+and by `t4_4` over `t4_1_sound` when it does not. -/
+theorem t4_6_plan (hQ : Q.Valid) (hG : Q.GateBlind)
+    {r : Option (Trace (PNode R C Prm A) (PlannedAction A Prm) × Nat)}
+    (h : (Q.plan runOps).out = .ok r) :
+    (r = none ↔ ¬∃ s, Succ Q.model Q.H [] s) ∧
+      ∀ tr c, r = some (tr, c) → Succ Q.model Q.H [] tr ∧ cost Q.model [] tr = c ∧
+        ∀ s, Succ Q.model Q.H [] s → c ≤ cost Q.model [] s := by
+  rw [PlanQuery.plan_out hQ] at h
+  by_cases hN : Q.NamedBelow
+  · rw [ite_eq_left hN] at h
+    obtain ⟨hnone, hsome⟩ := t4_6_reduced hQ hN hG h
+    exact ⟨hnone, fun tr c hr => (hsome tr c hr).imp_right fun h => ⟨h.1, h.2.2⟩⟩
+  · rw [ite_eq_right hN] at h
+    exact (t4_4 (t4_1_sound hQ) h).2
+
+/-- T4.6 for D4.9 (complete traversal): with no work cutoff, planning over a
+valid query returns a semantic result, never an error, whichever procedure
+C-T3.6 premise 1 selects. -/
+theorem t4_6_plan_complete (hQ : Q.Valid) : ∃ r, (Q.plan runOps).out = .ok r := by
+  rw [PlanQuery.plan_out hQ]
+  by_cases hN : Q.NamedBelow
+  · rw [ite_eq_left hN]
+    exact t4_6_complete hQ hN
+  · rw [ite_eq_right hN]
+    exact t4_3_complete (t4_1_sound hQ) (t4_1_noErr hQ) Q.H
+
+theorem meterOf_plan :
+    meterOf (Q.plan runOps) = Q.plan meterOps := by
+  simp only [PlanQuery.plan, meterOf_bind, meterOf_call, meterOf_visit]
+
+/-- T4.6 for D4.9 (the meter, T4.5's shape): with `B` units, the metered
+planning run is the uncut planning run cut at `B`. -/
+theorem t4_6_plan_meter (B : Nat) :
+    Q.plan meterOps B = meterOf (Q.plan runOps) B := by
+  rw [meterOf_plan]
 
 end Search
 
