@@ -5,8 +5,9 @@
   at budgets that run out before, inside, and after a Reparent walk, and the
   C-D2.7 worklist at budgets that run out inside and after it, the reads of
   every prefix walk of a bounded acyclicity test, table construction
-  charged one slot choice at a time, exhausted inside a table before its
-  consumer runs, input labels built one charged choice at a time,
+  charged its slot values and one choice per open slot, exhausted inside a
+  table before its consumer runs, a frame-pinned table that costs its slot
+  values where every slot over `None ∪ U` exhausts the same budget, input labels built one charged choice at a time,
   exhausted inside a label before its applicability leaf runs, and D4.8's
   Create-order scan, canonical frontier, and bindings against C-D3.9's full
   frontiers and bindings.
@@ -250,13 +251,16 @@ example : (([1, 2, 3] : List Entity).map
 example : (([1, 2, 3] : List Entity).map fun e =>
     (allC (cycleChecks (cyc3O.containerOf MRel.containment) 3 e)).1).sum = 23 := by decide
 
-/-! ## 6. A table is built one charged slot choice at a time
+/-! ## 6. A table is built one charged choice per open slot
 
-Over `U = {1, 2}` with no component slots, a table chooses a target among
-`none`, `1`, and `2` for each of four relation slots (`containment` and
-`link` at `1` and `2`). The generator charges one unit before each choice, so
-the first complete table costs 4 and all 81 tables cost
-`3 + 9 + 27 + 81 = 120`. -/
+Identity `1` is live with no relation targets, and the effects Create one
+new subject, `2`. Over `U = {1, 2}` with no component slots, the frame pins
+`containment` and `link` at `1` to `none`, and both relations at `2` are open
+over `none`, `1`, and `2`. The slot values cost one unit per slot, one per
+effect scanned for its pins, and one read of `O` per frame-pinned slot:
+`3 + 2 + 3 + 2 = 10`. A pinned slot takes its value without a choice, so the
+two open slots cost `3 + 3 * 3 = 12` choices for 9 tables, `22` in all, and
+the first table is complete at `10 + 1 + 1 = 12`. -/
 
 theorem sort12 : ({1, 2} : Finset Entity).sort (· ≤ ·) = [1, 2] := by
   rw [show ({1, 2} : Finset Entity) = [1, 2].toFinset by decide]
@@ -271,33 +275,49 @@ theorem finList12 : finList ({1, 2} : Finset Entity) = [⟨1, by decide⟩, ⟨2
   rw [h, sort12]
   rfl
 
+/-- No relation is the forward-component alias of a component. -/
+def noAlias : MRel → Option MComp := fun _ => none
+
+def newO : Observation MRel MComp where
+  live := {1}
+  relTarget := fun _ _ => none
+  componentRead := fun _ _ => false
+
+def newEs : List (ResolvedEffect MRel MComp MPrm) := [.create MPrm.p]
+
+/-- The counted slot values of section 6 (`relValsC`, `compValsC`). -/
+def relV6 := relValsC noAlias newEs newO {1, 2}
+
+def compV6 (c : MComp) (s : (∅ : Finset Entity)) : Nat × List Bool :=
+  compValsC MComp.idc noAlias chainRels newEs newO {1, 2} c s
+
 /-- A consumer that raises an error when it is reached. -/
 def failK : Unit → Tabulated MRel MComp ({1, 2} : Finset Entity) ∅ → Meter Unit Unit :=
   fun _ _ => mOps.call ⟨0, .error ()⟩
 
-/-- Three units pay for three of the first table's four slot choices: exhausted
-inside its construction, before the consumer runs. -/
-example : mOps.tabsM chainRels [] {1, 2} ∅ failK () 3 = .error .exhausted := by
-  rw [Ops.tabsM, finList12]
+/-- Eleven units pay for the slot values and the first open slot's choice:
+exhausted inside the first table's construction, before the consumer runs. -/
+example : mOps.tabsM chainRels [] {1, 2} ∅ relV6 compV6 failK () 11 = .error .exhausted := by
+  simp only [Ops.tabsM, relV6, relValsC, relVals, finList12]
   rfl
 
-/-- Four units complete the first table, and the consumer raises its error. -/
-example : mOps.tabsM chainRels [] {1, 2} ∅ failK () 4 = .error (.err ()) := by
-  rw [Ops.tabsM, finList12]
+/-- Twelve units complete the first table, and the consumer raises its error. -/
+example : mOps.tabsM chainRels [] {1, 2} ∅ relV6 compV6 failK () 12 = .error (.err ()) := by
+  simp only [Ops.tabsM, relV6, relValsC, relVals, finList12]
   rfl
 
 /-- A consumer that counts the tables it receives. -/
 def countK : Nat → Tabulated MRel MComp ({1, 2} : Finset Entity) ∅ → Meter Unit Nat :=
   fun n _ => mOps.ret (n + 1)
 
-/-- All 81 tables cost 120 slot choices: one unit short is exhausted, and the
-full work counts every table. -/
-example : mOps.tabsM chainRels [] {1, 2} ∅ countK 0 119 = .error .exhausted := by
-  rw [Ops.tabsM, finList12]
+/-- All 9 tables cost 22 units: one unit short is exhausted, and the full
+work counts every table. -/
+example : mOps.tabsM chainRels [] {1, 2} ∅ relV6 compV6 countK 0 21 = .error .exhausted := by
+  simp only [Ops.tabsM, relV6, relValsC, relVals, finList12]
   rfl
 
-example : mOps.tabsM chainRels [] {1, 2} ∅ countK 0 120 = .ok (81, 0) := by
-  rw [Ops.tabsM, finList12]
+example : mOps.tabsM chainRels [] {1, 2} ∅ relV6 compV6 countK 0 22 = .ok (9, 0) := by
+  simp only [Ops.tabsM, relV6, relValsC, relVals, finList12]
   rfl
 
 /-! ## 7. An input label is built one charged choice at a time
@@ -406,6 +426,63 @@ ranges over the result domain. -/
 example : mOps.canonBetaM sc8 2 [CPrm.made, CPrm.kept] σ8.createOrderC recordB [] 5 =
     .ok ([(3, 2, 1), (3, 2, 2)], 0) := by
   simp only [Ops.canonBetaM, order8, Ops.betaM, sort8]
+  rfl
+
+/-! ## 9. A frame-pinned table costs its slot values, not the choices
+
+Identities `1`, `2`, and `3` are live, `link` steps from `1` to `2` and from
+`2` to `3`, and the effect list is empty. Over `U = {1, 2, 3}` every one of
+the six relation slots is pinned by the frame, so the one table costs two
+units per slot, `12` in all. Enumerating every slot over `none` and `U`
+costs `4 + 16 + 64 + 256 + 1024 + 4096 = 5460` choices for 4096 tables, and
+the same 12 units are exhausted after 6 tables. -/
+
+theorem sort123 : ({1, 2, 3} : Finset Entity).sort (· ≤ ·) = [1, 2, 3] := by
+  rw [show ({1, 2, 3} : Finset Entity) = [1, 2, 3].toFinset by decide]
+  exact (List.toFinset_sort _ (by decide)).mpr (by decide)
+
+theorem finList123 : finList ({1, 2, 3} : Finset Entity) =
+    [⟨1, by decide⟩, ⟨2, by decide⟩, ⟨3, by decide⟩] := by
+  refine List.map_injective_iff.mpr Subtype.val_injective ?_
+  have h : (finList ({1, 2, 3} : Finset Entity)).map Subtype.val =
+      ({1, 2, 3} : Finset Entity).sort (· ≤ ·) := by
+    simp only [finList, List.map_map]
+    exact List.attach_map_subtype_val _
+  rw [h, sort123]
+  rfl
+
+def frameO : Observation MRel MComp where
+  live := {1, 2, 3}
+  relTarget := fun r s => if r = MRel.link ∧ s < 3 then some (s + 1) else none
+  componentRead := fun _ _ => false
+
+def relV9 := relValsC (Prm := MPrm) noAlias [] frameO {1, 2, 3}
+
+def compV9 (c : MComp) (s : (∅ : Finset Entity)) : Nat × List Bool :=
+  compValsC (Prm := MPrm) MComp.idc noAlias chainRels [] frameO {1, 2, 3} c s
+
+def countK9 : Nat → Tabulated MRel MComp ({1, 2, 3} : Finset Entity) ∅ → Meter Unit Nat :=
+  fun n _ => mOps.ret (n + 1)
+
+/-- One unit short of the slot values is exhausted, and 12 units reach the
+one table. -/
+example : mOps.tabsM chainRels [] {1, 2, 3} ∅ relV9 compV9 countK9 0 11 =
+    .error .exhausted := by
+  simp only [Ops.tabsM, relV9, relValsC, relVals, finList123]
+  rfl
+
+example : mOps.tabsM chainRels [] {1, 2, 3} ∅ relV9 compV9 countK9 0 12 = .ok (1, 0) := by
+  simp only [Ops.tabsM, relV9, relValsC, relVals, finList123]
+  rfl
+
+/-- Every relation slot over `none` and `U`, one charged choice before each
+value (`Ops.funsM`): 12 units are exhausted. -/
+example : mOps.funsM none (none :: (finList ({1, 2, 3} : Finset Entity)).map some)
+    (fun n (_ : MRel × ({1, 2, 3} : Finset Entity) → Option ({1, 2, 3} : Finset Entity)) =>
+      mOps.ret (n + 1))
+    (chainRels.flatMap fun r => (finList ({1, 2, 3} : Finset Entity)).map fun s => (r, s))
+    id 0 12 = .error .exhausted := by
+  simp only [finList123]
   rfl
 
 end L0.MeterTests

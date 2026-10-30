@@ -84,6 +84,26 @@ theorem storeOf_declared {occ : List (Occurrence P)} {i p}
     exact absurd (h' _ hm) (by simp)
   · exact ⟨t.2.2, by unfold storeOf; rw [h']; rfl⟩
 
+/-- The keys of a prefix store (C-D3.2): each declared result `(i, p)` of each
+completed occurrence, in occurrence order and declaration order. -/
+def storeKeys (occ : List (Occurrence P)) : List (Nat × P) :=
+  (prefixKeys occ).map fun k => (k.1, k.2.1)
+
+/-- A store holds a value at exactly its keys. -/
+theorem storeOf_isSome_iff {occ : List (Occurrence P)} {i : Nat} {p : P} :
+    (storeOf occ i p).isSome = true ↔ (i, p) ∈ storeKeys occ := by
+  unfold storeOf storeKeys
+  rw [Option.isSome_map, List.find?_isSome, List.mem_map]
+  constructor
+  · rintro ⟨⟨j, q, v⟩, hm, h⟩
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact ⟨_, hm, rfl⟩
+  · rintro ⟨⟨j, q, v⟩, hm, h⟩
+    simp only [Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact ⟨_, hm, by simp⟩
+
 /-- C-T3.1 (uniqueness): a store resolves a key to exactly one value, so a
 complete plan resolves to exactly one typed tuple. Distinct keys may hold
 equal values; nothing here asserts otherwise. -/
@@ -267,6 +287,29 @@ theorem resolveAction_eq_some {A : Type} {act : PlannedAction A P}
         intro v' ws' hv'
         rw [hm] at hv'
         cases hv'
+
+omit [DecidableEq P] in
+/-- Every `ResultRef` input of a resolved action names a key of the store. -/
+theorem resolveAction_ref {A : Type} {act : PlannedAction A P} {bnd : Bnd P}
+    {vs : List Entity} (h : resolveAction act bnd = some vs) {i : Nat} {p : P}
+    (hm : PlanArgument.resultRef i p ∈ act.inputs) : (bnd i p).isSome = true := by
+  have key : ∀ (l : List (PlanArgument P)) (ws : List Entity),
+      List.Forall₂ (fun a v => resolveArg bnd a = .value v) l ws →
+        ∀ a ∈ l, ∃ v, resolveArg bnd a = .value v := by
+    intro l ws hf
+    induction hf with
+    | nil => intro a ha; cases ha
+    | cons hab _ ih =>
+        intro a ha
+        rcases List.mem_cons.mp ha with rfl | ha
+        · exact ⟨_, hab⟩
+        · exact ih a ha
+  obtain ⟨v, hv⟩ := key _ _ (resolveAction_eq_some.mp h) _ hm
+  simp only [resolveArg] at hv
+  cases hb : bnd i p
+  · rw [hb] at hv
+    cases hv
+  · rfl
 
 theorem forall₂_of_forall_exists {α β : Type} {R : α → β → Prop} :
     ∀ {l : List α}, (∀ a ∈ l, ∃ b, R a b) → ∃ l', List.Forall₂ R l l'

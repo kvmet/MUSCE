@@ -11,11 +11,15 @@
   - the procedure: `enumLabel`, `enumSucc`, run by `runOps` to `labelOut`,
     `succOut` (`enumLabel_out`, `enumSucc_out`), generating result bindings
     and tables one charged slot choice at a time (`Ops.funsM`, `Ops.betaM`,
-    `Ops.tabsM`; `betaM_out`, `tabsM_out`); input labels generated one
+    `Ops.slotsM`, `Ops.tabsM`; `betaM_out`, `tabsM_out`); input labels generated one
     charged input choice at a time (`Ops.tuplesM`, `Ops.labelsM`;
     `tuplesM_out`, `labelsM_out`)
   - correspondence: `mem_labelOut`, `mem_succOut`, given that the scope's
     schemas cover its labels (`Scope.SchemasCover`)
+  - the open slots of a table: each slot's values once its pins and frame
+    are applied (`relVals`, `compVals`, counted as `relValsC`, `compValsC`),
+    the tables over them (`openTabs`), and their agreement with the
+    structural choices passing `wfB` and `validTab` (`mem_openTabs_valid`)
   - C-D2.5 at supplied bindings: `nominalStep` (`nominalStep_error`,
     `nominalStep_ok`, `nominalStep_nil`), reached only at certified bindings
     (`betaOut_nominalStep`)
@@ -864,8 +868,9 @@ def finList (U : Finset Entity) : List U :=
 theorem mem_finList (U : Finset Entity) (x : U) : x ∈ finList U :=
   List.mem_map.mpr ⟨⟨x.1, (Finset.mem_sort _).mpr x.2⟩, List.mem_attach _ _, rfl⟩
 
-/-- The C-D3.9 structural choices over `U` and `V`: every relation table
-with results `None` or in `U`, with every Boolean component table. -/
+/-- The structural choices of C-D3.9 over `U` and `V`: every relation table
+with results `None` or in `U`, with every Boolean component table. The
+procedure enumerates only the open slots (`openTabs`, `mem_openTabs_valid`). -/
 def tabsOn {R C : Type} [DecidableEq R] [DecidableEq C] (rels : List R)
     (comps : List C) (U V : Finset Entity) : List (Tabulated R C U V) :=
   (funsOn none (none :: (finList U).map some)
@@ -893,6 +898,85 @@ theorem mem_tabsOn {R C : Type} [DecidableEq R] [DecidableEq C] {rels : List R}
     cases t.compTab p.1 p.2 <;> simp
   exact List.mem_flatMap.mpr ⟨_, hg, List.mem_map.mpr ⟨_, hh, rfl⟩⟩
 
+/-- Every function that takes a value of `vals a` at each member `a` of the
+listed domain, and `d` off the domain. -/
+def slotFuns {α β : Type} [DecidableEq α] (d : β) (vals : α → List β) :
+    List α → List (α → β)
+  | [] => [fun _ => d]
+  | a :: as => (vals a).flatMap fun b =>
+      (slotFuns d vals as).map fun f x => if x = a then b else f x
+
+theorem slotFuns_mem_vals {α β : Type} [DecidableEq α] {d : β} {vals : α → List β} :
+    ∀ {dom : List α} {f : α → β}, f ∈ slotFuns d vals dom → ∀ x ∈ dom, f x ∈ vals x
+  | [], _, _, x, hx => absurd hx (by simp)
+  | a :: as, f, hf, x, hx => by
+      obtain ⟨b, hb, hf⟩ := List.mem_flatMap.mp hf
+      obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hf
+      by_cases hxa : x = a
+      · subst hxa
+        simpa using hb
+      · simp only [hxa, ite_false]
+        exact slotFuns_mem_vals hg x ((List.mem_cons.mp hx).resolve_left hxa)
+
+theorem slotFuns_complete {α β : Type} [DecidableEq α] {d : β} {vals : α → List β} :
+    ∀ (dom : List α) (g : α → β), (∀ x ∈ dom, g x ∈ vals x) →
+      ∃ f ∈ slotFuns d vals dom, ∀ x ∈ dom, f x = g x
+  | [], _, _ => ⟨fun _ => d, List.mem_singleton_self _,
+      fun x hx => absurd hx (by simp)⟩
+  | a :: as, g, hg => by
+      obtain ⟨f, hf, hfg⟩ :=
+        slotFuns_complete as g (fun x hx => hg x (List.mem_cons_of_mem a hx))
+      refine ⟨fun x => if x = a then g a else f x,
+        List.mem_flatMap.mpr ⟨g a, hg a List.mem_cons_self,
+          List.mem_map.mpr ⟨f, hf, rfl⟩⟩, fun x hx => ?_⟩
+      by_cases hxa : x = a
+      · subst hxa
+        simp
+      · simp only [hxa, ite_false]
+        exact hfg x ((List.mem_cons.mp hx).resolve_left hxa)
+
+/-- Over a domain list that holds every value, a function is listed exactly
+when each of its values is a listed value at its point. -/
+theorem mem_slotFuns {α β : Type} [DecidableEq α] {d : β} {vals : α → List β}
+    {dom : List α} (hdom : ∀ x, x ∈ dom) {g : α → β} :
+    g ∈ slotFuns d vals dom ↔ ∀ x, g x ∈ vals x := by
+  refine ⟨fun h x => slotFuns_mem_vals h x (hdom x), fun hg => ?_⟩
+  obtain ⟨f, hf, hfg⟩ := slotFuns_complete (d := d) dom g (fun x _ => hg x)
+  have hfg' : f = g := funext fun x => hfg x (hdom x)
+  exact hfg' ▸ hf
+
+/-- The tables that take a value of `rv r s` at each relation slot and of
+`cv c s` at each component slot. -/
+def tabsGen {R C : Type} [DecidableEq R] [DecidableEq C] (rels : List R) (comps : List C)
+    (U V : Finset Entity) (rv : R → U → List (Option U)) (cv : C → V → List Bool) :
+    List (Tabulated R C U V) :=
+  (slotFuns none (fun p : R × U => rv p.1 p.2)
+      (rels.flatMap fun r => (finList U).map fun s => (r, s))).flatMap fun g =>
+    (slotFuns false (fun p : C × V => cv p.1 p.2)
+        (comps.flatMap fun c => (finList V).map fun s => (c, s))).map fun h =>
+      ⟨fun r s => g (r, s), fun c s => h (c, s)⟩
+
+theorem mem_tabsGen {R C : Type} [DecidableEq R] [DecidableEq C] {rels : List R}
+    {comps : List C} (hr : ∀ r, r ∈ rels) (hc : ∀ c, c ∈ comps) {U V : Finset Entity}
+    {rv : R → U → List (Option U)} {cv : C → V → List Bool} (t : Tabulated R C U V) :
+    t ∈ tabsGen rels comps U V rv cv ↔
+      (∀ r s, t.relTab r s ∈ rv r s) ∧ ∀ c s, t.compTab c s ∈ cv c s := by
+  have hdr : ∀ p : R × U, p ∈ rels.flatMap fun r => (finList U).map fun s => (r, s) :=
+    fun p => List.mem_flatMap.mpr ⟨p.1, hr p.1, List.mem_map.mpr ⟨p.2, mem_finList U p.2, rfl⟩⟩
+  have hdc : ∀ p : C × V, p ∈ comps.flatMap fun c => (finList V).map fun s => (c, s) :=
+    fun p => List.mem_flatMap.mpr ⟨p.1, hc p.1, List.mem_map.mpr ⟨p.2, mem_finList V p.2, rfl⟩⟩
+  constructor
+  · intro h
+    obtain ⟨g, hg, h⟩ := List.mem_flatMap.mp h
+    obtain ⟨f, hf, rfl⟩ := List.mem_map.mp h
+    exact ⟨fun r s => (mem_slotFuns hdr).mp hg (r, s),
+      fun c s => (mem_slotFuns hdc).mp hf (c, s)⟩
+  · rintro ⟨hrel, hcomp⟩
+    refine List.mem_flatMap.mpr ⟨fun p => t.relTab p.1 p.2,
+      (mem_slotFuns hdr).mpr fun p => hrel p.1 p.2,
+      List.mem_map.mpr ⟨fun p => t.compTab p.1 p.2,
+        (mem_slotFuns hdc).mpr fun p => hcomp p.1 p.2, rfl⟩⟩
+
 /-- The frontier choices `F ≤ F' ≤ M` of C-D3.9. -/
 def frontiers (F M : Nat) : List Nat := List.range' F (M + 1 - F)
 
@@ -916,6 +1000,413 @@ theorem mem_tuplesOf {β : Type} :
 
 end Lists
 
+/-! ## The open slots of a table (C-D3.9)
+
+C-D3.9 enumerates the properties of new subjects and the targets of
+relation-presence choices. Every other slot is pinned by an effect (C-D2.4,
+C-D2.6) or by the frame of an unmentioned live slot, or no read of the
+validation or the projection reaches it, and it takes its one value without
+a choice. -/
+
+section OpenSlots
+
+variable {R C Prm : Type} [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C]
+  [DecidableEq Prm] (idComp : C) (alias_of : R → Option C)
+
+/-- The value an exact pin of `ef` demands at relation slot `(r, s)`:
+`SetRelation(s, r, t)` demands `t`; `ClearRelation(s, r)` and a
+`RemoveComponent` of a forward-component of `r` at `s` demand none (C-D2.4). -/
+def exactPin (r : R) (s : Entity) : ResolvedEffect R C Prm → Option (Option Entity)
+  | .setRelation s' r' t => if s' = s ∧ r' = r then some (some t) else none
+  | .clearRelation s' r' => if s' = s ∧ r' = r then some none else none
+  | .removeComponent s' c => if s' = s ∧ alias_of r = some c then some none else none
+  | _ => none
+
+/-- `ef` sets a forward-component of `r` at `s`, which demands some target in
+`U` at relation slot `(r, s)` (C-D2.4). -/
+def presencePin (r : R) (s : Entity) : ResolvedEffect R C Prm → Bool
+  | .setComponent s' c => decide (s' = s ∧ alias_of r = some c)
+  | _ => false
+
+/-- The value a pin of `ef` demands at component slot `(c, s)` (C-D2.6). -/
+def compPin (c : C) (s : Entity) : ResolvedEffect R C Prm → Option Bool
+  | .setComponent s' c' => if s' = s ∧ c' = c then some true else none
+  | .removeComponent s' c' => if s' = s ∧ c' = c then some false else none
+  | _ => none
+
+/-- A relation target as a table value: none, or an identity of `U`. A target
+outside `U` is no table value. -/
+def optIn (U : Finset Entity) : Option Entity → List (Option U)
+  | none => [none]
+  | some t => if h : t ∈ U then [some ⟨t, h⟩] else []
+
+/-- The values C-D3.9 enumerates at relation slot `(r, s)`: the value the
+first exact pin demands (`exactPin`); every identity of `U` under presence
+pins alone (`presencePin`); the frame value at an unmentioned live subject;
+and every choice at an unmentioned new subject. -/
+def relVals (es : List (ResolvedEffect R C Prm)) (O : Observation R C) (U : Finset Entity)
+    (r : R) (s : U) : List (Option U) :=
+  match es.findSome? (exactPin alias_of r s) with
+  | some v => optIn U v
+  | none =>
+      if es.any (presencePin alias_of r s) then (finList U).map some
+      else if s.1 ∈ O.live then optIn U (O.relTarget r s)
+      else none :: (finList U).map some
+
+/-- A component slot that no pin or frame constrains and no ordinary-component
+read reaches: a component that is not ordinary, or a subject outside `U` that
+no effect pins. Its table value is fixed at `false`. -/
+def compFixed (es : List (ResolvedEffect R C Prm)) (U : Finset Entity) (c : C)
+    (s : Entity) : Bool :=
+  !decide (ordinaryComp idComp alias_of c) ||
+    (decide (s ∉ U) && (es.findSome? (compPin c s)).isNone)
+
+/-- The values C-D3.9 enumerates at component slot `(c, s)`: `false` at a
+fixed slot (`compFixed`); the value the first pin demands (`compPin`); the
+frame value at an unmentioned live subject; and both values at an
+unmentioned new subject. -/
+def compVals (es : List (ResolvedEffect R C Prm)) (O : Observation R C) (U : Finset Entity)
+    (c : C) (s : Entity) : List Bool :=
+  if compFixed idComp alias_of es U c s then [false]
+  else match es.findSome? (compPin c s) with
+    | some b => [b]
+    | none => if s ∈ O.live then [O.componentRead c s] else [false, true]
+
+/-- `relVals` with its D4.5 work: one unit for the slot, one per effect
+scanned for its pins, and one read of `O` at a slot the frame pins. -/
+def relValsC (es : List (ResolvedEffect R C Prm)) (O : Observation R C) (U : Finset Entity)
+    (r : R) (s : U) : Nat × List (Option U) :=
+  (1 + es.length +
+      (if (es.findSome? (exactPin alias_of r s)).isNone && !es.any (presencePin alias_of r s) &&
+          decide (s.1 ∈ O.live) then 1 else 0),
+    relVals alias_of es O U r s)
+
+/-- `compVals` with its D4.5 work: the ordinary-component test
+(`ordinaryCompC`), and for an ordinary component one unit for the slot, one
+per effect scanned for its pins, and one read of `O` at a slot the frame
+pins. -/
+def compValsC (rels : List R) (es : List (ResolvedEffect R C Prm)) (O : Observation R C)
+    (U : Finset Entity) (c : C) (s : Entity) : Nat × List Bool :=
+  ((ordinaryCompC idComp alias_of rels c).1 +
+      (if (ordinaryCompC idComp alias_of rels c).2 then
+        1 + es.length +
+          (if (es.findSome? (compPin c s)).isNone && decide (s ∈ O.live) then 1 else 0)
+      else 0),
+    compVals idComp alias_of es O U c s)
+
+/-- C-D3.9's tables over `U` and `V` at the effect list `es`: each slot takes
+each of its values (`relVals`, `compVals`). -/
+def openTabs (rels : List R) (comps : List C) (es : List (ResolvedEffect R C Prm))
+    (O : Observation R C) (U V : Finset Entity) : List (Tabulated R C U V) :=
+  tabsGen rels comps U V (relVals alias_of es O U) fun c s => compVals idComp alias_of es O U c s
+
+/-- The fixed component slots (`compFixed`) of the table hold `false`. -/
+def Tabulated.Normal {U V : Finset Entity} (es : List (ResolvedEffect R C Prm))
+    (t : Tabulated R C U V) : Prop :=
+  ∀ c (s : V), compFixed idComp alias_of es U c s = true → t.compTab c s = false
+
+/-- The table with its fixed component slots (`compFixed`) set to `false`. -/
+def Tabulated.normalize {U V : Finset Entity} (es : List (ResolvedEffect R C Prm))
+    (t : Tabulated R C U V) : Tabulated R C U V :=
+  ⟨t.relTab, fun c s => if compFixed idComp alias_of es U c s then false else t.compTab c s⟩
+
+theorem mem_optIn {U : Finset Entity} {w : Option Entity} {v : Option U} :
+    v ∈ optIn U w ↔ v.map Subtype.val = w := by
+  cases w with
+  | none => cases v <;> simp [optIn]
+  | some t =>
+      by_cases h : t ∈ U
+      · cases v with
+        | none => simp [optIn, h]
+        | some u =>
+            simp only [optIn, h, dite_true, List.mem_singleton, Option.some.injEq,
+              Option.map_some]
+            exact ⟨fun hu => hu ▸ rfl, fun hu => Subtype.ext hu⟩
+      · cases v with
+        | none => simp [optIn, h]
+        | some u =>
+            simp only [optIn, h, dite_false, List.not_mem_nil, false_iff, Option.map_some,
+              Option.some.injEq]
+            exact fun hu => h (hu ▸ u.2)
+
+omit [Fintype R] [Fintype C] [DecidableEq Prm] in
+theorem mentionsRel_pin {r : R} {s : Entity} (ef : ResolvedEffect R C Prm)
+    (h : mentionsRel alias_of r s ef = true) :
+    (exactPin alias_of r s ef).isSome = true ∨ presencePin alias_of r s ef = true := by
+  cases ef <;> simp_all [mentionsRel, exactPin, presencePin]
+
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq Prm] in
+theorem mentionsComp_pin {c : C} {s : Entity} (ef : ResolvedEffect R C Prm)
+    (h : mentionsComp c s ef = true) : (compPin c s ef).isSome = true := by
+  cases ef <;> simp_all [mentionsComp, compPin]
+
+omit [Fintype C] [DecidableEq Prm] in
+/-- A table that passes the pin and frame checks (`wfB`) takes one of
+`relVals` at every relation slot. -/
+theorem relTab_mem_relVals {es : List (ResolvedEffect R C Prm)} {O : Observation R C}
+    {U V : Finset Entity} {t : Tabulated R C U V}
+    (hw : wfB idComp alias_of es O U (Tabulated.ofTab U V t)) (r : R) (s : U) :
+    t.relTab r s ∈ relVals alias_of es O U r s := by
+  have hrel : (Tabulated.ofTab U V t).relStar r s = (t.relTab r s).map Subtype.val :=
+    ofTab_relStar_apply U V t r s s.2
+  unfold relVals
+  rcases hx : es.findSome? (exactPin alias_of r s) with _ | v
+  · by_cases hp : es.any (presencePin alias_of r s) = true
+    · rw [ite_eq_left hp]
+      obtain ⟨ef, hef, hpe⟩ := List.any_eq_true.mp hp
+      cases ef with
+      | setComponent s' c =>
+          obtain ⟨rfl, hc⟩ := of_decide_eq_true hpe
+          obtain ⟨u, hu, hst⟩ := (of_decide_eq_true (hw.1 _ hef)).1 r hc
+          rw [hrel] at hst
+          rcases htab : t.relTab r s with _ | u'
+          · rw [htab] at hst; exact absurd hst (by simp)
+          · exact List.mem_map.mpr ⟨u', mem_finList U u', rfl⟩
+      | _ => simp [presencePin] at hpe
+    · rw [ite_eq_right hp]
+      by_cases hl : s.1 ∈ O.live
+      · rw [ite_eq_left hl]
+        refine mem_optIn.mpr (hrel ▸ hw.2.1 s hl r (List.any_eq_false.mpr fun ef hef hm => ?_))
+        rcases mentionsRel_pin alias_of ef hm with he | he
+        · rw [List.findSome?_eq_none_iff.mp hx ef hef] at he
+          exact absurd he (by simp)
+        · exact hp (List.any_eq_true.mpr ⟨ef, hef, he⟩)
+      · rw [ite_eq_right hl]
+        cases t.relTab r s with
+        | none => exact List.mem_cons_self
+        | some u => exact List.mem_cons_of_mem _ (List.mem_map.mpr ⟨u, mem_finList U u, rfl⟩)
+  · obtain ⟨ef, hef, hv⟩ := List.exists_of_findSome?_eq_some hx
+    refine mem_optIn.mpr (hrel ▸ ?_)
+    have hpin := hw.1 ef hef
+    cases ef with
+    | setRelation s' r' t' =>
+        simp only [exactPin] at hv
+        split_ifs at hv with h
+        obtain ⟨rfl, rfl⟩ := h
+        cases hv
+        exact of_decide_eq_true hpin
+    | clearRelation s' r' =>
+        simp only [exactPin] at hv
+        split_ifs at hv with h
+        obtain ⟨rfl, rfl⟩ := h
+        cases hv
+        exact of_decide_eq_true hpin
+    | removeComponent s' c =>
+        simp only [exactPin] at hv
+        split_ifs at hv with h
+        obtain ⟨rfl, hc⟩ := h
+        cases hv
+        exact (of_decide_eq_true hpin).1 r hc
+    | _ => simp [exactPin] at hv
+
+omit [Fintype C] [DecidableEq Prm] in
+/-- A normal table that passes the pin and frame checks (`wfB`) takes one of
+`compVals` at every component slot. -/
+theorem compTab_mem_compVals {es : List (ResolvedEffect R C Prm)} {O : Observation R C}
+    {U V : Finset Entity} {t : Tabulated R C U V}
+    (hw : wfB idComp alias_of es O U (Tabulated.ofTab U V t))
+    (hn : t.Normal idComp alias_of es) (c : C) (s : V) :
+    t.compTab c s ∈ compVals idComp alias_of es O U c s := by
+  have hcomp : (Tabulated.ofTab U V t).compStar c s = t.compTab c s :=
+    ofTab_compStar_apply U V t c s s.2
+  unfold compVals
+  by_cases hf : compFixed idComp alias_of es U c s = true
+  · rw [ite_eq_left hf, hn c s hf]
+    exact List.mem_singleton_self _
+  rw [ite_eq_right hf]
+  have hord : ordinaryComp idComp alias_of c := by
+    by_contra ho
+    exact hf (by simp [compFixed, ho])
+  rcases hx : es.findSome? (compPin c s) with _ | b
+  · by_cases hl : s.1 ∈ O.live
+    · rw [ite_eq_left hl, ← hcomp, hw.2.2 s hl c hord (List.any_eq_false.mpr fun ef hef hm => ?_)]
+      · exact List.mem_singleton_self _
+      · have := mentionsComp_pin ef hm
+        rw [List.findSome?_eq_none_iff.mp hx ef hef] at this
+        exact absurd this (by simp)
+    · rw [ite_eq_right hl]
+      cases t.compTab c s <;> simp
+  · obtain ⟨ef, hef, hb⟩ := List.exists_of_findSome?_eq_some hx
+    have hpin := hw.1 ef hef
+    rw [← hcomp]
+    cases ef with
+    | setComponent s' c' =>
+        simp only [compPin] at hb
+        split_ifs at hb with h
+        obtain ⟨rfl, rfl⟩ := h
+        cases hb
+        rw [(of_decide_eq_true hpin).2 hord]
+        exact List.mem_singleton_self _
+    | removeComponent s' c' =>
+        simp only [compPin] at hb
+        split_ifs at hb with h
+        obtain ⟨rfl, rfl⟩ := h
+        cases hb
+        rw [(of_decide_eq_true hpin).2 hord]
+        exact List.mem_singleton_self _
+    | _ => simp [compPin] at hb
+
+omit [Fintype C] [DecidableEq Prm] in
+theorem mem_openTabs {rels : List R} {comps : List C} (hr : ∀ r, r ∈ rels)
+    (hc : ∀ c, c ∈ comps) {es : List (ResolvedEffect R C Prm)} {O : Observation R C}
+    {U V : Finset Entity} (t : Tabulated R C U V) :
+    t ∈ openTabs idComp alias_of rels comps es O U V ↔
+      (∀ r s, t.relTab r s ∈ relVals alias_of es O U r s) ∧
+        ∀ c (s : V), t.compTab c s ∈ compVals idComp alias_of es O U c s :=
+  mem_tabsGen hr hc t
+
+omit [Fintype C] [DecidableEq Prm] in
+/-- Every table C-D3.9 enumerates is normal. -/
+theorem openTabs_normal {rels : List R} {comps : List C} (hr : ∀ r, r ∈ rels)
+    (hc : ∀ c, c ∈ comps) {es : List (ResolvedEffect R C Prm)} {O : Observation R C}
+    {U V : Finset Entity} {t : Tabulated R C U V}
+    (h : t ∈ openTabs idComp alias_of rels comps es O U V) : t.Normal idComp alias_of es := by
+  intro c s hf
+  have := ((mem_openTabs idComp alias_of hr hc t).mp h).2 c s
+  rw [compVals, ite_eq_left hf] at this
+  exact List.mem_singleton.mp this
+
+omit [Fintype C] [DecidableEq R] [DecidableEq Prm] in
+theorem normalize_normal {es : List (ResolvedEffect R C Prm)} {U V : Finset Entity}
+    (t : Tabulated R C U V) : (t.normalize idComp alias_of es).Normal idComp alias_of es :=
+  fun _ _ hf => ite_eq_left hf
+
+omit [Fintype C] [DecidableEq R] [DecidableEq Prm] in
+/-- Normalizing keeps every component read at a slot that is not fixed. -/
+theorem compStar_normalize {es : List (ResolvedEffect R C Prm)} {U V : Finset Entity}
+    (t : Tabulated R C U V) {c : C} {s : Entity}
+    (hf : compFixed idComp alias_of es U c s = false) :
+    (Tabulated.ofTab U V (t.normalize idComp alias_of es)).compStar c s =
+      (Tabulated.ofTab U V t).compStar c s := by
+  by_cases hs : s ∈ V
+  · rw [ofTab_compStar_apply U V _ c s hs, ofTab_compStar_apply U V t c s hs]
+    show (if compFixed idComp alias_of es U c s then false else t.compTab c ⟨s, hs⟩) = _
+    rw [hf]
+    rfl
+  · simp [Tabulated.ofTab, hs]
+
+omit [Fintype C] [DecidableEq R] [DecidableEq Prm] in
+theorem compFixed_false {es : List (ResolvedEffect R C Prm)} {U : Finset Entity} {c : C}
+    {s : Entity} (hord : ordinaryComp idComp alias_of c)
+    (h : s ∈ U ∨ (es.findSome? (compPin c s)).isSome = true) :
+    compFixed idComp alias_of es U c s = false := by
+  rcases h with h | h
+  · simp [compFixed, hord, h]
+  · simp only [compFixed, hord, decide_true, Bool.not_true, Bool.false_or, Bool.and_eq_false_iff]
+    right
+    simpa [Option.isNone_iff_eq_none, Option.isSome_iff_ne_none] using h
+
+omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq Prm] in
+theorem findSome_compPin_isSome {es : List (ResolvedEffect R C Prm)} {c : C} {s : Entity}
+    {ef : ResolvedEffect R C Prm} (hef : ef ∈ es) (h : (compPin c s ef).isSome = true) :
+    (es.findSome? (compPin c s)).isSome = true := by
+  rcases hx : es.findSome? (compPin c s) with _ | b
+  · rw [List.findSome?_eq_none_iff.mp hx ef hef] at h
+    exact absurd h (by simp)
+  · rfl
+
+variable (controls focus cont : R) (mark : C) (mt : R → RelMeta)
+
+omit [DecidableEq Prm] in
+/-- Normalizing changes no read of the projection: an ordinary-component read
+at a survivor reaches no fixed slot. -/
+theorem projC_normalize (es : List (ResolvedEffect R C Prm)) (O : Observation R C)
+    (B : Finset Entity) (t : Tabulated R C (Uset O B) (Vset O B es)) :
+    projC idComp alias_of controls focus es mt O B
+        (Tabulated.ofTab _ _ (t.normalize idComp alias_of es)) =
+      projC idComp alias_of controls focus es mt O B (Tabulated.ofTab _ _ t) := by
+  set c1 := Tabulated.ofTab _ _ (t.normalize idComp alias_of es)
+  set c2 := Tabulated.ofTab (Uset O B) (Vset O B es) t
+  have hP : ∀ r s, c1.relStar r s = c2.relStar r s := fun _ _ => rfl
+  have hl := liveC_congr mt idComp es O B c1 c2 hP
+  have hfin := finalRel_congr idComp alias_of controls focus es mt O B c1 c2 hP
+  refine ObservationEq hl hfin ?_
+  show compC idComp alias_of c1.compStar _ _ = compC idComp alias_of c2.compStar _ _
+  funext c s
+  rw [compC_apply, compC_apply, hl, hfin]
+  by_cases hc : c = idComp
+  · rw [ite_eq_left hc, ite_eq_left hc]
+  · rw [ite_eq_right hc, ite_eq_right hc]
+    by_cases hfw : isForwardComp alias_of c = true
+    · rw [ite_eq_left hfw, ite_eq_left hfw]
+    · rw [ite_eq_right hfw, ite_eq_right hfw]
+      by_cases hs : s ∈ liveC mt idComp es O B c2
+      · rw [ite_eq_left hs, ite_eq_left hs]
+        have hord : ordinaryComp idComp alias_of c :=
+          ⟨hc, fun r hr => hfw (isForwardComp_eq_true.mpr ⟨r, hr⟩)⟩
+        exact compStar_normalize idComp alias_of t
+          (compFixed_false idComp alias_of hord (Or.inl (liveC_subset mt idComp es O B c2 hs)))
+      · rw [ite_eq_right hs, ite_eq_right hs]
+
+omit [DecidableEq Prm] in
+/-- Normalizing keeps validation: no pin, frame, or projection read reaches
+a fixed slot. -/
+theorem validTab_normalize (es : List (ResolvedEffect R C Prm)) (O : Observation R C)
+    (B : Finset Entity) (β : Prm → Entity) (t : Tabulated R C (Uset O B) (Vset O B es))
+    (h : validTab idComp alias_of controls focus cont mark es mt O B β (Tabulated.ofTab _ _ t)) :
+    validTab idComp alias_of controls focus cont mark es mt O B β
+      (Tabulated.ofTab _ _ (t.normalize idComp alias_of es)) := by
+  set c1 := Tabulated.ofTab _ _ (t.normalize idComp alias_of es)
+  set c2 := Tabulated.ofTab (Uset O B) (Vset O B es) t
+  have hP : ∀ r s, c1.relStar r s = c2.relStar r s := fun _ _ => rfl
+  have hl := liveC_congr mt idComp es O B c1 c2 hP
+  have hfin := finalRel_congr idComp alias_of controls focus es mt O B c1 c2 hP
+  have hpr := projC_normalize idComp alias_of controls focus mt es O B t
+  obtain ⟨hw, hacy, htgt, hcl⟩ := h
+  have hwf := (wfB_iff idComp alias_of es O _ _ t).mp hw
+  have hw' : c1.WF idComp alias_of es O (Uset O B) :=
+    { targets := hwf.targets
+      outside := hwf.outside
+      setPins := hwf.setPins
+      clearPins := hwf.clearPins
+      compSetPins := hwf.compSetPins
+      compClearPins := hwf.compClearPins
+      compTrue := fun c s ho hp => by
+        obtain ⟨ef, hef, rfl⟩ := hp
+        rw [compStar_normalize idComp alias_of t (compFixed_false idComp alias_of ho
+          (Or.inr (findSome_compPin_isSome hef (by simp [compPin]))))]
+        exact hwf.compTrue c s ho ⟨_, hef, rfl⟩
+      compFalse := fun c s ho hp => by
+        obtain ⟨ef, hef, rfl⟩ := hp
+        rw [compStar_normalize idComp alias_of t (compFixed_false idComp alias_of ho
+          (Or.inr (findSome_compPin_isSome hef (by simp [compPin]))))]
+        exact hwf.compFalse c s ho ⟨_, hef, rfl⟩
+      frameRel := hwf.frameRel
+      frameComp := fun s hs c ho hn => by
+        rw [compStar_normalize idComp alias_of t (compFixed_false idComp alias_of ho
+          (Or.inl (Finset.mem_union_left _ hs)))]
+        exact hwf.frameComp s hs c ho hn }
+  refine ⟨(wfB_iff idComp alias_of es O _ _ _).mpr hw', ?_, ?_, ?_⟩
+  · rw [hl, hfin]
+    exact hacy
+  · rw [hl, hfin]
+    exact htgt
+  · rw [hl, hpr]
+    exact hcl
+
+omit [Fintype C] [DecidableEq Prm] in
+/-- C-D3.9's tables (`openTabs`) that validate are exactly the normal tables
+of `tabsOn` that validate. The fixed slots are read by no check and no
+projection (`validTab_normalize`, `projC_normalize`), so every validating
+table projects as a normal one. -/
+theorem mem_openTabs_valid {rels : List R} {comps : List C} (hr : ∀ r, r ∈ rels)
+    (hc : ∀ c, c ∈ comps) (es : List (ResolvedEffect R C Prm)) (O : Observation R C)
+    (B : Finset Entity) (β : Prm → Entity) (t : Tabulated R C (Uset O B) (Vset O B es)) :
+    (t ∈ openTabs idComp alias_of rels comps es O (Uset O B) (Vset O B es) ∧
+        validTab idComp alias_of controls focus cont mark es mt O B β (Tabulated.ofTab _ _ t)) ↔
+      t ∈ tabsOn rels comps (Uset O B) (Vset O B es) ∧
+        validTab idComp alias_of controls focus cont mark es mt O B β (Tabulated.ofTab _ _ t) ∧
+        t.Normal idComp alias_of es := by
+  constructor
+  · rintro ⟨hm, hv⟩
+    exact ⟨mem_tabsOn hr hc t, hv, openTabs_normal idComp alias_of hr hc hm⟩
+  · rintro ⟨-, hv, hn⟩
+    exact ⟨(mem_openTabs idComp alias_of hr hc t).mpr
+      ⟨relTab_mem_relVals idComp alias_of hv.1, compTab_mem_compVals idComp alias_of hv.1 hn⟩,
+      hv⟩
+
+end OpenSlots
+
 /-! ## C-D2.5 at supplied bindings
 
 Malformed bindings are a validation error, distinct from the empty successor
@@ -936,12 +1427,12 @@ inductive NomErr where
 
 /-- `Nominal` at supplied bindings `B`, `β` and frontier `F` (C-D2.5): a
 validation error when the bindings are malformed, and otherwise the
-observations every validating structural choice over `U` and `V` projects
-to. -/
+observations every validating structural choice over `U` and `V`
+(`openTabs`) projects to. -/
 def nominalStep (es : List (ResolvedEffect R C Prm)) (B : Finset Entity)
     (β : Prm → Entity) : Except NomErr (List (Observation R C)) :=
   if NominalInputs es O B β F then
-    .ok ((tabsOn rels comps (Uset O B) (Vset O B es)).filterMap fun t =>
+    .ok ((openTabs idComp alias_of rels comps es O (Uset O B) (Vset O B es)).filterMap fun t =>
       if validTab idComp alias_of controls focus cont mark es mt O B β
           (Tabulated.ofTab (Uset O B) (Vset O B es) t) then
         some (projC idComp alias_of controls focus es mt O B
@@ -985,9 +1476,12 @@ theorem nominalStep_ok (hr : ∀ r, r ∈ rels) (hc : ∀ c, c ∈ comps)
   · rintro ⟨-, cand, hc0⟩
     obtain ⟨hv, rfl⟩ :=
       (ofCandidate_eq_some idComp alias_of controls focus cont mark es mt O B β cand _).mp hc0
-    refine ⟨tabOf es O B cand hv.1, mem_tabsOn hr hc _, ?_⟩
-    rw [ite_eq_left ((validTab_iff idComp alias_of controls focus cont mark es mt O B β _).mpr
-      (tabOf_valid controls focus cont mark mt es O B β cand hv))]
+    have hv' := validTab_normalize idComp alias_of controls focus cont mark mt es O B β _
+      ((validTab_iff idComp alias_of controls focus cont mark es mt O B β _).mpr
+        (tabOf_valid controls focus cont mark mt es O B β cand hv))
+    refine ⟨_, ((mem_openTabs_valid idComp alias_of controls focus cont mark mt hr hc es O B β
+      _).mpr ⟨mem_tabsOn hr hc _, hv', normalize_normal idComp alias_of _⟩).1, ?_⟩
+    rw [ite_eq_left hv', projC_normalize]
     refine congrArg some (projC_congr idComp alias_of controls focus es mt O B _ cand
       (ofTab_tabOf_relStar es O B cand hv.1) fun c s hs => ?_)
     exact ofTab_tabOf_compStar es O B cand hv.1 c s
@@ -1103,13 +1597,14 @@ def tabOut (es : List (ResolvedEffect R C Prm)) (act : PlannedAction A Prm)
   else []
 
 /-- The successors one result binding emits at frontier choice `F'`: its
-bindings and Create certificate hold, and then every validating table. -/
+bindings and Create certificate hold, and then every validating table of
+`openTabs`. -/
 def betaOut (act : PlannedAction A Prm) (vs : List Entity) (F' : Entity)
     (β : Prm → Entity) : List (SuccTuple R C Prm A) :=
   if NominalInputs (reg.effects act.affordance β vs) O
         (traceBOf (reg.effects act.affordance β vs) β) β F ∧
       traceBOf (reg.effects act.affordance β vs) β ⊆ Issued F F' then
-    (tabsOn ord.rels ord.comps
+    (openTabs idComp alias_of ord.rels ord.comps (reg.effects act.affordance β vs) O
         (Uset O (traceBOf (reg.effects act.affordance β vs) β))
         (Vset O (traceBOf (reg.effects act.affordance β vs) β)
           (reg.effects act.affordance β vs))).flatMap
@@ -1157,7 +1652,7 @@ theorem betaOut_nominalStep (act : PlannedAction A Prm) (vs : List Entity) (F' :
   refine ⟨_, ite_eq_left h.1, ?_⟩
   unfold betaOut
   rw [ite_eq_left h]
-  generalize tabsOn ord.rels ord.comps _ _ = ts
+  generalize openTabs idComp alias_of ord.rels ord.comps _ O _ _ = ts
   induction ts with
   | nil => rfl
   | cons t ts ih =>
@@ -1190,16 +1685,38 @@ def Ops.betaM (o : Ops E V m) {γ : Type} (sig : List Prm) (k : γ → (Prm → 
     (acc : γ) : m γ :=
   o.funsM canonVal (sc.resultDom.sort (· ≤ ·)) k sig id acc
 
-/-- C-D3.9's tables generated slot by slot (`tabsOn`): one charged iteration
-before each relation slot's target and then before each component slot's
-value, and the consumer at each complete table (`tabsM_out`). -/
+/-- One slot's choice: one charged loop iteration (`Ops.foldM`) before each
+of two or more values, and the one value of a pinned slot taken without a
+choice (`choiceM_out`). -/
+def Ops.choiceM (o : Ops E V m) {β γ : Type} (f : γ → β → m γ) : List β → γ → m γ
+  | [], acc => o.ret acc
+  | [b], acc => f acc b
+  | b :: b' :: bs, acc => o.foldM f (b :: b' :: bs) acc
+
+/-- The functions of `slotFuns d vals dom` generated one member of `dom` at a
+time, each member's value chosen by `Ops.choiceM`, and at each complete
+function `f` the consumer `k` receives `pre f`, where `pre` holds the choices
+made so far (`slotsM_out`). -/
+def Ops.slotsM (o : Ops E V m) {α β γ : Type} [DecidableEq α] (d : β) (vals : α → List β)
+    (k : γ → (α → β) → m γ) : List α → ((α → β) → α → β) → γ → m γ
+  | [], pre, acc => k acc (pre fun _ => d)
+  | a :: as, pre, acc => o.choiceM (fun acc b =>
+      Ops.slotsM o d vals k as (fun f => pre fun x => if x = a then b else f x) acc) (vals a) acc
+
+/-- C-D3.9's tables generated slot by slot (`tabsGen`): one charged call for
+the work of every slot's values (`rv`, `cv`, such as `relValsC` and
+`compValsC`), then each relation slot and each component slot chosen in turn
+(`Ops.slotsM`), with the consumer at each complete table (`tabsM_out`). -/
 def Ops.tabsM (o : Ops E V m) {γ : Type} (rels : List R) (comps : List C)
-    (U W : Finset Entity) (k : γ → Tabulated R C U W → m γ) (acc : γ) : m γ :=
-  o.funsM none (none :: (finList U).map some)
-    (fun acc g => o.funsM false [false, true]
-      (fun acc h => k acc ⟨fun r s => g (r, s), fun c s => h (c, s)⟩)
-      (comps.flatMap fun c => (finList W).map fun s => (c, s)) id acc)
-    (rels.flatMap fun r => (finList U).map fun s => (r, s)) id acc
+    (U W : Finset Entity) (rv : R → U → Nat × List (Option U)) (cv : C → W → Nat × List Bool)
+    (k : γ → Tabulated R C U W → m γ) (acc : γ) : m γ :=
+  o.bind (o.call ⟨(rels.flatMap fun r => (finList U).map fun s => (rv r s).1).sum +
+      (comps.flatMap fun c => (finList W).map fun s => (cv c s).1).sum, .ok ()⟩) fun _ =>
+    o.slotsM none (fun p : R × U => (rv p.1 p.2).2)
+      (fun acc g => o.slotsM false (fun p : C × W => (cv p.1 p.2).2)
+        (fun acc h => k acc ⟨fun r s => g (r, s), fun c s => h (c, s)⟩)
+        (comps.flatMap fun c => (finList W).map fun s => (c, s)) id acc)
+      (rels.flatMap fun r => (finList U).map fun s => (r, s)) id acc
 
 /-- The tuples of `tuplesOf css` generated one coordinate at a time: one
 charged loop iteration (`Ops.foldM`) before each choice from the next
@@ -1269,7 +1786,8 @@ def certChecks (es : List (ResolvedEffect R C Prm)) (β : Prm → Entity) (F' : 
     ((traceBOf es β).sort (· ≤ ·)).map (fun b => (1, decide (b ∈ Issued F F')))
 
 /-- A result binding: charge its binding and certificate test at its counted
-work (`certChecks`), then generate its tables slot by slot (`Ops.tabsM`). -/
+work (`certChecks`), then generate its tables slot by slot (`Ops.tabsM`) over
+the slot values and work of `relValsC` and `compValsC`. -/
 def betaStep (o : Ops E V m) (act : PlannedAction A Prm) (vs : List Entity)
     (F' : Entity) (acc : List (SuccTuple R C Prm A)) (β : Prm → Entity) :
     m (List (SuccTuple R C Prm A)) :=
@@ -1282,6 +1800,10 @@ def betaStep (o : Ops E V m) (act : PlannedAction A Prm) (vs : List Entity)
         (Uset O (traceBOf (reg.effects act.affordance β vs) β))
         (Vset O (traceBOf (reg.effects act.affordance β vs) β)
           (reg.effects act.affordance β vs))
+        (relValsC alias_of (reg.effects act.affordance β vs) O
+          (Uset O (traceBOf (reg.effects act.affordance β vs) β)))
+        (fun c s => compValsC idComp alias_of ord.rels (reg.effects act.affordance β vs) O
+          (Uset O (traceBOf (reg.effects act.affordance β vs) β)) c s)
         (tabStep ord idComp alias_of controls focus cont mark mt O o
           (reg.effects act.affordance β vs) act β F') acc
     else o.ret acc
@@ -1402,21 +1924,47 @@ theorem labelsM_out {γ : Type} (affs : List A) (admitted : A → Bool)
   · simp [runOps]
   · simpa using tuplesM_out _ _ (fun acc args => hk acc ⟨a, args⟩) (choices a) [] acc
 
+/-- A slot's choice emits what its consumer emits at each of its values, in
+order. -/
+theorem choiceM_out {β γ : Type} (f : List γ → β → Run E V (List γ)) (h : β → List γ)
+    (hf : ∀ acc b, (f acc b).out = .ok (acc ++ h b)) :
+    ∀ (bs : List β) (acc : List γ),
+      ((runOps : Ops E V (Run E V)).choiceM f bs acc).out = .ok (acc ++ bs.flatMap h)
+  | [], acc => by simp [Ops.choiceM, runOps]
+  | [b], acc => by simp [Ops.choiceM, hf]
+  | b :: b' :: bs, acc => foldM_out_append f h hf _ acc
+
+/-- The generator emits what its consumer emits at each function of
+`slotFuns`, in `slotFuns`'s order. -/
+theorem slotsM_out {α β γ : Type} [DecidableEq α] (d : β) (vals : α → List β)
+    (k : List γ → (α → β) → Run E V (List γ)) (h : (α → β) → List γ)
+    (hk : ∀ acc f, (k acc f).out = .ok (acc ++ h f)) :
+    ∀ (dom : List α) (pre : (α → β) → α → β) (acc : List γ),
+      ((runOps : Ops E V (Run E V)).slotsM d vals k dom pre acc).out =
+        .ok (acc ++ (slotFuns d vals dom).flatMap fun f => h (pre f))
+  | [], pre, acc => by simp [Ops.slotsM, slotFuns, hk]
+  | a :: as, pre, acc => by
+      rw [Ops.slotsM, choiceM_out _ _ (fun acc b => slotsM_out d vals k h hk as _ acc),
+        slotFuns, List.flatMap_assoc]
+      simp [List.flatMap_map]
+
 omit [Fintype R] [Fintype C] in
 /-- C-D3.9: the table generator emits what its consumer emits at each table
-of `tabsOn`, in order. -/
+of `tabsGen` over the slot values of `rv` and `cv`, in order. -/
 theorem tabsM_out {γ : Type} (rels : List R) (comps : List C) (U W : Finset Entity)
+    (rv : R → U → Nat × List (Option U)) (cv : C → W → Nat × List Bool)
     (k : List γ → Tabulated R C U W → Run E V (List γ)) (h : Tabulated R C U W → List γ)
     (hk : ∀ acc t, (k acc t).out = .ok (acc ++ h t)) (acc : List γ) :
-    ((runOps : Ops E V (Run E V)).tabsM rels comps U W k acc).out =
-      .ok (acc ++ (tabsOn rels comps U W).flatMap h) := by
-  rw [Ops.tabsM, funsM_out _ _ _
-      (fun g => (funsOn false [false, true]
+    ((runOps : Ops E V (Run E V)).tabsM rels comps U W rv cv k acc).out =
+      .ok (acc ++ (tabsGen rels comps U W (fun r s => (rv r s).2)
+        (fun c s => (cv c s).2)).flatMap h) := by
+  rw [Ops.tabsM, out_bind_ok, slotsM_out _ _ _
+      (fun g => (slotFuns false (fun p : C × W => (cv p.1 p.2).2)
         (comps.flatMap fun c => (finList W).map fun s => (c, s))).flatMap fun f =>
           h ⟨fun r s => g (r, s), fun c s => f (c, s)⟩)
-      (fun acc g => funsM_out _ _ _ (fun f => h ⟨fun r s => g (r, s), fun c s => f (c, s)⟩)
+      (fun acc g => slotsM_out _ _ _ (fun f => h ⟨fun r s => g (r, s), fun c s => f (c, s)⟩)
         (fun acc f => hk acc _) _ id acc),
-    tabsOn, List.flatMap_assoc]
+    tabsGen, List.flatMap_assoc]
   simp [List.flatMap_map]
 
 omit [DecidableEq Prm] [DecidableEq A] in
@@ -1448,7 +1996,7 @@ theorem betaStep_out (act : PlannedAction A Prm) (vs : List Entity) (F' : Entity
         (traceBOf (reg.effects act.affordance β vs) β) β F ∧
       traceBOf (reg.effects act.affordance β vs) β ⊆ Issued F F'
   · rw [ite_eq_left (decide_eq_true hv), ite_eq_left hv]
-    exact tabsM_out _ _ _ _ _ _
+    exact tabsM_out _ _ _ _ _ _ _ _
       (tabStep_out ord idComp alias_of controls focus cont mark mt O _ act β F') acc
   · rw [ite_eq_right (by simpa using hv), ite_eq_right hv, List.append_nil]
     rfl
@@ -1568,9 +2116,12 @@ theorem mem_labelOut (hcov : ord.Covers sc) (hsc : sc.SchemasCover reg)
       ⟨β, (mem_betaList β).mpr hβ, ?_⟩⟩
     unfold betaOut
     rw [ite_eq_left ⟨hin, hB⟩]
-    refine List.mem_flatMap.mpr ⟨t, mem_tabsOn hr hc t, ?_⟩
+    have hv' := validTab_normalize idComp alias_of controls focus cont mark mt _ O _ β t
+      ((validTab_iff idComp alias_of controls focus cont mark _ mt O _ β t).mpr hv)
+    refine List.mem_flatMap.mpr ⟨_, ((mem_openTabs_valid idComp alias_of controls focus cont mark
+      mt hr hc _ O _ β _).mpr ⟨mem_tabsOn hr hc _, hv', normalize_normal idComp alias_of _⟩).1, ?_⟩
     unfold tabOut
-    rw [ite_eq_left ((validTab_iff idComp alias_of controls focus cont mark _ mt O _ β t).mpr hv)]
+    rw [ite_eq_left hv', projC_normalize]
     exact List.mem_singleton_self _
 
 /-- C-D3.9 and C-T3.5 (termination and exactness): the procedure's output,
@@ -1607,6 +2158,23 @@ theorem meterOf_funsM {α β γ : Type} [DecidableEq α] (d : β) (cod : List β
   | [], _, _ => rfl
   | a :: as, pre, acc => by
       simp only [Ops.funsM, meterOf_foldM, meterOf_funsM d cod k as]
+
+theorem meterOf_choiceM {β γ : Type} (f : γ → β → Run E V γ) :
+    ∀ (bs : List β) (acc : γ),
+      meterOf ((runOps : Ops E V (Run E V)).choiceM f bs acc) =
+        (meterOps : Ops E V (Meter E)).choiceM (fun acc b => meterOf (f acc b)) bs acc
+  | [], acc => meterOf_ret acc
+  | [_], _ => rfl
+  | _ :: _ :: _, _ => meterOf_foldM f _ _
+
+theorem meterOf_slotsM {α β γ : Type} [DecidableEq α] (d : β) (vals : α → List β)
+    (k : γ → (α → β) → Run E V γ) :
+    ∀ (dom : List α) (pre : (α → β) → α → β) (acc : γ),
+      meterOf ((runOps : Ops E V (Run E V)).slotsM d vals k dom pre acc) =
+        (meterOps : Ops E V (Meter E)).slotsM d vals (fun acc f => meterOf (k acc f)) dom pre acc
+  | [], _, _ => rfl
+  | a :: as, pre, acc => by
+      simp only [Ops.slotsM, meterOf_choiceM, meterOf_slotsM d vals k as]
 
 theorem meterOf_tuplesM {β γ : Type} (k : γ → List β → Run E V γ) :
     ∀ (css : List (List β)) (pre : List β) (acc : γ),
@@ -1645,7 +2213,7 @@ theorem meterOf_betaStep (act : PlannedAction A Prm) (vs : List Entity) (F' : En
       betaStep reg ord idComp alias_of controls focus cont mark mt O F
         (meterOps : Ops E V (Meter E)) act vs F' acc β := by
   simp only [betaStep, Ops.tabsM, meterOf_bind, meterOf_call, meterOf_ite, meterOf_ret,
-    meterOf_funsM, meterOf_tabStep]
+    meterOf_slotsM, meterOf_tabStep]
 
 omit [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C] [DecidableEq Prm] in
 theorem meterOf_labelM {γ : Type} (choose : List Entity → γ → Run E V γ) (acc : γ)

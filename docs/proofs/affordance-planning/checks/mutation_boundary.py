@@ -185,6 +185,12 @@ MUTATIONS = [
      "  o.bind (o.call ⟨cqC.1, .ok cqC.2⟩) fun cq =>\n",
      "  o.bind (o.call ⟨0, .ok cqC.2⟩) fun cq =>\n",
      "regression", "MeterTests"),
+    # `tabsM_out` holds at any charge, so the model compiles and only
+    # MeterTests sections 6 and 9's budgets reject the mutation.
+    ("M24 table slot values charged nothing", ENUMERATION,
+     "  o.bind (o.call ⟨(rels.flatMap fun r => (finList U).map fun s => (rv r s).1).sum +\n",
+     "  o.bind (o.call ⟨0 * (rels.flatMap fun r => (finList U).map fun s => (rv r s).1).sum +\n",
+     "regression", "MeterTests"),
 ]
 
 

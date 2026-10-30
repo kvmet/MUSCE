@@ -10,7 +10,8 @@
   - D4.1 `PlanQuery`, `PlanQuery.Admitted`, `PlanQuery.Valid`, the procedure
     `PlanQuery.validB` (`PlanQuery.validB_iff`); D4.2 `PNode`, `PlanQuery.model`
   - C-T2.3 (Focus acyclicity) at a query `PlanQuery.cT2_3_focusAcyclic`
-  - D4.6 `labels`: `PlanQuery.labelGen` (`PlanQuery.labels_atomic`,
+  - D4.6 `labels`: `PlanQuery.labelGen` over `PlanQuery.argChoices` and the
+    node's references `PlanQuery.nodeRefs` (`PlanQuery.labels_atomic`,
     `PlanQuery.mem_labels`, `PlanQuery.mem_argTuples`); C-D3.9's schema
     membership at the query scope `PlanQuery.scope_schemasCover`
   - T4.1 `t4_1_sound`, `t4_1_noErr`, `t4_1_route_rep`, `t4_1_rep_route`,
@@ -428,11 +429,26 @@ noncomputable def PlanQuery.appWork (x : PNode R C Prm A) (a : PlannedAction A P
   resolveWork (Q.bnd x) a.inputs + (resolveAction a (Q.bnd x)).elim 0 fun vs =>
     (appC Q.reg (Q.curO x) Q.actor a vs Q.X).1
 
-/-- The choices for each input of affordance `a`, position by position over
-its declared input order: the position's choices inside the window `Q.H`
-(`argChoiceSet`, C-D3.3), listed. -/
-noncomputable def PlanQuery.argChoices (a : A) : List (List (PlanArgument Prm)) :=
-  List.ofFn fun i => (argChoiceSet Q.known a (Q.schemas a).inputOrder Q.H i).toList
+/-- The result references a label at node `x` can resolve: the keys of the
+node's store (C-D3.2), each declared result slot of each step of `x` in step
+order and declaration order. -/
+noncomputable def PlanQuery.nodeRefs (x : PNode R C Prm A) : List (Nat × Prm) :=
+  keysOfSteps Q.reg x x.length
+
+/-- The choices for input position `i` of affordance `a` at node `x`: the
+position's known values, then the node's references (`nodeRefs`) that are
+choices of the position inside the window `Q.H` (`argChoiceSet`, C-D3.3). -/
+noncomputable def PlanQuery.argChoice (x : PNode R C Prm A) (a : A)
+    (i : Fin (Q.schemas a).inputOrder.length) : List (PlanArgument Prm) :=
+  (knownAt Q.known a (Q.schemas a).inputOrder i).toList.map PlanArgument.known ++
+    ((Q.nodeRefs x).map fun ip => PlanArgument.resultRef ip.1 ip.2).filter
+      fun arg => decide (arg ∈ argChoiceSet Q.known a (Q.schemas a).inputOrder Q.H i)
+
+/-- The choices for each input of affordance `a` at node `x`, position by
+position over its declared input order (`argChoice`). -/
+noncomputable def PlanQuery.argChoices (x : PNode R C Prm A) (a : A) :
+    List (List (PlanArgument Prm)) :=
+  List.ofFn (Q.argChoice x a)
 
 open Classical in
 /-- A completed label at node `x`: charge its test (`appWork`) and keep it
@@ -452,7 +468,7 @@ leaf (`labelLeaf`). -/
 noncomputable def PlanQuery.labelGen {E V : Type} {m : Type → Type} (o : Ops E V m)
     (x : PNode R C Prm A) : m (List (PlannedAction A Prm)) :=
   o.labelsM (Finset.univ : Finset A).toList Q.reg.modeAdmitted
-    Q.argChoices (Q.labelLeaf o x) []
+    (Q.argChoices x) (Q.labelLeaf o x) []
 
 /-- The label generator at a node, run uncut: its charged work and its
 labels. -/
@@ -502,11 +518,11 @@ theorem PlanQuery.labelLeaf_out {E V : Type} (x : PNode R C Prm A)
 
 open Classical in
 /-- The labels the generator returns: each admitted affordance's input
-tuples over `argChoices`, in order, kept where the label applies. -/
+tuples over `argChoices` at the node, in order, kept where the label applies. -/
 theorem PlanQuery.labels_out (x : PNode R C Prm A) :
     (Q.iface.labels x).out = .ok ((Finset.univ : Finset A).toList.flatMap fun a =>
       if Q.reg.modeAdmitted a = true then
-        (tuplesOf (Q.argChoices a)).flatMap fun args =>
+        (tuplesOf (Q.argChoices x a)).flatMap fun args =>
           if Q.appTest x ⟨a, args⟩ then [⟨a, args⟩] else []
       else []) := by
   show (Q.labelGen runOps x).out = _
@@ -537,23 +553,53 @@ theorem PlanQuery.labels_atomic (x : PNode R C Prm A) :
 
 variable {Q}
 
-/-- C-D3.3: the generated input tuples of affordance `a` are exactly its
-candidate tuples (`candidateArgs`). -/
-theorem PlanQuery.mem_argTuples {a : A} {t : List (PlanArgument Prm)} :
-    t ∈ tuplesOf (Q.argChoices a) ↔
-      t ∈ candidateArgs Q.known a (Q.schemas a).inputOrder Q.H := by
+/-- A choice of an input position at node `x` is a window choice of the
+position (`argChoiceSet`) whose result reference, if any, is a key of the
+node's store (`nodeRefs`). -/
+theorem PlanQuery.mem_argChoice {x : PNode R C Prm A} {a : A}
+    {i : Fin (Q.schemas a).inputOrder.length} {arg : PlanArgument Prm} :
+    arg ∈ Q.argChoice x a i ↔
+      arg ∈ argChoiceSet Q.known a (Q.schemas a).inputOrder Q.H i ∧
+        ∀ j p, arg = .resultRef j p → (j, p) ∈ Q.nodeRefs x := by
+  unfold PlanQuery.argChoice
+  cases arg with
+  | known v => simp [argChoiceSet]
+  | resultRef j p =>
+      simp only [List.mem_append, List.mem_map, Finset.mem_toList, List.mem_filter,
+        decide_eq_true_eq, PlanArgument.resultRef.injEq, Prod.exists]
+      constructor
+      · rintro (⟨_, _, h⟩ | ⟨⟨j', p', hm, rfl, rfl⟩, hw⟩)
+        · cases h
+        · exact ⟨hw, fun _ _ h => by rw [← h.1, ← h.2]; exact hm⟩
+      · rintro ⟨hw, hr⟩
+        exact .inr ⟨⟨j, p, hr j p ⟨rfl, rfl⟩, rfl, rfl⟩, hw⟩
+
+/-- C-D3.3 at node `x`: the generated input tuples of affordance `a` are
+exactly its candidate tuples (`candidateArgs`) whose result references are
+keys of the node's store (`nodeRefs`). -/
+theorem PlanQuery.mem_argTuples {x : PNode R C Prm A} {a : A} {t : List (PlanArgument Prm)} :
+    t ∈ tuplesOf (Q.argChoices x a) ↔
+      t ∈ candidateArgs Q.known a (Q.schemas a).inputOrder Q.H ∧
+        ∀ j p, PlanArgument.resultRef j p ∈ t → (j, p) ∈ Q.nodeRefs x := by
   rw [mem_tuplesOf, PlanQuery.argChoices, List.forall₂_iff_get, candidateArgs,
     Finset.mem_image]
   constructor
   · rintro ⟨hl, ht⟩
     rw [List.length_ofFn] at hl
-    refine ⟨fun i _ => t.get ⟨i, by omega⟩, Finset.mem_pi.mpr fun i _ => ?_, ?_⟩
-    · simpa using ht i (by omega) (by simp)
-    · exact List.ext_get (by simp [hl]) fun n h₁ h₂ => by simp
-  · rintro ⟨f, hf, rfl⟩
+    have hc : ∀ n (h : n < t.length), t[n] ∈ Q.argChoice x a ⟨n, by omega⟩ := fun n h => by
+      simpa using ht n h (by simp; omega)
+    refine ⟨⟨fun i _ => t.get ⟨i, by omega⟩,
+      Finset.mem_pi.mpr fun i _ => (PlanQuery.mem_argChoice.mp (hc i (by omega))).1,
+      List.ext_get (by simp [hl]) fun n h₁ h₂ => by simp⟩, fun j p hm => ?_⟩
+    obtain ⟨n, hn, he⟩ := List.getElem_of_mem hm
+    exact (PlanQuery.mem_argChoice.mp (hc n hn)).2 j p he
+  · rintro ⟨⟨f, hf, rfl⟩, hr⟩
     refine ⟨by simp, fun n h₁ h₂ => ?_⟩
-    simp only [List.get_eq_getElem, List.getElem_ofFn, Finset.mem_toList]
-    exact Finset.mem_pi.mp hf ⟨n, by simpa using h₂⟩ (Finset.mem_univ _)
+    simp only [List.get_eq_getElem, List.getElem_ofFn]
+    refine PlanQuery.mem_argChoice.mpr
+      ⟨Finset.mem_pi.mp hf ⟨n, by simpa using h₂⟩ (Finset.mem_univ _), fun j p he => hr j p ?_⟩
+    rw [← he]
+    exact List.mem_ofFn.mpr ⟨_, rfl⟩
 
 /-- T4.1 (labels): the generator returns exactly the applicable labels. -/
 theorem PlanQuery.mem_labels {x : PNode R C Prm A} {ls : List (PlannedAction A Prm)}
@@ -570,7 +616,7 @@ theorem PlanQuery.mem_labels {x : PNode R C Prm A} {ls : List (PlannedAction A P
       split_ifs at hb with happ
       · rw [List.mem_singleton] at hb
         subst hb
-        refine ⟨mem_queryScope_acts a ?_ args (PlanQuery.mem_argTuples.mp hargs), happ⟩
+        refine ⟨mem_queryScope_acts a ?_ args (PlanQuery.mem_argTuples.mp hargs).1, happ⟩
         simpa [PlanQuery.reg, registryOf] using hm
       · exact absurd hb List.not_mem_nil
     · exact absurd hb List.not_mem_nil
@@ -581,8 +627,11 @@ theorem PlanQuery.mem_labels {x : PNode R C Prm A} {ls : List (PlannedAction A P
     obtain ⟨args, hargs, rfl⟩ := Finset.mem_image.mp hm
     refine ⟨a, ?_⟩
     rw [ite_eq_left happ.2.1]
-    exact List.mem_flatMap.mpr ⟨args, PlanQuery.mem_argTuples.mpr hargs,
-      by rw [ite_eq_left happ.2]; exact List.mem_singleton_self _⟩
+    obtain ⟨vs, hvs, -⟩ := happ.2.2
+    refine List.mem_flatMap.mpr ⟨args, PlanQuery.mem_argTuples.mpr ⟨hargs, fun j p hm =>
+      storeOfSteps_isSome_iff.mp (resolveAction_ref hvs hm)⟩, ?_⟩
+    rw [ite_eq_left happ.2]
+    exact List.mem_singleton_self _
 
 /-- On a supported initial observation, validation succeeds only on a valid
 query. -/

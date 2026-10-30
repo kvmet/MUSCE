@@ -173,6 +173,21 @@ def storeOfSteps {R C Prm A : Type} [DecidableEq Prm]
   storeOf ((steps.take n).map fun s =>
     occOf (reg.resultSig s.act.affordance) s.β)
 
+/-- The keys of the binding store after the first `n` steps (C-D3.2): each
+declared result slot of each step, in step order and declaration order. -/
+def keysOfSteps {R C Prm A : Type} [DecidableEq Prm]
+    (reg : Registry R C Prm A) (steps : List (TraceStep R C Prm A))
+    (n : Nat) : List (Nat × Prm) :=
+  storeKeys ((steps.take n).map fun s =>
+    occOf (reg.resultSig s.act.affordance) s.β)
+
+/-- The store after the first `n` steps holds a value at exactly its keys. -/
+theorem storeOfSteps_isSome_iff {R C Prm A : Type} [DecidableEq Prm]
+    {reg : Registry R C Prm A} {steps : List (TraceStep R C Prm A)} {n i : Nat}
+    {p : Prm} :
+    (storeOfSteps reg steps n i p).isSome = true ↔ (i, p) ∈ keysOfSteps reg steps n :=
+  storeOf_isSome_iff
+
 /-! ## Canonical extension of a trace (C-D3.9)
 
 A trace step's binding is read only at the declared result slots of its

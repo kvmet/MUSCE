@@ -2038,4 +2038,43 @@ runs D4.8's search through the entry point. -/
 theorem reduced22P : (P21p.plan runOps).out = (search runOps P21p.ifaceC P21p.H).out := by
   rw [PlanQuery.plan_out valid21P, ite_eq_left named21P]
 
+/-! ## 23. Labels offer only the node's result references (D4.6, C-D3.3)
+
+Section 21's query with every input admitted and no `Known` input has the
+reference window `H = 2`. At the root no step has declared a result, so the
+generator offers `use` no input, although `ResultRef(0, res1)` is a window
+choice of `use`'s input. After `make`, whose result signature is `[res1]`,
+the generator offers `use` exactly `ResultRef(0, res1)`. -/
+
+/-- `use`'s one input position. -/
+def pos23 : Fin (P21p.schemas TA.a2).inputOrder.length := ⟨0, by decide⟩
+
+theorem refs23_root : P21p.nodeRefs [] = [] := rfl
+
+theorem refs23_make : P21p.nodeRefs [st21a] = [(0, TPrm.res1)] := rfl
+
+/-- Regression: at the root, the window choice `ResultRef(0, res1)` resolves
+through no step, and the generator does not offer it. -/
+example : ref21 ∈ argChoiceSet P21p.known TA.a2 (P21p.schemas TA.a2).inputOrder P21p.H pos23 ∧
+    ref21 ∉ P21p.argChoice [] TA.a2 pos23 := by
+  refine ⟨by simp [argChoiceSet, ref21, P21], fun h => ?_⟩
+  have h := (PlanQuery.mem_argChoice.mp h).2 0 TPrm.res1 rfl
+  rw [refs23_root] at h
+  exact List.not_mem_nil h
+
+/-- Regression: after `make`, the window choices `ResultRef(1, res1)` (no
+step 1) and `ResultRef(0, res2)` (not a result of `make`) are not offered. -/
+example : PlanArgument.resultRef 1 TPrm.res1 ∉ P21p.argChoice [st21a] TA.a2 pos23 ∧
+    PlanArgument.resultRef 0 TPrm.res2 ∉ P21p.argChoice [st21a] TA.a2 pos23 := by
+  constructor <;> intro h <;> have h := (PlanQuery.mem_argChoice.mp h).2 _ _ rfl <;>
+    rw [refs23_make] at h <;> simp at h
+
+/-- Positive: after `make`, `ResultRef(0, res1)` is offered. -/
+example : ref21 ∈ P21p.argChoice [st21a] TA.a2 pos23 := by
+  refine PlanQuery.mem_argChoice.mpr ⟨by simp [argChoiceSet, ref21, P21], fun j p h => ?_⟩
+  simp only [ref21, PlanArgument.resultRef.injEq] at h
+  obtain ⟨rfl, rfl⟩ := h
+  rw [refs23_make]
+  exact List.mem_singleton_self _
+
 end
