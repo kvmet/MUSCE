@@ -203,6 +203,12 @@ retained locus goal and advertised root guarantee must survive the complete step
 structural assignments. Earlier steps must establish or preserve the remaining
 proof conditions. `StateRegistry::new` and `Default` include the engine-owned
 containment and locus-marker readers; app readers remain explicit registrations.
+Outside a formula, `component_ids` lists the registered components in sorted
+order, `read_component` reads one component's presence (the same read guard
+evaluation uses), and `component_kind` classifies a component as `Identity`
+(`Id`), `RelationLink` (a relation's forward link), or `Stored`. Only a `Stored`
+component is a primitive read; the other two always equal liveness and relation
+presence.
 
 `Create` binds a fresh entity result and establishes its existence. Result-aware
 regression and cross-step result substitution are deferred, but the canonical

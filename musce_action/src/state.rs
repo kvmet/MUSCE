@@ -41,6 +41,21 @@ struct ComponentEntry {
     type_name: &'static str,
     read: ComponentReader,
     registered: WorldCheck,
+    kind: fn(&World) -> ComponentKind,
+}
+
+/// How a component's presence relates to the other reads of an observation
+/// (C-D1.3). Only a `Stored` component is a primitive read; the other two are
+/// derived and always equal their derivation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ComponentKind {
+    /// The identity component: present exactly on live entities.
+    Identity,
+    /// The forward link of the relation with this tag: present exactly when the
+    /// relation's target is set.
+    RelationLink(&'static str),
+    /// A primitive read: the component is stored on the entity.
+    Stored,
 }
 
 struct GaugeEntry {
@@ -357,6 +372,15 @@ impl StateRegistry {
                 type_name: type_name::<C>(),
                 read: Box::new(|world, entity| world.has::<C>(entity)),
                 registered: |world| world.is_component_registered::<C>(),
+                kind: |world| {
+                    if TypeId::of::<C>() == TypeId::of::<Id>() {
+                        ComponentKind::Identity
+                    } else if world.is_relation_component::<C>() {
+                        ComponentKind::RelationLink(C::TAG)
+                    } else {
+                        ComponentKind::Stored
+                    }
+                },
             },
         );
         Ok(id)
@@ -426,6 +450,41 @@ impl StateRegistry {
 
     pub fn has_component(&self, id: &ComponentId) -> bool {
         self.components.contains_key(id)
+    }
+
+    /// Every registered component id, sorted.
+    pub fn component_ids(&self) -> Vec<&ComponentId> {
+        let mut ids: Vec<_> = self.components.keys().collect();
+        ids.sort();
+        ids
+    }
+
+    /// Whether `entity` has the component registered under `id`.
+    pub fn read_component(
+        &self,
+        id: &ComponentId,
+        world: &World,
+        entity: EntityId,
+    ) -> Result<bool, EvaluationError> {
+        let entry = self
+            .components
+            .get(id)
+            .ok_or_else(|| EvaluationError::UnknownComponent(id.clone()))?;
+        Ok((entry.read)(world, entity))
+    }
+
+    /// The kind of the component registered under `id` on `world`. Meaningful
+    /// once `validate_world` has passed for `world`.
+    pub fn component_kind(
+        &self,
+        id: &ComponentId,
+        world: &World,
+    ) -> Result<ComponentKind, EvaluationError> {
+        let entry = self
+            .components
+            .get(id)
+            .ok_or_else(|| EvaluationError::UnknownComponent(id.clone()))?;
+        Ok((entry.kind)(world))
     }
 
     pub fn has_gauge(&self, id: &GaugeId) -> bool {
@@ -660,11 +719,7 @@ impl StateRegistry {
                 present,
             } => {
                 let entity = self.entity(entity, schema, action, outcome, locals)?;
-                let entry = self
-                    .components
-                    .get(component)
-                    .ok_or_else(|| EvaluationError::UnknownComponent(component.clone()))?;
-                Ok((entry.read)(world, entity) == *present)
+                Ok(self.read_component(component, world, entity)? == *present)
             }
             Condition::LocusOf { entity, locus } => {
                 let entity = self.entity(entity, schema, action, outcome, locals)?;

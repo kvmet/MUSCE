@@ -449,3 +449,83 @@ fn oracle_propagates_gauge_evaluation_errors_in_both_phases() {
         }
     }
 }
+
+#[test]
+fn component_ids_are_sorted() {
+    let mut state = StateRegistry::new();
+    state.register_component::<Description>().unwrap();
+    state.register_component::<Id>().unwrap();
+    let ids: Vec<&str> = state.component_ids().iter().map(|id| id.as_str()).collect();
+    let mut sorted = ids.clone();
+    sorted.sort();
+    assert_eq!(ids, sorted);
+    assert_eq!(ids.len(), 3);
+}
+
+#[test]
+fn read_component_reads_presence_and_rejects_unknown_ids() {
+    let mut world = World::new();
+    let room = {
+        let mut builder = EntityBuilder::new();
+        builder.add(Locus);
+        world.spawn(builder).unwrap()
+    };
+    let coin = entity(&mut world);
+    let state = StateRegistry::new();
+    let locus = ComponentId::new(Locus::TAG).unwrap();
+
+    assert_eq!(state.read_component(&locus, &world, room), Ok(true));
+    assert_eq!(state.read_component(&locus, &world, coin), Ok(false));
+    let unknown = ComponentId::new("app_component").unwrap();
+    assert_eq!(
+        state.read_component(&unknown, &world, room),
+        Err(EvaluationError::UnknownComponent(unknown))
+    );
+}
+
+#[test]
+fn component_kinds_match_their_derived_reads() {
+    let mut world = World::new();
+    let room = entity(&mut world);
+    let coin = entity(&mut world);
+    world.move_entity(coin, room).unwrap();
+    let gone = entity(&mut world);
+    world.despawn(gone);
+
+    let mut state = StateRegistry::new();
+    let id = state.register_component::<Id>().unwrap();
+    let link = state
+        .register_component::<musce_core::RelTarget<Containment>>()
+        .unwrap();
+    let locus = ComponentId::new(Locus::TAG).unwrap();
+    state.validate_world(&world).unwrap();
+
+    assert_eq!(
+        state.component_kind(&id, &world),
+        Ok(ComponentKind::Identity)
+    );
+    assert_eq!(
+        state.component_kind(&link, &world),
+        Ok(ComponentKind::RelationLink(Containment::TARGET_TAG))
+    );
+    assert_eq!(
+        state.component_kind(&locus, &world),
+        Ok(ComponentKind::Stored)
+    );
+    let unknown = ComponentId::new("app_component").unwrap();
+    assert_eq!(
+        state.component_kind(&unknown, &world),
+        Err(EvaluationError::UnknownComponent(unknown))
+    );
+
+    for entity in [room, coin, gone] {
+        assert_eq!(
+            state.read_component(&id, &world, entity),
+            Ok(world.contains(entity))
+        );
+        assert_eq!(
+            state.read_component(&link, &world, entity),
+            Ok(world.target_of::<Containment>(entity).is_some())
+        );
+    }
+}
