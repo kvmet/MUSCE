@@ -28,6 +28,11 @@ pub type Handler = fn(&mut Ctx, &str);
 /// mints); the engine owns only this membership check. su bypasses gates, so a
 /// superuser passes any `Cap` gate regardless of its grants. See
 /// `docs/architecture/authorization.md`.
+///
+/// A gate reads only the account `Verdict`: `permits` takes no world, actor, or
+/// inputs, so its answer is the same at every node of a plan and the planner may
+/// check it once per query. A variant that reads anything else breaks that
+/// premise (GateBlind in the planning proofs) and must change this signature.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gate {
     Open,
@@ -35,7 +40,7 @@ pub enum Gate {
 }
 
 impl Gate {
-    pub(crate) fn permits(self, verdict: &Verdict) -> bool {
+    pub fn permits(self, verdict: &Verdict) -> bool {
         match self {
             Gate::Open => true,
             Gate::Cap(cap) => verdict.permits(cap),
