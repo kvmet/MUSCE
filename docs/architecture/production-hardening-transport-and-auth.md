@@ -102,7 +102,7 @@ generic command text as a secret channel or exposing an unbounded verifier.
 Explicit authentication and account-security request types are built in the
 in-process and WebSocket vocabularies. Secret fields use a wrapper whose `Debug`
 form redacts the value. The web client submits login and password operations through
-these shapes, not `Input::Line`. Replies are typed results and never echo a secret.
+these shapes, not `ClientMsg::Line`. Replies are typed results and never echo a secret.
 The generated TypeScript bindings are committed with the protocol.
 
 Typed passwords are UTF-8 strings whose complete bytes are preserved, including

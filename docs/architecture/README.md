@@ -182,10 +182,11 @@ Built:
   provides atomic listener startup, acceptor-owned security facts, Origin policy,
   connection and framing limits, bounded output mailboxes, and bounded shutdown.
   The authenticated session floor lives above it in `musce_host`.
-- `musce_proto`: the wire vocabulary (`Command`/`Input`, `Outgoing` with its
-  connection-bound `Delivery`, `EventKind`, `ConnectionId`, `Capabilities`,
-  connection security facts, and typed credential messages), a dependency-free
-  leaf shared by net and host. The world-addressed authoring form
+- `musce_proto`: the wire vocabulary, a world-free leaf shared by net and host.
+  Each direction is one envelope: `Command`/`Input` carries a `ClientMsg` or
+  connection lifecycle, and `Outgoing`/`Output` carries a `ServerMsg` or a close.
+  It also holds `EventKind`, `ConnectionId`, `WireId`, `Capabilities`, connection
+  security facts, and the typed message payloads. The world-addressed authoring form
   (`Event`/`Audience`) lives in `musce_action`, since it never crosses to net.
 - `musce_action`: the engine's action layer, free of app content. The
   structural executor (the full `Action` set:

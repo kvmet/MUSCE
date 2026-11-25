@@ -119,11 +119,15 @@ async fn cold_read_failure_reports_feedback_and_worker_serves_next_op() {
         (EventKind::Feedback, "You finish writing."),
         (EventKind::Narration, "readable"),
     ] {
-        let Outgoing::Event(delivery) = event_rx.recv().await.unwrap() else {
-            panic!("cold operation must return a delivery");
+        let musce_proto::Output::Server(musce_proto::ServerMsg::Event {
+            kind: got_kind,
+            text: got_text,
+        }) = event_rx.recv().await.unwrap().output
+        else {
+            panic!("cold operation must return an event");
         };
-        assert_eq!(delivery.kind, kind);
-        assert_eq!(delivery.text, text);
+        assert_eq!(got_kind, kind);
+        assert_eq!(got_text, text);
     }
     assert_eq!(store.kv_get("valid").await.unwrap().unwrap(), b"readable");
     std::fs::remove_file(path).unwrap();

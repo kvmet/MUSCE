@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use musce_net::{NetworkConfig, TcpListenerConfig, start};
 use musce_proto::{
-    Command, Delivery, EventKind, Input, Outgoing, TransportKind, TransportProtection,
+    ClientMsg, Command, EventKind, Input, Outgoing, TransportKind, TransportProtection,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
@@ -48,15 +48,11 @@ async fn line_in_event_out() {
         .unwrap()
         .unwrap();
     assert_eq!(second.connection, id);
-    assert!(matches!(second.input, Input::Line(ref s) if s == "hello"));
+    assert!(matches!(second.input, Input::Client(ClientMsg::Line { line: ref s }) if s == "hello"));
 
     // Event out -> rendered line at the client.
     outbox_tx
-        .send(Outgoing::Event(Delivery::new(
-            id,
-            EventKind::Feedback,
-            "hi there",
-        )))
+        .send(Outgoing::event(id, EventKind::Feedback, "hi there"))
         .await
         .unwrap();
 
@@ -69,7 +65,7 @@ async fn line_in_event_out() {
     assert_eq!(line, "hi there\r\n");
 }
 
-/// `Outgoing::Close` drops the connection: the client sees EOF and the sim hears
+/// `Output::Close` drops the connection: the client sees EOF and the sim hears
 /// `Disconnected`.
 #[tokio::test]
 async fn close_drops_connection() {
@@ -96,7 +92,7 @@ async fn close_drops_connection() {
         .unwrap();
     let id = connected.connection;
 
-    outbox_tx.send(Outgoing::Close(id)).await.unwrap();
+    outbox_tx.send(Outgoing::close(id)).await.unwrap();
 
     // Client hits EOF.
     let mut reader = BufReader::new(client);
@@ -162,5 +158,7 @@ async fn tcp_line_limit_counts_content_not_crlf() {
         .unwrap()
         .unwrap();
     assert_eq!(line.connection, connected.connection);
-    assert!(matches!(line.input, Input::Line(value) if value == "1234"));
+    assert!(
+        matches!(line.input, Input::Client(ClientMsg::Line { line: value }) if value == "1234")
+    );
 }

@@ -1,6 +1,7 @@
 use super::*;
 use musce_core::EntityBuilder;
 use musce_core::{Controls, Description, EntityId, Id};
+use musce_proto::Output;
 
 musce_core::marker!(Avatar, "avatar");
 
@@ -79,7 +80,7 @@ fn connect_greets() {
     s.connect(id, untrusted(), &mut |o| out.push(o));
     assert!(matches!(
         out.as_slice(),
-        [Outgoing::Event(Delivery { kind: EventKind::System, to: c, .. })] if *c == id
+        [Outgoing { to: c, output: Output::Server(ServerMsg::Event { kind: EventKind::System, .. }) }] if *c == id
     ));
     assert!(s.is_live(id));
 }
@@ -93,12 +94,15 @@ fn quit_emits_close() {
     let (out, _) = cmd(&mut s, &world, id, "quit");
     assert!(matches!(
         out[0],
-        Outgoing::Event(Delivery {
-            kind: EventKind::Feedback,
+        Outgoing {
+            output: Output::Server(ServerMsg::Event {
+                kind: EventKind::Feedback,
+                ..
+            }),
             ..
-        })
+        }
     ));
-    assert!(matches!(out[1], Outgoing::Close(c) if c == id));
+    assert!(matches!(out[1], Outgoing { to: c, output: Output::Close } if c == id));
 }
 
 #[test]
@@ -261,10 +265,7 @@ fn typed_login_rejects_oversized_credentials_before_queueing() {
     assert!(!sessions.is_pending(id));
     assert!(matches!(
         out.as_slice(),
-        [Outgoing::Reply(
-            target,
-            Reply::Credentials(CredentialReply { accepted: false, .. })
-        )] if *target == id
+        [Outgoing { to: target, output: Output::Server(ServerMsg::Credentials(CredentialReply { accepted: false, .. })) }] if *target == id
     ));
 
     out.clear();
@@ -281,10 +282,7 @@ fn typed_login_rejects_oversized_credentials_before_queueing() {
     assert!(!sessions.is_pending(id));
     assert!(matches!(
         out.as_slice(),
-        [Outgoing::Reply(
-            target,
-            Reply::Credentials(CredentialReply { accepted: false, .. })
-        )] if *target == id
+        [Outgoing { to: target, output: Output::Server(ServerMsg::Credentials(CredentialReply { accepted: false, .. })) }] if *target == id
     ));
 }
 
@@ -528,7 +526,10 @@ fn load_rejects_dangling_focus_before_actor_resolution() {
 fn conn_texts(out: &[Outgoing]) -> Vec<String> {
     out.iter()
         .filter_map(|o| match o {
-            Outgoing::Event(Delivery { text, .. }) => Some(text.clone()),
+            Outgoing {
+                output: Output::Server(ServerMsg::Event { text, .. }),
+                ..
+            } => Some(text.clone()),
             _ => None,
         })
         .collect()

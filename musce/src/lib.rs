@@ -80,6 +80,7 @@ pub mod wire {
     pub use musce_proto::{
         AffordanceValue, ConnectionId, Entity, EventKind, InputCandidates, Offer, OfferStatus,
         ParameterBinding, ParameterDecl, ParameterMode, ParameterSort, Performed, SnapshotData,
+        WireId,
     };
 }
 

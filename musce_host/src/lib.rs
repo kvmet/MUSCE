@@ -21,7 +21,7 @@ use musce_action::{AffordanceRegistry, CapRegistry, ColdOp, CommandTable, Regist
 use musce_auth::Account;
 use musce_core::{EntityBlob, EntityId, Snapshot, World};
 use musce_persistence::{AccountStore, KvStore, Loaded, Persistence, SCHEMA_VERSION, WorldStore};
-use musce_proto::{Command, Delivery, EventKind, Outgoing};
+use musce_proto::{Command, EventKind, Outgoing};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
 
@@ -390,7 +390,7 @@ async fn cold_task(
     decode: fn(&[u8]) -> Result<String, String>,
 ) {
     while let Some(op) = cold_rx.recv().await {
-        let delivery = match op {
+        let outgoing = match op {
             ColdOp::Read { key, conn, kind } => {
                 let (kind, body) = match store.kv_get(&key).await {
                     // The value is opaque bytes; only the app knows how to read
@@ -411,7 +411,7 @@ async fn cold_task(
                         )
                     }
                 };
-                Delivery::new(conn, kind, body)
+                Outgoing::event(conn, kind, body)
             }
             ColdOp::Write { key, bytes, conn } => {
                 let line = match store.kv_put(&key, &bytes).await {
@@ -421,10 +421,10 @@ async fn cold_task(
                         "The ink will not take."
                     }
                 };
-                Delivery::new(conn, EventKind::Feedback, line)
+                Outgoing::event(conn, EventKind::Feedback, line)
             }
         };
-        let _ = event_tx.send(Outgoing::Event(delivery)).await;
+        let _ = event_tx.send(outgoing).await;
     }
 }
 
@@ -718,8 +718,8 @@ mod tests {
             login_veto: |_| Ok(()),
             decode_cold: |_| Ok(String::new()),
             snapshot: |_, _| musce_proto::SnapshotData {
-                root: String::new(),
-                actor: String::new(),
+                root: musce_proto::WireId(0),
+                actor: musce_proto::WireId(0),
                 entities: Vec::new(),
             },
             interactions: InteractionPolicy::none(),

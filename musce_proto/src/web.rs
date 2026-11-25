@@ -1,14 +1,8 @@
-//! The structured JSON envelope the pointing web client speaks over the WebSocket
-//! transport, alongside the plain text line pipe. Client messages ([`ClientMsg`])
-//! carry text commands and read queries; server messages ([`ServerMsg`]) carry
-//! streamed events and query replies.
-//!
-//! Unlike the in-process `Command`/`Outgoing` vocabulary in the crate root, these
-//! types derive serde: they cross the wire as JSON, so their shapes are a contract
-//! a front-end binds to (and are generated to TypeScript with `ts-rs`). The
-//! transport (`musce_net::ws`) parses a `ClientMsg` into an [`Input`] and
-//! serializes a `ServerMsg`, so the sim only ever sees typed values; a telnet
-//! client, which speaks bare text, never produces or consumes these.
+//! The messages a client and the server exchange ([`ClientMsg`], [`ServerMsg`])
+//! and their payloads. The WebSocket transport (`musce_net::ws`) sends them as
+//! JSON, so their serde shapes are a contract the front end binds to, generated
+//! to TypeScript with `ts-rs`. A line transport uses only `ClientMsg::Line` and
+//! `ServerMsg::Event`.
 //!
 //! See `docs/architecture/networking-and-sessions.md`.
 
@@ -16,18 +10,41 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{EventKind, Input};
+use crate::EventKind;
 
-// Entity ids cross this wire as strings, not JSON numbers. A `musce_core::EntityId`
-// is a u64, and a JSON number is an IEEE double, so an id using its high bits would
-// lose precision in a browser's `JSON.parse`. A string is lossless regardless of how
-// ids are allocated (the counter today, sharded or hashed ids later), and the field
-// can hold a richer id form (a URI) with no wire-type change. The app formats an id
-// into the string on the way out and parses it back on the way in.
+/// An entity id on the wire. It serializes as a decimal string, never a JSON
+/// number: a JSON number is an IEEE double, so a browser's `JSON.parse` would
+/// lose the high bits of a u64. This type is the one codec for that string, so a
+/// malformed id fails when the message is parsed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, type = "string"))]
+pub struct WireId(pub u64);
 
-/// A message from the web client. The transport parses it and hands the sim a
-/// typed [`Input`]. Lifecycle (`Connected`/`Disconnected`) is transport-generated,
-/// never sent by a client, so it is absent here.
+impl Serialize for WireId {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for WireId {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = <std::borrow::Cow<'de, str>>::deserialize(deserializer)?;
+        // `u64::from_str` accepts a leading `+` and leading zeros; one id has one
+        // spelling, so the client can compare ids as strings.
+        let canonical = !text.is_empty()
+            && text.bytes().all(|byte| byte.is_ascii_digit())
+            && (text.len() == 1 || !text.starts_with('0'));
+        if !canonical {
+            return Err(serde::de::Error::custom(
+                "entity id must be canonical decimal digits",
+            ));
+        }
+        text.parse().map(WireId).map_err(serde::de::Error::custom)
+    }
+}
+
+/// A message from a client. Lifecycle (`Connected`/`Disconnected`) is
+/// transport-generated, never sent by a client, so it is absent here.
 #[derive(Clone, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "t", rename_all = "snake_case")]
@@ -49,18 +66,6 @@ impl fmt::Debug for ClientMsg {
             Self::Query(query) => f.debug_tuple("Query").field(query).finish(),
             Self::Perform(perform) => f.debug_tuple("Perform").field(perform).finish(),
             Self::Credentials(request) => f.debug_tuple("Credentials").field(request).finish(),
-        }
-    }
-}
-
-impl ClientMsg {
-    /// Map the wire message into the sim's input vocabulary.
-    pub fn into_input(self) -> Input {
-        match self {
-            ClientMsg::Line { line } => Input::Line(line),
-            ClientMsg::Query(query) => Input::Query(query),
-            ClientMsg::Perform(perform) => Input::Perform(perform),
-            ClientMsg::Credentials(request) => Input::Credentials(request),
         }
     }
 }
@@ -137,7 +142,7 @@ pub struct Perform {
     pub inputs: Vec<ParameterBinding>,
 }
 
-/// A read the client asks of the world, answered by a [`Reply`]; it never
+/// A read the client asks of the world, answered by a [`ServerMsg`]; it never
 /// mutates. Performing an offered action is a command, not a query.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -147,37 +152,11 @@ pub enum Query {
     /// it holds).
     Snapshot,
     /// The affordances available on the clicked entity ("what can I do to this?").
-    Offers { clicked: String },
+    Offers { clicked: WireId },
 }
 
-/// The sim's answer to one structured request. An event has no variant here, so
-/// the only event path to a connection is `Outgoing::Event`.
-#[derive(Debug, Clone)]
-pub enum Reply {
-    /// The reply to [`Query::Snapshot`].
-    Snapshot(SnapshotData),
-    /// The reply to [`Query::Offers`].
-    Offers { clicked: String, offers: Vec<Offer> },
-    /// Typed results from a successfully committed [`Perform`] request.
-    Performed(Performed),
-    /// Result of a private typed credential request.
-    Credentials(CredentialReply),
-}
-
-impl From<Reply> for ServerMsg {
-    fn from(reply: Reply) -> Self {
-        match reply {
-            Reply::Snapshot(data) => ServerMsg::Snapshot(data),
-            Reply::Offers { clicked, offers } => ServerMsg::Offers { clicked, offers },
-            Reply::Performed(performed) => ServerMsg::Performed(performed),
-            Reply::Credentials(reply) => ServerMsg::Credentials(reply),
-        }
-    }
-}
-
-/// A message to the web client: a streamed event or a reply, tagged so the client
-/// can route it. The transport builds it from a `Delivery` or a [`Reply`] and
-/// serializes it.
+/// A message to a client: a streamed event or the answer to a typed request,
+/// tagged so the client can route it.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "t", rename_all = "snake_case")]
@@ -187,7 +166,7 @@ pub enum ServerMsg {
     /// The reply to [`Query::Snapshot`].
     Snapshot(SnapshotData),
     /// The reply to [`Query::Offers`].
-    Offers { clicked: String, offers: Vec<Offer> },
+    Offers { clicked: WireId, offers: Vec<Offer> },
     /// Typed results from a successfully committed [`Perform`] request.
     Performed(Performed),
     /// Result of a private typed credential request.
@@ -199,12 +178,12 @@ pub enum ServerMsg {
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct Entity {
-    pub id: String,
+    pub id: WireId,
     pub name: String,
     /// App kind tags (e.g. "container", "item", "exit", "locked").
     pub kinds: Vec<String>,
     /// Ids directly contained by this entity.
-    pub contents: Vec<String>,
+    pub contents: Vec<WireId>,
     /// App-projected passive detail as ordered `(label, value)` pairs (e.g. a
     /// `("description", ...)`). Opaque to the wire: the app decides what an actor
     /// perceives by presence and the client just paints the pairs. This is the
@@ -219,8 +198,8 @@ pub struct Entity {
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct SnapshotData {
-    pub root: String,
-    pub actor: String,
+    pub root: WireId,
+    pub actor: WireId,
     pub entities: Vec<Entity>,
 }
 
@@ -276,12 +255,12 @@ pub struct ParameterDecl {
     pub mode: ParameterMode,
 }
 
-/// One typed canonical value. Entity ids remain strings to preserve all u64 bits.
+/// One typed canonical value.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AffordanceValue {
-    Entity { id: String },
+    Entity { id: WireId },
     Text { text: String },
     Symbol { domain: String, value: String },
 }
@@ -313,6 +292,37 @@ pub struct Performed {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wire_id_is_a_lossless_decimal_string() {
+        let json = serde_json::to_string(&WireId(u64::MAX)).unwrap();
+        assert_eq!(json, r#""18446744073709551615""#);
+        assert_eq!(
+            serde_json::from_str::<WireId>(&json).unwrap(),
+            WireId(u64::MAX)
+        );
+    }
+
+    #[test]
+    fn wire_id_rejects_every_non_canonical_form() {
+        for json in [
+            "42",
+            r#""""#,
+            r#""+42""#,
+            r#""042""#,
+            r#""-1""#,
+            r#"" 42""#,
+            r#""4.2""#,
+            r#""0x2a""#,
+            r#""18446744073709551616""#,
+        ] {
+            assert!(serde_json::from_str::<WireId>(json).is_err(), "{json}");
+        }
+        assert!(
+            serde_json::from_str::<ClientMsg>(r#"{"t":"query","q":"offers","clicked":"x"}"#)
+                .is_err()
+        );
+    }
 
     /// The serde-compat translation of the risky enums is pinned to the shape the
     /// hand-written client bound to. ts-rs renders an internally-tagged newtype
@@ -355,8 +365,12 @@ mod tests {
         assert!(status.contains(r#""kind": "vetoed""#), "{status}");
         assert!(status.contains(r#""kind": "needs""#), "{status}");
 
-        // Entity ids cross as strings (see the module note), so ts-rs renders them
-        // `string`, not the `bigint` its default u64 mapping would emit.
+        // ts-rs would map a bare u64 to `bigint`; a `WireId` must export as `string`.
+        assert!(
+            WireId::decl(&cfg).contains("= string"),
+            "{}",
+            WireId::decl(&cfg)
+        );
         let perform = Perform::decl(&cfg);
         assert!(perform.contains("affordance: string"), "{perform}");
         assert!(
@@ -364,7 +378,7 @@ mod tests {
             "{perform}"
         );
         let snapshot = SnapshotData::decl(&cfg);
-        assert!(snapshot.contains("root: string"), "{snapshot}");
+        assert!(snapshot.contains("root: WireId"), "{snapshot}");
     }
 
     /// The nested-tag envelope round-trips: `{"t":"query","q":"offers",...}` parses
@@ -373,17 +387,17 @@ mod tests {
     #[test]
     fn query_envelope_parses_through_both_tags() {
         let snap: ClientMsg = serde_json::from_str(r#"{"t":"query","q":"snapshot"}"#).unwrap();
-        assert!(matches!(snap.into_input(), Input::Query(Query::Snapshot)));
+        assert!(matches!(snap, ClientMsg::Query(Query::Snapshot)));
 
         let offers: ClientMsg =
             serde_json::from_str(r#"{"t":"query","q":"offers","clicked":"42"}"#).unwrap();
         assert!(matches!(
-            offers.into_input(),
-            Input::Query(Query::Offers { clicked }) if clicked == "42"
+            offers,
+            ClientMsg::Query(Query::Offers { clicked }) if clicked == WireId(42)
         ));
 
         let line: ClientMsg = serde_json::from_str(r#"{"t":"line","line":"look"}"#).unwrap();
-        assert!(matches!(line.into_input(), Input::Line(l) if l == "look"));
+        assert!(matches!(line, ClientMsg::Line { line } if line == "look"));
     }
 
     #[test]
@@ -394,8 +408,7 @@ mod tests {
         .unwrap();
         let debug = format!("{message:?}");
         assert!(!debug.contains("two words"), "{debug}");
-        let Input::Credentials(CredentialRequest::Login { username, password }) =
-            message.into_input()
+        let ClientMsg::Credentials(CredentialRequest::Login { username, password }) = message
         else {
             panic!("expected typed login");
         };
@@ -412,8 +425,8 @@ mod tests {
         )
         .expect("give grounding parses");
         assert!(matches!(
-            give.into_input(),
-            Input::Perform(Perform { affordance, inputs })
+            give,
+            ClientMsg::Perform(Perform { affordance, inputs })
                 if affordance == "give" && inputs.len() == 2
         ));
     }
@@ -423,10 +436,10 @@ mod tests {
     #[test]
     fn server_messages_serialize_to_the_wire_shape() {
         let snap = ServerMsg::Snapshot(SnapshotData {
-            root: "1".into(),
-            actor: "7".into(),
+            root: WireId(1),
+            actor: WireId(7),
             entities: vec![Entity {
-                id: "7".into(),
+                id: WireId(7),
                 name: "you".into(),
                 kinds: vec!["player".into()],
                 contents: vec![],
@@ -440,7 +453,7 @@ mod tests {
         assert!(json.contains(r#""details":[["description","a weary adventurer"]]"#));
 
         let offers = ServerMsg::Offers {
-            clicked: "42".into(),
+            clicked: WireId(42),
             offers: vec![Offer {
                 affordance: "give".into(),
                 display_name: "Give".into(),

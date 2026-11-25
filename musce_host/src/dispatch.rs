@@ -12,12 +12,12 @@ use musce_action::{
 };
 use musce_core::World;
 use musce_proto::{
-    Command, ConnectionId, Delivery, EventKind, Input, Outgoing, Perform, Query, Reply,
+    ClientMsg, Command, ConnectionId, EventKind, Input, Outgoing, Perform, Query, ServerMsg,
 };
 
 use crate::accounts::{AccountEffect, AccountOp, AccountOutcome, AccountResponse};
 use crate::interaction::{
-    classified_to_wire, grounding_from_wire, parse_wire_id, performed_to_wire, refusal_text,
+    classified_to_wire, grounding_from_wire, performed_to_wire, refusal_text,
 };
 use crate::session::{CredentialLimits, Sessions, resolve_actor};
 use crate::{App, InteractionCtx, TickCtx};
@@ -91,17 +91,21 @@ impl Dispatch {
                 self.floor.disconnect(id);
                 Vec::new()
             }
-            Input::Line(line) => self.handle_line(id, line.trim(), world, emit),
-            Input::Query(query) => {
+            Input::Client(ClientMsg::Line { line }) => {
+                self.handle_line(id, line.trim(), world, emit)
+            }
+            Input::Client(ClientMsg::Query(query)) => {
                 self.handle_query(id, query, world, emit);
                 Vec::new()
             }
-            Input::Credentials(request) => {
+            Input::Client(ClientMsg::Credentials(request)) => {
                 let mut ops = Vec::new();
                 self.floor.credentials(id, request, &mut ops, emit);
                 ops.into_iter().map(HostOp::Account).collect()
             }
-            Input::Perform(perform) => self.handle_perform(id, perform, world, emit),
+            Input::Client(ClientMsg::Perform(perform)) => {
+                self.handle_perform(id, perform, world, emit)
+            }
         }
     }
 
@@ -114,14 +118,14 @@ impl Dispatch {
         emit: &mut impl FnMut(Outgoing),
     ) {
         match outcome.response {
-            AccountResponse::Event => emit(Outgoing::Event(Delivery::new(
+            AccountResponse::Event => emit(Outgoing::event(
                 outcome.conn,
                 EventKind::Feedback,
                 outcome.line,
-            ))),
-            AccountResponse::Credential(operation) => emit(Outgoing::Reply(
+            )),
+            AccountResponse::Credential(operation) => emit(Outgoing::server(
                 outcome.conn,
-                Reply::Credentials(musce_proto::CredentialReply {
+                ServerMsg::Credentials(musce_proto::CredentialReply {
                     operation,
                     accepted: outcome.accepted,
                     message: outcome.line,
@@ -154,7 +158,7 @@ impl Dispatch {
             |world| self.floor.audience_index(world),
             ctx.tick,
             ctx.now,
-            emit,
+            &mut deliver(emit),
         );
     }
 
@@ -173,26 +177,22 @@ impl Dispatch {
             return;
         }
         let Some(character) = self.floor.character_of(id) else {
-            emit(Outgoing::Event(Delivery::new(
+            emit(Outgoing::event(
                 id,
                 EventKind::Feedback,
                 "You have no character. Use @play to enter the world.",
-            )));
+            ));
             return;
         };
         let actor = resolve_actor(world, character);
         let reply = match query {
-            Query::Snapshot => Reply::Snapshot((self.app.snapshot)(world, actor)),
+            Query::Snapshot => ServerMsg::Snapshot((self.app.snapshot)(world, actor)),
             Query::Offers { clicked } => {
-                let Some(target) = parse_wire_id(&clicked).filter(|target| world.contains(*target))
-                else {
-                    emit(Outgoing::Event(Delivery::new(
-                        id,
-                        EventKind::Feedback,
-                        "No such thing.",
-                    )));
+                let target = musce_core::EntityId(clicked.0);
+                if !world.contains(target) {
+                    emit(Outgoing::event(id, EventKind::Feedback, "No such thing."));
                     return;
-                };
+                }
                 let verdict = self.floor.verdict_of(id);
                 let ctx = InteractionCtx::new(world, &self.affordances, actor, &verdict);
                 let offers = (self.app.interactions.offers)(&ctx, target)
@@ -210,10 +210,10 @@ impl Dispatch {
                         }
                     })
                     .collect();
-                Reply::Offers { offers, clicked }
+                ServerMsg::Offers { offers, clicked }
             }
         };
-        emit(Outgoing::Reply(id, reply));
+        emit(Outgoing::server(id, reply));
     }
 
     /// Perform a grounded act for the connection's actor: decode and validate the
@@ -235,30 +235,30 @@ impl Dispatch {
         // exactly as a line does mid-auth (the read queries are harmless and skip
         // this; a perform mutates, so it holds).
         if self.floor.is_pending(id) {
-            emit(Outgoing::Event(Delivery::new(
+            emit(Outgoing::event(
                 id,
                 EventKind::Feedback,
                 "Still authenticating; one moment.",
-            )));
+            ));
             return Vec::new();
         }
         let Some(character) = self.floor.character_of(id) else {
-            emit(Outgoing::Event(Delivery::new(
+            emit(Outgoing::event(
                 id,
                 EventKind::Feedback,
                 "You have no character. Use @play to enter the world.",
-            )));
+            ));
             return Vec::new();
         };
         let grounding = match grounding_from_wire(perform) {
             Ok(grounding) => grounding,
             Err(error) => {
                 tracing::warn!(%error, "client sent a malformed affordance grounding");
-                emit(Outgoing::Event(Delivery::new(
+                emit(Outgoing::event(
                     id,
                     EventKind::Feedback,
                     "That action is malformed.",
-                )));
+                ));
                 return Vec::new();
             }
         };
@@ -267,51 +267,48 @@ impl Dispatch {
             Ok(action) => action,
             Err(error) => {
                 tracing::warn!(%error, "client grounding did not match the affordance schema");
-                emit(Outgoing::Event(Delivery::new(
+                emit(Outgoing::event(
                     id,
                     EventKind::Feedback,
                     "You can't do that.",
-                )));
+                ));
                 return Vec::new();
             }
         };
         let verdict = self.floor.verdict_of(id);
         let interaction = InteractionCtx::new(world, &self.affordances, actor, &verdict);
         if let Err(reason) = (self.app.interactions.validate)(&interaction, &action) {
-            emit(Outgoing::Event(Delivery::new(
-                id,
-                EventKind::Feedback,
-                reason,
-            )));
+            emit(Outgoing::event(id, EventKind::Feedback, reason));
             return Vec::new();
         }
         let actors = self.floor.audience_index(world);
-        match dispatch_perform(
+        let performed = dispatch_perform(
             world,
             &self.affordances,
             &actors,
             Caller::new(actor, id, &verdict),
             &action,
-            emit,
-        ) {
+            &mut deliver(emit),
+        );
+        match performed {
             Ok(PerformOutcome::Committed(outcome)) => {
-                emit(Outgoing::Reply(
+                emit(Outgoing::server(
                     id,
-                    Reply::Performed(performed_to_wire(&self.affordances, &action, &outcome)),
+                    ServerMsg::Performed(performed_to_wire(&self.affordances, &action, &outcome)),
                 ));
             }
-            Ok(PerformOutcome::Refused(refusal)) => emit(Outgoing::Event(Delivery::new(
+            Ok(PerformOutcome::Refused(refusal)) => emit(Outgoing::event(
                 id,
                 EventKind::Feedback,
                 refusal_text(refusal),
-            ))),
+            )),
             Err(error) => {
                 tracing::error!(error = %error, "canonical perform failed");
-                emit(Outgoing::Event(Delivery::new(
+                emit(Outgoing::event(
                     id,
                     EventKind::Feedback,
                     "You can't do that.",
-                )));
+                ));
             }
         }
         Vec::new()
@@ -332,11 +329,11 @@ impl Dispatch {
         // in-flight auth per connection, so a line arriving mid-auth is rejected
         // rather than queued (it caps the argon2 work a connection can provoke).
         if self.floor.is_pending(id) {
-            emit(Outgoing::Event(Delivery::new(
+            emit(Outgoing::event(
                 id,
                 EventKind::Feedback,
                 "Still authenticating; one moment.",
-            )));
+            ));
             return Vec::new();
         }
 
@@ -396,11 +393,11 @@ fn dispatch_through_actor(
     emit: &mut impl FnMut(Outgoing),
 ) -> Vec<ColdOp> {
     let Some(character) = floor.character_of(id) else {
-        emit(Outgoing::Event(Delivery::new(
+        emit(Outgoing::event(
             id,
             EventKind::Feedback,
             "You have no character. Use @play to enter the world.",
-        )));
+        ));
         return Vec::new();
     };
     let actor = resolve_actor(world, character);
@@ -416,8 +413,13 @@ fn dispatch_through_actor(
         &actors,
         Caller::new(actor, id, &verdict),
         line,
-        emit,
+        &mut deliver(emit),
     )
+}
+
+/// Hand the action layer's resolved events to the connection channel.
+fn deliver(emit: &mut impl FnMut(Outgoing)) -> impl FnMut(musce_action::Delivery) + '_ {
+    |delivery| emit(Outgoing::event(delivery.to, delivery.kind, delivery.text))
 }
 
 #[cfg(test)]
@@ -438,7 +440,7 @@ mod tests {
     use musce_auth::AccountId;
     use musce_core::EntityBuilder;
     use musce_core::{Description, EntityId, Id, Locus};
-    use musce_proto::{Capabilities, OfferStatus as WireOfferStatus, Performed};
+    use musce_proto::{Capabilities, OfferStatus as WireOfferStatus, Output, Performed, WireId};
     use std::net::SocketAddr;
     use std::sync::Arc;
 
@@ -563,8 +565,8 @@ mod tests {
             decode_cold: |_| Ok(String::new()),
             // Echo the resolved actor so a query test can assert `@play` resolution.
             snapshot: |_, actor| musce_proto::SnapshotData {
-                root: "0".into(),
-                actor: actor.0.to_string(),
+                root: WireId(0),
+                actor: WireId(actor.0),
                 entities: Vec::new(),
             },
             interactions: crate::InteractionPolicy { offers, validate },
@@ -615,7 +617,7 @@ mod tests {
         d.handle(
             Command {
                 connection: id,
-                input: Input::Line(s.into()),
+                input: Input::Client(ClientMsg::Line { line: s.into() }),
             },
             world,
             &mut |o| out.push(o),
@@ -629,7 +631,7 @@ mod tests {
         d.handle(
             Command {
                 connection: id,
-                input: Input::Query(q),
+                input: Input::Client(ClientMsg::Query(q)),
             },
             world,
             &mut |o| out.push(o),
@@ -643,7 +645,7 @@ mod tests {
         d.handle(
             Command {
                 connection: id,
-                input: Input::Perform(p),
+                input: Input::Client(ClientMsg::Perform(p)),
             },
             world,
             &mut |o| out.push(o),
@@ -656,7 +658,7 @@ mod tests {
         d.handle(
             Command {
                 connection: id,
-                input: Input::Line(s.into()),
+                input: Input::Client(ClientMsg::Line { line: s.into() }),
             },
             world,
             &mut |_| {},
@@ -691,7 +693,10 @@ mod tests {
     fn conn_texts(out: &[Outgoing]) -> Vec<String> {
         out.iter()
             .filter_map(|o| match o {
-                Outgoing::Event(Delivery { text, .. }) => Some(text.clone()),
+                Outgoing {
+                    output: Output::Server(ServerMsg::Event { text, .. }),
+                    ..
+                } => Some(text.clone()),
                 _ => None,
             })
             .collect()
@@ -708,7 +713,7 @@ mod tests {
         let out = line(&mut d, &mut world, id, "@quit");
         assert!(
             out.iter()
-                .any(|o| matches!(o, Outgoing::Close(c) if *c == id))
+                .any(|o| matches!(o, Outgoing { to: c, output: Output::Close } if *c == id))
         );
     }
 
@@ -723,10 +728,13 @@ mod tests {
         let out = line(&mut d, &mut world, id, "look");
         assert!(matches!(
             out.as_slice(),
-            [Outgoing::Event(Delivery {
-                kind: EventKind::Feedback,
+            [Outgoing {
+                output: Output::Server(ServerMsg::Event {
+                    kind: EventKind::Feedback,
+                    ..
+                }),
                 ..
-            })]
+            }]
         ));
     }
 
@@ -761,7 +769,13 @@ mod tests {
 
         let out = query(&mut d, &mut world, id, Query::Snapshot);
         assert!(
-            out.iter().all(|o| !matches!(o, Outgoing::Reply(..))),
+            out.iter().all(|o| !matches!(
+                o,
+                Outgoing {
+                    output: Output::Server(ServerMsg::Snapshot(_)),
+                    ..
+                }
+            )),
             "no reply without a character"
         );
         assert!(conn_texts(&out).iter().any(|t| t.contains("@play")));
@@ -790,11 +804,14 @@ mod tests {
         let reply = out
             .iter()
             .find_map(|o| match o {
-                Outgoing::Reply(_, Reply::Snapshot(data)) => Some(data),
+                Outgoing {
+                    output: Output::Server(ServerMsg::Snapshot(data)),
+                    ..
+                } => Some(data),
                 _ => None,
             })
             .expect("a snapshot reply");
-        assert_eq!(reply.actor, avatar.0.to_string());
+        assert_eq!(reply.actor, WireId(avatar.0));
     }
 
     /// An offers query echoes the clicked id (host-set, so the client can match the
@@ -812,7 +829,7 @@ mod tests {
             .query::<(&Id, &Avatar)>()
             .iter()
             .next()
-            .map(|(id, _)| id.0.0.to_string())
+            .map(|(id, _)| WireId(id.0.0))
             .unwrap();
 
         let out = query(
@@ -820,15 +837,16 @@ mod tests {
             &mut world,
             id,
             Query::Offers {
-                clicked: clicked_id.clone(),
+                clicked: clicked_id,
             },
         );
         let (clicked, offers) = out
             .iter()
             .find_map(|o| match o {
-                Outgoing::Reply(_, Reply::Offers { clicked, offers }) => {
-                    Some((clicked.clone(), offers))
-                }
+                Outgoing {
+                    output: Output::Server(ServerMsg::Offers { clicked, offers }),
+                    ..
+                } => Some((*clicked, offers)),
                 _ => None,
             })
             .expect("an offers reply");
@@ -883,7 +901,7 @@ mod tests {
         assert!(
             matches!(
                 out.as_slice(),
-                [Outgoing::Reply(_, Reply::Performed(Performed { affordance, results }))]
+                [Outgoing { output: Output::Server(ServerMsg::Performed(Performed { affordance, results })), .. }]
                     if affordance == "ping" && results.is_empty()
             ),
             "got: {out:?}"
@@ -910,10 +928,13 @@ mod tests {
             },
         );
         assert!(conn_texts(&out).iter().any(|text| text == "not exposed"));
-        assert!(
-            out.iter()
-                .all(|outgoing| !matches!(outgoing, Outgoing::Reply(_, Reply::Performed(_))))
-        );
+        assert!(out.iter().all(|outgoing| !matches!(
+            outgoing,
+            Outgoing {
+                output: Output::Server(ServerMsg::Performed(_)),
+                ..
+            }
+        )));
     }
 
     /// `App.systems` is a `Vec`, so the pipeline runs every registered system in
@@ -949,8 +970,8 @@ mod tests {
             login_veto: |_| Ok(()),
             decode_cold: |_| Ok(String::new()),
             snapshot: |_, _| musce_proto::SnapshotData {
-                root: String::new(),
-                actor: String::new(),
+                root: WireId(0),
+                actor: WireId(0),
                 entities: Vec::new(),
             },
             interactions: crate::InteractionPolicy::none(),

@@ -35,12 +35,14 @@ affordances never branch on transport.
 - **WebSocket** — **built.** First-class, for the web client. A second
   `Connection` impl (`musce_net::ws`) behind the same accept/serve path as TCP.
   Unlike telnet it owns a wire *format*: each frame is a JSON envelope
-  (`musce_proto::web`), which the transport parses into a typed `Input` and
-  produces from a typed `Delivery` or `Reply` (wrapped as a `ServerMsg`). This is why the transport boundary yields
-  `Input` (not raw strings): each transport owns its own framing and parsing, and
-  the sim only ever sees typed values. Carries text commands, the structured read
-  pair, and canonical perform requests carrying typed named inputs. The envelope's entity
-  ids are strings and its types generate the client's TypeScript via `ts-rs` (see
+  (`musce_proto::web`): the transport parses a `ClientMsg` and serializes a
+  `ServerMsg`. This is why the transport boundary yields `Input` (not raw
+  strings): each transport owns its own framing and parsing, and the sim only
+  ever sees typed values. A line transport uses the same two message types and
+  only their text variants (`ClientMsg::Line`, `ServerMsg::Event`). Carries text commands, the structured read
+  pair, and canonical perform requests carrying typed named inputs. An entity id
+  crosses as a `WireId`, a decimal string with one codec in `musce_proto`, so a
+  malformed id fails when the frame is parsed. The envelope types generate the client's TypeScript via `ts-rs` (see
   the status blockquote). Sim dispatch grounds those bindings against the app's
   immutable schema registry, applies app exposure policy and canonical checks, and
   returns typed result bindings after commitment. It also carries typed login and
@@ -245,20 +247,22 @@ Connect needs an identity-provider integration. None is a mandatory next step.
 - `musce_net`: a `Connection` trait splitting any transport into line-oriented
   read/write halves plus `Capabilities`; the raw TCP impl; the per-connection
   task and event router; and the wire vocabulary in `musce_proto`
-  (`Command`/`Input`, `Outgoing` carrying a connection-bound `Delivery`,
-  `EventKind`, `ConnectionId`). That crate is the wire boundary only: it holds no
-  world identity and depends on nothing, because output has been resolved to a
-  connection by the time it reaches this layer. The semantic, world-addressed
+  (`Command`/`Input`, `Outgoing`/`Output`, `EventKind`, `ConnectionId`). Each
+  direction is one envelope: the client or server message, plus the lifecycle
+  that never crosses the wire (`Connected`/`Disconnected` in, `Close` out). That
+  crate is the wire boundary only: it does not depend on `musce_core`, because
+  output has been resolved to a connection by the time it reaches this layer. The semantic, world-addressed
   authoring form (`Event`/`Audience`) lives in `musce_action` next to the resolver.
   Net is the producer of `Command`s and consumer of `Outgoing`; it holds only
   per-connection presentation state.
 - Connection lifecycle rides the command channel as `Input::Connected` /
-  `Line` / `Disconnected`, so the sim has one entry point for allocating, driving,
+  `Client` / `Disconnected`, so the sim has one entry point for allocating, driving,
   and tearing down a session.
-- Net routes a `Delivery`, which is already bound to a single connection.
+- Net routes an `Outgoing`, which names a single connection.
   Resolving `Entity`/`Locus` to the connections that should see an event is
   **sim-side** (it needs world state and the connection-to-entity map), done by the
-  action layer's audience resolver, which produces `Delivery`s; an unresolved
+  action layer's audience resolver, which produces `Delivery`s that the host
+  wraps as `Outgoing` events; an unresolved
   audience therefore cannot reach net by construction, rather than being caught by a
   runtime guard. A locus audience selects bindings whose driven actor has that
   `enclosing_locus`, so containment beneath ordinary containers stays visible and

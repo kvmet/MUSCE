@@ -62,7 +62,7 @@ fn system_destruction_restores_character_audience_in_the_same_tick() {
     assert!(
         matches!(
             out.as_slice(),
-            [Outgoing::Event(Delivery { to: ConnectionId(1), text, .. })]
+            [Outgoing { to: ConnectionId(1), output: Output::Server(ServerMsg::Event { text, .. }) }]
                 if text == "You are yourself again."
         ),
         "got: {out:?}"
@@ -188,7 +188,10 @@ fn system_output_uses_final_focus_and_world_before_the_next_system_runs() {
         let received: Vec<_> = out
             .iter()
             .filter_map(|event| match event {
-                Outgoing::Event(Delivery { to, text, .. }) if *to == conn => Some(text.as_str()),
+                Outgoing {
+                    to,
+                    output: Output::Server(ServerMsg::Event { text, .. }),
+                } if *to == conn => Some(text.as_str()),
                 _ => None,
             })
             .collect();

@@ -11,11 +11,9 @@ use tokio::net::TcpStream;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 
-use musce_proto::{
-    Capabilities, ClientMsg, Delivery, Input, Reply, ServerMsg, TransportKind, TransportProtection,
-};
+use musce_proto::{Capabilities, ClientMsg, Input, ServerMsg, TransportKind, TransportProtection};
 
-use crate::connection::{Connection, EventWriter, InputReader};
+use crate::connection::{Connection, InputReader, MessageWriter};
 
 type Ws = WebSocketStream<TcpStream>;
 
@@ -32,7 +30,7 @@ impl InputReader for WsReader {
         loop {
             match self.0.next().await {
                 Some(Ok(Message::Text(t))) => match serde_json::from_str::<ClientMsg>(t.as_str()) {
-                    Ok(msg) => return Ok(Some(msg.into_input())),
+                    Ok(msg) => return Ok(Some(Input::Client(msg))),
                     Err(e) => {
                         tracing::warn!(error = %e, "unparseable client frame; skipping");
                         continue;
@@ -46,32 +44,17 @@ impl InputReader for WsReader {
     }
 }
 
-/// The write half: each outgoing message goes out as one WebSocket text frame
-/// carrying the JSON server envelope. An event is wrapped as `ServerMsg::Event`; a
-/// reply converts into its `ServerMsg` variant.
+/// The write half: each server message goes out as one WebSocket text frame
+/// carrying its JSON envelope.
 pub struct WsWriter(SplitSink<Ws, Message>);
 
-impl WsWriter {
-    async fn send_json(&mut self, msg: &ServerMsg) -> io::Result<()> {
-        let text = serde_json::to_string(msg).map_err(io::Error::other)?;
+impl MessageWriter for WsWriter {
+    async fn write(&mut self, message: &ServerMsg) -> io::Result<()> {
+        let text = serde_json::to_string(message).map_err(io::Error::other)?;
         self.0
             .send(Message::text(text))
             .await
             .map_err(io::Error::other)
-    }
-}
-
-impl EventWriter for WsWriter {
-    async fn write_event(&mut self, ev: &Delivery) -> io::Result<()> {
-        self.send_json(&ServerMsg::Event {
-            kind: ev.kind,
-            text: ev.text.clone(),
-        })
-        .await
-    }
-
-    async fn write_reply(&mut self, reply: Reply) -> io::Result<()> {
-        self.send_json(&reply.into()).await
     }
 }
 

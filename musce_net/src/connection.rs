@@ -14,7 +14,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
 use musce_proto::{
-    Capabilities, Command, ConnectionId, ConnectionSecurity, Delivery, Input, Outgoing, Reply,
+    Capabilities, Command, ConnectionId, ConnectionSecurity, Input, Outgoing, Output, ServerMsg,
     TransportKind, TransportProtection,
 };
 
@@ -22,28 +22,22 @@ use musce_proto::{
 /// `None` means end of stream. Framing (a WebSocket frame boundary, a telnet
 /// newline) and, for a structured transport, parsing the wire envelope are the
 /// transport's concern; the layers above only ever see typed `Input`. A telnet
-/// transport only ever yields `Input::Line`; a WebSocket transport also yields
-/// `Input::Query` from its JSON envelope.
+/// transport only ever yields a `ClientMsg::Line`; a WebSocket transport yields
+/// every `ClientMsg` from its JSON envelope.
 /// Cancelling `next_input` must preserve partially read input.
 pub trait InputReader: Send + 'static {
     fn next_input(&mut self)
     -> impl std::future::Future<Output = io::Result<Option<Input>>> + Send;
 }
 
-/// A writer half: renders the sim's output to this transport's wire format. Two
-/// kinds cross it: streamed events and structured replies. A telnet writer emits
-/// bare text lines for events and drops replies (a line-mode client never asks for
-/// one); a WebSocket writer emits a JSON envelope for both. Transport-specific
-/// framing lives in the impl.
-pub trait EventWriter: Send + 'static {
-    fn write_event(
+/// A writer half: renders one server message in this transport's wire format. A
+/// telnet writer emits `ServerMsg::Event` as a bare text line and drops the
+/// structured variants (a line-mode client never asks for one); a WebSocket
+/// writer emits every message as a JSON envelope.
+pub trait MessageWriter: Send + 'static {
+    fn write(
         &mut self,
-        ev: &Delivery,
-    ) -> impl std::future::Future<Output = io::Result<()>> + Send;
-
-    fn write_reply(
-        &mut self,
-        reply: Reply,
+        message: &ServerMsg,
     ) -> impl std::future::Future<Output = io::Result<()>> + Send;
 }
 
@@ -52,7 +46,7 @@ pub trait EventWriter: Send + 'static {
 /// write without aliasing) plus the capabilities it advertises.
 pub trait Connection: Send + 'static {
     type Reader: InputReader;
-    type Writer: EventWriter;
+    type Writer: MessageWriter;
 
     fn capabilities(&self) -> Capabilities;
     fn transport_kind(&self) -> TransportKind;
@@ -66,23 +60,12 @@ pub trait Connection: Send + 'static {
     ) -> impl std::future::Future<Output = io::Result<()>> + Send;
 }
 
-/// What the router pushes into a single connection's mailbox.
-#[derive(Debug, Clone)]
-pub enum ConnMsg {
-    Event(Delivery),
-    /// A structured reply to a read query. Only a structured transport can render
-    /// it; a line-mode writer drops it.
-    Reply(Reply),
-    /// Close after the already-queued messages ahead of this drain.
-    Close,
-}
-
 /// `ConnectionId -> mailbox` for every live connection. The accept loop inserts,
 /// the router looks up and removes, the per-connection task removes itself on
 /// exit. Locks are held only for the map op, never across an await.
 #[derive(Clone)]
 pub(crate) struct ConnectionSlot {
-    messages: mpsc::Sender<ConnMsg>,
+    messages: mpsc::Sender<Output>,
     abort: watch::Sender<bool>,
 }
 
@@ -138,7 +121,7 @@ pub(crate) async fn serve_connection<C: Connection>(
     id: ConnectionId,
     peer: Option<std::net::SocketAddr>,
     conn: C,
-    mut rx: mpsc::Receiver<ConnMsg>,
+    mut rx: mpsc::Receiver<Output>,
     mut abort: watch::Receiver<bool>,
     config: ServeConfig,
 ) {
@@ -184,8 +167,8 @@ pub(crate) async fn serve_connection<C: Connection>(
                 }
             },
             msg = rx.recv() => match msg {
-                Some(ConnMsg::Event(ev)) => {
-                    match tokio::time::timeout(config.write_timeout, writer.write_event(&ev)).await {
+                Some(Output::Server(message)) => {
+                    match tokio::time::timeout(config.write_timeout, writer.write(&message)).await {
                         Ok(Ok(())) => {}
                         Ok(Err(e)) => {
                             tracing::debug!(?id, error = %e, "write error; closing connection");
@@ -197,20 +180,7 @@ pub(crate) async fn serve_connection<C: Connection>(
                         }
                     }
                 }
-                Some(ConnMsg::Reply(reply)) => {
-                    match tokio::time::timeout(config.write_timeout, writer.write_reply(reply)).await {
-                        Ok(Ok(())) => {}
-                        Ok(Err(e)) => {
-                            tracing::debug!(?id, error = %e, "write error; closing connection");
-                            break;
-                        }
-                        Err(_) => {
-                            tracing::debug!(?id, "write timed out; closing connection");
-                            break;
-                        }
-                    }
-                }
-                Some(ConnMsg::Close) | None => break, // sim asked to close, or router dropped us
+                Some(Output::Close) | None => break, // sim asked to close, or router dropped us
             },
         }
     }
@@ -230,22 +200,16 @@ pub(crate) async fn serve_connection<C: Connection>(
         .await;
 }
 
-/// Route one sim message into the destination connection mailbox.
-/// Net is a pure pipe: a `Delivery` is already bound to a connection (the action
-/// layer's audience resolver expanded `Entity`/`Locus` sim-side), so there is no
-/// audience left to route on and an unresolved one cannot reach here by
-/// construction.
+/// Route one sim message into the destination connection mailbox. Net is a pure
+/// pipe: every `Outgoing` names its connection, so there is no audience to
+/// resolve here.
 pub(crate) fn route_event(out: Outgoing, registry: &Registry) {
-    match out {
-        Outgoing::Event(ev) => send_to(registry, ev.to, ConnMsg::Event(ev)),
-        Outgoing::Reply(to, reply) => send_to(registry, to, ConnMsg::Reply(reply)),
-        Outgoing::Close(id) => send_to(registry, id, ConnMsg::Close),
-    }
+    send_to(registry, out.to, out.output);
 }
 
 /// Look up a mailbox (cloning the sender so the lock drops before sending) and
 /// deliver. A missing id just means the connection already went away.
-fn send_to(registry: &Registry, id: ConnectionId, msg: ConnMsg) {
+fn send_to(registry: &Registry, id: ConnectionId, msg: Output) {
     let slot = registry.lock().unwrap().get(&id).cloned();
     if let Some(slot) = slot {
         match slot.messages.try_send(msg) {
@@ -273,7 +237,7 @@ pub(crate) fn close_all(registry: &Registry) {
         .map(|(id, slot)| (*id, slot.clone()))
         .collect::<Vec<_>>();
     for (id, slot) in slots {
-        if slot.messages.try_send(ConnMsg::Close).is_err() {
+        if slot.messages.try_send(Output::Close).is_err() {
             tracing::debug!(?id, "closing connection without draining a full mailbox");
             registry.lock().unwrap().remove(&id);
             let _ = slot.abort.send(true);
@@ -298,12 +262,12 @@ mod tests {
                 abort,
             },
         );
-        messages.try_send(ConnMsg::Close).unwrap();
+        messages.try_send(Output::Close).unwrap();
 
         send_to(
             &registry,
             id,
-            ConnMsg::Reply(Reply::Credentials(musce_proto::CredentialReply {
+            Output::Server(ServerMsg::Credentials(musce_proto::CredentialReply {
                 operation: musce_proto::CredentialKind::Login,
                 accepted: false,
                 message: "busy".to_string(),

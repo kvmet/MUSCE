@@ -72,10 +72,6 @@ impl InteractionPolicy {
     }
 }
 
-pub(crate) fn parse_wire_id(value: &str) -> Option<EntityId> {
-    value.parse::<u64>().ok().map(EntityId)
-}
-
 pub(crate) fn grounding_from_wire(perform: Perform) -> Result<PartialGrounding, String> {
     let affordance = AffordanceId::new(perform.affordance).map_err(|error| error.to_string())?;
     let bindings = perform
@@ -93,9 +89,7 @@ pub(crate) fn grounding_from_wire(perform: Perform) -> Result<PartialGrounding, 
 
 fn value_from_wire(value: AffordanceValue) -> Result<Value, String> {
     match value {
-        AffordanceValue::Entity { id } => parse_wire_id(&id)
-            .map(Value::Entity)
-            .ok_or_else(|| format!("invalid entity id {id:?}")),
+        AffordanceValue::Entity { id } => Ok(Value::Entity(EntityId(id.0))),
         AffordanceValue::Text { text } => Ok(Value::text(text)),
         AffordanceValue::Symbol { domain, value } => Ok(Value::Symbol(SymbolValue::new(
             SymbolDomainId::new(domain).map_err(|error| error.to_string())?,
@@ -107,7 +101,7 @@ fn value_from_wire(value: AffordanceValue) -> Result<Value, String> {
 fn value_to_wire(value: &Value) -> AffordanceValue {
     match value {
         Value::Entity(entity) => AffordanceValue::Entity {
-            id: entity.0.to_string(),
+            id: musce_proto::WireId(entity.0),
         },
         Value::Text(text) => AffordanceValue::Text {
             text: text.to_string(),
@@ -228,7 +222,9 @@ mod tests {
             inputs: vec![
                 WireBinding {
                     parameter: "target".into(),
-                    value: AffordanceValue::Entity { id: "42".into() },
+                    value: AffordanceValue::Entity {
+                        id: musce_proto::WireId(42),
+                    },
                 },
                 WireBinding {
                     parameter: "label".into(),

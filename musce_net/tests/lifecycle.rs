@@ -1,6 +1,6 @@
 use futures_util::{SinkExt, StreamExt};
 use musce_net::{NetworkConfig, TcpListenerConfig, WebSocketListenerConfig};
-use musce_proto::{Command, Delivery, EventKind, Input, Outgoing};
+use musce_proto::{ClientMsg, Command, EventKind, Input, Outgoing};
 use std::net::SocketAddr;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -30,20 +30,16 @@ async fn partial_tcp_line_survives_outbound_event() {
     let id = cmd(&mut ir).await.connection;
     client.write_all(b"say hel").await.unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
-    ot.send(Outgoing::Event(Delivery::new(
-        id,
-        EventKind::Narration,
-        "tick",
-    )))
-    .await
-    .unwrap();
+    ot.send(Outgoing::event(id, EventKind::Narration, "tick"))
+        .await
+        .unwrap();
     let mut reader = BufReader::new(client);
     let mut event = String::new();
     reader.read_line(&mut event).await.unwrap();
     reader.get_mut().write_all(b"lo\n").await.unwrap();
     let got = cmd(&mut ir).await;
     assert!(
-        matches!(got.input,Input::Line(ref s) if s=="say hello"),
+        matches!(got.input,Input::Client(ClientMsg::Line { line: ref s }) if s=="say hello"),
         "{got:?}"
     );
 }
@@ -100,7 +96,7 @@ async fn websocket_server_close_sends_close_frame() {
         .await
         .unwrap();
     let id = cmd(&mut ir).await.connection;
-    ot.send(Outgoing::Close(id)).await.unwrap();
+    ot.send(Outgoing::close(id)).await.unwrap();
     let got = tokio::time::timeout(Duration::from_secs(1), client.next())
         .await
         .unwrap();
@@ -150,13 +146,9 @@ async fn shutdown_drains_output_and_releases_listeners_and_handshakes() {
     let mut handshake = TcpStream::connect(bound.ws.unwrap()).await.unwrap();
     handshake.write_all(b"GET / HTTP/1.1\r\n").await.unwrap();
     for text in ["first", "second", "last"] {
-        ot.send(Outgoing::Event(Delivery::new(
-            id,
-            EventKind::Feedback,
-            text,
-        )))
-        .await
-        .unwrap();
+        ot.send(Outgoing::event(id, EventKind::Feedback, text))
+            .await
+            .unwrap();
     }
     tokio::time::timeout(Duration::from_secs(2), network.shutdown())
         .await
@@ -174,7 +166,7 @@ async fn shutdown_drains_output_and_releases_listeners_and_handshakes() {
     assert!(ir.try_recv().is_err());
     assert!(TcpListener::bind(bound.tcp.unwrap()).await.is_ok());
     assert!(TcpListener::bind(bound.ws.unwrap()).await.is_ok());
-    assert!(ot.send(Outgoing::Close(id)).await.is_err());
+    assert!(ot.send(Outgoing::close(id)).await.is_err());
 }
 
 #[tokio::test]

@@ -6,11 +6,9 @@
 //! a pure pipe that can never receive an unresolved audience. See
 //! `docs/architecture/actions.md`.
 
-use musce_core::{EntityId, World};
-use musce_proto::{Delivery, Outgoing};
-
 use crate::bindings::Actors;
-use crate::event::{Audience, Event};
+use crate::event::{Audience, Delivery, Event};
+use musce_core::{EntityId, World};
 
 /// One handler-emitted piece of output before audience resolution. `exclude` names
 /// the entities to omit when expanding a broadcast: a verb sends the actor a
@@ -45,7 +43,7 @@ impl Outbound {
 /// `emit`. A `Connection` audience passes through; `Entity` fans out to every
 /// connection driving that entity; `Locus` fans out to every connection whose
 /// actor's enclosing perception locus is that locus.
-pub fn resolve(world: &World, actors: &Actors, out: Outbound, emit: &mut impl FnMut(Outgoing)) {
+pub fn resolve(world: &World, actors: &Actors, out: Outbound, emit: &mut impl FnMut(Delivery)) {
     let Outbound { event, exclude } = out;
 
     let excluded_conns: Vec<musce_proto::ConnectionId> =
@@ -55,11 +53,11 @@ pub fn resolve(world: &World, actors: &Actors, out: Outbound, emit: &mut impl Fn
         if excluded_conns.contains(&conn) {
             return;
         }
-        emit(Outgoing::Event(Delivery {
+        emit(Delivery {
             to: conn,
             kind: event.kind,
             text: event.text.clone(),
-        }));
+        });
     };
 
     match event.to {
@@ -85,9 +83,9 @@ mod tests {
     use musce_core::EntityBuilder;
     use musce_core::EntityId;
     use musce_core::Locus;
-    use musce_proto::{ConnectionId, Delivery, EventKind};
+    use musce_proto::{ConnectionId, EventKind};
 
-    fn collect(world: &World, actors: &Actors, out: Outbound) -> Vec<Outgoing> {
+    fn collect(world: &World, actors: &Actors, out: Outbound) -> Vec<Delivery> {
         let mut v = Vec::new();
         resolve(world, actors, out, &mut |o| v.push(o));
         v
@@ -120,13 +118,7 @@ mod tests {
         let events = collect(&w, &actors, out);
 
         assert_eq!(events.len(), 2);
-        let conns: Vec<ConnectionId> = events
-            .iter()
-            .map(|o| match o {
-                Outgoing::Event(Delivery { to: c, .. }) => *c,
-                other => panic!("expected connection event, got {other:?}"),
-            })
-            .collect();
+        let conns: Vec<ConnectionId> = events.iter().map(|delivery| delivery.to).collect();
         assert!(conns.contains(&ConnectionId(1)));
         assert!(conns.contains(&ConnectionId(2)));
     }
@@ -156,10 +148,10 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert!(matches!(
             events[0],
-            Outgoing::Event(Delivery {
+            Delivery {
                 to: ConnectionId(1),
                 ..
-            })
+            }
         ));
     }
 
@@ -199,17 +191,17 @@ mod tests {
 
         assert!(matches!(
             outer_events.as_slice(),
-            [Outgoing::Event(Delivery {
+            [Delivery {
                 to: ConnectionId(1),
                 ..
-            })]
+            }]
         ));
         assert!(matches!(
             inner_events.as_slice(),
-            [Outgoing::Event(Delivery {
+            [Delivery {
                 to: ConnectionId(2),
                 ..
-            })]
+            }]
         ));
     }
 
@@ -239,7 +231,7 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert!(matches!(
             events[0],
-            Outgoing::Event(Delivery { to: c, .. }) if c == ConnectionId(2)
+            Delivery { to: c, .. } if c == ConnectionId(2)
         ));
     }
 
@@ -273,7 +265,7 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert!(matches!(
             events[0],
-            Outgoing::Event(Delivery { to: c, .. }) if c == ConnectionId(3)
+            Delivery { to: c, .. } if c == ConnectionId(3)
         ));
     }
 }

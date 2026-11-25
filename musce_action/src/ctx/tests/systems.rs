@@ -1,7 +1,6 @@
 use super::*;
 use musce_core::DestroyCause;
 use musce_core::EntityBuilder;
-use musce_proto::Delivery;
 
 fn emit_entity(ctx: &mut SystemCtx, text: &str) {
     let actor = *ctx.world.resource::<EntityId>().unwrap();
@@ -50,10 +49,7 @@ fn provider_runs_once_per_nonempty_buffer_after_the_system_returns() {
     assert_eq!(calls, [1, 2]);
     let deliveries: Vec<_> = out
         .iter()
-        .map(|event| match event {
-            Outgoing::Event(Delivery { to, text, .. }) => (*to, text.as_str()),
-            other => panic!("unexpected output: {other:?}"),
-        })
+        .map(|delivery| (delivery.to, delivery.text.as_str()))
         .collect();
     assert_eq!(
         deliveries,

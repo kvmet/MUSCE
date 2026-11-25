@@ -11,7 +11,9 @@
 use std::time::SystemTime;
 
 use musce_core::{EntityId, Fact, World};
-use musce_proto::{ConnectionId, EventKind, Outgoing};
+use musce_proto::{ConnectionId, EventKind};
+
+use crate::event::Delivery;
 
 use crate::audience::{Outbound, resolve};
 use crate::bindings::Actors;
@@ -364,7 +366,7 @@ pub fn run_systems(
     mut audience_index: impl FnMut(&World) -> Actors,
     tick: u64,
     now: SystemTime,
-    emit: &mut impl FnMut(Outgoing),
+    emit: &mut impl FnMut(Delivery),
 ) {
     let facts = world.take_facts();
     for system in systems {

@@ -6,8 +6,8 @@
 //! mechanism; the verbs themselves are app content. See
 //! `docs/architecture/actions.md`.
 
+use crate::event::Delivery;
 use musce_core::World;
-use musce_proto::Outgoing;
 
 use crate::audience::{self, Outbound};
 use crate::bindings::Actors;
@@ -123,7 +123,7 @@ pub fn dispatch_command(
     actors: &Actors,
     caller: Caller,
     line: &str,
-    emit: &mut impl FnMut(Outgoing),
+    emit: &mut impl FnMut(Delivery),
 ) -> Vec<ColdOp> {
     let line = line.trim();
     let (word, rest) = match line.split_once(char::is_whitespace) {
@@ -169,7 +169,7 @@ pub fn dispatch_perform(
     actors: &Actors,
     caller: Caller,
     action: &GroundAction,
-    emit: &mut impl FnMut(Outgoing),
+    emit: &mut impl FnMut(Delivery),
 ) -> Result<PerformOutcome, PerformError> {
     let mut out: Vec<Outbound> = Vec::new();
     let outcome = {
@@ -189,7 +189,7 @@ mod tests {
     use crate::CapSet;
     use musce_core::EntityBuilder;
     use musce_core::{Description, EntityId, Locus};
-    use musce_proto::{ConnectionId, Delivery, EventKind};
+    use musce_proto::{ConnectionId, EventKind};
 
     /// Test verbs over the public emit API, standing in for app content so the
     /// engine routing is exercised without depending on a real app. `ping` is
@@ -268,12 +268,7 @@ mod tests {
             line,
             &mut |o| out.push(o),
         );
-        out.into_iter()
-            .map(|o| match o {
-                Outgoing::Event(Delivery { text, .. }) => text,
-                other => panic!("expected connection event, got {other:?}"),
-            })
-            .collect()
+        out.into_iter().map(|delivery| delivery.text).collect()
     }
 
     #[test]
@@ -331,10 +326,10 @@ mod tests {
         );
         assert!(matches!(
             out.as_slice(),
-            [Outgoing::Event(Delivery {
+            [Delivery {
                 kind: EventKind::Narration,
                 ..
-            })]
+            }]
         ));
     }
 
@@ -364,7 +359,7 @@ mod tests {
             &mut |o| out.push(o),
         );
         let text = match &out[..] {
-            [Outgoing::Event(Delivery { text, .. })] => text.clone(),
+            [Delivery { text, .. }] => text.clone(),
             other => panic!("expected one event, got {other:?}"),
         };
         assert!(text.contains("aren't allowed"), "got: {text:?}");
@@ -382,7 +377,7 @@ mod tests {
             &mut |o| out.push(o),
         );
         assert!(
-            matches!(&out[..], [Outgoing::Event(Delivery { text, .. })] if text.contains("zap")),
+            matches!(&out[..], [Delivery { text, .. }] if text.contains("zap")),
             "the granted verdict should run the verb, got: {out:?}"
         );
 
@@ -399,7 +394,7 @@ mod tests {
             &mut |o| out.push(o),
         );
         assert!(
-            matches!(&out[..], [Outgoing::Event(Delivery { text, .. })] if text.contains("zap")),
+            matches!(&out[..], [Delivery { text, .. }] if text.contains("zap")),
             "su should bypass the gate, got: {out:?}"
         );
     }

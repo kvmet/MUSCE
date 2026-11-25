@@ -7,9 +7,9 @@ use std::io;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 
-use musce_proto::{Capabilities, Delivery, Input, Reply, TransportKind, TransportProtection};
+use musce_proto::{Capabilities, Input, ServerMsg, TransportKind, TransportProtection};
 
-use crate::connection::{Connection, EventWriter, InputReader};
+use crate::connection::{Connection, InputReader, MessageWriter};
 
 /// A TCP connection's read half, buffered for line framing.
 pub struct TcpReader {
@@ -27,7 +27,7 @@ impl InputReader for TcpReader {
                     return Ok(None);
                 }
                 let line = finish_line(std::mem::take(&mut self.partial), self.max_line_bytes)?;
-                return Ok(Some(Input::Line(line)));
+                return Ok(Some(Input::line(line)));
             }
 
             let newline = available.iter().position(|byte| *byte == b'\n');
@@ -51,7 +51,7 @@ impl InputReader for TcpReader {
 
             if newline.is_some() {
                 let line = finish_line(std::mem::take(&mut self.partial), self.max_line_bytes)?;
-                return Ok(Some(Input::Line(line)));
+                return Ok(Some(Input::line(line)));
             }
         }
     }
@@ -74,19 +74,17 @@ fn finish_line(mut bytes: Vec<u8>, max_line_bytes: usize) -> io::Result<String> 
 /// clients (telnet, `nc`) expect as the terminator.
 pub struct TcpWriter(OwnedWriteHalf);
 
-impl EventWriter for TcpWriter {
-    async fn write_event(&mut self, ev: &Delivery) -> io::Result<()> {
-        self.0.write_all(ev.text.as_bytes()).await?;
+impl MessageWriter for TcpWriter {
+    async fn write(&mut self, message: &ServerMsg) -> io::Result<()> {
+        let ServerMsg::Event { text, .. } = message else {
+            // A line-mode client never sends a typed request, so a structured
+            // message routed here is an upstream bug, not content to render.
+            tracing::debug!("dropping a structured message bound for a line-mode connection");
+            return Ok(());
+        };
+        self.0.write_all(text.as_bytes()).await?;
         self.0.write_all(b"\r\n").await?;
         self.0.flush().await
-    }
-
-    async fn write_reply(&mut self, _reply: Reply) -> io::Result<()> {
-        // A line-mode client never sends a query, so it never receives a reply. One
-        // routed here is an upstream bug, not content to render; drop it with a
-        // trace rather than dumping JSON onto a telnet session.
-        tracing::debug!("dropping a structured reply bound for a line-mode connection");
-        Ok(())
     }
 }
 

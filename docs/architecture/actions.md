@@ -234,13 +234,15 @@ rewrite one principal field independently of the others.
 
 The action layer is its own crate, `musce_action`, depending on `musce_core` and
 `musce_proto` and free of `tokio`, so it stays pure synchronous logic and fast to
-test. The wire vocabulary (`Command`/`Input`, `Outgoing` carrying a
-connection-bound `Delivery`, `EventKind`, `ConnectionId`) lives in a small,
-dependency-free `musce_proto` crate shared by `musce_net` and `musce_host`. The
-semantic authoring form the handlers emit, `Event` and its world-addressed
-`Audience`, lives in `musce_action` itself, since it references world entities and
-never crosses to net; the resolver turns it into `Delivery`s. Either way the action
-layer never depends on the transport. `musce_host` invokes the dispatcher and holds
+test. The wire vocabulary (`Command`/`Input` in, `Outgoing`/`Output` out,
+`EventKind`, `ConnectionId`) lives in a small `musce_proto` crate shared by
+`musce_net` and `musce_host`. The semantic authoring form the handlers emit,
+`Event` and its world-addressed `Audience`, lives in `musce_action` itself, since
+it references world entities and never crosses to net. The resolver turns it into
+`Delivery`s, also defined in `musce_action`. A `Delivery` is the action layer's
+only output: it has no form for closing a connection or answering a typed
+request, so a handler can do neither. `musce_host` wraps each `Delivery` as an
+`Outgoing` event. The action layer never depends on the transport. `musce_host` invokes the dispatcher and holds
 no command knowledge.
 
 ## MVP starting set

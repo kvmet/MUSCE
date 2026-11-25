@@ -1,6 +1,6 @@
 //! The semantic, world-addressed output vocabulary handlers author against. An
 //! `Event` names *what* to say and *who* should perceive it (an `Audience`); the
-//! resolver turns that into per-connection `musce_proto::Delivery`s. This lives in
+//! resolver turns that into per-connection [`Delivery`]s. This lives in
 //! the action layer, not `musce_proto`, because `Audience::Entity`/`Locus` address
 //! world entities and never cross to net: they are resolved to connections here,
 //! before output leaves the sim.
@@ -61,6 +61,16 @@ impl Event {
             text: text.into(),
         }
     }
+}
+
+/// An event resolved to one connection: the only output the action layer hands
+/// the host. It has no form for closing a connection or answering a typed
+/// request, so a handler cannot do either.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Delivery {
+    pub to: musce_proto::ConnectionId,
+    pub kind: EventKind,
+    pub text: String,
 }
 
 /// Who an event is for. `Entity`/`Locus` are resolved to `Connection`s by the

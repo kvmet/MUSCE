@@ -19,8 +19,8 @@ use musce_action::{Actors, CapSet, Verdict};
 use musce_auth::AccountId;
 use musce_core::{EntityId, World};
 use musce_proto::{
-    ConnectionId, ConnectionSecurity, CredentialKind, CredentialReply, CredentialRequest, Delivery,
-    EventKind, Outgoing, Reply, TransportKind, TransportProtection,
+    ConnectionId, ConnectionSecurity, CredentialKind, CredentialReply, CredentialRequest,
+    EventKind, Outgoing, ServerMsg, TransportKind, TransportProtection,
 };
 
 use crate::ChooseActor;
@@ -112,11 +112,11 @@ impl Sessions {
                 ..Default::default()
             },
         );
-        emit(Outgoing::Event(Delivery::new(
+        emit(Outgoing::event(
             id,
             EventKind::System,
             "Welcome to MUSCE. @play to enter the world, @help for commands.",
-        )));
+        ));
     }
 
     /// Tear a session down. The caller also clears the actor binding.
@@ -376,7 +376,7 @@ impl Sessions {
         match verb {
             "quit" => {
                 feedback(id, "Goodbye.", emit);
-                emit(Outgoing::Close(id));
+                emit(Outgoing::close(id));
             }
             "who" => {
                 feedback(
@@ -732,9 +732,9 @@ fn credential_reply(
     message: &str,
     emit: &mut impl FnMut(Outgoing),
 ) {
-    emit(Outgoing::Reply(
+    emit(Outgoing::server(
         id,
-        Reply::Credentials(CredentialReply {
+        ServerMsg::Credentials(CredentialReply {
             operation,
             accepted,
             message: message.to_string(),
@@ -743,11 +743,7 @@ fn credential_reply(
 }
 
 fn feedback(id: ConnectionId, text: &str, emit: &mut impl FnMut(Outgoing)) {
-    emit(Outgoing::Event(Delivery::new(
-        id,
-        EventKind::Feedback,
-        text,
-    )));
+    emit(Outgoing::event(id, EventKind::Feedback, text));
 }
 
 #[cfg(test)]

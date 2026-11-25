@@ -25,7 +25,7 @@ use tokio_tungstenite::tungstenite::handshake::server::{
 use tokio_tungstenite::tungstenite::http::header::ORIGIN;
 use tokio_tungstenite::tungstenite::http::{HeaderValue, StatusCode};
 
-pub use connection::{Connection, EventWriter, InputReader};
+pub use connection::{Connection, InputReader, MessageWriter};
 
 #[derive(Debug, Clone)]
 pub struct TcpListenerConfig {

@@ -14,7 +14,7 @@ use musce::action::schema::{
     AffordanceId, GroundAction, ParameterBinding, ParameterId, PartialGrounding, Value,
 };
 use musce::action::{InputCandidates, OfferProposal};
-use musce::wire::{Entity, SnapshotData};
+use musce::wire::{Entity, SnapshotData, WireId};
 use musce::world::{Description, EntityId, Locus, World};
 
 use crate::exits::ExitQueries;
@@ -36,8 +36,8 @@ pub fn snapshot(world: &World, actor: EntityId) -> SnapshotData {
         &mut entities,
     );
     SnapshotData {
-        root: root.0.to_string(),
-        actor: actor.0.to_string(),
+        root: WireId(root.0),
+        actor: WireId(actor.0),
         entities,
     }
 }
@@ -63,10 +63,10 @@ fn collect(
         contents.retain(|child| perceivable(world, actor, *child));
     }
     out.push(Entity {
-        id: id.0.to_string(),
+        id: WireId(id.0),
         name: world.name_of(id).unwrap_or_else(|| "something".into()),
         kinds: kinds_of(world, id),
-        contents: contents.iter().map(|child| child.0.to_string()).collect(),
+        contents: contents.iter().map(|child| WireId(child.0)).collect(),
         details: details_of(world, id),
     });
     for child in contents {
@@ -225,7 +225,7 @@ mod tests {
         snapshot
             .entities
             .iter()
-            .find(|entity| entity.id == id.0.to_string())
+            .find(|entity| entity.id == WireId(id.0))
             .expect("entity in snapshot")
     }
 
@@ -233,11 +233,11 @@ mod tests {
     fn snapshot_projects_room_inventory_kinds_and_details() {
         let fixture = fixture();
         let snapshot = snapshot(&fixture.world, fixture.actor);
-        assert_eq!(snapshot.root, fixture.room.0.to_string());
-        assert_eq!(snapshot.actor, fixture.actor.0.to_string());
+        assert_eq!(snapshot.root, WireId(fixture.room.0));
+        assert_eq!(snapshot.actor, WireId(fixture.actor.0));
         assert_eq!(
             node(&snapshot, fixture.actor).contents,
-            vec![fixture.coin.0.to_string()]
+            vec![WireId(fixture.coin.0)]
         );
         assert!(
             node(&snapshot, fixture.chest)
@@ -269,7 +269,7 @@ mod tests {
         assert!(
             node(&snapshot, fixture.room)
                 .contents
-                .contains(&exit.0.to_string())
+                .contains(&WireId(exit.0))
         );
         assert!(perceivable(&fixture.world, fixture.actor, exit));
     }
@@ -309,25 +309,21 @@ mod tests {
         let ids = snapshot
             .entities
             .iter()
-            .map(|entity| entity.id.as_str())
+            .map(|entity| entity.id)
             .collect::<Vec<_>>();
 
-        assert!(ids.contains(&inner.0.to_string().as_str()));
-        assert!(ids.contains(&ordinary_child.0.to_string().as_str()));
-        assert!(!ids.contains(&secret.0.to_string().as_str()));
-        assert!(!ids.contains(&inner_exit.0.to_string().as_str()));
+        assert!(ids.contains(&WireId(inner.0)));
+        assert!(ids.contains(&WireId(ordinary_child.0)));
+        assert!(!ids.contains(&WireId(secret.0)));
+        assert!(!ids.contains(&WireId(inner_exit.0)));
         assert!(node(&snapshot, inner).contents.is_empty());
         assert!(snapshot.entities.iter().all(|entity| {
-            !entity.contents.contains(&secret.0.to_string())
-                && !entity.contents.contains(&inner_exit.0.to_string())
+            !entity.contents.contains(&WireId(secret.0))
+                && !entity.contents.contains(&WireId(inner_exit.0))
         }));
         assert!(snapshot.entities.iter().all(|entity| {
             entity.id == snapshot.root
-                || perceivable(
-                    &fixture.world,
-                    fixture.actor,
-                    EntityId(entity.id.parse().unwrap()),
-                )
+                || perceivable(&fixture.world, fixture.actor, EntityId(entity.id.0))
         }));
     }
 
@@ -362,13 +358,13 @@ mod tests {
             snapshot
                 .entities
                 .iter()
-                .any(|entity| entity.id == exit.0.to_string())
+                .any(|entity| entity.id == WireId(exit.0))
         );
         assert!(
             snapshot
                 .entities
                 .iter()
-                .all(|entity| entity.id != hidden.0.to_string())
+                .all(|entity| entity.id != WireId(hidden.0))
         );
         assert!(node(&snapshot, exit).contents.is_empty());
     }
@@ -399,25 +395,25 @@ mod tests {
 
         let snapshot = snapshot(&world, actor);
 
-        assert_eq!(snapshot.root, actor.0.to_string());
+        assert_eq!(snapshot.root, WireId(actor.0));
         assert!(
             snapshot
                 .entities
                 .iter()
-                .any(|entity| entity.id == ordinary.0.to_string())
+                .any(|entity| entity.id == WireId(ordinary.0))
         );
         assert!(
             snapshot
                 .entities
                 .iter()
-                .any(|entity| entity.id == nested.0.to_string())
+                .any(|entity| entity.id == WireId(nested.0))
         );
         assert!(node(&snapshot, nested).contents.is_empty());
         assert!(
             snapshot
                 .entities
                 .iter()
-                .all(|entity| entity.id != child.0.to_string())
+                .all(|entity| entity.id != WireId(child.0))
         );
     }
 

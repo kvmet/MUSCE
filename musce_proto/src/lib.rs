@@ -1,24 +1,21 @@
-//! The wire vocabulary: the types that actually cross the net <-> sim thread
-//! boundary. Commands in (`Command`/`Input`), events out (`Outgoing`, whose
-//! `Delivery` payload is already resolved to a single `ConnectionId`), plus the
-//! per-connection presentation state net owns (`Capabilities`). Transport-free (no
-//! tokio): `musce_net` and `musce_host` speak it, and it
-//! references no world identity, because by the time output reaches this layer the
-//! audience has been resolved to a connection. The semantic, world-addressed
-//! authoring vocabulary (`Event`/`Audience`) lives in `musce_action`, which owns
-//! resolution; net never sees it.
+//! The wire vocabulary: the types that cross the net <-> sim thread boundary.
+//! Each direction is one envelope: the message a client and server exchange, plus
+//! the lifecycle that never crosses the wire. Inbound, a [`Command`] carries an
+//! [`Input`]: `Connected`, a [`ClientMsg`], or `Disconnected`. Outbound, an
+//! [`Outgoing`] carries an [`Output`]: a [`ServerMsg`] or `Close`. Both are
+//! addressed to one `ConnectionId`, so net routes on the id alone and never sees
+//! a world audience. The semantic, world-addressed authoring vocabulary
+//! (`Event`/`Audience`) lives in `musce_action`, which resolves it to connections.
 //!
-//! The crate-root types are **ephemeral**: they ride an in-process channel and are
-//! never persisted, so they carry no serde. A connection is a live socket, not a
-//! saved record. The one deliberate exception is the [`web`] submodule's JSON
-//! envelope (`ClientMsg`/`ServerMsg` and their payloads): those *do* cross the wire
-//! to a browser, so they derive serde as a front-end contract. `EventKind` derives
-//! `Serialize` because that envelope carries it.
+//! Transport-free (no tokio) and world-free (no `musce_core`): an entity id
+//! crosses as a [`WireId`]. `ClientMsg` and `ServerMsg` derive serde because the
+//! WebSocket transport sends them as JSON; a line transport reads and writes only
+//! their text variants. The lifecycle variants and connection facts carry no
+//! serde, so a client cannot send them.
 //!
 //! See `docs/architecture/networking-and-sessions.md` and
 //! `docs/architecture/actions.md`.
 
-use std::fmt;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -28,7 +25,7 @@ mod web;
 pub use web::{
     AffordanceValue, ClientMsg, CredentialKind, CredentialReply, CredentialRequest, Entity,
     InputCandidates, Offer, OfferStatus, ParameterBinding, ParameterDecl, ParameterMode,
-    ParameterSort, Perform, Performed, Query, Reply, Secret, ServerMsg, SnapshotData,
+    ParameterSort, Perform, Performed, Query, Secret, ServerMsg, SnapshotData, WireId,
 };
 
 /// Net-local identity for one live connection. Monotonic and never reused, so a
@@ -113,78 +110,65 @@ pub struct Command {
     pub input: Input,
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub enum Input {
     /// Net opened a connection; carries the advertised capabilities.
     Connected {
         caps: Capabilities,
         security: ConnectionSecurity,
     },
-    /// One line of input (the trailing newline already stripped).
-    Line(String),
-    /// A structured read query from a pointing client (parsed from the WebSocket
-    /// JSON envelope by the transport). Answered by an `Outgoing::Reply`; the sim
-    /// runs it as a pure read, never through the verb/action path.
-    Query(Query),
-    /// A credential operation from a transport with a private typed input path.
-    Credentials(CredentialRequest),
-    /// A canonical act from a structured client: app-defined affordance id plus
-    /// complete typed, named inputs. Enters the action path (it mutates and
-    /// narrates), unlike a `Query`.
-    Perform(Perform),
+    /// One message from the client.
+    Client(ClientMsg),
     /// Net lost the connection (client closed, or net closed it after `Close`).
     Disconnected,
 }
 
-impl fmt::Debug for Input {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Connected { caps, security } => f
-                .debug_struct("Connected")
-                .field("caps", caps)
-                .field("security", security)
-                .finish(),
-            Self::Line(_) => f.debug_tuple("Line").field(&"[TEXT]").finish(),
-            Self::Query(query) => f.debug_tuple("Query").field(query).finish(),
-            Self::Credentials(request) => f.debug_tuple("Credentials").field(request).finish(),
-            Self::Perform(perform) => f.debug_tuple("Perform").field(perform).finish(),
-            Self::Disconnected => f.write_str("Disconnected"),
-        }
+impl Input {
+    /// One line of text input (the trailing newline already stripped).
+    pub fn line(line: impl Into<String>) -> Self {
+        Input::Client(ClientMsg::Line { line: line.into() })
     }
 }
 
-/// What the sim sends toward connections: content to render, or a presentation
-/// directive net executes locally.
+/// What the sim sends to one connection.
 #[derive(Debug, Clone)]
-pub enum Outgoing {
-    Event(Delivery),
-    /// A structured reply to a typed request, bound for one connection. Only a
-    /// pointing client (WebSocket) provokes one; the transport serializes it to the
-    /// JSON envelope, and a telnet connection never receives one.
-    Reply(ConnectionId, Reply),
-    /// Drop a connection (e.g. after `@quit`). Net flushes any already-queued
-    /// content for it first, then closes the socket.
-    Close(ConnectionId),
-}
-
-/// A fully-resolved event bound for one connection: what actually crosses to net.
-/// Audience resolution (and the session floor's direct-to-connection emits)
-/// produce these, so an unresolved `Entity`/`Locus` audience can never reach net,
-/// it is unrepresentable here. Kept semantic (not pre-rendered) so a richer client
-/// can render `text` its own way later; net turns it into wire bytes.
-#[derive(Debug, Clone)]
-pub struct Delivery {
+pub struct Outgoing {
     pub to: ConnectionId,
-    pub kind: EventKind,
-    pub text: String,
+    pub output: Output,
 }
 
-impl Delivery {
-    pub fn new(to: ConnectionId, kind: EventKind, text: impl Into<String>) -> Self {
-        Delivery {
+#[derive(Debug, Clone)]
+pub enum Output {
+    /// One message for the client. A line transport renders `ServerMsg::Event`
+    /// and drops the structured variants.
+    Server(ServerMsg),
+    /// Drop the connection (e.g. after `@quit`). Net flushes any already-queued
+    /// content for it first, then closes the socket.
+    Close,
+}
+
+impl Outgoing {
+    pub fn server(to: ConnectionId, message: ServerMsg) -> Self {
+        Outgoing {
             to,
-            kind,
-            text: text.into(),
+            output: Output::Server(message),
+        }
+    }
+
+    pub fn event(to: ConnectionId, kind: EventKind, text: impl Into<String>) -> Self {
+        Self::server(
+            to,
+            ServerMsg::Event {
+                kind,
+                text: text.into(),
+            },
+        )
+    }
+
+    pub fn close(to: ConnectionId) -> Self {
+        Outgoing {
+            to,
+            output: Output::Close,
         }
     }
 }
@@ -220,7 +204,7 @@ mod tests {
 
     #[test]
     fn line_input_debug_never_exposes_inline_credentials() {
-        let input = Input::Line("@login builder reusable-secret".to_string());
+        let input = Input::line("@login builder reusable-secret");
         let debug = format!("{input:?}");
         assert!(!debug.contains("builder"), "{debug}");
         assert!(!debug.contains("reusable-secret"), "{debug}");

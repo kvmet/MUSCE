@@ -1,7 +1,7 @@
 //! The WebSocket transport speaks the JSON envelope both ways: a client text
 //! command (`{"t":"line",...}`), a read query (`{"t":"query",...}`), and a grounded
 //! act (`{"t":"perform",...}`) arrive as typed `Input` on the sim inbox, and a sim
-//! `Delivery`/`Reply` arrives as one `{"t":"event"|"snapshot",...}` frame. Connect
+//! `ServerMsg` arrives as one `{"t":"event"|"snapshot",...}` frame. Connect
 //! and disconnect ride the same
 //! channel as `Input::Connected`/`Disconnected`. This exercises the real
 //! `start` -> accept -> handshake -> serve -> codec path against a tungstenite
@@ -12,8 +12,8 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use musce_net::{NetworkConfig, WebSocketListenerConfig};
 use musce_proto::{
-    Command, Delivery, EventKind, Input, Offer, OfferStatus, Outgoing, Perform, Query, Reply,
-    TransportKind, TransportProtection,
+    ClientMsg, Command, EventKind, Input, Offer, OfferStatus, Outgoing, Perform, Query, ServerMsg,
+    TransportKind, TransportProtection, WireId,
 };
 use serde_json::Value;
 use tokio_tungstenite::tungstenite::Message;
@@ -77,14 +77,14 @@ async fn websocket_speaks_the_json_envelope_both_ways() {
     assert!(security.is_loopback());
     let conn = connected.connection;
 
-    // A text command envelope arrives as an `Input::Line`.
+    // A text command envelope arrives as a `ClientMsg::Line`.
     client
         .send(Message::text(r#"{"t":"line","line":"look"}"#))
         .await
         .unwrap();
     let line = next_cmd(&mut cmd_rx).await;
     assert_eq!(line.connection, conn);
-    assert!(matches!(line.input, Input::Line(l) if l == "look"));
+    assert!(matches!(line.input, Input::Client(ClientMsg::Line { line: l }) if l == "look"));
 
     client
         .send(Message::text(
@@ -93,8 +93,10 @@ async fn websocket_speaks_the_json_envelope_both_ways() {
         .await
         .unwrap();
     let credentials = next_cmd(&mut cmd_rx).await;
-    let Input::Credentials(musce_proto::CredentialRequest::Login { username, password }) =
-        credentials.input
+    let Input::Client(ClientMsg::Credentials(musce_proto::CredentialRequest::Login {
+        username,
+        password,
+    })) = credentials.input
     else {
         panic!("expected typed credentials");
     };
@@ -111,7 +113,7 @@ async fn websocket_speaks_the_json_envelope_both_ways() {
     let query = next_cmd(&mut cmd_rx).await;
     assert!(matches!(
         query.input,
-        Input::Query(Query::Offers { clicked }) if clicked == "42"
+        Input::Client(ClientMsg::Query(Query::Offers { clicked })) if clicked == WireId(42)
     ));
 
     // A perform envelope arrives as a typed `Input::Perform`; app-defined
@@ -123,7 +125,7 @@ async fn websocket_speaks_the_json_envelope_both_ways() {
         .await
         .unwrap();
     let perform = next_cmd(&mut cmd_rx).await;
-    let Input::Perform(Perform { affordance, inputs }) = perform.input else {
+    let Input::Client(ClientMsg::Perform(Perform { affordance, inputs })) = perform.input else {
         panic!("expected perform input");
     };
     assert_eq!(affordance, "give");
@@ -131,16 +133,16 @@ async fn websocket_speaks_the_json_envelope_both_ways() {
     assert_eq!(inputs[0].parameter, "item");
     assert!(matches!(
         &inputs[0].value,
-        musce_proto::AffordanceValue::Entity { id } if id == "42"
+        musce_proto::AffordanceValue::Entity { id } if *id == WireId(42)
     ));
 
     // A sim event arrives as one `{"t":"event",...}` frame.
     event_tx
-        .send(Outgoing::Event(Delivery::new(
+        .send(Outgoing::event(
             conn,
             EventKind::Narration,
             "You see a room.",
-        )))
+        ))
         .await
         .unwrap();
     let ev = next_json(&mut client).await;
@@ -151,10 +153,10 @@ async fn websocket_speaks_the_json_envelope_both_ways() {
     // A sim reply arrives as one `{"t":"offers",...}` frame with the status shape
     // the client renders on.
     event_tx
-        .send(Outgoing::Reply(
+        .send(Outgoing::server(
             conn,
-            Reply::Offers {
-                clicked: "42".into(),
+            ServerMsg::Offers {
+                clicked: WireId(42),
                 offers: vec![Offer {
                     affordance: "give".into(),
                     display_name: "Give".into(),

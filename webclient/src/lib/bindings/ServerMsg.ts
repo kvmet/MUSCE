@@ -4,10 +4,10 @@ import type { EventKind } from "./EventKind";
 import type { Offer } from "./Offer";
 import type { Performed } from "./Performed";
 import type { SnapshotData } from "./SnapshotData";
+import type { WireId } from "./WireId";
 
 /**
- * A message to the web client: a streamed event or a reply, tagged so the client
- * can route it. The transport builds it from a `Delivery` or a [`Reply`] and
- * serializes it.
+ * A message to a client: a streamed event or the answer to a typed request,
+ * tagged so the client can route it.
  */
-export type ServerMsg = { "t": "event", kind: EventKind, text: string, } | { "t": "snapshot" } & SnapshotData | { "t": "offers", clicked: string, offers: Array<Offer>, } | { "t": "performed" } & Performed | { "t": "credentials" } & CredentialReply;
+export type ServerMsg = { "t": "event", kind: EventKind, text: string, } | { "t": "snapshot" } & SnapshotData | { "t": "offers", clicked: WireId, offers: Array<Offer>, } | { "t": "performed" } & Performed | { "t": "credentials" } & CredentialReply;
