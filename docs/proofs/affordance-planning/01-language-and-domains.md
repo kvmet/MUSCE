@@ -1,8 +1,9 @@
 # 1. Language and domains (Layer 0)
 
 > Status: written; review and interim-citation status are in the
-> [rework register](rework-register.md). Production
-> correspondence and the complete planning theorem remain open.
+> [rework register](rework-register.md). The interim gauge admission rule
+> in the preamble is written, pending review. Production correspondence and the
+> complete planning theorem remain open.
 
 Layer 0 is the planning logic with one value sort. It plans over entities,
 relations, components, containment, and existence. The theorems range over
@@ -20,6 +21,14 @@ effects are Entity: `say(text)` is the input case and `annotate(item) -> Text`
 the result case; both execute, neither plans. A `Text` result the planner cannot
 bind does not become plan-visible; only an Entity-result projection would, and
 no such projection is defined here.
+
+Until Extension 1 is specified, planning likewise admits an affordance only when
+every guard and effect of its schema uses Layer 0 vocabulary. A schema with a
+gauge guard or a gauge effect executes but does not plan: the reference game's
+`attack(target)`, whose guard reads a health gauge and whose effect shifts it,
+is the case. Such a schema does not participate in D4.1, so registering it does
+not make a query invalid. A goal or context that reads a gauge is outside
+Layer 0 and fails D4.1 validation as an error.
 
 ## C-D1.1 Values and vocabulary
 

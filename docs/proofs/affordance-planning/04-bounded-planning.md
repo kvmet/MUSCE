@@ -18,8 +18,8 @@ domains, finite resolved exclusions, fixed authority context `auth` (C-D1.7),
 C-D3.8 weight function,
 and a nonnegative integer horizon `H`. Its declared resolution policy selects a subset
 of {Deterministic, Contested}. Opaque is execution-only. Within that
-policy every registered schema participates, including actions with no direct
-goal effect. No probability or failure branch is needed for this nominal search.
+policy every planner-admitted schema (Section 1 preamble) participates, including
+actions with no direct goal effect. No probability or failure branch is needed for this nominal search.
 
 Before evaluating goal truth, validate the entire goal and context, the
 registry's alias admission (C-D1.3), participating schemas, supplied values,
