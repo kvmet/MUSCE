@@ -85,7 +85,7 @@ impl Persistence for SqliteStore {
 
         // Replace each live entity's whole component set: clear its old rows, then
         // insert the current ones. An upsert would leave rows for tags dropped since
-        // the last save (e.g. a `RelTarget` removed by `clear_target`), which would
+        // the last save (e.g. a `RelTarget` removed by `unrelate`), which would
         // resurrect on reload. One bound param per id.
         for chunk in entity_rows.chunks(MAX_VARS) {
             let mut qb = QueryBuilder::new("DELETE FROM components WHERE entity_id IN (");

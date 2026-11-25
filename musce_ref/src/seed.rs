@@ -5,7 +5,7 @@
 //! drive. Both are game content over the world API the engine exposes. See
 //! `docs/architecture/engine-and-app.md`.
 
-use musce::world::hecs::EntityBuilder;
+use musce::world::EntityBuilder;
 use musce::world::{Controls, Description, EntityId, Locus, Name, World};
 
 use crate::exits::{LeadsFrom, LeadsTo};

@@ -40,7 +40,9 @@ across persistence or shard boundaries. So every entity also carries a global
 ## Kinds
 
 An entity's kind is a zero-sized marker component. This lets archetypal queries
-filter by kind, e.g. "all loci with coordinates". The engine defines only the one
+filter by kind, e.g. "all loci with coordinates". `musce_core::marker!` defines
+one, with its serde impls, so a crate needs no serde dependency to declare a kind;
+a marker persists as JSON `null` under its tag. The engine defines only the one
 kind it reads: `Locus` (the perception boundary; a scope in the containment tree
 found by `enclosing_locus`, neutral of any "room" meaning). Permissions are not a
 kind: authorization is account-scoped, not a marker on the actor (see
@@ -87,11 +89,11 @@ are derived" property; that is a deliberate future feature to build only if a
 concrete need for it appears, not a default we pay for.
 
 Each relation kind is a marker type implementing the `Relation` trait, whose
-`const` policies are `ACYCLIC` (whether `relate` rejects cycles),
-`ON_TARGET_DESPAWN` (the cascade: `DespawnSources`, `Reparent`, or `Detach`), and
-`EMITS_MOVEMENT` (whether a change to this relation emits the `Moved`/`LocusChanged`
-facts; default `false`, true only for `Containment`, the one spatial relation, see
-[facts.md](facts.md)).
+`const` policies are `ACYCLIC` (whether `relate` rejects cycles) and
+`ON_TARGET_DESPAWN` (the cascade: `DespawnSources`, `Reparent`, or `Detach`).
+Movement is not a policy: only `Containment` emits the `Moved`/`LocusChanged`
+facts, and the core recognizes it by type, because `enclosing_locus` is defined
+over `Containment` alone (see [facts.md](facts.md)).
 
 Two small registries are populated at world construction: a component registry
 (drives JSON serialization) and a relation registry (type-erased despawn,
@@ -103,12 +105,16 @@ tag. Together they let a reader cover every relation, including kinds no app cod
 names by type. A complete-world load validates every relation kind
 before rebuilding any reverse list: every target must exist, and an `ACYCLIC`
 relation is checked in O(V) for cycles. Cycles remain legal for relation kinds that
-explicitly declare `ACYCLIC = false`.
+explicitly declare `ACYCLIC = false`. Tree walks (`ancestors`, `walk_descendants`)
+require the `AcyclicRelation` marker and check at compile time that its
+`ACYCLIC` is `true`.
 
-Typed `relate` rejects unregistered kinds before writing. Builder-based `spawn`
-returns `Result<EntityId, MutateError>` and rejects registered relation links
-before allocating an identity; callers spawn first, then establish links through
-`relate`. App relations must be registered before constructing entities.
+Typed `relate` rejects unregistered kinds before writing. A forward link is not a
+`NamedComponent`, so it cannot be put in an `EntityBuilder` or written with
+`insert`: callers spawn first, then establish links through `relate`. `spawn` and
+`insert` reject unregistered component types, so every component on an entity is
+one the snapshot serializes. App relations must be registered before constructing
+entities.
 
 Destruction tracks entities whose cascades are in progress. A cascade returning
 through another relation kind cannot destroy the same entity twice. Each removal
@@ -141,7 +147,7 @@ Rooms, containers, and inventories are all containers. See
 - `move_entity` is the **single mutator** for containment. It enforces
   acyclicity and keeps both sides consistent. Because that invariant is enforced
   at the one mutation point, every recursive reader is a simple, cycle-free walk.
-- As the one spatial relation (`EMITS_MOVEMENT`), a containment change emits the
+- As the one spatial relation, a containment change emits the
   `Moved`/`LocusChanged` facts, for the moved entity alone, not its carried
   subtree (see [facts.md](facts.md)).
 - Helpers: `contents` (one level), `container_of` (immediate parent),

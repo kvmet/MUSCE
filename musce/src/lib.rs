@@ -15,11 +15,9 @@
 pub use musce_macros::affordance;
 
 /// Identity, components, relations, and the world queries: the `musce_core`
-/// layer an app builds its entities and rules on. `hecs` is re-exported for
-/// `EntityBuilder` and the raw query API; a `hecs` major version is therefore
-/// part of this crate's contract.
+/// layer an app builds its entities and rules on.
 pub mod world {
-    pub use musce_core::hecs;
+    pub use musce_core::marker;
     pub use musce_core::{Map, Value};
 
     pub use musce_core::{
@@ -27,7 +25,8 @@ pub mod world {
         Walk,
     };
     pub use musce_core::{
-        ComponentBlob, Description, Id, Locus, Name, NamedComponent, RegistryError,
+        Component, ComponentBlob, ComponentRole, Description, EntityBuilder, Id, Locus, Name,
+        NamedComponent, RegistryError,
     };
     pub use musce_core::{Controls, Focus, FocusError};
     pub use musce_core::{DestroyCause, Fact};
@@ -125,7 +124,7 @@ pub use musce_host::{
 /// canonical grouped paths stay available without forcing dozens of imports.
 pub mod prelude {
     pub use crate::action::{Action, Ctx, SystemCtx, execute};
-    pub use crate::world::hecs::EntityBuilder;
+    pub use crate::world::EntityBuilder;
     pub use crate::world::{Description, EntityId, Locus, Name, NamedComponent, Value, World};
     pub use crate::{App, Config, run};
 }

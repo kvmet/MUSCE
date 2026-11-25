@@ -1,8 +1,14 @@
 use super::*;
-use musce_core::hecs::EntityBuilder;
+use musce_core::EntityBuilder;
 use musce_core::{Controls, Description, EntityId, Id};
 
-struct Avatar;
+musce_core::marker!(Avatar, "avatar");
+
+fn test_world() -> World {
+    let mut world = World::new();
+    world.register_component::<Avatar>();
+    world
+}
 
 fn loopback() -> ConnectionSecurity {
     ConnectionSecurity::plaintext(
@@ -81,7 +87,7 @@ fn connect_greets() {
 #[test]
 fn quit_emits_close() {
     let mut s = Sessions::default();
-    let world = World::new();
+    let world = test_world();
     let id = ConnectionId(7);
     s.connect(id, untrusted(), &mut |_| {});
     let (out, _) = cmd(&mut s, &world, id, "quit");
@@ -98,7 +104,7 @@ fn quit_emits_close() {
 #[test]
 fn play_attaches_through_the_injected_policy() {
     let mut s = Sessions::default();
-    let mut world = World::new();
+    let mut world = test_world();
     let avatar = spawn_avatar(&mut world);
     let id = ConnectionId(3);
     s.connect(id, untrusted(), &mut |_| {});
@@ -110,7 +116,7 @@ fn play_attaches_through_the_injected_policy() {
 #[test]
 fn play_passes_the_authenticated_account_to_app_policy() {
     let mut sessions = Sessions::default();
-    let mut world = World::new();
+    let mut world = test_world();
     let avatar = spawn_avatar(&mut world);
     let conn = ConnectionId(4);
     sessions.connect(conn, loopback(), &mut |_| {});
@@ -142,7 +148,7 @@ fn play_passes_the_authenticated_account_to_app_policy() {
 #[test]
 fn unknown_at_command_is_unhandled_and_silent() {
     let mut s = Sessions::default();
-    let world = World::new();
+    let world = test_world();
     let id = ConnectionId(2);
     s.connect(id, untrusted(), &mut |_| {});
     let mut out = Vec::new();
@@ -162,7 +168,7 @@ fn unknown_at_command_is_unhandled_and_silent() {
 #[test]
 fn operator_raises_an_auth_op_only_from_raw_tcp_loopback() {
     let mut s = Sessions::default();
-    let world = World::new();
+    let world = test_world();
 
     // Loopback: raises an authenticate op for the operator account and marks
     // the connection pending.
@@ -193,7 +199,7 @@ fn operator_raises_an_auth_op_only_from_raw_tcp_loopback() {
 #[test]
 fn login_raises_an_auth_op_with_username_and_password() {
     let mut s = Sessions::default();
-    let world = World::new();
+    let world = test_world();
     let id = ConnectionId(1);
     s.connect(id, loopback(), &mut |_| {});
     let (_, ops) = cmd(&mut s, &world, id, "login builder secret");
@@ -285,7 +291,7 @@ fn typed_login_rejects_oversized_credentials_before_queueing() {
 #[test]
 fn bootstrap_operator_can_raise_a_first_password_op() {
     let mut sessions = Sessions::default();
-    let world = World::new();
+    let world = test_world();
     let id = ConnectionId(1);
     sessions.connect(id, loopback(), &mut |_| {});
     let account = AccountId::generate();
@@ -309,7 +315,7 @@ fn bootstrap_operator_can_raise_a_first_password_op() {
 #[test]
 fn login_requires_a_password_and_a_local_connection() {
     let mut s = Sessions::default();
-    let world = World::new();
+    let world = test_world();
 
     // No password: refused with usage, no op, regardless of peer.
     let bare = ConnectionId(1);
@@ -338,7 +344,7 @@ fn login_requires_a_password_and_a_local_connection() {
 #[test]
 fn account_admin_and_grant_require_the_operator() {
     let mut s = Sessions::default();
-    let world = World::new();
+    let world = test_world();
     let id = ConnectionId(1);
     s.connect(id, loopback(), &mut |_| {});
 
@@ -365,7 +371,7 @@ fn account_admin_and_grant_require_the_operator() {
 #[test]
 fn password_change_raises_a_set_password_op_for_the_bound_account() {
     let mut s = Sessions::default();
-    let world = World::new();
+    let world = test_world();
     let id = ConnectionId(1);
     s.connect(id, loopback(), &mut |_| {});
 
@@ -393,7 +399,7 @@ fn password_change_raises_a_set_password_op_for_the_bound_account() {
 #[test]
 fn password_change_without_both_arguments_shows_usage() {
     let mut s = Sessions::default();
-    let world = World::new();
+    let world = test_world();
     let id = ConnectionId(1);
     s.connect(id, loopback(), &mut |_| {});
     s.bind(id, su_authz());
@@ -457,7 +463,7 @@ fn quell_toggles_suppression() {
     // Observed through the verdict: an su session quelled drops to guest, and
     // un-quelling restores su.
     let mut s = Sessions::default();
-    let world = World::new();
+    let world = test_world();
     let id = ConnectionId(1);
     s.connect(id, loopback(), &mut |_| {});
     s.bind(id, su_authz());
@@ -470,14 +476,14 @@ fn quell_toggles_suppression() {
 
 #[test]
 fn resolve_actor_without_focus_is_the_character() {
-    let mut world = World::new();
+    let mut world = test_world();
     let character = spawn_avatar(&mut world);
     assert_eq!(resolve_actor(&world, character), character);
 }
 
 #[test]
 fn resolve_actor_follows_live_focus() {
-    let mut world = World::new();
+    let mut world = test_world();
     let character = spawn_avatar(&mut world);
     let robot = spawn_avatar(&mut world);
     world.relate::<Controls>(robot, character).unwrap();
@@ -496,7 +502,7 @@ fn load_rejects_dangling_focus_before_actor_resolution() {
     data.insert("description".into(), Value::from("a pilot"));
     data.insert("focus".into(), Value::from(9999u64));
 
-    let mut world = World::new();
+    let mut world = test_world();
     let error = world
         .load(
             &[EntityBlob {
@@ -516,7 +522,7 @@ fn load_rejects_dangling_focus_before_actor_resolution() {
             target,
         } if kind == "focus" && source == character && target == ghost
     ));
-    assert!(world.index().is_empty());
+    assert_eq!(world.entity_count(), 0);
 }
 
 fn conn_texts(out: &[Outgoing]) -> Vec<String> {
@@ -533,7 +539,7 @@ fn same_account_reauthentication_preserves_attachment_and_quell() {
     let mut sessions = Sessions::default();
     let id = ConnectionId(1);
     let account = AccountId::generate();
-    let mut world = World::new();
+    let mut world = test_world();
     let actor = spawn_avatar(&mut world);
     sessions.connect(id, loopback(), &mut |_| {});
     sessions.bind(
@@ -562,7 +568,7 @@ fn same_account_reauthentication_preserves_attachment_and_quell() {
 fn guest_attachment_is_cleared_on_authentication() {
     let mut sessions = Sessions::default();
     let id = ConnectionId(1);
-    let mut world = World::new();
+    let mut world = test_world();
     let actor = spawn_avatar(&mut world);
     sessions.connect(id, loopback(), &mut |_| {});
     sessions.attach(id, actor);

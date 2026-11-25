@@ -150,10 +150,10 @@ pub enum FocusError {
 mod tests {
     use super::*;
     use crate::component::Description;
-    use hecs::EntityBuilder;
+    use crate::component::EntityBuilder;
 
     // Controls/Focus are kind-agnostic, so a test "being" is just a described
-    // entity; player/creature are app kinds and no longer live in core.
+    // entity.
     fn being(w: &mut World, desc: &str) -> EntityId {
         let mut b = EntityBuilder::new();
         b.add(Description(desc.into()));

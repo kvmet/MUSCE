@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
 
-use musce_core::hecs::EntityBuilder;
+use musce_core::EntityBuilder;
 use musce_core::{EntityId, Locus, World};
 use musce_proto::{ConnectionId, EventKind};
 

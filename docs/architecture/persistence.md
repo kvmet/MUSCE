@@ -107,7 +107,9 @@ demand off the sim thread, that never enters the component rows. That store, its
 async cold-op path, and the dedup/ordering rules it deliberately leaves to the app
 are their own concern: see [cold-storage.md](cold-storage.md). "Cold" means exactly
 "not a registered hot component," so the `ComponentRegistry` stays the single
-authority for what the world's rows contain.
+authority for what the world's rows contain. `World` refuses to store an
+unregistered component (`MutateError::UnregisteredComponent` from `insert` and
+`spawn`), so a missed registration fails at the write instead of at save.
 
 ## The save / confirm contract
 
@@ -208,8 +210,9 @@ negative SQL integers preserve the high-bit `u64` identities. A counter of
 - On load, the DB primary key and the entity's own `Id` component are checked to
   agree in every build. `LoadError::IdMismatch` retains both the blob id and the
   optional component id, malformed `Id` values retain their parse error, non-object
-  blobs are diagnosed separately, and duplicate entity blobs are rejected before
-  spawn.
+  blobs are diagnosed separately, unknown component tags and malformed component
+  values (`LoadError::InvalidComponentData`) retain the blob id and the registry
+  error, and duplicate entity blobs are rejected before spawn.
 - Per-component storage can represent states a single blob could not, so load rejects
   them rather than dropping data: an entity whose rows reassemble with no `Id`
   component is a hard error (an Id-less entity would otherwise only detonate at the

@@ -123,7 +123,7 @@ mod tests {
     use musce_action::{
         AffordanceRegistryBuilder, Gate, HandlerOutcome, Outbound, Refusal, SystemCtx, Verdict,
     };
-    use musce_core::hecs::EntityBuilder;
+    use musce_core::EntityBuilder;
     use musce_core::{Containment, Description, Locus, NamedComponent, Relation};
     use std::time::SystemTime;
 

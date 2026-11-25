@@ -1,6 +1,6 @@
 use super::*;
 use musce_core::DestroyCause;
-use musce_core::hecs::EntityBuilder;
+use musce_core::EntityBuilder;
 use musce_proto::Delivery;
 
 fn emit_entity(ctx: &mut SystemCtx, text: &str) {

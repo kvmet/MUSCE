@@ -6,7 +6,7 @@ use musce_action::{
     Action, AffordanceRegistryBuilder, EffectOracle, HandlerOutcome, PerformOutcome, SystemCtx,
     Verdict, execute,
 };
-use musce_core::hecs::EntityBuilder;
+use musce_core::EntityBuilder;
 use musce_core::{Containment, Locus, NamedComponent, Relation};
 use std::time::SystemTime;
 

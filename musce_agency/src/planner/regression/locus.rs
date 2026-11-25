@@ -250,7 +250,7 @@ mod tests {
     #[test]
     fn path_expansion_exhaustion_keeps_complete_short_proofs() {
         use musce_action::{AffordanceRegistryBuilder, state::StateRegistry};
-        use musce_core::hecs::EntityBuilder;
+        use musce_core::EntityBuilder;
 
         let mut world = World::new();
         let known: Vec<_> = (0..96)

@@ -10,7 +10,7 @@
 use std::collections::{HashMap, HashSet};
 
 use musce_auth::{Account, AccountId, AccountStatus};
-use musce_core::{EntityBlob, EntityId, Id, Map, NamedComponent, Snapshot, Value};
+use musce_core::{EntityBlob, EntityId, Id, Map, Snapshot, Value};
 
 mod postgres;
 mod sqlite;
@@ -466,7 +466,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use musce_core::hecs::EntityBuilder;
+    use musce_core::EntityBuilder;
     use musce_core::{Description, Locus, Name, World};
     use std::sync::atomic::{AtomicU64, Ordering};
 

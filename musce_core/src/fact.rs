@@ -25,7 +25,7 @@
 //! The two roles are not disjoint: `Destroyed` already serves both, carrying an
 //! unrecoverable payload for a death reaction while an index consumes it purely as a
 //! lifecycle trigger (evict the gone entity, reread nothing). `ComponentChanged`
-//! extends that existing trigger-consumption rather than inverting the charter.
+//! serves the trigger role alone.
 //!
 //! A mutation whose result is fully queryable afterward and that no maintainer needs
 //! a trigger for still gets no fact. Facts recover the unrecoverable or feed a

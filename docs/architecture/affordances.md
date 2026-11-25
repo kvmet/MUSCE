@@ -208,7 +208,8 @@ order, `read_component` reads one component's presence (the same read guard
 evaluation uses), and `component_kind` classifies a component as `Identity`
 (`Id`), `RelationLink` (a relation's forward link), or `Stored`. Only a `Stored`
 component is a primitive read; the other two always equal liveness and relation
-presence.
+presence. The classification is the component type's `musce_core` `ROLE` const,
+fixed at registration.
 
 `Create` binds a fresh entity result and establishes its existence. Result-aware
 regression and cross-step result substitution are deferred, but the canonical

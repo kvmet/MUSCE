@@ -1,7 +1,7 @@
-use musce_core::hecs::EntityBuilder;
+use musce_core::EntityBuilder;
 use musce_core::{
-    Cascade, Containment, Controls, DestroyCause, EntityId, Fact, Focus, LoadError, Locus,
-    MutateError, Name, RelTarget, Relation, RelationError, RelationKind, World,
+    Cascade, Containment, Controls, DestroyCause, EntityId, Fact, Focus, LoadError, Locus, Name,
+    Relation, RelationError, RelationKind, World,
 };
 
 fn spawn(world: &mut World) -> EntityId {
@@ -27,30 +27,6 @@ impl Relation for CyclicReparent {
     const ACYCLIC: bool = false;
     const ON_TARGET_DESPAWN: Cascade = Cascade::Reparent;
     const TARGET_TAG: &'static str = "cyclic_reparent";
-}
-
-#[test]
-fn spawn_rejects_relation_links_before_changing_world() {
-    fn check<R: Relation>(world: &mut World) {
-        let parent = spawn(world);
-        let next_id = world.next_id();
-        world.snapshot();
-        world.take_facts();
-        let mut builder = EntityBuilder::new();
-        builder.add(RelTarget::<R>::new(parent));
-        assert!(
-            matches!(world.spawn(builder), Err(MutateError::RelationTag(tag)) if tag == R::TARGET_TAG)
-        );
-        assert_eq!(world.next_id(), next_id);
-        assert_eq!(world.index().len(), 1);
-        assert!(world.sources_of::<R>(parent).is_empty());
-        assert!(world.snapshot().entities.is_empty());
-        assert!(world.take_facts().is_empty());
-    }
-    check::<Containment>(&mut World::new());
-    let mut world = World::new();
-    world.register_relation::<Owns>();
-    check::<Owns>(&mut world);
 }
 
 #[test]
@@ -157,7 +133,7 @@ fn load_rejects_focus_outside_control_chain_and_remains_retryable() {
     assert!(
         matches!(error, LoadError::InvalidFocus { controller, target } if controller == pilot && target == drone)
     );
-    assert!(loaded.index().is_empty());
+    assert_eq!(loaded.entity_count(), 0);
     loaded.load(&snapshot.entities, snapshot.next_id).unwrap();
     assert!(loaded.focus_of(pilot).is_some());
 }

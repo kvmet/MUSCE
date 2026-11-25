@@ -85,7 +85,7 @@ mod tests {
     use crate::kinds::Item;
     use musce::action::{ColdOp, Outbound};
     use musce::wire::ConnectionId;
-    use musce::world::hecs::EntityBuilder;
+    use musce::world::EntityBuilder;
     use musce::world::{Description, Locus, Name, World};
 
     fn spawn(w: &mut World, f: impl FnOnce(&mut EntityBuilder)) -> EntityId {
@@ -98,6 +98,7 @@ mod tests {
     /// plain rock that carries no `Readable`.
     fn fixture() -> (World, EntityId, EntityId) {
         let mut world = World::new();
+        crate::systems::register(&mut world);
         let room = spawn(&mut world, |b| {
             b.add(Locus);
             b.add(Description("a room".into()));

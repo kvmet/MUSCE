@@ -11,7 +11,7 @@ pub struct EntityId(pub u64);
 /// Per-world map from global `EntityId` to the local `hecs::Entity` handle.
 /// Rebuilt on load; never persisted.
 #[derive(Default)]
-pub struct EntityIndex {
+pub(crate) struct EntityIndex {
     fwd: HashMap<EntityId, hecs::Entity>,
 }
 

@@ -1,5 +1,5 @@
 use super::*;
-use musce_core::{Description, World, hecs::EntityBuilder};
+use musce_core::{Description, EntityBuilder, World};
 use std::{future::Future, task::Poll};
 
 fn seed(world: &mut World) -> EntityId {

@@ -161,7 +161,7 @@ mod tests {
     use musce::action::{Audience, Ctx, Outbound};
     use musce::agency::{Driver, Next, Planner, Progress, UnitCost};
     use musce::wire::ConnectionId;
-    use musce::world::hecs::EntityBuilder;
+    use musce::world::EntityBuilder;
     use musce::world::{Description, EntityId, Fact, Locus, Name, World};
 
     struct Fixture {

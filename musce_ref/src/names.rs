@@ -176,7 +176,7 @@ mod tests {
     use super::*;
     use crate::exits::{LeadsFrom, LeadsTo};
     use crate::kinds::{Exit, Item, Player};
-    use musce::world::hecs::EntityBuilder;
+    use musce::world::EntityBuilder;
     use musce::world::{Locus, Name};
 
     fn spawn(w: &mut World, builder: EntityBuilder) -> EntityId {
@@ -201,6 +201,8 @@ mod tests {
 
     fn world_with_actor() -> (World, EntityId, EntityId) {
         let mut w = World::new();
+        crate::kinds::register(&mut w);
+        register(&mut w);
         let room = spawn(
             &mut w,
             described(

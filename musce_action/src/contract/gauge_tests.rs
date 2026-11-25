@@ -3,7 +3,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
-use musce_core::{Description, hecs::EntityBuilder};
+use musce_core::{Description, EntityBuilder};
 
 use super::*;
 use crate::schema::{

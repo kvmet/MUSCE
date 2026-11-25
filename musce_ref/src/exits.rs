@@ -10,11 +10,10 @@
 //! and registered through the game's `register` hook, exactly like the kind
 //! markers. See `docs/architecture/ecs-and-relations.md`.
 //!
-//! Define AND register the relations together (here). `World::relate` succeeds on
-//! an *unregistered* relation, but registration is what wires serialization, the
-//! despawn cascade, and rebuild-on-load; splitting the two would silently drop
-//! exits from saves and leave dangling exits on room despawn. Keeping both in this
-//! one module makes that impossible to get wrong.
+//! Define AND register the relations together (here). Registration wires
+//! serialization, the despawn cascade, and rebuild-on-load, and `World` refuses to
+//! relate or store an unregistered relation. Keeping both in this one module keeps
+//! every exit relation usable from the start.
 
 use musce::world::{Cascade, EntityId, Relation, World};
 
@@ -67,7 +66,7 @@ impl ExitQueries for World {
 mod tests {
     use super::*;
     use crate::kinds::Exit;
-    use musce::world::hecs::EntityBuilder;
+    use musce::world::EntityBuilder;
     use musce::world::{DestroyCause, Fact, Locus, Name};
 
     fn room(w: &mut World) -> EntityId {
@@ -91,6 +90,7 @@ mod tests {
     fn exits_are_reverse_indexed_and_readable() {
         let mut w = World::new();
         register(&mut w);
+        crate::kinds::register(&mut w);
         let hall = {
             let mut b = EntityBuilder::new();
             b.add(Locus);
@@ -112,6 +112,7 @@ mod tests {
     fn destroying_a_room_takes_its_incoming_and_outgoing_exits() {
         let mut w = World::new();
         register(&mut w);
+        crate::kinds::register(&mut w);
         let hall = {
             let mut b = EntityBuilder::new();
             b.add(Locus);
@@ -139,6 +140,7 @@ mod tests {
     fn despawn_room_with_exits_emits_direct_and_cascade_facts() {
         let mut w = World::new();
         register(&mut w);
+        crate::kinds::register(&mut w);
         let hall = room(&mut w);
         let garden = room(&mut w);
         let north = exit(&mut w, hall, garden, "north");

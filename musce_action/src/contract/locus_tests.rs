@@ -1,4 +1,4 @@
-use musce_core::{Fact, Locus, NamedComponent, Relation, hecs::EntityBuilder};
+use musce_core::{EntityBuilder, Fact, Locus, NamedComponent, Relation};
 
 use super::*;
 use crate::schema::{AffordanceSchema, ComponentId, RelationId, Resolution, Value};
@@ -75,7 +75,7 @@ fn move_root(world: &mut World, root: EntityId, destination: Option<EntityId>) {
     if let Some(destination) = destination {
         world.move_entity(root, destination).unwrap();
     } else {
-        world.clear_target::<Containment>(root);
+        world.unrelate::<Containment>(root);
     }
 }
 

@@ -9,7 +9,7 @@ use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use musce::index::IndexRegistry;
-use musce::world::hecs::EntityBuilder;
+use musce::world::EntityBuilder;
 use musce::world::{EntityId, Id, World};
 use musce_ref::spatial::{CELL, Xyz, near, register_indexes};
 

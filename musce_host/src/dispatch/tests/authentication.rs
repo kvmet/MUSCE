@@ -4,7 +4,7 @@ use super::*;
 #[test]
 fn su_session_passes_a_gated_verb() {
     let app = test_app();
-    let mut world = World::new();
+    let mut world = test_world();
     (app.seed)(&mut world);
     let mut d = Dispatch::new(app, &world).unwrap();
     let id = ConnectionId(1);
@@ -24,7 +24,7 @@ fn su_session_passes_a_gated_verb() {
 fn capped_session_passes_its_granted_verb() {
     let app = test_app();
     let poke = app.caps.resolve("poke").unwrap();
-    let mut world = World::new();
+    let mut world = test_world();
     (app.seed)(&mut world);
     let mut d = Dispatch::new(app, &world).unwrap();
     let id = ConnectionId(1);
@@ -43,7 +43,7 @@ fn capped_session_passes_its_granted_verb() {
 #[test]
 fn guest_is_refused_a_gated_verb() {
     let app = test_app();
-    let mut world = World::new();
+    let mut world = test_world();
     (app.seed)(&mut world);
     let mut d = Dispatch::new(app, &world).unwrap();
     let id = ConnectionId(1);
@@ -64,7 +64,7 @@ fn guest_is_refused_a_gated_verb() {
 #[test]
 fn quell_drops_su_to_the_character() {
     let app = test_app();
-    let mut world = World::new();
+    let mut world = test_world();
     (app.seed)(&mut world);
     let mut d = Dispatch::new(app, &world).unwrap();
     let id = ConnectionId(1);
@@ -93,7 +93,7 @@ fn quell_drops_su_to_the_character() {
 /// pending; a line arriving before the result lands is rejected, not run.
 #[test]
 fn login_marks_pending_and_rejects_in_flight_lines() {
-    let mut world = World::new();
+    let mut world = test_world();
     let mut d = Dispatch::new(test_app(), &world).unwrap();
     let id = ConnectionId(1);
     connect(&mut d, &mut world, id);
@@ -139,7 +139,7 @@ fn login_marks_pending_and_rejects_in_flight_lines() {
 #[test]
 fn apply_outcome_binds_the_connection() {
     let app = test_app();
-    let mut world = World::new();
+    let mut world = test_world();
     (app.seed)(&mut world);
     let mut d = Dispatch::new(app, &world).unwrap();
     let id = ConnectionId(1);
@@ -174,7 +174,7 @@ fn apply_outcome_binds_the_connection() {
 /// connection would be wedged, rejecting every retry.
 #[test]
 fn refused_auth_outcome_clears_pending() {
-    let mut world = World::new();
+    let mut world = test_world();
     let mut d = Dispatch::new(test_app(), &world).unwrap();
     let id = ConnectionId(1);
     connect(&mut d, &mut world, id);
@@ -205,7 +205,7 @@ fn refused_auth_outcome_clears_pending() {
 
 #[test]
 fn prior_account_reply_does_not_finish_login() {
-    let mut world = World::new();
+    let mut world = test_world();
     let mut d = Dispatch::new(test_app(), &world).unwrap();
     let id = ConnectionId(1);
     connect(&mut d, &mut world, id);
@@ -264,7 +264,7 @@ fn prior_account_reply_does_not_finish_login() {
 
 #[test]
 fn account_switch_drops_previous_character() {
-    let mut world = World::new();
+    let mut world = test_world();
     let actor = world.spawn(EntityBuilder::new()).unwrap();
     let owner = AccountId::generate();
     world.insert_resource((owner, actor));
@@ -318,7 +318,7 @@ fn account_switch_drops_previous_character() {
 
 #[test]
 fn refused_reauthentication_preserves_account_attachment_and_quell() {
-    let mut world = World::new();
+    let mut world = test_world();
     let app = test_app();
     (app.seed)(&mut world);
     let mut d = Dispatch::new(app, &world).unwrap();

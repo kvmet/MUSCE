@@ -101,9 +101,12 @@ below the action layer as a leaf rather than in a line above `musce_core`.
   built-in. The reference app registers its kind markers (`item`, `creature`,
   `container`, a player avatar, a gift recipient, an exit), its exit-connectivity relations
   (`LeadsFrom`/`LeadsTo`), and its behavior components (`Wander`, `Locked`,
-  `Aliases`, the sequence types) here. An app-defined relation must be registered
-  before any world that uses it is built or loaded, since registration is what
-  wires its serialization and cascade; `register` runs before load and seed.
+  `Aliases`, the sequence types) here. Every component an app writes must be
+  registered here: `World` rejects an unregistered type on `insert` and `spawn`
+  with `MutateError::UnregisteredComponent`. An app-defined relation must be
+  registered before any world that uses it is built or loaded, since registration
+  is what wires its serialization and cascade. Transient per-world state that must
+  not persist belongs in a `World` resource, not a component.
 - **`affordances: fn(&World, &CapRegistry) -> Result<AffordanceRegistry, _>`**
   builds and activates the app's immutable canonical action vocabulary after
   world-type registration. Boot fails if its schemas or typed state readers do
@@ -228,7 +231,9 @@ surface, grouped by concept rather than by originating crate: `musce::world`
 mutation path, the emit channel), `musce::store`, `musce::wire`, `musce::auth`,
 the composition root (`App`, `run`, `Config`) at the crate root, and a curated
 `musce::prelude`. An app never names `musce_core`, `musce_host`, or the rest
-directly.
+directly, and `hecs` is not re-exported: entities are built with
+`musce::world::EntityBuilder` and kind markers declared with
+`musce::world::marker!`.
 
 Grouping by concept decouples a public path from the crate that currently holds
 the type: moving `Ctx` between crates, or merging two, does not move

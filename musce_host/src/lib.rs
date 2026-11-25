@@ -692,7 +692,7 @@ mod tests {
     mod persistence;
 
     use super::*;
-    use musce_core::hecs::EntityBuilder;
+    use musce_core::EntityBuilder;
     use musce_core::{Description, Locus, World};
 
     static SYSTEM_RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);

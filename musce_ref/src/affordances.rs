@@ -580,7 +580,7 @@ mod tests {
     use crate::exits::{LeadsFrom, LeadsTo};
     use crate::kinds::{Container, Edible, Exit, GiftRecipient, Item, Player};
     use musce::action::{EffectContractError, EffectOracle, Outbound, SystemCtx, Verdict};
-    use musce::world::hecs::EntityBuilder;
+    use musce::world::EntityBuilder;
     use musce::world::{Description, Locus, Name};
     use std::time::SystemTime;
 

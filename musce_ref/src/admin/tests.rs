@@ -4,7 +4,7 @@ use super::*;
 use crate::kinds::{Container, Creature, Item, Player};
 use musce::action::{Audience, Caller, Outbound, Verdict};
 use musce::wire::ConnectionId;
-use musce::world::hecs::EntityBuilder;
+use musce::world::EntityBuilder;
 use musce::world::{Description, Locus};
 
 fn spawn(w: &mut World, f: impl FnOnce(&mut EntityBuilder)) -> EntityId {
@@ -194,11 +194,11 @@ fn create_spawns_into_the_room_and_reports_the_id() {
 #[test]
 fn create_unknown_kind_spawns_nothing() {
     let (mut w, _hall, builder) = world_with_builder();
-    let before = w.index().len();
+    let before = w.entity_count();
 
     let out = run(&mut w, builder, |c| create(c, "dragon"));
 
-    assert_eq!(w.index().len(), before);
+    assert_eq!(w.entity_count(), before);
     assert!(feedback(&out).iter().any(|t| t.contains("Known kinds")));
 }
 
@@ -223,12 +223,12 @@ fn dig_preflights_capacity_for_the_room_and_both_exits() {
         crate::systems::register(&mut w);
         let next_id = u64::MAX - remaining;
         w.load(&snapshot.entities, next_id).unwrap();
-        let entity_count = w.index().len();
+        let entity_count = w.entity_count();
 
         run(&mut w, builder, |c| dig(c, "north a winding stair"));
 
         if remaining < 3 {
-            assert_eq!(w.index().len(), entity_count, "remaining: {remaining}");
+            assert_eq!(w.entity_count(), entity_count, "remaining: {remaining}");
             assert_eq!(w.next_id(), next_id, "remaining: {remaining}");
             assert_eq!(exit_to(&w, hall, "north"), None);
             let delta = w.snapshot();
@@ -236,7 +236,7 @@ fn dig_preflights_capacity_for_the_room_and_both_exits() {
             assert!(delta.deletes.is_empty(), "remaining: {remaining}");
             assert_eq!(delta.next_id, next_id, "remaining: {remaining}");
         } else {
-            assert_eq!(w.index().len(), entity_count + 3);
+            assert_eq!(w.entity_count(), entity_count + 3);
             assert_eq!(w.next_id(), u64::MAX);
             let new = exit_to(&w, hall, "north").expect("north exit added to here");
             assert!(w.has::<Locus>(new));
@@ -249,12 +249,12 @@ fn dig_preflights_capacity_for_the_room_and_both_exits() {
 fn dig_refuses_a_colliding_exit_and_creates_nothing() {
     let (mut w, _hall, builder) = world_with_builder();
     run(&mut w, builder, |c| dig(c, "north")); // first dig: succeeds
-    let count = w.index().len();
+    let count = w.entity_count();
 
     let out = run(&mut w, builder, |c| dig(c, "north")); // collides
 
     // The collision check fires before Create, so nothing new spawned.
-    assert_eq!(w.index().len(), count);
+    assert_eq!(w.entity_count(), count);
     assert!(feedback(&out).iter().any(|t| t.contains("already an exit")));
 }
 
@@ -275,7 +275,7 @@ fn set_overwrites_a_whole_component() {
     });
 
     assert_eq!(
-        w.component_value(gem, "description"),
+        w.component_value(gem, "description").unwrap(),
         Some(Value::String("a gleaming gem".into()))
     );
 }
@@ -289,7 +289,7 @@ fn set_reserves_but_rejects_field_paths() {
     assert!(feedback(&out).iter().any(|t| t.contains("Field-level")));
     // The component was left untouched.
     assert_eq!(
-        w.component_value(builder, "description"),
+        w.component_value(builder, "description").unwrap(),
         Some(Value::String("a builder".into()))
     );
 }

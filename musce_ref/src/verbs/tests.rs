@@ -9,7 +9,7 @@ use crate::exits::{LeadsFrom, LeadsTo};
 use crate::kinds::{Exit, Item, Player};
 use musce::action::{Audience, Caller, Ctx, Outbound, Verdict};
 use musce::wire::ConnectionId;
-use musce::world::hecs::EntityBuilder;
+use musce::world::EntityBuilder;
 use musce::world::{Description, EntityId, Locus, Name, World};
 
 mod control;

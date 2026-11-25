@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
-use crate::component::{Id, NamedComponent, RegistryError};
+use crate::component::{Id, RegistryError};
 use crate::id::EntityId;
 use crate::world::World;
 
@@ -38,13 +38,10 @@ pub enum LoadError {
         controller: EntityId,
         target: EntityId,
     },
-    Registry(RegistryError),
-}
-
-impl From<RegistryError> for LoadError {
-    fn from(error: RegistryError) -> Self {
-        Self::Registry(error)
-    }
+    InvalidComponentData {
+        blob_id: EntityId,
+        source: RegistryError,
+    },
 }
 
 impl std::fmt::Display for LoadError {
@@ -90,7 +87,9 @@ impl std::fmt::Display for LoadError {
                     "focus target {target:?} is not controlled by {controller:?}"
                 )
             }
-            Self::Registry(error) => error.fmt(f),
+            Self::InvalidComponentData { blob_id, source } => {
+                write!(f, "blob {blob_id:?} has invalid component data: {source}")
+            }
         }
     }
 }
@@ -99,7 +98,7 @@ impl std::error::Error for LoadError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::InvalidIdComponent { source, .. } => Some(source),
-            Self::Registry(error) => Some(error),
+            Self::InvalidComponentData { source, .. } => Some(source),
             _ => None,
         }
     }
@@ -205,7 +204,12 @@ impl World {
                 });
             }
             let mut b = hecs::EntityBuilder::new();
-            self.components().deserialize_into(&blob.data, &mut b)?;
+            self.components()
+                .deserialize_into(&blob.data, &mut b)
+                .map_err(|source| LoadError::InvalidComponentData {
+                    blob_id: blob.id,
+                    source,
+                })?;
             staged.push((blob.id, b));
         }
 

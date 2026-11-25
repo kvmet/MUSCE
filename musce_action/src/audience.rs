@@ -82,9 +82,9 @@ pub fn resolve(world: &World, actors: &Actors, out: Outbound, emit: &mut impl Fn
 #[cfg(test)]
 mod tests {
     use super::*;
+    use musce_core::EntityBuilder;
     use musce_core::EntityId;
     use musce_core::Locus;
-    use musce_core::hecs::EntityBuilder;
     use musce_proto::{ConnectionId, Delivery, EventKind};
 
     fn collect(world: &World, actors: &Actors, out: Outbound) -> Vec<Outgoing> {

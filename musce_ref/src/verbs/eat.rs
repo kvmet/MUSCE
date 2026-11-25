@@ -30,7 +30,7 @@ mod tests {
     use crate::consume::Fed;
     use crate::kinds::{Creature, Edible, Item};
     use musce::action::{PerformOutcome, Refusal, SystemCtx, Verdict};
-    use musce::world::hecs::EntityBuilder;
+    use musce::world::EntityBuilder;
     use musce::world::{Description, EntityId, Locus, Name, World};
     use std::time::SystemTime;
 

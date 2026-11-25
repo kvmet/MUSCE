@@ -154,8 +154,8 @@ fn perceivable(world: &World, actor: EntityId, id: EntityId) -> bool {
 mod tests {
     use super::*;
     use musce::action::{CapRegistry, OfferStatus, Verdict};
+    use musce::world::EntityBuilder;
     use musce::world::Name;
-    use musce::world::hecs::EntityBuilder;
 
     use crate::exits::LeadsFrom;
     use crate::kinds::{Container, GiftRecipient, Item};

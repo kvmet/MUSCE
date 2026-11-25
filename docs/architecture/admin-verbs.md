@@ -96,9 +96,12 @@ Each action is a thin `execute` arm over a `World` method, the way `Move` wraps
   sense; an entity may legitimately stay location-less, or its container may be
   unknown at creation. Prescribing the move in the primitive would be wrong.
 - `World::set_component` / `remove_component` deserialize-and-`insert_one` / remove
-  one component on a live entity.
-- `World::component_value(id, tag) -> Option<Value>` reads one component back as
-  JSON. The app can use this for field editing through the validated setter.
+  one component on a live entity. `remove_component` returns whether the
+  component was present; an absent component gets no dirty mark and no fact.
+- `World::component_value(id, tag) -> Result<Option<Value>, RegistryError>` reads
+  one component back as JSON: `Ok(None)` for a missing entity or absent
+  component, an error for an unregistered tag. The app can use this for field
+  editing through the validated setter.
 
 `execute` returns the action's **subject** `EntityId` (`Result<EntityId,
 ExecError>`). `Create` allocates its id
@@ -111,8 +114,8 @@ Guards, enforced structurally (an `ExecError`, never player-facing):
   writing a forward-link raw skips the cycle check and the reverse-index
   bookkeeping, so the change must go through `Move`/`Relate`. Load is exempt
   because `rebuild_relations` runs after it; a live mutation has no rebuild pass.
-- **The identity tag is refused** on `set`/`remove`: `Id` must track the
-  `EntityIndex`.
+- **The identity tag is refused** on the same live paths (`create`/`set`/`remove`):
+  `Id` must track the `EntityIndex`, and `spawn` assigns it.
 - Otherwise the usual structural checks: the entity exists, the tag is registered,
   the value deserializes.
 

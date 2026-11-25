@@ -9,7 +9,7 @@
 use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use musce_core::hecs::EntityBuilder;
+use musce_core::EntityBuilder;
 use musce_core::{Description, Locus, Name, Snapshot, World};
 use musce_persistence::{Persistence, SqliteStore};
 use tokio::runtime::Runtime;

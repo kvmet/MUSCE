@@ -2,7 +2,8 @@ use std::marker::PhantomData;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::component::NamedComponent;
+use crate::component::sealed::Sealed;
+use crate::component::{Component, ComponentRole};
 use crate::id::EntityId;
 
 /// What happens to a target's sources when the target is despawned. Fixed per
@@ -27,13 +28,6 @@ pub trait Relation: 'static + Send + Sync {
     const ON_TARGET_DESPAWN: Cascade;
     /// Serialization tag for the forward link of this relation.
     const TARGET_TAG: &'static str;
-    /// Whether a change to this relation is a spatial *move* that emits `Moved`
-    /// (and `LocusChanged` when the enclosing `Locus` differs). True only for
-    /// `Containment`, the engine's one spatial relation: `enclosing_locus` is
-    /// defined over it, so it is the only relation whose reparenting changes an
-    /// entity's perception scope. Default `false`; the emit code is compiled out
-    /// for every other relation.
-    const EMITS_MOVEMENT: bool = false;
 }
 
 /// A registered relation kind's tag and policies, read without its marker type.
@@ -48,7 +42,24 @@ pub struct RelationKind {
 /// require this marker so a cyclic relation cannot accidentally enter an
 /// unbounded ancestor or descendant walk. Implementors must also set
 /// [`Relation::ACYCLIC`] to `true`; `World::relate` enforces that promise on every
-/// write.
+/// write. Walking a relation that breaks the promise fails to compile:
+///
+/// ```compile_fail,E0080
+/// use musce_core::{AcyclicRelation, Cascade, EntityId, Relation, World};
+///
+/// struct Peer;
+/// impl Relation for Peer {
+///     const ACYCLIC: bool = false;
+///     const ON_TARGET_DESPAWN: Cascade = Cascade::Detach;
+///     const TARGET_TAG: &'static str = "peer";
+/// }
+/// impl AcyclicRelation for Peer {}
+///
+/// fn main() {
+///     let world = World::new();
+///     let _ = world.ancestors::<Peer>(EntityId(1)).count();
+/// }
+/// ```
 pub trait AcyclicRelation: Relation {}
 
 /// What a descendant visitor wants to do after seeing one entity.
@@ -90,8 +101,10 @@ impl<'de, R: Relation> Deserialize<'de> for RelTarget<R> {
     }
 }
 
-impl<R: Relation> NamedComponent for RelTarget<R> {
-    const TAG: &'static str = R::TARGET_TAG;
+impl<R: Relation> Sealed for RelTarget<R> {}
+impl<R: Relation> Component for RelTarget<R> {
+    const STORED_AS: &'static str = R::TARGET_TAG;
+    const ROLE: ComponentRole = ComponentRole::RelationLink;
 }
 
 #[derive(Debug)]

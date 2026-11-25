@@ -182,7 +182,7 @@ pub fn dispatch_perform(
 mod tests {
     use super::*;
     use crate::CapSet;
-    use musce_core::hecs::EntityBuilder;
+    use musce_core::EntityBuilder;
     use musce_core::{Description, EntityId, Locus};
     use musce_proto::{ConnectionId, Delivery, EventKind};
 

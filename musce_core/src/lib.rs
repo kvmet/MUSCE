@@ -10,27 +10,33 @@ pub mod relation;
 pub mod snapshot;
 pub mod world;
 
-// Re-export hecs so dependents can build entities without depending on it directly.
-pub use hecs;
 // Re-export serde_json's JSON types so the action layer names them without its own
 // serde_json dependency.
 pub use serde_json::{Map, Value};
 
-pub use component::{ComponentBlob, Description, Id, Locus, Name, NamedComponent, RegistryError};
+pub use component::{
+    Component, ComponentBlob, ComponentRole, Description, EntityBuilder, Id, Locus, Name,
+    NamedComponent, RegistryError,
+};
 pub use containment::Containment;
 pub use control::{Controls, Focus, FocusError};
 pub use fact::{DestroyCause, Fact};
-pub use id::{EntityId, EntityIndex};
+pub use id::EntityId;
 pub use relation::{
     AcyclicRelation, Cascade, RelTarget, Relation, RelationError, RelationKind, RelationRole, Walk,
 };
 pub use snapshot::{EntityBlob, LoadError, Snapshot};
 pub use world::{MutateError, World};
 
+/// Paths the exported macros expand to; not part of the public API.
+#[doc(hidden)]
+pub mod __private {
+    pub use serde;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hecs::EntityBuilder;
 
     fn locus(w: &mut World, name: &str) -> EntityId {
         let mut b = EntityBuilder::new();
@@ -41,7 +47,7 @@ mod tests {
 
     // The core tests exercise the engine machinery (containment, snapshot,
     // mutation), which is kind-agnostic, so these stand-in "things" carry only a
-    // `Description`: item/container are app kinds and no longer live here.
+    // `Description`.
     fn item(w: &mut World, name: &str) -> EntityId {
         let mut b = EntityBuilder::new();
         b.add(Description(name.into()));
@@ -260,7 +266,6 @@ mod tests {
 
     #[test]
     fn despawn_unnamed_entity_has_no_name() {
-        use hecs::EntityBuilder;
         let mut w = World::new();
         // An entity with neither a `Name` nor a `Description` has nothing to name
         // it, so its fact carries no name.
@@ -508,7 +513,7 @@ mod tests {
             loaded.load(&snap.entities, snap.next_id),
             Err(LoadError::DuplicateEntity(duplicate)) if duplicate == id
         ));
-        assert!(loaded.index().is_empty());
+        assert_eq!(loaded.entity_count(), 0);
     }
 
     #[test]
@@ -524,7 +529,7 @@ mod tests {
         assert!(spawned > loaded_id);
         assert_eq!(loaded.get::<Id>(loaded_id).unwrap().0, loaded_id);
         assert_eq!(loaded.get::<Id>(spawned).unwrap().0, spawned);
-        assert_eq!(loaded.index().len(), 2);
+        assert_eq!(loaded.entity_count(), 2);
     }
 
     #[test]
@@ -543,7 +548,7 @@ mod tests {
             loaded.load(&[non_object], snapshot.next_id),
             Err(LoadError::NonObjectBlob { blob_id }) if blob_id == id
         ));
-        assert!(loaded.index().is_empty());
+        assert_eq!(loaded.entity_count(), 0);
 
         let mut malformed = snapshot.entities[0].clone();
         malformed
@@ -555,10 +560,33 @@ mod tests {
             loaded.load(&[malformed], snapshot.next_id),
             Err(LoadError::InvalidIdComponent { blob_id, .. }) if blob_id == id
         ));
-        assert!(loaded.index().is_empty());
+        assert_eq!(loaded.entity_count(), 0);
 
         loaded.load(&snapshot.entities, snapshot.next_id).unwrap();
         assert!(loaded.contains(id));
+    }
+
+    #[test]
+    fn load_names_the_blob_with_invalid_component_data() {
+        let mut source = World::new();
+        let id = item(&mut source, "valid");
+        let mut blob = source.snapshot().entities[0].clone();
+        blob.data
+            .as_object_mut()
+            .unwrap()
+            .insert("nonesuch".into(), serde_json::json!(1));
+        let mut loaded = World::new();
+
+        let err = loaded.load(&[blob], id.0 + 1).unwrap_err();
+        assert!(matches!(
+            &err,
+            LoadError::InvalidComponentData {
+                blob_id,
+                source: RegistryError::UnknownComponent(tag),
+            } if *blob_id == id && tag == "nonesuch"
+        ));
+        assert!(std::error::Error::source(&err).is_some());
+        assert_eq!(loaded.entity_count(), 0);
     }
 
     #[test]
@@ -575,7 +603,7 @@ mod tests {
             loaded.load(&[blob], u64::MAX),
             Err(LoadError::IdSpaceExhausted { highest_id }) if highest_id == exhausted
         ));
-        assert!(loaded.index().is_empty());
+        assert_eq!(loaded.entity_count(), 0);
     }
 
     #[test]
@@ -598,7 +626,7 @@ mod tests {
                 target: missing,
             }) if kind == Containment::TARGET_TAG && source == child && missing == target
         ));
-        assert!(loaded.index().is_empty());
+        assert_eq!(loaded.entity_count(), 0);
         assert_eq!(
             loaded.resource::<String>().map(String::as_str),
             Some("startup wiring")
@@ -627,7 +655,7 @@ mod tests {
             Err(LoadError::RelationCycle { kind, cycle })
                 if kind == Containment::TARGET_TAG && cycle.len() == 2
         ));
-        assert!(loaded.index().is_empty());
+        assert_eq!(loaded.entity_count(), 0);
 
         struct Peer;
         impl Relation for Peer {
@@ -662,7 +690,7 @@ mod tests {
     #[test]
     fn create_from_blob_spawns_with_components_and_id() {
         let mut w = World::new();
-        let before = w.index().len();
+        let before = w.entity_count();
         let id = w
             .create(&serde_json::json!({
                 "locus": null,
@@ -672,7 +700,7 @@ mod tests {
 
         // The components landed, a fresh Id was assigned, and the index grew.
         assert!(w.has::<Locus>(id));
-        assert_eq!(w.index().len(), before + 1);
+        assert_eq!(w.entity_count(), before + 1);
         assert_eq!(w.get::<Description>(id).unwrap().0, "a brass lamp");
         assert_eq!(w.get::<Id>(id).unwrap().0, id);
         // Location-less: create never places it.
@@ -683,14 +711,29 @@ mod tests {
     fn create_rejects_relation_tag_and_spawns_nothing() {
         let mut w = World::new();
         let hall = locus(&mut w, "hall");
-        let before = w.index().len();
+        let before = w.entity_count();
 
         let err = w.create(&serde_json::json!({
             "item": null,
             "contained_by": hall.0,
         }));
         assert!(matches!(err, Err(MutateError::RelationTag(_))));
-        assert_eq!(w.index().len(), before, "nothing should have spawned");
+        assert_eq!(w.entity_count(), before, "nothing should have spawned");
+    }
+
+    #[test]
+    fn create_rejects_identity_tag_and_spawns_nothing() {
+        let mut w = World::new();
+        let before = w.entity_count();
+        let next_id = w.next_id();
+
+        let err = w.create(&serde_json::json!({
+            "description": "a forged lamp",
+            "id": 99,
+        }));
+        assert!(matches!(err, Err(MutateError::IdentityTag(_))));
+        assert_eq!(w.entity_count(), before, "nothing should have spawned");
+        assert_eq!(w.next_id(), next_id, "no id should have been allocated");
     }
 
     #[test]
@@ -700,7 +743,7 @@ mod tests {
         w.set_component(it, "description", serde_json::json!("a shiny coin"))
             .unwrap();
         assert_eq!(
-            w.component_value(it, "description"),
+            w.component_value(it, "description").unwrap(),
             Some(serde_json::json!("a shiny coin"))
         );
     }
@@ -744,9 +787,27 @@ mod tests {
     fn remove_component_removes_present() {
         let mut w = World::new();
         let it = item(&mut w, "x");
-        assert!(w.component_value(it, "description").is_some());
+        assert!(w.component_value(it, "description").unwrap().is_some());
         w.remove_component(it, "description").unwrap();
-        assert_eq!(w.component_value(it, "description"), None);
+        assert_eq!(w.component_value(it, "description").unwrap(), None);
+    }
+
+    #[test]
+    fn remove_component_of_absent_tag_is_a_silent_no_op() {
+        let mut w = World::new();
+        w.track_component::<Description>();
+        let it = item(&mut w, "x");
+        let bare = w.spawn(EntityBuilder::new()).unwrap();
+        w.snapshot();
+        let _ = w.take_facts();
+
+        assert!(!w.remove_component(bare, "description").unwrap());
+        assert!(w.snapshot().entities.is_empty());
+        assert!(w.take_facts().is_empty());
+
+        assert!(w.remove_component(it, "description").unwrap());
+        assert_eq!(w.snapshot().entities.len(), 1);
+        assert_eq!(changed_tags(&w.take_facts()), ["description"]);
     }
 
     #[test]
@@ -767,7 +828,21 @@ mod tests {
     fn component_value_absent_is_none() {
         let mut w = World::new();
         let bare = w.spawn(EntityBuilder::new()).unwrap();
-        assert_eq!(w.component_value(bare, "description"), None);
+        assert_eq!(w.component_value(bare, "description").unwrap(), None);
+        assert_eq!(
+            w.component_value(EntityId(9999), "description").unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn component_value_unknown_tag_errors() {
+        let mut w = World::new();
+        let it = item(&mut w, "x");
+        assert!(matches!(
+            w.component_value(it, "nonesuch"),
+            Err(RegistryError::UnknownComponent(tag)) if tag == "nonesuch"
+        ));
     }
 
     #[test]
@@ -907,7 +982,7 @@ mod tests {
         // Present: mutate in place, report true, emit one trigger.
         assert!(w.modify::<Description>(it, |d| d.0 = "new".into()).unwrap());
         assert_eq!(
-            w.component_value(it, "description"),
+            w.component_value(it, "description").unwrap(),
             Some(serde_json::json!("new"))
         );
 
@@ -920,51 +995,67 @@ mod tests {
         assert_eq!(changed_tags(&w.take_facts()), ["description"]);
     }
 
+    crate::marker!(Unregistered, "unregistered");
+
     #[test]
-    fn typed_mutators_reject_identity_and_registered_relation_components() {
-        struct TestLink;
-        impl Relation for TestLink {
-            const ACYCLIC: bool = false;
-            const ON_TARGET_DESPAWN: Cascade = Cascade::Detach;
-            const TARGET_TAG: &'static str = "test_link";
-        }
+    fn insert_rejects_unregistered_type_without_writing() {
+        let mut w = World::new();
+        w.track_component::<Description>();
+        let entity = item(&mut w, "thing");
+        let _ = w.snapshot();
+        let _ = w.take_facts();
+
+        assert!(matches!(
+            w.insert(entity, Unregistered),
+            Err(MutateError::UnregisteredComponent("unregistered"))
+        ));
+        assert!(!w.has::<Unregistered>(entity));
+        assert!(w.take_facts().is_empty());
+        assert!(w.snapshot().entities.is_empty());
+    }
+
+    #[test]
+    fn spawn_rejects_unregistered_type_before_allocating() {
+        let mut w = World::new();
+        let next = w.next_id();
+
+        let mut b = EntityBuilder::new();
+        b.add(Description("thing".into())).add(Unregistered);
+        assert!(matches!(
+            w.spawn(b),
+            Err(MutateError::UnregisteredComponent("unregistered"))
+        ));
+
+        assert_eq!(w.next_id(), next);
+        assert_eq!(w.entity_count(), 0);
+        assert!(w.snapshot().entities.is_empty());
+    }
+
+    #[test]
+    fn marker_persists_as_null_and_round_trips() {
+        crate::marker!(
+            /// A test kind.
+            Kind, "kind"
+        );
+        assert_eq!(serde_json::to_value(Kind).unwrap(), Value::Null);
+        assert!(serde_json::from_value::<Kind>(Value::Null).is_ok());
+        assert!(serde_json::from_value::<Kind>(serde_json::json!(1)).is_err());
 
         let mut w = World::new();
-        w.register_relation::<TestLink>();
-        let source = item(&mut w, "source");
-        let target = item(&mut w, "target");
-        let other = item(&mut w, "other");
-        w.relate::<TestLink>(source, target).unwrap();
+        w.register_component::<Kind>();
+        let mut b = EntityBuilder::new();
+        b.add(Kind);
+        let id = w.spawn(b).unwrap();
+        let snap = w.snapshot();
+        assert_eq!(
+            snap.entities[0].data,
+            serde_json::json!({"id": id, "kind": null})
+        );
 
-        assert!(matches!(
-            w.insert(source, Id(other)),
-            Err(MutateError::IdentityTag(tag)) if tag == Id::TAG
-        ));
-        assert!(matches!(
-            w.remove::<Id>(source),
-            Err(MutateError::IdentityTag(tag)) if tag == Id::TAG
-        ));
-        assert!(matches!(
-            w.modify::<Id>(source, |id| id.0 = other),
-            Err(MutateError::IdentityTag(tag)) if tag == Id::TAG
-        ));
-        assert_eq!(w.get::<Id>(source).unwrap().0, source);
-
-        assert!(matches!(
-            w.insert(source, RelTarget::<TestLink>::new(other)),
-            Err(MutateError::RelationTag(tag)) if tag == TestLink::TARGET_TAG
-        ));
-        assert!(matches!(
-            w.remove::<RelTarget<TestLink>>(source),
-            Err(MutateError::RelationTag(tag)) if tag == TestLink::TARGET_TAG
-        ));
-        assert!(matches!(
-            w.modify::<RelTarget<TestLink>>(source, |link| link.0 = other),
-            Err(MutateError::RelationTag(tag)) if tag == TestLink::TARGET_TAG
-        ));
-        assert_eq!(w.target_of::<TestLink>(source), Some(target));
-        assert_eq!(w.sources_of::<TestLink>(target), &[source]);
-        assert!(w.sources_of::<TestLink>(other).is_empty());
+        let mut loaded = World::new();
+        loaded.register_component::<Kind>();
+        loaded.load(&snap.entities, snap.next_id).unwrap();
+        assert!(loaded.has::<Kind>(id));
     }
 
     #[test]
@@ -1012,7 +1103,7 @@ mod tests {
                 Err(MutateError::IdSpaceExhausted)
             ));
             assert_eq!(world.next_id(), u64::MAX);
-            assert_eq!(world.index().len(), 1);
+            assert_eq!(world.entity_count(), 1);
             assert!(world.contains(last));
             assert!(world.snapshot().entities.is_empty());
             assert!(world.take_facts().is_empty());

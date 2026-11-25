@@ -1,16 +1,76 @@
 use std::any::TypeId;
 use std::collections::{HashMap, HashSet};
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::id::EntityId;
 
-/// A component that can be persisted, identified by a stable string tag in the
-/// per-entity JSON blob.
-pub trait NamedComponent: hecs::Component + Serialize + for<'de> Deserialize<'de> {
+pub(crate) mod sealed {
+    pub trait Sealed {}
+}
+
+/// Who writes a [`Component`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ComponentRole {
+    /// [`Id`], assigned by `spawn`.
+    Identity,
+    /// A relation's forward link, written by `relate`/`unrelate`.
+    RelationLink,
+    /// A [`NamedComponent`], written through the component mutators.
+    Stored,
+}
+
+/// A type an entity can carry and `World` can read: every [`NamedComponent`], plus
+/// the two the core writes itself, [`Id`] and a relation's forward link
+/// ([`RelTarget`](crate::RelTarget)). Sealed, so the readable set is exactly that.
+///
+/// ```compile_fail,E0277
+/// use musce_core::{Component, ComponentRole};
+/// #[derive(serde::Serialize, serde::Deserialize)]
+/// struct Scratch;
+/// impl Component for Scratch {
+///     const STORED_AS: &'static str = "scratch";
+///     const ROLE: ComponentRole = ComponentRole::Stored;
+/// }
+/// ```
+pub trait Component: Send + Sync + Serialize + DeserializeOwned + sealed::Sealed + 'static {
+    /// The key this component is stored under in the per-entity JSON blob.
+    const STORED_AS: &'static str;
+    const ROLE: ComponentRole;
+}
+
+impl<C: NamedComponent> Component for C {
+    const STORED_AS: &'static str = C::TAG;
+    const ROLE: ComponentRole = ComponentRole::Stored;
+}
+
+/// A component an app defines and writes, identified by a stable string tag in the
+/// per-entity JSON blob. `Id` and relation forward links are not `NamedComponent`,
+/// so the typed write paths cannot name them:
+///
+/// ```compile_fail,E0277
+/// use musce_core::{EntityId, Id, World};
+/// let mut world = World::new();
+/// let _ = world.insert(EntityId(1), Id(EntityId(2)));
+/// ```
+///
+/// ```compile_fail,E0277
+/// use musce_core::{Containment, EntityId, RelTarget, World};
+/// let mut world = World::new();
+/// let _ = world.insert(EntityId(1), RelTarget::<Containment>::new(EntityId(2)));
+/// ```
+///
+/// ```compile_fail,E0277
+/// use musce_core::{Containment, RelTarget, World};
+/// World::new().register_component::<RelTarget<Containment>>();
+/// ```
+pub trait NamedComponent: Send + Sync + Serialize + DeserializeOwned + 'static {
     const TAG: &'static str;
 }
+
+impl<C: NamedComponent> sealed::Sealed for C {}
 
 // --- built-in components -------------------------------------------------
 
@@ -18,8 +78,13 @@ pub trait NamedComponent: hecs::Component + Serialize + for<'de> Deserialize<'de
 /// `EntityId` while iterating, and round-trips through the blob.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct Id(pub EntityId);
-impl NamedComponent for Id {
-    const TAG: &'static str = "id";
+impl Id {
+    pub const TAG: &'static str = "id";
+}
+impl sealed::Sealed for Id {}
+impl Component for Id {
+    const STORED_AS: &'static str = Id::TAG;
+    const ROLE: ComponentRole = ComponentRole::Identity;
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -39,12 +104,40 @@ impl NamedComponent for Name {
     const TAG: &'static str = "name";
 }
 
-// Kind markers. Zero-sized; let archetypal queries filter by kind.
+/// Define a kind marker: a zero-sized [`NamedComponent`] that archetypal queries
+/// filter on. Its serde impls come with it, so the caller needs no serde dependency.
+/// A marker persists as JSON `null` under its tag.
+///
+/// ```
+/// musce_core::marker!(
+///     /// A movable object.
+///     pub Item, "item"
+/// );
+/// assert_eq!(<Item as musce_core::NamedComponent>::TAG, "item");
+/// ```
+#[macro_export]
 macro_rules! marker {
-    ($name:ident, $tag:literal) => {
-        #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
-        pub struct $name;
-        impl NamedComponent for $name {
+    ($(#[$meta:meta])* $vis:vis $name:ident, $tag:literal) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, Default)]
+        $vis struct $name;
+        impl $crate::__private::serde::Serialize for $name {
+            fn serialize<S: $crate::__private::serde::Serializer>(
+                &self,
+                serializer: S,
+            ) -> ::core::result::Result<S::Ok, S::Error> {
+                serializer.serialize_unit_struct(stringify!($name))
+            }
+        }
+        impl<'de> $crate::__private::serde::Deserialize<'de> for $name {
+            fn deserialize<D: $crate::__private::serde::Deserializer<'de>>(
+                deserializer: D,
+            ) -> ::core::result::Result<Self, D::Error> {
+                <() as $crate::__private::serde::Deserialize>::deserialize(deserializer)
+                    .map(|()| $name)
+            }
+        }
+        impl $crate::NamedComponent for $name {
             const TAG: &'static str = $tag;
         }
     };
@@ -62,15 +155,15 @@ macro_rules! marker {
 // `App.register`; see docs/architecture/engine-and-app.md. Permissions are not a
 // marker on the actor: authorization is account-scoped (see
 // docs/architecture/authorization.md).
-marker!(Locus, "locus");
+crate::marker!(pub Locus, "locus");
 
 // --- typed blob builder --------------------------------------------------
 
 /// Builds a tag->value component blob from typed components, so statically-known
 /// content names Rust types and the tags fall out of `NamedComponent::TAG`. The
 /// finished `Value` is the same tag-keyed object `Action::Create`/`World::create`
-/// already consume; only its construction is typed. A typo is now a type error
-/// rather than a runtime one. The raw tag->value path stays for genuinely runtime
+/// already consume; only its construction is typed, so a tag typo is a type error
+/// rather than a runtime one. The raw tag->value path serves genuinely runtime
 /// input (e.g. `@set` from a user).
 #[derive(Default)]
 pub struct ComponentBlob {
@@ -97,34 +190,50 @@ impl ComponentBlob {
     }
 }
 
-// --- registry ------------------------------------------------------------
+// --- typed entity builder ------------------------------------------------
 
-type SerFn = for<'a> fn(hecs::EntityRef<'a>, &mut Map<String, Value>);
-type DeserFn = fn(&mut hecs::EntityBuilder, Value) -> Result<(), serde_json::Error>;
-type InsertFn = fn(&mut hecs::World, hecs::Entity, Value) -> Result<(), serde_json::Error>;
-type RemoveFn = fn(&mut hecs::World, hecs::Entity);
-type GetFn = for<'a> fn(hecs::EntityRef<'a>) -> Option<Value>;
+/// The components a new entity starts with, for [`World::spawn`](crate::World::spawn).
+/// `add` takes only a [`NamedComponent`], so identity and relation links cannot be
+/// built in; `spawn` assigns the first and `relate` the second.
+///
+/// ```compile_fail,E0277
+/// use musce_core::{EntityBuilder, EntityId, Id};
+/// EntityBuilder::new().add(Id(EntityId(1)));
+/// ```
+#[derive(Default)]
+pub struct EntityBuilder {
+    pub(crate) components: hecs::EntityBuilder,
+    pub(crate) types: Vec<(TypeId, &'static str)>,
+}
 
-fn ser_one<C: NamedComponent>(er: hecs::EntityRef, map: &mut Map<String, Value>) {
-    if let Some(c) = er.get::<&C>() {
-        map.insert(
-            C::TAG.to_string(),
-            serde_json::to_value(&*c).expect("component serialization is infallible"),
-        );
+impl EntityBuilder {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Add one component, replacing an earlier one of the same type.
+    pub fn add<C: NamedComponent>(&mut self, component: C) -> &mut Self {
+        self.types.push((TypeId::of::<C>(), C::TAG));
+        self.components.add(component);
+        self
     }
 }
 
-fn deser_one<C: NamedComponent>(
-    b: &mut hecs::EntityBuilder,
-    v: Value,
-) -> Result<(), serde_json::Error> {
+// --- registry ------------------------------------------------------------
+
+type DeserFn = fn(&mut hecs::EntityBuilder, Value) -> Result<(), serde_json::Error>;
+type InsertFn = fn(&mut hecs::World, hecs::Entity, Value) -> Result<(), serde_json::Error>;
+type RemoveFn = fn(&mut hecs::World, hecs::Entity) -> bool;
+type GetFn = for<'a> fn(hecs::EntityRef<'a>) -> Option<Value>;
+
+fn deser_one<C: Component>(b: &mut hecs::EntityBuilder, v: Value) -> Result<(), serde_json::Error> {
     let c: C = serde_json::from_value(v)?;
     b.add(c);
     Ok(())
 }
 
 /// Deserialize one component and overwrite it on a live entity.
-fn insert_one<C: NamedComponent>(
+fn insert_one<C: Component>(
     ecs: &mut hecs::World,
     e: hecs::Entity,
     v: Value,
@@ -135,59 +244,57 @@ fn insert_one<C: NamedComponent>(
 }
 
 /// Remove one component from a live entity (no-op if absent).
-fn remove_one<C: NamedComponent>(ecs: &mut hecs::World, e: hecs::Entity) {
-    let _ = ecs.remove_one::<C>(e);
+fn remove_one<C: Component>(ecs: &mut hecs::World, e: hecs::Entity) -> bool {
+    ecs.remove_one::<C>(e).is_ok()
 }
 
-/// Serialize just one named component back to JSON; `None` if absent.
-fn get_one<C: NamedComponent>(er: hecs::EntityRef) -> Option<Value> {
+/// Serialize one component back to JSON; `None` if absent.
+fn get_one<C: Component>(er: hecs::EntityRef) -> Option<Value> {
     er.get::<&C>()
         .map(|c| serde_json::to_value(&*c).expect("component serialization is infallible"))
 }
 
 /// Drives per-entity JSON (de)serialization from a set of registered component
-/// types. Only registered types are written; everything else is invisible to
-/// persistence.
+/// types. Only registered types are written; `World` refuses to store any other.
 #[derive(Default)]
-pub struct ComponentRegistry {
-    sers: Vec<SerFn>,
+pub(crate) struct ComponentRegistry {
+    /// In registration order, which is the key order of a serialized entity.
+    sers: Vec<(&'static str, GetFn)>,
     desers: HashMap<&'static str, DeserFn>,
     inserts: HashMap<&'static str, InsertFn>,
     removes: HashMap<&'static str, RemoveFn>,
     gets: HashMap<&'static str, GetFn>,
     relation_tags: HashSet<&'static str>,
-    /// Reverse of `NamedComponent::TAG`: the runtime `TypeId` of a registered
-    /// component back to its stable tag. The typed mutation paths (`insert<C>`,
-    /// `remove<C>`, `modify<C>`) are bounded only by `hecs::Component` and so hold no
-    /// tag; this lets them resolve one to emit a `ComponentChanged` fact without
-    /// tightening their bound. Populated in `register::<C>()`.
+    /// A registered component's Rust type back to its tag.
     type_tags: HashMap<TypeId, &'static str>,
 }
 
 impl ComponentRegistry {
-    pub fn register<C: NamedComponent>(&mut self) {
-        // Registration is all-at-startup wiring (`World::new` then `App.register`),
-        // so a duplicate tag is a programming error, never a runtime condition. Fail
-        // loudly before mutating anything, so a collision can't silently shadow the
-        // tag-keyed maps (last write wins) or double-push `sers` (double-serialize).
+    /// Register `C` under its tag. Panics on a duplicate tag: registration is startup
+    /// wiring, and a second type under one tag would shadow the first in every map.
+    pub fn register<C: Component>(&mut self) {
+        let tag = C::STORED_AS;
         assert!(
-            !self.desers.contains_key(C::TAG),
-            "component tag {:?} is already registered; tags must be unique",
-            C::TAG
+            !self.desers.contains_key(tag),
+            "component tag {tag:?} is already registered; tags must be unique"
         );
-        self.sers.push(ser_one::<C>);
-        self.desers.insert(C::TAG, deser_one::<C>);
-        self.inserts.insert(C::TAG, insert_one::<C>);
-        self.removes.insert(C::TAG, remove_one::<C>);
-        self.gets.insert(C::TAG, get_one::<C>);
-        self.type_tags.insert(TypeId::of::<C>(), C::TAG);
+        self.sers.push((tag, get_one::<C>));
+        self.desers.insert(tag, deser_one::<C>);
+        self.inserts.insert(tag, insert_one::<C>);
+        self.removes.insert(tag, remove_one::<C>);
+        self.gets.insert(tag, get_one::<C>);
+        self.type_tags.insert(TypeId::of::<C>(), tag);
     }
 
-    /// The stable tag of a registered component by its Rust type, or `None` if the
-    /// type was never registered. Lets the typed mutation paths recover a tag from a
-    /// `hecs::Component` bound alone.
+    /// The tag `C` was registered under, or `None` if it never was.
     pub fn tag_of<C: 'static>(&self) -> Option<&'static str> {
-        self.type_tags.get(&TypeId::of::<C>()).copied()
+        self.tag_of_type(TypeId::of::<C>())
+    }
+
+    /// [`ComponentRegistry::tag_of`] by runtime `TypeId`, for an `EntityBuilder`'s
+    /// erased component list.
+    pub fn tag_of_type(&self, ty: TypeId) -> Option<&'static str> {
+        self.type_tags.get(&ty).copied()
     }
 
     /// Resolve a runtime tag string to its interned `&'static str` key, or `None`
@@ -199,7 +306,7 @@ impl ComponentRegistry {
     }
 
     /// Mark a tag as a relation forward-link. The live mutation paths refuse it,
-    /// routing the caller to `Move`/`Relate`. Populated by `register_relation`.
+    /// routing the caller to `move_entity`/`relate`. Populated by `register_relation`.
     pub fn mark_relation_tag(&mut self, tag: &'static str) {
         self.relation_tags.insert(tag);
     }
@@ -224,19 +331,19 @@ impl ComponentRegistry {
         Ok(())
     }
 
-    /// Remove one component by tag from a live entity.
+    /// Remove one component by tag from a live entity. Returns whether it was
+    /// present.
     pub fn remove_component(
         &self,
         ecs: &mut hecs::World,
         e: hecs::Entity,
         tag: &str,
-    ) -> Result<(), RegistryError> {
+    ) -> Result<bool, RegistryError> {
         let f = self
             .removes
             .get(tag)
             .ok_or_else(|| RegistryError::UnknownComponent(tag.to_string()))?;
-        f(ecs, e);
-        Ok(())
+        Ok(f(ecs, e))
     }
 
     /// Serialize just one named component back to JSON; `None` if absent on the
@@ -255,8 +362,10 @@ impl ComponentRegistry {
 
     pub fn serialize_entity(&self, er: hecs::EntityRef) -> Value {
         let mut map = Map::new();
-        for s in &self.sers {
-            s(er, &mut map);
+        for (tag, get) in &self.sers {
+            if let Some(value) = get(er) {
+                map.insert((*tag).to_string(), value);
+            }
         }
         Value::Object(map)
     }

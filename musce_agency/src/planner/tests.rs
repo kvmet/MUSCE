@@ -5,7 +5,7 @@ use musce_action::schema::{
 };
 use musce_action::state::{GaugeRegion, StateRegistry};
 use musce_action::{AffordanceRegistryBuilder, GaugeId, GaugeLevel, GaugeTarget, HandlerOutcome};
-use musce_core::hecs::EntityBuilder;
+use musce_core::EntityBuilder;
 use musce_core::{Containment, Locus, NamedComponent, Relation};
 
 #[test]

@@ -161,7 +161,7 @@ pub fn execute(world: &mut World, action: Action) -> Result<EntityId, ExecError>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use musce_core::hecs::EntityBuilder;
+    use musce_core::EntityBuilder;
     use musce_core::{Controls, Description, Locus, Map, MutateError};
 
     fn locus(w: &mut World) -> EntityId {
@@ -205,7 +205,7 @@ mod tests {
             result,
             Err(ExecError::Mutate(MutateError::IdSpaceExhausted))
         ));
-        assert!(world.index().is_empty());
+        assert_eq!(world.entity_count(), 0);
         assert_eq!(world.next_id(), u64::MAX);
     }
 
@@ -339,7 +339,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            w.component_value(it, "description"),
+            w.component_value(it, "description").unwrap(),
             Some(Value::String("a worn map".into()))
         );
 
@@ -351,7 +351,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(w.component_value(it, "description"), None);
+        assert_eq!(w.component_value(it, "description").unwrap(), None);
     }
 
     #[test]

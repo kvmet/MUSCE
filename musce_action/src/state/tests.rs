@@ -1,6 +1,6 @@
 use super::*;
-use musce_core::hecs::EntityBuilder;
-use musce_core::{Cascade, Containment, Description, Locus};
+use musce_core::EntityBuilder;
+use musce_core::{Cascade, Containment, Description, Locus, NamedComponent};
 
 use crate::Gate;
 use crate::schema::{AffordanceId, Guard, Parameter, Resolution};
@@ -270,7 +270,7 @@ fn both_constructors_supply_builtin_structural_readers() {
                 .evaluate(&formula, &schema, &action, None, &world)
                 .unwrap()
         );
-        world.clear_target::<Containment>(item);
+        world.unrelate::<Containment>(item);
         assert!(
             !state
                 .evaluate(&formula, &schema, &action, None, &world)
@@ -500,21 +500,15 @@ fn component_kinds_match_their_derived_reads() {
     let locus = ComponentId::new(Locus::TAG).unwrap();
     state.validate_world(&world).unwrap();
 
+    assert_eq!(state.component_kind(&id), Ok(ComponentKind::Identity));
     assert_eq!(
-        state.component_kind(&id, &world),
-        Ok(ComponentKind::Identity)
-    );
-    assert_eq!(
-        state.component_kind(&link, &world),
+        state.component_kind(&link),
         Ok(ComponentKind::RelationLink(Containment::TARGET_TAG))
     );
-    assert_eq!(
-        state.component_kind(&locus, &world),
-        Ok(ComponentKind::Stored)
-    );
+    assert_eq!(state.component_kind(&locus), Ok(ComponentKind::Stored));
     let unknown = ComponentId::new("app_component").unwrap();
     assert_eq!(
-        state.component_kind(&unknown, &world),
+        state.component_kind(&unknown),
         Err(EvaluationError::UnknownComponent(unknown))
     );
 

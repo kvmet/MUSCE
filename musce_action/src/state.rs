@@ -9,7 +9,7 @@ use std::any::{TypeId, type_name};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
-use musce_core::{Containment, EntityId, Id, Locus, NamedComponent, Relation, World};
+use musce_core::{Component, ComponentRole, Containment, EntityId, Id, Locus, Relation, World};
 
 use crate::schema::{
     ActionOutcome, AffordanceSchema, ComponentId, Condition, Formula, GaugeRegionId, GroundAction,
@@ -41,7 +41,7 @@ struct ComponentEntry {
     type_name: &'static str,
     read: ComponentReader,
     registered: WorldCheck,
-    kind: fn(&World) -> ComponentKind,
+    kind: ComponentKind,
 }
 
 /// How a component's presence relates to the other reads of an observation
@@ -349,10 +349,10 @@ impl StateRegistry {
     }
 
     /// Register a typed component-presence reader under its persisted tag.
-    pub fn register_component<C: NamedComponent>(
+    pub fn register_component<C: Component>(
         &mut self,
     ) -> Result<ComponentId, StateRegistrationError> {
-        let id = ComponentId::new(C::TAG)?;
+        let id = ComponentId::new(C::STORED_AS)?;
         let rust_type = TypeId::of::<C>();
         if let Some(existing) = self.components.get(&id) {
             if existing.rust_type == rust_type {
@@ -372,14 +372,10 @@ impl StateRegistry {
                 type_name: type_name::<C>(),
                 read: Box::new(|world, entity| world.has::<C>(entity)),
                 registered: |world| world.is_component_registered::<C>(),
-                kind: |world| {
-                    if TypeId::of::<C>() == TypeId::of::<Id>() {
-                        ComponentKind::Identity
-                    } else if world.is_relation_component::<C>() {
-                        ComponentKind::RelationLink(C::TAG)
-                    } else {
-                        ComponentKind::Stored
-                    }
+                kind: match C::ROLE {
+                    ComponentRole::Identity => ComponentKind::Identity,
+                    ComponentRole::RelationLink => ComponentKind::RelationLink(C::STORED_AS),
+                    ComponentRole::Stored => ComponentKind::Stored,
                 },
             },
         );
@@ -473,18 +469,13 @@ impl StateRegistry {
         Ok((entry.read)(world, entity))
     }
 
-    /// The kind of the component registered under `id` on `world`. Meaningful
-    /// once `validate_world` has passed for `world`.
-    pub fn component_kind(
-        &self,
-        id: &ComponentId,
-        world: &World,
-    ) -> Result<ComponentKind, EvaluationError> {
+    /// The kind of the component registered under `id`.
+    pub fn component_kind(&self, id: &ComponentId) -> Result<ComponentKind, EvaluationError> {
         let entry = self
             .components
             .get(id)
             .ok_or_else(|| EvaluationError::UnknownComponent(id.clone()))?;
-        Ok((entry.kind)(world))
+        Ok(entry.kind)
     }
 
     pub fn has_gauge(&self, id: &GaugeId) -> bool {

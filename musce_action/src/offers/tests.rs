@@ -1,4 +1,4 @@
-use musce_core::hecs::EntityBuilder;
+use musce_core::EntityBuilder;
 use musce_core::{Containment, EntityId, Locus, World};
 
 use crate::schema::{

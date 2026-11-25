@@ -125,7 +125,7 @@ fn cycle_delay(steps: &[Step]) -> u64 {
 /// Sequences>()` write would skip dirty-tracking and be dropped from the next delta
 /// snapshot.
 fn push_instance(world: &mut World, carrier: EntityId, inst: Instance) {
-    if world.index().get(carrier).is_none() {
+    if !world.contains(carrier) {
         return;
     }
     if world.has::<Sequences>(carrier) {
@@ -215,7 +215,7 @@ fn advance(ctx: &mut SystemCtx, carrier: EntityId, mut inst: Instance) -> Advanc
 
         // The beat may have despawned the carrier (a self-Destroy). Its Sequences
         // went with it, so there is nothing to advance or write back.
-        if ctx.world.index().get(carrier).is_none() {
+        if !ctx.world.contains(carrier) {
             return Advance::CarrierGone;
         }
 
@@ -291,7 +291,7 @@ mod tests {
     use crate::exits::{LeadsFrom, LeadsTo};
     use crate::kinds::{Creature, Exit, Item};
     use musce::action::{Audience, Outbound};
-    use musce::world::hecs::EntityBuilder;
+    use musce::world::EntityBuilder;
     use musce::world::{Description, Locus, Name};
     use std::time::SystemTime;
 

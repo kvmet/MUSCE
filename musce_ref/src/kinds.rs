@@ -7,17 +7,14 @@
 //! kinds the same way, without modifying the engine. See
 //! `docs/architecture/engine-and-app.md`.
 
-use musce::world::{NamedComponent, World};
-use serde::{Deserialize, Serialize};
+use musce::world::World;
 
 macro_rules! kind {
     ($name:ident, $tag:literal, $doc:literal) => {
-        #[doc = $doc]
-        #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
-        pub(crate) struct $name;
-        impl NamedComponent for $name {
-            const TAG: &'static str = $tag;
-        }
+        musce::world::marker!(
+            #[doc = $doc]
+            pub(crate) $name, $tag
+        );
     };
 }
 

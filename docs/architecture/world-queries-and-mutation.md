@@ -18,10 +18,10 @@ Two kinds, and the split drives what machinery exists:
 
 Reads go through `World`'s addressed-by-id surface, never a raw hecs handle:
 `world.query::<Q>()` for archetypal iteration, `world.get::<C>(id)` for one
-component, `world.has::<C>(id)`, and `world.contains(id)`. The raw `hecs::World` and
-`EntityRef` are not reachable outside the crate: there is no `ecs()` accessor, and
-`entity_ref` is `pub(crate)` for trusted internal use such as snapshot
-serialization.
+component, `world.has::<C>(id)`, `world.contains(id)`, and `world.entity_count()`.
+The raw `hecs::World`, `EntityRef`, and the `EntityIndex` are not reachable
+outside the crate: there is no `ecs()` or index accessor, and `entity_ref` is
+`pub(crate)` for trusted internal use such as snapshot serialization.
 
 This is load-bearing. hecs does runtime borrow checking, so a shared
 `&hecs::World` can still hand out `&mut C`; exposing it would let a reader mutate
@@ -40,27 +40,52 @@ The only public way to change persisted components is through `World` mutators:
 `ecs.despawn` would skip cascades, a raw spawn could create an `Id`-less entity,
 and a raw `get::<&mut C>` would omit a change from the next delta snapshot.
 
-Typed `insert<C>`/`remove<C>`/`modify<C>` enforce the same structural guards as
-tag-driven mutation. `Id` and every registered `RelTarget<R>` are rejected before
-a mutable component borrow or callback can run. Their absence contract is exact:
+What a write may name is decided by two traits, so the compiler rejects what it
+can and a runtime check covers only runtime inputs:
+
+- [`NamedComponent`](../../musce_core/src/component.rs) is what an app defines and
+  writes. It bounds `insert<C>`, `remove<C>`, `modify<C>`, `EntityBuilder::add`,
+  `ComponentBlob::with`, `register_component`, and `track_component`.
+- `Component` is what `World` can read. It is sealed: every `NamedComponent`, plus
+  `Id` and `RelTarget<R>`, which only the core writes. It bounds `get`, `has`, and
+  `query`. Its `ROLE` const (`Identity`, `RelationLink`, `Stored`) says which of
+  the three a type is.
+
+`Id` and `RelTarget<R>` are not `NamedComponent`, so a typed write of identity or
+of a forward link does not compile, and neither can be registered as a plain
+component or used as an index source. `compile_fail` doctests on `NamedComponent`
+and `EntityBuilder` pin this. The tag-driven paths (`create`, `set_component`,
+`remove_component`) take runtime strings, so they keep the runtime
+`IdentityTag`/`RelationTag` guards.
+
+Registration is the one typed fact left to runtime, because load needs the
+tag-to-type map before any write. `insert<C>` and `spawn` reject a type never
+passed to `register_component` with `MutateError::UnregisteredComponent`, which
+carries the component's tag, before writing or allocating an id. An unregistered
+component can therefore never be on an entity. The absence contract of the typed
+mutators is exact:
 
 - missing entity: contextual `MutateError` for all three;
 - missing component on `remove` or `modify`: `Ok(false)`, with no dirty mark or
   fact, and `modify` does not invoke its closure;
 - successful `insert`: `Ok(())`.
 
-The relation guard depends on every app relation being registered before load or
-seed, as required by [engine-and-app.md](engine-and-app.md).
-`spawn(builder)` returns `Result<EntityId, MutateError>` and rejects registered
-relation links before allocating an id or changing the world. `create` propagates
-that error. Both creation paths establish relations separately through `relate`,
-whose typed entry point rejects unregistered relation kinds with `UnknownKind`.
+Tag-driven `remove_component` follows the same contract as typed `remove`: it
+returns whether the component was present, and an absent component gets no dirty
+mark and no fact. `component_value` returns `Ok(None)` for a missing entity or an
+absent component and an error for an unregistered tag.
+
+`spawn` takes the core's own `EntityBuilder`, and `musce_core` does not re-export
+`hecs`, so no caller can name a hecs type. The only hecs types a caller holds are
+the read guards `get` and `query` return. Apps register in `App.register`, before load or seed, as required by
+[engine-and-app.md](engine-and-app.md). `create` rejects the identity tag and
+relation tags in its blob before spawning. Both creation paths establish
+relations separately through `relate`, whose typed entry point rejects
+unregistered relation kinds with `UnknownKind`.
 `is_component_registered<C>` and `is_relation_registered<R>` expose that startup
 fact read-only so assembled derived-state vocabularies can validate their typed
 reader prerequisites before serving queries, rather than interpreting missing
 wiring as absent state.
-`is_relation_component<C>` identifies registered forward-link components, letting
-index activation reject sources whose writes emit no `ComponentChanged` trigger.
 
 ## Bulk mutation boundary
 
@@ -79,7 +104,9 @@ This is an additive performance seam, not permission to expose raw mutation.
 ## Relation traversal
 
 Relations promising acyclicity implement `AcyclicRelation`; ancestor and descendant
-walks require that marker, so a cyclic relation cannot enter a tree walk.
+walks require that marker, so a cyclic relation cannot enter a tree walk. A
+marker on a relation whose `ACYCLIC` is `false` is a compile error at the walk's
+instantiation, not a runtime panic.
 `ancestors` is an allocation-free iterator, immediate target first, letting
 `find`/`any`/`last` terminate without materializing the chain. A caller needing
 ownership across mutation explicitly collects. `walk_descendants` owns only its DFS

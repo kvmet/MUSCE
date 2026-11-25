@@ -442,7 +442,7 @@ fn categorical_condition(effect: &Effect) -> Condition {
 
 #[cfg(test)]
 mod tests {
-    use musce_core::hecs::EntityBuilder;
+    use musce_core::EntityBuilder;
 
     use super::*;
     use crate::schema::{

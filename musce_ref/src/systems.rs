@@ -153,7 +153,7 @@ mod tests {
     use crate::exits::{LeadsFrom, LeadsTo};
     use crate::kinds::{Creature, Exit, Player};
     use musce::action::{Audience, Outbound};
-    use musce::world::hecs::EntityBuilder;
+    use musce::world::EntityBuilder;
     use musce::world::{Description, DestroyCause, Fact, Locus, Name};
     use std::time::SystemTime;
 

@@ -436,15 +436,23 @@ mod tests {
         OfferProposal,
     };
     use musce_auth::AccountId;
-    use musce_core::hecs::EntityBuilder;
+    use musce_core::EntityBuilder;
     use musce_core::{Description, EntityId, Id, Locus};
     use musce_proto::{Capabilities, OfferStatus as WireOfferStatus, Performed};
     use std::net::SocketAddr;
     use std::sync::Arc;
 
-    /// A local stand-in for an app's player kind: the engine has no `Player`
-    /// concept, so the router test defines its own marker to pick an actor by.
-    struct Avatar;
+    musce_core::marker!(
+        /// A local stand-in for an app's player kind: the engine has no `Player`
+        /// concept, so the router test defines its own marker to pick an actor by.
+        Avatar, "avatar"
+    );
+
+    fn test_world() -> World {
+        let mut world = World::new();
+        world.register_component::<Avatar>();
+        world
+    }
 
     /// An engine-only `App` so the router can be exercised without a real app. Its
     /// seed makes one described room with a player avatar in it, `choose_actor`
@@ -692,7 +700,7 @@ mod tests {
     /// The `@`-namespace still reaches the floor: connect then `@quit` closes.
     #[test]
     fn at_command_routes_to_floor() {
-        let mut world = World::new();
+        let mut world = test_world();
         let mut d = Dispatch::new(test_app(), &world).unwrap();
         let id = ConnectionId(1);
         connect(&mut d, &mut world, id);
@@ -707,7 +715,7 @@ mod tests {
     /// A bare command before `@play` reports having no character.
     #[test]
     fn bare_without_actor_reports_no_character() {
-        let mut world = World::new();
+        let mut world = test_world();
         let mut d = Dispatch::new(test_app(), &world).unwrap();
         let id = ConnectionId(1);
         connect(&mut d, &mut world, id);
@@ -727,7 +735,7 @@ mod tests {
     #[test]
     fn play_then_bare_command_acts_through_the_game() {
         let app = test_app();
-        let mut world = World::new();
+        let mut world = test_world();
         (app.seed)(&mut world);
         let mut d = Dispatch::new(app, &world).unwrap();
         let id = ConnectionId(1);
@@ -746,7 +754,7 @@ mod tests {
     /// same `@play` hint a bare command gets.
     #[test]
     fn a_query_without_a_character_is_refused_with_a_play_hint() {
-        let mut world = World::new();
+        let mut world = test_world();
         let mut d = Dispatch::new(test_app(), &world).unwrap();
         let id = ConnectionId(1);
         connect(&mut d, &mut world, id);
@@ -765,7 +773,7 @@ mod tests {
     #[test]
     fn a_snapshot_query_replies_for_the_played_actor() {
         let app = test_app();
-        let mut world = World::new();
+        let mut world = test_world();
         (app.seed)(&mut world);
         let mut d = Dispatch::new(app, &world).unwrap();
         let id = ConnectionId(1);
@@ -794,7 +802,7 @@ mod tests {
     #[test]
     fn an_offers_query_echoes_the_clicked_id_and_carries_the_offers() {
         let app = test_app();
-        let mut world = World::new();
+        let mut world = test_world();
         (app.seed)(&mut world);
         let mut d = Dispatch::new(app, &world).unwrap();
         let id = ConnectionId(1);
@@ -834,7 +842,7 @@ mod tests {
     /// hint a bare command gets, and nothing routed to the seam.
     #[test]
     fn a_perform_without_a_character_is_refused_with_a_play_hint() {
-        let mut world = World::new();
+        let mut world = test_world();
         let mut d = Dispatch::new(test_app(), &world).unwrap();
         let id = ConnectionId(1);
         connect(&mut d, &mut world, id);
@@ -856,7 +864,7 @@ mod tests {
     #[test]
     fn a_perform_executes_through_the_canonical_registry() {
         let app = test_app();
-        let mut world = World::new();
+        let mut world = test_world();
         (app.seed)(&mut world);
         let mut d = Dispatch::new(app, &world).unwrap();
         let id = ConnectionId(1);
@@ -885,7 +893,7 @@ mod tests {
     #[test]
     fn a_registered_but_unexposed_affordance_is_refused_by_app_policy() {
         let app = test_app();
-        let mut world = World::new();
+        let mut world = test_world();
         (app.seed)(&mut world);
         let mut dispatch = Dispatch::new(app, &world).unwrap();
         let id = ConnectionId(1);
@@ -915,8 +923,8 @@ mod tests {
         use musce_action::SystemCtx;
         use std::time::SystemTime;
 
-        struct MarkA;
-        struct MarkB;
+        musce_core::marker!(MarkA, "mark_a");
+        musce_core::marker!(MarkB, "mark_b");
 
         fn add_a(ctx: &mut SystemCtx) {
             let mut b = EntityBuilder::new();
@@ -944,6 +952,8 @@ mod tests {
             interactions: crate::InteractionPolicy::none(),
         };
         let mut world = World::new();
+        world.register_component::<MarkA>();
+        world.register_component::<MarkB>();
         let dispatch = Dispatch::new(app, &world).unwrap();
         let ctx = TickCtx {
             tick: 1,

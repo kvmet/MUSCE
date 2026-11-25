@@ -4,7 +4,8 @@ use std::collections::{HashMap, HashSet};
 use serde_json::Value;
 
 use crate::component::{
-    ComponentRegistry, Description, Id, Locus, Name, NamedComponent, RegistryError,
+    Component, ComponentRegistry, Description, EntityBuilder, Id, Locus, Name, NamedComponent,
+    RegistryError,
 };
 use crate::containment::Containment;
 use crate::control::{Controls, Focus};
@@ -43,8 +44,8 @@ mod read_query_sealed {
 /// ```
 pub trait ReadQuery: hecs::Query + read_query_sealed::Sealed {}
 
-impl<T: hecs::Component> read_query_sealed::Sealed for &T {}
-impl<T: hecs::Component> ReadQuery for &T {}
+impl<T: Component> read_query_sealed::Sealed for &T {}
+impl<T: Component> ReadQuery for &T {}
 
 macro_rules! read_query_tuple {
     ($($name:ident),+) => {
@@ -65,7 +66,6 @@ struct RelationRegistry {
     registered: HashSet<TypeId>,
     /// In registration order.
     kinds: Vec<RelationKind>,
-    links: HashMap<TypeId, &'static str>,
     despawn: Vec<DespawnHandler>,
     validate: Vec<ValidateHandler>,
     rebuild: Vec<RebuildHandler>,
@@ -88,18 +88,9 @@ pub struct World {
     despawned: Vec<EntityId>,
     /// A cascade can return to an entity through a different relation kind.
     destroying: HashSet<EntityId>,
-    /// Live EntityIds whose persisted state changed since the last snapshot: the
-    /// dirty set a delta snapshot serializes instead of walking the whole world.
-    /// Marked at every mutator chokepoint that touches a persisted component or
-    /// forward relation link; a snapshot *drains* it (unlike `despawned`, which is
-    /// copied), because a live entity re-mutated after the snapshot must re-enter
-    /// the set for the next one, and a failed save restores the drained ids via
-    /// `remark_dirty`. A raw in-crate `&mut` component write (via `entity_ref` or the
-    /// `ecs` field) bypasses this, the same boundary `ComponentChanged` and
-    /// raw-mutation hygiene guard polices; the public API has no such path, so outside
-    /// the core the only way to change a persisted component is through `modify` and the
-    /// other mutators. `load` does not mark (a loaded world already matches the store);
-    /// only a schema migration re-dirties it, via `mark_all_dirty`.
+    /// Live ids whose persisted state changed since the last snapshot. Every write to
+    /// a persisted component or forward link must mark it, or the change is missing
+    /// from the next delta snapshot (see persistence.md).
     dirty: HashSet<EntityId>,
     /// Structural facts emitted since the last drain: a transient per-tick buffer
     /// the runtime drains via `take_facts` before running systems. Not persisted
@@ -117,18 +108,9 @@ pub struct World {
     /// opaque app state, homed here only because a `fn`-pointer system can reach no
     /// state but the world.
     resources: HashMap<TypeId, Box<dyn Any + Send + Sync>>,
-    /// Derived reverse index per relation: `R -> (target -> its sources)`. The
-    /// forward link (`RelTarget<R>`) is the persisted source of truth on the source
-    /// entity; this is the rebuilt-on-load reverse of it, maintained inline by the
-    /// same mutators that write the forward link so `sources_of` is synchronously
-    /// consistent (the despawn cascade reads it mid-tick). Homed here, beside the
-    /// other derived indexes (`resources`, `musce_index`) rather than as a component,
-    /// because it is only ever point-looked-up by target, never iterated
-    /// archetypally: a component would fragment archetypes and force a raw `&mut` to
-    /// maintain, for no columnar benefit. Keyed by `TypeId::of::<R>()`; the values
-    /// are plain `Vec<EntityId>` regardless of `R`, so no type erasure is needed.
-    /// Never persisted; `rebuild_relations` repopulates it from the forward links on
-    /// load.
+    /// Derived reverse of each relation's forward links, `R -> (target -> sources)`.
+    /// Every forward-link write must update it inline, because the despawn cascade
+    /// reads it mid-tick. Never persisted; rebuilt on load (see ecs-and-relations.md).
     reverse: HashMap<TypeId, HashMap<EntityId, Vec<EntityId>>>,
 }
 
@@ -159,7 +141,7 @@ impl World {
     }
 
     fn register_defaults(&mut self) {
-        self.register_component::<Id>();
+        self.components.register::<Id>();
         self.register_component::<Description>();
         self.register_component::<Name>();
         self.register_component::<Locus>();
@@ -177,14 +159,8 @@ impl World {
     /// Whether startup wiring registered component type `C` for persistence and
     /// type-erased mutation. Primarily lets derived-state consumers validate their
     /// own activation prerequisites without relying on a later panic.
-    pub fn is_component_registered<C: 'static>(&self) -> bool {
+    pub fn is_component_registered<C: Component>(&self) -> bool {
         self.components.tag_of::<C>().is_some()
-    }
-
-    /// Whether `C` is a registered relation's forward-link component. Relation
-    /// writes maintain reverse links instead of emitting `ComponentChanged`.
-    pub fn is_relation_component<C: 'static>(&self) -> bool {
-        self.relations.links.contains_key(&TypeId::of::<C>())
     }
 
     /// Opt a component into the `ComponentChanged` trigger stream. Until a component
@@ -234,7 +210,7 @@ impl World {
 
     pub fn register_relation<R: Relation>(&mut self) {
         // The forward link is a persisted component; the reverse list is not.
-        self.register_component::<RelTarget<R>>();
+        self.components.register::<RelTarget<R>>();
         // The live mutation paths must refuse forward-link tags; they bypass the
         // cycle check and reverse-index bookkeeping that `relate` owns.
         self.components.mark_relation_tag(R::TARGET_TAG);
@@ -244,9 +220,6 @@ impl World {
             acyclic: R::ACYCLIC,
             cascade: R::ON_TARGET_DESPAWN,
         });
-        self.relations
-            .links
-            .insert(TypeId::of::<RelTarget<R>>(), R::TARGET_TAG);
         self.relations.despawn.push(despawn_relation::<R>);
         self.relations.validate.push(validate_relation::<R>);
         self.relations.rebuild.push(rebuild_relation::<R>);
@@ -290,22 +263,30 @@ impl World {
         self.next_id
     }
 
-    pub fn index(&self) -> &EntityIndex {
-        &self.index
+    /// The number of live entities.
+    pub fn entity_count(&self) -> usize {
+        self.index.len()
     }
 
-    /// Spawn an entity from a builder, assigning it a fresh `EntityId`.
-    /// Rejects registered relation links before allocation. Establish links
+    /// Spawn an entity from a builder, assigning it a fresh `EntityId`. Rejects an
+    /// unregistered component type before allocating. Establish relation links
     /// through `relate` after spawning.
-    pub fn spawn(&mut self, mut builder: hecs::EntityBuilder) -> Result<EntityId, MutateError> {
-        for component in builder.component_types() {
-            if let Some(tag) = self.relations.links.get(&component) {
-                return Err(MutateError::RelationTag((*tag).to_string()));
+    pub fn spawn(&mut self, builder: EntityBuilder) -> Result<EntityId, MutateError> {
+        for &(ty, tag) in &builder.types {
+            if self.components.tag_of_type(ty).is_none() {
+                return Err(MutateError::UnregisteredComponent(tag));
             }
         }
+        self.spawn_built(builder.components)
+    }
+
+    fn spawn_built(
+        &mut self,
+        mut components: hecs::EntityBuilder,
+    ) -> Result<EntityId, MutateError> {
         let id = self.alloc_id()?;
-        builder.add(Id(id));
-        let e = self.ecs.spawn(builder.build());
+        components.add(Id(id));
+        let e = self.ecs.spawn(components.build());
         self.index.insert(id, e);
         self.mark_dirty(id);
         Ok(id)
@@ -349,8 +330,7 @@ impl World {
         self.dirty.remove(&id);
         // Drop its reverse-index entries (its role as a relation *target*). Its role
         // as a *source* was already detached from every target's list by the despawn
-        // handlers above; this evicts the key a component drop used to reclaim for
-        // free. Cheap: one pass over the handful of registered relations.
+        // handlers above.
         for m in self.reverse.values_mut() {
             m.remove(&id);
         }
@@ -383,13 +363,13 @@ impl World {
     }
 
     /// Emit `ComponentChanged` for a typed mutation (`insert`/`remove`/`modify`),
-    /// gated on the tracked set. Resolves the tag from `C`'s runtime type; an
-    /// unregistered type has none and emits nothing.
-    fn note_component_change_typed<C: 'static>(&mut self, entity: EntityId) {
-        if let Some(tag) = self.components.tag_of::<C>()
-            && self.tracked.contains(tag)
-        {
-            self.emit_fact(Fact::ComponentChanged { entity, tag });
+    /// gated on the tracked set.
+    fn note_component_change_typed<C: NamedComponent>(&mut self, entity: EntityId) {
+        if self.tracked.contains(C::TAG) {
+            self.emit_fact(Fact::ComponentChanged {
+                entity,
+                tag: C::TAG,
+            });
         }
     }
 
@@ -410,7 +390,7 @@ impl World {
         self.index.get(id).is_some()
     }
 
-    pub fn has<C: hecs::Component>(&self, id: EntityId) -> bool {
+    pub fn has<C: Component>(&self, id: EntityId) -> bool {
         self.entity_ref(id).map(|er| er.has::<C>()).unwrap_or(false)
     }
 
@@ -420,7 +400,7 @@ impl World {
     /// is through the mutator methods (`set_component`/`insert`/`modify`/…), which
     /// keep the dirty set, the index, and the reverse lists consistent. See the
     /// note on `entity_ref`.
-    pub fn get<C: hecs::Component>(&self, id: EntityId) -> Option<hecs::Ref<'_, C>> {
+    pub fn get<C: Component>(&self, id: EntityId) -> Option<hecs::Ref<'_, C>> {
         self.ecs.get::<&C>(self.index.get(id)?).ok()
     }
 
@@ -452,9 +432,8 @@ impl World {
     /// were it `pub(crate)`, any in-crate code could take an unbookkept `&mut`
     /// without tripping the `.get::<&mut` lint, reopening the very bypass this
     /// funnel closes. `modify` owns the bookkeeping the raw write skips: it marks
-    /// the entity dirty and emits `ComponentChanged` afterward. (Reverse-index
-    /// maintenance no longer reaches here; it lives in the `reverse` side map.)
-    fn raw_get_mut<C: hecs::Component>(&self, e: hecs::Entity) -> Option<hecs::RefMut<'_, C>> {
+    /// the entity dirty and emits `ComponentChanged` afterward.
+    fn raw_get_mut<C: NamedComponent>(&self, e: hecs::Entity) -> Option<hecs::RefMut<'_, C>> {
         self.ecs.get::<&mut C>(e).ok() // hygiene:allow-raw-mut
     }
 
@@ -466,18 +445,17 @@ impl World {
     // because `rebuild_relations` runs after it; these have no rebuild pass.
 
     /// Build a root entity from a tag->value blob and spawn it. Location-less: it
-    /// never places the entity (placement is a separate `Move`). Refuses any
-    /// relation forward-link tag in the blob, which would need `Move`/`Relate`.
+    /// never places the entity (placement is a separate `move_entity`). Refuses any
+    /// relation forward-link tag in the blob, which needs `move_entity`/`relate`,
+    /// and the identity tag, which `spawn` assigns.
     pub fn create(&mut self, components: &Value) -> Result<EntityId, MutateError> {
         let obj = components.as_object().ok_or(RegistryError::NotObject)?;
         for tag in obj.keys() {
-            if self.components.is_relation_tag(tag) {
-                return Err(MutateError::RelationTag(tag.clone()));
-            }
+            self.guard_tag(tag)?;
         }
         let mut b = hecs::EntityBuilder::new();
         self.components.deserialize_into(components, &mut b)?;
-        let id = self.spawn(b)?;
+        let id = self.spawn_built(b)?;
         // Post-spawn: the entity is live, so a maintainer that rereads on the trigger
         // sees the new values. Only tracked tags emit; the identity tag `spawn` adds
         // is not in the blob and is never tracked.
@@ -488,7 +466,7 @@ impl World {
     }
 
     /// Deserialize one component from `value` and overwrite it on a live entity.
-    /// Refuses relation forward-link tags (use `Move`/`Relate`) and the identity
+    /// Refuses relation forward-link tags (use `move_entity`/`relate`) and the identity
     /// tag (`Id` must track the `EntityIndex`).
     pub fn set_component(
         &mut self,
@@ -506,28 +484,32 @@ impl World {
     }
 
     /// Remove one component by tag from a live entity. Same guards as
-    /// `set_component`.
-    pub fn remove_component(&mut self, id: EntityId, tag: &str) -> Result<(), MutateError> {
+    /// `set_component`. Returns whether the component was present. An absent
+    /// component is a true no-op: it emits no fact and does not dirty the entity.
+    pub fn remove_component(&mut self, id: EntityId, tag: &str) -> Result<bool, MutateError> {
         let e = self.index.get(id).ok_or(MutateError::NoSuchEntity(id))?;
         self.guard_tag(tag)?;
-        self.components.remove_component(&mut self.ecs, e, tag)?;
+        if !self.components.remove_component(&mut self.ecs, e, tag)? {
+            return Ok(false);
+        }
         self.mark_dirty(id);
         self.note_component_change(id, tag);
-        Ok(())
+        Ok(true)
     }
 
     /// Insert or overwrite a typed component on a live entity. The typed counterpart
     /// to `set_component` (which takes a runtime tag and JSON), for app systems that
     /// mutate concrete component types on the hot path without a JSON round-trip.
-    /// Identity and registered relation forward-link types are rejected before the
-    /// write, so this path cannot bypass their structural bookkeeping.
-    pub fn insert<C: hecs::Component>(
+    /// An unregistered type is rejected, since persistence would never save it.
+    pub fn insert<C: NamedComponent>(
         &mut self,
         id: EntityId,
         component: C,
     ) -> Result<(), MutateError> {
         let e = self.index.get(id).ok_or(MutateError::NoSuchEntity(id))?;
-        self.guard_component_type::<C>()?;
+        if self.components.tag_of::<C>().is_none() {
+            return Err(MutateError::UnregisteredComponent(C::TAG));
+        }
         let _ = self.ecs.insert_one(e, component);
         self.mark_dirty(id);
         self.note_component_change_typed::<C>(id);
@@ -537,9 +519,8 @@ impl World {
     /// Remove a typed component from a live entity. Returns whether the component
     /// was present. An absent component is a true no-op: it emits no fact and does
     /// not dirty the entity.
-    pub fn remove<C: hecs::Component>(&mut self, id: EntityId) -> Result<bool, MutateError> {
+    pub fn remove<C: NamedComponent>(&mut self, id: EntityId) -> Result<bool, MutateError> {
         let e = self.index.get(id).ok_or(MutateError::NoSuchEntity(id))?;
-        self.guard_component_type::<C>()?;
         if self.ecs.remove_one::<C>(e).is_err() {
             return Ok(false);
         }
@@ -556,13 +537,12 @@ impl World {
     /// (touching nothing) if the entity or the component is absent, so no trigger or
     /// dirty mark claims a change that did not happen. Typed and JSON-free, for the
     /// hot path.
-    pub fn modify<C: hecs::Component>(
+    pub fn modify<C: NamedComponent>(
         &mut self,
         id: EntityId,
         f: impl FnOnce(&mut C),
     ) -> Result<bool, MutateError> {
         let e = self.index.get(id).ok_or(MutateError::NoSuchEntity(id))?;
-        self.guard_component_type::<C>()?;
         {
             // This method IS the sanctioned in-place mutator: it marks dirty and
             // emits the trigger below, so reaching for the raw borrow is warranted.
@@ -576,36 +556,23 @@ impl World {
         Ok(true)
     }
 
-    /// Serialize just one named component back to JSON; `None` if absent. The read
+    /// Serialize just one named component back to JSON; `Ok(None)` if the entity
+    /// or the component is absent, an error if `tag` is not registered. The read
     /// half of merge-patch; the engine implements neither the merge nor the verb.
-    pub fn component_value(&self, id: EntityId, tag: &str) -> Option<Value> {
-        let er = self.entity_ref(id)?;
-        self.components.component_value(er, tag).ok().flatten()
+    pub fn component_value(&self, id: EntityId, tag: &str) -> Result<Option<Value>, RegistryError> {
+        let Some(er) = self.entity_ref(id) else {
+            return Ok(None);
+        };
+        self.components.component_value(er, tag)
     }
 
     /// Reject the identity tag and relation forward-link tags on the live
-    /// set/remove paths.
+    /// create/set/remove paths.
     fn guard_tag(&self, tag: &str) -> Result<(), MutateError> {
         if tag == Id::TAG {
             return Err(MutateError::IdentityTag(tag.to_string()));
         }
         if self.components.is_relation_tag(tag) {
-            return Err(MutateError::RelationTag(tag.to_string()));
-        }
-        Ok(())
-    }
-
-    /// Typed counterpart to [`World::guard_tag`]. Registered relation components
-    /// resolve through the component registry populated by `register_relation`; the
-    /// identity type is recognized directly so it remains protected even on a
-    /// freshly constructed world.
-    fn guard_component_type<C: 'static>(&self) -> Result<(), MutateError> {
-        if TypeId::of::<C>() == TypeId::of::<Id>() {
-            return Err(MutateError::IdentityTag(Id::TAG.to_string()));
-        }
-        if let Some(tag) = self.components.tag_of::<C>()
-            && self.components.is_relation_tag(tag)
-        {
             return Err(MutateError::RelationTag(tag.to_string()));
         }
         Ok(())
@@ -651,9 +618,8 @@ impl World {
         }
         let controllers = self.affected_controllers::<R>(source);
         // Capture the pre-move locus while the old link still stands; it is gone
-        // once the link is rewritten (see `emit_movement`). Only the containment
-        // relation reaches this branch.
-        let from_locus = if R::EMITS_MOVEMENT {
+        // once the link is rewritten (see `emit_movement`).
+        let from_locus = if emits_movement::<R>() {
             self.enclosing_locus(source)
         } else {
             None
@@ -668,14 +634,38 @@ impl World {
         // on the target is derived (rebuilt on load), so only the source is dirtied.
         self.mark_dirty(source);
         self.clear_invalid_focus(&controllers);
-        if R::EMITS_MOVEMENT {
+        if emits_movement::<R>() {
             self.emit_movement(source, from, Some(target), from_locus);
         }
         Ok(())
     }
 
+    /// Clear `source`'s forward link in `R`. Clearing an absent link is a no-op.
     pub fn unrelate<R: Relation>(&mut self, source: EntityId) {
-        self.clear_target::<R>(source);
+        let from = self.target_of::<R>(source);
+        let controllers = self.affected_controllers::<R>(source);
+        let from_locus = if emits_movement::<R>() {
+            self.enclosing_locus(source)
+        } else {
+            None
+        };
+        if let Some(old) = from {
+            self.remove_source::<R>(old, source);
+        }
+        if let Some(se) = self.index.get(source) {
+            let _ = self.ecs.remove_one::<RelTarget<R>>(se);
+        }
+        // Only a link that was actually present changed the source's persisted
+        // forward link; clearing an absent link is a no-op and dirties nothing.
+        if from.is_some() {
+            self.mark_dirty(source);
+        }
+        self.clear_invalid_focus(&controllers);
+        // A cleared containment link is a move to root (no container); nothing
+        // moved if there was no link to begin with.
+        if emits_movement::<R>() && from.is_some() {
+            self.emit_movement(source, from, None, from_locus);
+        }
     }
 
     /// Type-erased relate: dispatch to the relation registered under `tag` (its
@@ -762,10 +752,12 @@ impl World {
         &self,
         start: EntityId,
     ) -> impl Iterator<Item = EntityId> + '_ {
-        assert!(
-            R::ACYCLIC,
-            "AcyclicRelation implementors must set Relation::ACYCLIC"
-        );
+        const {
+            assert!(
+                R::ACYCLIC,
+                "AcyclicRelation implementors must set Relation::ACYCLIC"
+            )
+        };
         std::iter::successors(self.target_of::<R>(start), move |&current| {
             self.target_of::<R>(current)
         })
@@ -783,10 +775,12 @@ impl World {
         root: EntityId,
         mut visit: impl FnMut(EntityId) -> Walk,
     ) {
-        assert!(
-            R::ACYCLIC,
-            "AcyclicRelation implementors must set Relation::ACYCLIC"
-        );
+        const {
+            assert!(
+                R::ACYCLIC,
+                "AcyclicRelation implementors must set Relation::ACYCLIC"
+            )
+        };
         let mut stack = self.sources_of::<R>(root).to_vec();
         while let Some(entity) = stack.pop() {
             match visit(entity) {
@@ -797,38 +791,11 @@ impl World {
         }
     }
 
-    pub fn clear_target<R: Relation>(&mut self, source: EntityId) {
-        let from = self.target_of::<R>(source);
-        let controllers = self.affected_controllers::<R>(source);
-        let from_locus = if R::EMITS_MOVEMENT {
-            self.enclosing_locus(source)
-        } else {
-            None
-        };
-        if let Some(old) = from {
-            self.remove_source::<R>(old, source);
-        }
-        if let Some(se) = self.index.get(source) {
-            let _ = self.ecs.remove_one::<RelTarget<R>>(se);
-        }
-        // Only a link that was actually present changed the source's persisted
-        // forward link; clearing an absent link is a no-op and dirties nothing.
-        if from.is_some() {
-            self.mark_dirty(source);
-        }
-        self.clear_invalid_focus(&controllers);
-        // A cleared containment link is a move to root (no container); nothing
-        // moved if there was no link to begin with.
-        if R::EMITS_MOVEMENT && from.is_some() {
-            self.emit_movement(source, from, None, from_locus);
-        }
-    }
-
     /// Emit the movement facts for a containment change of `entity`: always
     /// `Moved`, plus `LocusChanged` when the enclosing locus actually differs.
     /// `from_locus` is captured by the caller *before* the change (it is
     /// unrecoverable afterward); `to_locus` is read here, after. Called only for the
-    /// containment relation (`R::EMITS_MOVEMENT`), and only for the entity whose own
+    /// containment relation (`emits_movement`), and only for the entity whose own
     /// link changed: a carried subtree keeps its links, so its locus change is
     /// derivable from this fact and is the consumer's to compute, not ours to emit
     /// (see `fact.rs` / facts.md).
@@ -862,9 +829,7 @@ impl World {
     }
 
     fn add_source<R: Relation>(&mut self, target: EntityId, source: EntityId) {
-        // `relate` (the sole caller) has already verified `target` is live, so no
-        // liveness guard here: the old guard existed only because a hecs component
-        // could not be inserted on a dead entity, a constraint the side map lifts.
+        // `relate` (the sole caller) has already verified `target` is live.
         let sources = self
             .reverse
             .entry(TypeId::of::<R>())
@@ -1013,14 +978,24 @@ pub enum MutateError {
     #[error("no such entity: {0:?}")]
     NoSuchEntity(EntityId),
     /// A relation forward-link tag was passed to a live mutation path; it must go
-    /// through `Move`/`Relate` so the cycle check and reverse index stay correct.
-    #[error("relation tag {0} cannot be set directly; use Move/Relate")]
+    /// through `move_entity`/`relate` so the cycle check and reverse index stay correct.
+    #[error("relation tag {0} cannot be set directly; use move_entity/relate")]
     RelationTag(String),
     /// The identity tag was passed to `set`/`remove`; `Id` must track the index.
     #[error("the identity tag {0} cannot be mutated")]
     IdentityTag(String),
+    /// A write named a component type never passed to `register_component`, which
+    /// persistence could not save. Carries the component's tag.
+    #[error("component {0:?} is not registered; call register_component at startup")]
+    UnregisteredComponent(&'static str),
     #[error(transparent)]
     Registry(#[from] RegistryError),
+}
+
+/// Containment is the one spatial relation: `enclosing_locus` is defined over it,
+/// so only a containment change emits `Moved`/`LocusChanged`.
+fn emits_movement<R: Relation>() -> bool {
+    TypeId::of::<R>() == TypeId::of::<Containment>()
 }
 
 // --- per-relation handlers (monomorphized into fn pointers) --------------
@@ -1040,15 +1015,14 @@ fn despawn_relation<R: Relation>(world: &mut World, id: EntityId) {
     match R::ON_TARGET_DESPAWN {
         Cascade::DespawnSources => {
             for s in sources {
-                // Cascade-removed, not directly targeted: this is the single edit
-                // that makes `cause` meaningful (a `@destroy <room>` skips its
-                // collateral exits; a `@purge` reacts to each Direct removal).
+                // Cascade-removed, not directly targeted: a `@destroy <room>` skips
+                // its collateral exits; a `@purge` reacts to each Direct removal.
                 world.despawn_with_cause(s, DestroyCause::Cascade);
             }
         }
         Cascade::Detach => {
             for s in sources {
-                world.clear_target::<R>(s);
+                world.unrelate::<R>(s);
             }
         }
         Cascade::Reparent => {
@@ -1066,10 +1040,10 @@ fn despawn_relation<R: Relation>(world: &mut World, id: EntityId) {
             }
             for s in sources {
                 match up {
-                    Some(u) => {
-                        let _ = world.relate::<R>(s, u);
-                    }
-                    None => world.clear_target::<R>(s),
+                    Some(u) => world.relate::<R>(s, u).expect(
+                        "reparenting onto a live ancestor outside the destroying set cannot fail",
+                    ),
+                    None => world.unrelate::<R>(s),
                 }
             }
         }

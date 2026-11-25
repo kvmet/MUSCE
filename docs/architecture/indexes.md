@@ -28,9 +28,9 @@ changes, so the query reads the bucket instead of the table.
 An index is a pure function of the world; persisting it would store a second copy
 of truth that can drift. So it is rebuilt on boot and never written to the database.
 
-It cannot be homed on a marker *entity*: `snapshot` enumerates every live entity by
-`Id`, so even an entity carrying only an unregistered component persists as a bare
-`{id}` shell, and a fresh one spawned each boot leaks. Instead the index lives in a
+It cannot be homed on a marker *entity*: `World` accepts only registered
+components and `snapshot` enumerates every live entity by `Id`, so any marker
+entity persists, and a fresh one spawned each boot leaks. Instead the index lives in a
 **`World` resource**: type-keyed transient state (`insert_resource`/`resource`/
 `take_resource`) that sits beside the entity table and that `snapshot` never sees,
 the same category as the per-tick facts buffer. It costs nothing at save time and
@@ -75,9 +75,10 @@ source. A successful baseline freezes the schema, so a later registration cannot
 install an untracked, unscanned index. Repeating baseline for the existing schema is
 allowed as an explicit rebuild.
 
-Baseline validates all sources before enabling tracking or scanning. Registered
-relation links are rejected with `IndexBuildError::RelationSource`: their writes
-maintain the core reverse index but emit no `ComponentChanged` trigger.
+Baseline validates all sources before enabling tracking or scanning. A relation
+link cannot be a source: index sources are bounded by `NamedComponent`, which
+`RelTarget<R>` does not implement, because relation writes maintain the core
+reverse index and emit no `ComponentChanged` trigger.
 
 `maintain` calls `init` only when the resource is absent. A caller may install a
 configured registry before its first run; `maintain` baselines it if it is not yet

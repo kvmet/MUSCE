@@ -396,7 +396,7 @@ mod tests {
     use super::*;
     use crate::kinds::{Container, Creature, Item, Shiny};
     use musce::action::{Audience, Outbound};
-    use musce::world::hecs::EntityBuilder;
+    use musce::world::EntityBuilder;
     use musce::world::{Description, Locus, Name};
     use std::time::SystemTime;
 

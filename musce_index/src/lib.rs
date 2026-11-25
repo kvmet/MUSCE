@@ -74,7 +74,6 @@ impl std::error::Error for IndexLookupError {}
 #[derive(Debug, PartialEq, Eq)]
 pub enum IndexBuildError {
     UnregisteredSource { tag: &'static str },
-    RelationSource { tag: &'static str },
 }
 
 impl std::fmt::Display for IndexBuildError {
@@ -84,12 +83,6 @@ impl std::fmt::Display for IndexBuildError {
                 write!(
                     f,
                     "index source component {tag:?} is not registered in the world"
-                )
-            }
-            Self::RelationSource { tag } => {
-                write!(
-                    f,
-                    "index source {tag:?} is a relation link and emits no component changes"
                 )
             }
         }
@@ -418,9 +411,6 @@ fn validate_source<C: NamedComponent>(world: &World) -> Result<(), IndexBuildErr
     if !world.is_component_registered::<C>() {
         return Err(IndexBuildError::UnregisteredSource { tag: C::TAG });
     }
-    if world.is_relation_component::<C>() {
-        return Err(IndexBuildError::RelationSource { tag: C::TAG });
-    }
     Ok(())
 }
 
@@ -432,7 +422,7 @@ fn track_source<C: NamedComponent>(world: &mut World) {
 mod tests {
     use super::*;
     use musce_core::DestroyCause;
-    use musce_core::hecs::EntityBuilder;
+    use musce_core::EntityBuilder;
     use serde::{Deserialize, Serialize};
 
     #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -531,28 +521,6 @@ mod tests {
             reg.baseline(&mut world),
             Err(IndexBuildError::UnregisteredSource { tag: Cell::TAG })
         );
-    }
-
-    #[test]
-    fn baseline_rejects_relation_sources_before_tracking_or_scanning() {
-        use musce_core::{Containment, RelTarget};
-
-        let mut world = test_world();
-        let entity = spawn_cell(&mut world, 1);
-        let mut reg = cell_index();
-        reg.register_many::<RelTarget<Containment>, EntityId>("parent", |link| link.0);
-
-        let error = reg.baseline(&mut world).unwrap_err();
-        assert_eq!(
-            error,
-            IndexBuildError::RelationSource {
-                tag: "contained_by"
-            }
-        );
-        assert!(!reg.activated);
-        assert!(reg.index::<i64>("cell").unwrap().get(&1).is_empty());
-        world.insert(entity, Cell(2)).unwrap();
-        assert!(world.take_facts().is_empty());
     }
 
     #[test]

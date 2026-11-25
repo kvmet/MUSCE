@@ -93,7 +93,7 @@ mod tests {
     use musce::action::schema::{AffordanceId, Effect, Resolution, Term};
     use musce::action::{Audience, Ctx, Outbound, PerformError, PerformOutcome, Refusal};
     use musce::wire::ConnectionId;
-    use musce::world::hecs::EntityBuilder;
+    use musce::world::EntityBuilder;
     use musce::world::{Description, EntityId, Locus, Name, World};
 
     struct Fixture {

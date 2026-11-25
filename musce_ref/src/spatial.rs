@@ -115,7 +115,7 @@ pub fn near(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use musce::world::hecs::EntityBuilder;
+    use musce::world::EntityBuilder;
 
     fn place(world: &mut World, x: i64, y: i64, z: i64) -> EntityId {
         let mut b = EntityBuilder::new();
@@ -124,7 +124,6 @@ mod tests {
     }
 
     fn build_index(world: &mut World) {
-        register(world);
         let mut reg = IndexRegistry::default();
         register_indexes(&mut reg);
         reg.baseline(world).unwrap();
@@ -134,6 +133,7 @@ mod tests {
     #[test]
     fn near_retrieves_the_covered_region() {
         let mut w = World::new();
+        register(&mut w);
         let here = place(&mut w, 0, 0, 0);
         let close = place(&mut w, 3, 0, 0);
         let far = place(&mut w, 100, 0, 0); // cell (10,0,0), outside the covered span
@@ -149,6 +149,7 @@ mod tests {
         // Two rooms straddling a cell boundary: the region unions both cells, not
         // just the center's.
         let mut w = World::new();
+        register(&mut w);
         let a = place(&mut w, CELL - 1, 0, 0); // cell 0
         let b = place(&mut w, CELL + 1, 0, 0); // cell 1
         build_index(&mut w);

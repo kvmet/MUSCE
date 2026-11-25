@@ -12,7 +12,7 @@ struct Bodies {
 fn focused_session(systems: Vec<musce_action::System>) -> (World, Dispatch, Bodies) {
     let mut app = test_app();
     app.systems = systems;
-    let mut world = World::new();
+    let mut world = test_world();
     (app.seed)(&mut world);
     let character = (app.choose_actor)(&world, None).unwrap();
     let puppet = world.spawn(EntityBuilder::new()).unwrap();
