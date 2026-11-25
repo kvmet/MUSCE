@@ -46,6 +46,16 @@ policy in Rust. It must still belong to the canonical condition algebra. Raw
 `GaugeTarget` queries are handler facilities, not guards, and cannot serve as a
 hidden veto in a deterministic handler.
 
+## Work budget
+
+`Meter` is the work budget for bounded evaluation and planning. A budget of `n`
+allows exactly `n` single charges; `charge_n(k)` charges `k` at once. A charge the
+budget cannot cover returns `Exhausted`, and metered work stops with
+`Abort::Exhausted` or, for a real failure, `Abort::Error`. `Exhausted` says only
+that the budget ran out: it never makes a guard false or a plan absent. The
+charge per unit of work is Rust's own; the planning proofs fix only that a
+completed answer is the specified answer.
+
 ## Resolution modes
 
 Every affordance declares one mode:

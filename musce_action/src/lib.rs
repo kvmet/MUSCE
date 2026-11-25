@@ -26,6 +26,7 @@ mod dispatch;
 mod event;
 mod executor;
 mod gauge;
+mod meter;
 mod offers;
 pub mod perform;
 mod registry;
@@ -43,6 +44,7 @@ pub use dispatch::{CommandTable, Gate, Handler, dispatch_command, dispatch_perfo
 pub use event::{Audience, Delivery, Event};
 pub use executor::{Action, ActionKind, ExecError, execute};
 pub use gauge::{GaugeDirection, GaugeId, GaugeLevel, GaugeTarget};
+pub use meter::{Abort, Exhausted, Meter};
 pub use offers::{ClassifiedOffer, GroundingError, InputCandidates, OfferProposal, OfferStatus};
 pub use perform::{
     AdapterError, AffordanceDefinition, AffordanceHandler, AffordanceRegistry,
