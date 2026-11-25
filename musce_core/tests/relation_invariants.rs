@@ -1,7 +1,7 @@
 use musce_core::hecs::EntityBuilder;
 use musce_core::{
     Cascade, Containment, Controls, DestroyCause, EntityId, Fact, Focus, LoadError, Locus,
-    MutateError, Name, RelTarget, Relation, RelationError, World,
+    MutateError, Name, RelTarget, Relation, RelationError, RelationKind, World,
 };
 
 fn spawn(world: &mut World) -> EntityId {
@@ -297,4 +297,43 @@ fn reparenting_escapes_a_cycle_removed_by_another_cascade() {
         assert!(destroyed.contains(&(first, DestroyCause::Direct)));
         assert!(destroyed.contains(&(second, DestroyCause::Cascade)));
     }
+}
+
+#[test]
+fn relation_kinds_list_registered_kinds_in_order() {
+    let mut world = World::new();
+    world.register_relation::<CyclicReparent>();
+    let kind = |tag, acyclic, cascade| RelationKind {
+        tag,
+        acyclic,
+        cascade,
+    };
+    assert_eq!(
+        world.relation_kinds(),
+        [
+            kind(Containment::TARGET_TAG, true, Cascade::Reparent),
+            kind(Controls::TARGET_TAG, true, Cascade::Detach),
+            kind(Focus::TARGET_TAG, true, Cascade::Detach),
+            kind("cyclic_reparent", false, Cascade::Reparent),
+        ]
+    );
+}
+
+#[test]
+fn target_by_tag_reads_the_typed_target() {
+    let mut world = World::new();
+    world.register_relation::<Owns>();
+    let owner = spawn(&mut world);
+    let owned = spawn(&mut world);
+    world.relate::<Owns>(owned, owner).unwrap();
+
+    assert_eq!(world.target_by_tag(owned, "owned_by").unwrap(), Some(owner));
+    assert_eq!(world.target_by_tag(owner, "owned_by").unwrap(), None);
+    world.despawn(owner);
+    assert!(!world.contains(owned));
+    assert_eq!(world.target_by_tag(owned, "owned_by").unwrap(), None);
+    assert!(matches!(
+        world.target_by_tag(owned, "requires"),
+        Err(RelationError::UnknownKind(tag)) if tag == "requires"
+    ));
 }

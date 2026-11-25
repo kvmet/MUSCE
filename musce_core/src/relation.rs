@@ -36,6 +36,14 @@ pub trait Relation: 'static + Send + Sync {
     const EMITS_MOVEMENT: bool = false;
 }
 
+/// A registered relation kind's tag and policies, read without its marker type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RelationKind {
+    pub tag: &'static str,
+    pub acyclic: bool,
+    pub cascade: Cascade,
+}
+
 /// A relation whose forward links are guaranteed acyclic. Tree-walking queries
 /// require this marker so a cyclic relation cannot accidentally enter an
 /// unbounded ancestor or descendant walk. Implementors must also set

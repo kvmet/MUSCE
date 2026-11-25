@@ -22,7 +22,7 @@ pub use control::{Controls, Focus, FocusError};
 pub use fact::{DestroyCause, Fact};
 pub use id::{EntityId, EntityIndex};
 pub use relation::{
-    AcyclicRelation, Cascade, RelTarget, Relation, RelationError, RelationRole, Walk,
+    AcyclicRelation, Cascade, RelTarget, Relation, RelationError, RelationKind, RelationRole, Walk,
 };
 pub use snapshot::{EntityBlob, LoadError, Snapshot};
 pub use world::{MutateError, World};

@@ -96,7 +96,11 @@ facts; default `false`, true only for `Containment`, the one spatial relation, s
 Two small registries are populated at world construction: a component registry
 (drives JSON serialization) and a relation registry (type-erased despawn,
 validation, rebuild, and tag-driven relate/unrelate hooks per relation, the last
-backing the `Relate` action). A complete-world load validates every relation kind
+backing the `Relate` action). The relation registry also answers type-erased
+reads: `relation_kinds()` lists every registered kind's tag, `ACYCLIC`, and
+cascade in registration order, and `target_by_tag` reads a source's target by
+tag. Together they let a reader cover every relation, including kinds no app code
+names by type. A complete-world load validates every relation kind
 before rebuilding any reverse list: every target must exist, and an `ACYCLIC`
 relation is checked in O(V) for cycles. Cycles remain legal for relation kinds that
 explicitly declare `ACYCLIC = false`.

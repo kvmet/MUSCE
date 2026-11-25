@@ -11,7 +11,7 @@ use crate::control::{Controls, Focus};
 use crate::fact::{DestroyCause, Fact};
 use crate::id::{EntityId, EntityIndex};
 use crate::relation::{
-    AcyclicRelation, Cascade, RelTarget, Relation, RelationError, RelationRole, Walk,
+    AcyclicRelation, Cascade, RelTarget, Relation, RelationError, RelationKind, RelationRole, Walk,
 };
 use crate::snapshot::LoadError;
 
@@ -20,6 +20,7 @@ type ValidateHandler = fn(&World) -> Result<(), LoadError>;
 type RebuildHandler = fn(&mut World);
 type RelateFn = fn(&mut World, EntityId, EntityId) -> Result<(), RelationError>;
 type UnrelateFn = fn(&mut World, EntityId);
+type TargetFn = fn(&World, EntityId) -> Option<EntityId>;
 
 mod read_query_sealed {
     pub trait Sealed {}
@@ -62,12 +63,15 @@ read_query_tuple!(A, B, C, D, E, F);
 #[derive(Default, Clone)]
 struct RelationRegistry {
     registered: HashSet<TypeId>,
+    /// In registration order.
+    kinds: Vec<RelationKind>,
     links: HashMap<TypeId, &'static str>,
     despawn: Vec<DespawnHandler>,
     validate: Vec<ValidateHandler>,
     rebuild: Vec<RebuildHandler>,
     relate: HashMap<&'static str, RelateFn>,
     unrelate: HashMap<&'static str, UnrelateFn>,
+    target: HashMap<&'static str, TargetFn>,
 }
 
 /// The authoritative in-memory app state: a hecs World plus the identity index
@@ -235,6 +239,11 @@ impl World {
         // cycle check and reverse-index bookkeeping that `relate` owns.
         self.components.mark_relation_tag(R::TARGET_TAG);
         self.relations.registered.insert(TypeId::of::<R>());
+        self.relations.kinds.push(RelationKind {
+            tag: R::TARGET_TAG,
+            acyclic: R::ACYCLIC,
+            cascade: R::ON_TARGET_DESPAWN,
+        });
         self.relations
             .links
             .insert(TypeId::of::<RelTarget<R>>(), R::TARGET_TAG);
@@ -247,6 +256,15 @@ impl World {
         self.relations
             .unrelate
             .insert(R::TARGET_TAG, unrelate_by_tag::<R>);
+        self.relations
+            .target
+            .insert(R::TARGET_TAG, World::target_of::<R>);
+    }
+
+    /// Every registered relation kind, in registration order, including kinds no
+    /// app code names by type.
+    pub fn relation_kinds(&self) -> &[RelationKind] {
+        &self.relations.kinds
     }
 
     /// Whether startup wiring registered relation type `R`. Lets an assembled
@@ -704,6 +722,22 @@ impl World {
     pub fn target_of<R: Relation>(&self, source: EntityId) -> Option<EntityId> {
         let e = self.index.get(source)?;
         self.ecs.entity(e).ok()?.get::<&RelTarget<R>>().map(|t| t.0)
+    }
+
+    /// Type-erased `target_of`: the target of `source` in the relation registered
+    /// under `tag`. A dead or unlinked source reads `None`, as in `target_of`.
+    pub fn target_by_tag(
+        &self,
+        source: EntityId,
+        tag: &str,
+    ) -> Result<Option<EntityId>, RelationError> {
+        let f = self
+            .relations
+            .target
+            .get(tag)
+            .copied()
+            .ok_or_else(|| RelationError::UnknownKind(tag.to_string()))?;
+        Ok(f(self, source))
     }
 
     /// A target's sources (its reverse list). **Unordered:** the order is
