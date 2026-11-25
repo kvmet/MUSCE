@@ -153,6 +153,7 @@ impl Sort {
                 let domain;
                 parenthesized!(domain in input);
                 let value = domain.parse()?;
+                crate::validate_stable_name(&value, "symbol domain id")?;
                 if !domain.is_empty() {
                     return Err(domain.error("Symbol expects one string-literal domain id"));
                 }

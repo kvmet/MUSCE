@@ -99,16 +99,17 @@ never as a refusal. `Contested` explicitly permits a valid attempt to fail witho
 
 The macro expands to ordinary Rust containing:
 
-- a registration function for the canonical affordance value, its typed state
-  dependencies, and any runtime capability handle;
+- a definition structure such as `Hang` whose `register` function registers its
+  typed state dependencies and takes any runtime capability handle, and whose
+  `schema` function builds the canonical affordance value;
 - typed input and result structures such as `HangInputs` and `HangResults`;
 - a grounded-action constructor such as `hang_action`;
 - an adapter that sort-checks canonical values and invokes the typed handler;
 - an adapter that invokes the typed narrator with the same values;
 - registration metadata used by commands, offers, scripts, and planning.
 
-The generated adapter supplies the actor through `Ctx`, separately from the typed
-inputs. Conceptually the implementation has this shape:
+The actor is separate from the typed inputs: the handler reads it from
+`PerformCtx::actor()` and the narrator from `NarrationCtx::actor()`. Conceptually the implementation has this shape:
 
 ```rust
 struct HangInputs {
@@ -129,7 +130,7 @@ fn narrate_hang(
     inputs: &HangInputs,
     results: &HangResults,
     observations: &HangObservations,
-) -> Narration;
+);
 ```
 
 This boundary is implemented through `AffordanceDefinition`. App code receives
@@ -259,12 +260,12 @@ statically comparable.
 The procedural macro reports errors knowable from one declaration during Rust
 compilation, including duplicate parameter names, undeclared names, illegal local
 or result use, reserved authored names, positive existence tests on entity inputs,
-operations incompatible with a parameter sort, unsupported negations, and
-malformed declaration syntax.
+operations incompatible with a parameter sort, unsupported negations, malformed
+symbol domain ids, and malformed declaration syntax.
 Registration validates facts that depend on the assembled app vocabulary,
-including unknown relation/component/gauge ids, duplicate affordance ids, missing
-implementations or narrators, contradictory slot assignments, and registry-wide
-constraints. Grounding validates supplied input values against the
+including unknown relation/component/gauge ids, duplicate affordance ids,
+contradictory slot assignments, and registry-wide constraints. A missing
+`execute`, `observe`, or `narrate` function is an ordinary Rust compile error. Grounding validates supplied input values against the
 already-registered signature. Behavioral oracle tests enforce deterministic
 commitment and advertised effects; a macro cannot prove arbitrary Rust behavior.
 

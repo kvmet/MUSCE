@@ -59,22 +59,18 @@ impl<'a> Lowering<'a> {
                     .map(|parameter| (parameter, ParameterMode::Result)),
             )
         {
-            let name = parameter.name.to_string();
-            let rust_name = parameter.name.unraw().to_string();
-            if rust_name == "Actor" {
+            let name = parameter.name.unraw().to_string();
+            if name == "Actor" {
                 return Err(syn::Error::new(
                     parameter.name.span(),
                     "Actor is supplied by the execution context and cannot be a parameter",
                 ));
             }
-            if rust_name.starts_with("__musce_") {
+            if name.starts_with("__musce_") {
                 return Err(syn::Error::new(
                     parameter.name.span(),
                     "parameter names beginning with __musce_ are reserved",
                 ));
-            }
-            if let Sort::Symbol(domain) = &parameter.sort {
-                validate_stable_name(domain, "symbol domain id")?;
             }
             if parameters.insert(name.clone(), (parameter, mode)).is_some() {
                 return Err(syn::Error::new(
@@ -128,8 +124,8 @@ impl<'a> Lowering<'a> {
                 "terms must be Actor or an unqualified declared value name",
             ));
         };
-        let name = ident.to_string();
-        if name == "Actor" {
+        let name = ident.unraw().to_string();
+        if ident == "Actor" {
             return Ok(quote!(::musce::action::schema::Term::Actor));
         }
         if let Some((parameter, mode)) = self.parameters.get(&name) {
@@ -157,12 +153,6 @@ impl<'a> Lowering<'a> {
             };
         }
         if let Some(sort) = locals.get(&name) {
-            if allow_results {
-                return Err(syn::Error::new(
-                    ident.span(),
-                    "formula locals cannot appear in effects",
-                ));
-            }
             if !matches!(sort, Sort::Entity) {
                 return Err(syn::Error::new(
                     ident.span(),
@@ -407,7 +397,7 @@ impl<'a> Lowering<'a> {
         expression_path(expression, "")
             .ok()
             .and_then(Path::get_ident)
-            .and_then(|ident| self.parameters.get(&ident.to_string()))
+            .and_then(|ident| self.parameters.get(&ident.unraw().to_string()))
             .is_some_and(|(_, mode)| *mode == ParameterMode::Input)
     }
 
@@ -498,7 +488,7 @@ impl<'a> Lowering<'a> {
                         "create must name a result parameter",
                     ));
                 };
-                let name = result.to_string();
+                let name = result.unraw().to_string();
                 match self.parameters.get(&name) {
                     Some((parameter, ParameterMode::Result))
                         if matches!(parameter.sort, Sort::Entity) => {}
@@ -554,15 +544,14 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
             FormulaDecl::Block { local, conditions } => {
                 if let Some(local) = local {
                     validate_identifier(&local.name, "local")?;
-                    let name = local.name.to_string();
-                    let rust_name = local.name.unraw().to_string();
-                    if rust_name == "Actor" {
+                    let name = local.name.unraw().to_string();
+                    if name == "Actor" {
                         return Err(syn::Error::new(
                             local.name.span(),
                             "Actor is supplied by the execution context and cannot be a formula local",
                         ));
                     }
-                    if rust_name.starts_with("__musce_") {
+                    if name.starts_with("__musce_") {
                         return Err(syn::Error::new(
                             local.name.span(),
                             "local names beginning with __musce_ are reserved",
@@ -591,7 +580,7 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
             local: Some(local), ..
         } = &guard.formula
         {
-            let name = local.name.to_string();
+            let name = local.name.unraw().to_string();
             let sort = local.sort.schema_sort();
             formula_locals.push(quote!(::musce::action::schema::Local::new(
                 ::musce::action::schema::LocalId::new(#name)
@@ -839,7 +828,7 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
 }
 
 fn schema_parameter(parameter: &ParameterDecl, slot: usize, mode: ParameterMode) -> TokenStream2 {
-    let name = parameter.name.to_string();
+    let name = parameter.name.unraw().to_string();
     let sort = parameter.sort.schema_sort();
     let mode = match mode {
         ParameterMode::Input => quote!(::musce::action::schema::ParameterMode::Input),
@@ -858,7 +847,7 @@ fn schema_parameter(parameter: &ParameterDecl, slot: usize, mode: ParameterMode)
 
 fn decode_input(parameter: &ParameterDecl) -> TokenStream2 {
     let name = &parameter.name;
-    let label = name.to_string();
+    let label = name.unraw().to_string();
     match &parameter.sort {
         Sort::Entity => quote!(
             #name: #name.as_entity().ok_or_else(||
@@ -995,93 +984,4 @@ fn pascal_case(value: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn expands(source: &str) -> Result<TokenStream2> {
-        expand(syn::parse_str(source)?)
-    }
-
-    #[test]
-    fn rejects_duplicate_parameter_names() {
-        let error = expands(
-            r#"
-            sample(item: Entity) -> (item: Entity) {
-                requires {}
-                effects {}
-                gate Open;
-                resolution Deterministic;
-                execute execute_sample;
-            }
-            "#,
-        )
-        .unwrap_err();
-        assert!(error.to_string().contains("duplicate parameter"));
-    }
-
-    #[test]
-    fn rejects_result_use_in_requirements() {
-        let error = expands(
-            r#"
-            sample() -> (product: Entity) {
-                requires { product.has_component(Item) => "missing"; }
-                effects { product.create(); }
-                gate Open;
-                resolution Deterministic;
-                execute execute_sample;
-            }
-            "#,
-        )
-        .unwrap_err();
-        assert!(error.to_string().contains("result parameters"));
-    }
-
-    #[test]
-    fn rejects_undeclared_terms() {
-        let error = expands(
-            r#"
-            sample(item: Entity) {
-                requires { missing.has_component(Item) => "missing"; }
-                effects {}
-                gate Open;
-                resolution Deterministic;
-                execute execute_sample;
-            }
-            "#,
-        )
-        .unwrap_err();
-        assert!(error.to_string().contains("undeclared value"));
-    }
-
-    #[test]
-    fn lowers_the_documented_closed_vocabulary() {
-        expands(
-            r#"
-            sample(item: Entity, support: Entity, text: Text, mode: Symbol("modes"))
-                -> (product: Entity) {
-                requires {
-                    item.relation_is(Containment, Actor) => "held";
-                    not(item.has_component(Locked)) => "locked";
-                    same_locus(Actor, support) => "far";
-                    exists(locus: Entity) {
-                        Actor.at_locus(locus);
-                        support.at_locus(locus);
-                    } => "far";
-                }
-                effects {
-                    item.set_relation(Containment, support);
-                    item.set_component(Mounted);
-                    item.shift_gauge("health", Down);
-                    product.create();
-                }
-                gate Cap(build);
-                resolution Contested;
-                observe Observations via observe_sample;
-                execute execute_sample;
-                narrate narrate_sample;
-            }
-            "#,
-        )
-        .unwrap();
-    }
-}
+mod tests;

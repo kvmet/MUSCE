@@ -152,7 +152,7 @@ fn constructor_keeps_execution_actor_separate_from_actor_input() {
 }
 
 #[test]
-fn ordinary_raw_parameter_keeps_its_canonical_spelling() {
+fn raw_parameter_id_drops_the_raw_prefix() {
     affordance! {
         raw_input(r#actor: Entity) {
             requires {
@@ -174,13 +174,13 @@ fn ordinary_raw_parameter_keeps_its_canonical_spelling() {
 
     let definition = RawInput::register(&mut StateRegistry::new()).unwrap();
     let schema = definition.schema();
-    assert_eq!(schema.inputs().next().unwrap().id().as_str(), "r#actor");
+    assert_eq!(schema.inputs().next().unwrap().id().as_str(), "actor");
     assert_eq!(
         schema.guards()[0].formula().conditions(),
         &[musce::action::schema::Condition::Distinct {
             left: musce::action::schema::Term::Actor,
             right: musce::action::schema::Term::Input(
-                musce::action::schema::ParameterId::new("r#actor").unwrap(),
+                musce::action::schema::ParameterId::new("actor").unwrap(),
             ),
         }]
     );
