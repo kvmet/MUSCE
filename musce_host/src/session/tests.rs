@@ -263,7 +263,7 @@ fn typed_login_rejects_oversized_credentials_before_queueing() {
         out.as_slice(),
         [Outgoing::Reply(
             target,
-            ServerMsg::Credentials(CredentialReply { accepted: false, .. })
+            Reply::Credentials(CredentialReply { accepted: false, .. })
         )] if *target == id
     ));
 
@@ -283,7 +283,7 @@ fn typed_login_rejects_oversized_credentials_before_queueing() {
         out.as_slice(),
         [Outgoing::Reply(
             target,
-            ServerMsg::Credentials(CredentialReply { accepted: false, .. })
+            Reply::Credentials(CredentialReply { accepted: false, .. })
         )] if *target == id
     ));
 }

@@ -12,7 +12,7 @@ use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 
 use musce_proto::{
-    Capabilities, ClientMsg, Delivery, Input, ServerMsg, TransportKind, TransportProtection,
+    Capabilities, ClientMsg, Delivery, Input, Reply, ServerMsg, TransportKind, TransportProtection,
 };
 
 use crate::connection::{Connection, EventWriter, InputReader};
@@ -48,7 +48,7 @@ impl InputReader for WsReader {
 
 /// The write half: each outgoing message goes out as one WebSocket text frame
 /// carrying the JSON server envelope. An event is wrapped as `ServerMsg::Event`; a
-/// reply is already a `ServerMsg`.
+/// reply converts into its `ServerMsg` variant.
 pub struct WsWriter(SplitSink<Ws, Message>);
 
 impl WsWriter {
@@ -70,8 +70,8 @@ impl EventWriter for WsWriter {
         .await
     }
 
-    async fn write_reply(&mut self, reply: &ServerMsg) -> io::Result<()> {
-        self.send_json(reply).await
+    async fn write_reply(&mut self, reply: Reply) -> io::Result<()> {
+        self.send_json(&reply.into()).await
     }
 }
 

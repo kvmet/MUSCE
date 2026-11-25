@@ -14,7 +14,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
 use musce_proto::{
-    Capabilities, Command, ConnectionId, ConnectionSecurity, Delivery, Input, Outgoing, ServerMsg,
+    Capabilities, Command, ConnectionId, ConnectionSecurity, Delivery, Input, Outgoing, Reply,
     TransportKind, TransportProtection,
 };
 
@@ -43,7 +43,7 @@ pub trait EventWriter: Send + 'static {
 
     fn write_reply(
         &mut self,
-        reply: &ServerMsg,
+        reply: Reply,
     ) -> impl std::future::Future<Output = io::Result<()>> + Send;
 }
 
@@ -72,7 +72,7 @@ pub enum ConnMsg {
     Event(Delivery),
     /// A structured reply to a read query. Only a structured transport can render
     /// it; a line-mode writer drops it.
-    Reply(ServerMsg),
+    Reply(Reply),
     /// Close after the already-queued messages ahead of this drain.
     Close,
 }
@@ -198,7 +198,7 @@ pub(crate) async fn serve_connection<C: Connection>(
                     }
                 }
                 Some(ConnMsg::Reply(reply)) => {
-                    match tokio::time::timeout(config.write_timeout, writer.write_reply(&reply)).await {
+                    match tokio::time::timeout(config.write_timeout, writer.write_reply(reply)).await {
                         Ok(Ok(())) => {}
                         Ok(Err(e)) => {
                             tracing::debug!(?id, error = %e, "write error; closing connection");
@@ -303,7 +303,7 @@ mod tests {
         send_to(
             &registry,
             id,
-            ConnMsg::Reply(ServerMsg::Credentials(musce_proto::CredentialReply {
+            ConnMsg::Reply(Reply::Credentials(musce_proto::CredentialReply {
                 operation: musce_proto::CredentialKind::Login,
                 accepted: false,
                 message: "busy".to_string(),

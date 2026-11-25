@@ -2,7 +2,7 @@
 //! boundary. Commands in (`Command`/`Input`), events out (`Outgoing`, whose
 //! `Delivery` payload is already resolved to a single `ConnectionId`), plus the
 //! per-connection presentation state net owns (`Capabilities`). Transport-free (no
-//! tokio) and dependency-free: `musce_net` and `musce_host` speak it, and it
+//! tokio): `musce_net` and `musce_host` speak it, and it
 //! references no world identity, because by the time output reaches this layer the
 //! audience has been resolved to a connection. The semantic, world-addressed
 //! authoring vocabulary (`Event`/`Audience`) lives in `musce_action`, which owns
@@ -28,7 +28,7 @@ mod web;
 pub use web::{
     AffordanceValue, ClientMsg, CredentialKind, CredentialReply, CredentialRequest, Entity,
     InputCandidates, Offer, OfferStatus, ParameterBinding, ParameterDecl, ParameterMode,
-    ParameterSort, Perform, Performed, Query, Secret, ServerMsg, SnapshotData,
+    ParameterSort, Perform, Performed, Query, Reply, Secret, ServerMsg, SnapshotData,
 };
 
 /// Net-local identity for one live connection. Monotonic and never reused, so a
@@ -54,14 +54,13 @@ pub struct TerminalSize {
 }
 
 /// Per-connection presentation state net holds locally because it owns framing.
-/// The sim reads it (handed up on connect) and later updates it via outbound
-/// directives; it never lives in the world.
+/// The sim reads it (handed up on connect); it never lives in the world.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Capabilities {
     /// Client can render ANSI color.
     pub color: bool,
     /// Client can only do line-mode (no char/raw keystroke mode). A dumb TCP
-    /// client is line-only; SSH/WebSocket will report `false` here.
+    /// client is line-only; WebSocket reports `false` here.
     pub line_mode_only: bool,
     /// Terminal size, if known.
     pub size: Option<TerminalSize>,
@@ -155,15 +154,14 @@ impl fmt::Debug for Input {
 }
 
 /// What the sim sends toward connections: content to render, or a presentation
-/// directive net executes locally. (Input-mode switching and modal hints will
-/// extend this when those land.)
+/// directive net executes locally.
 #[derive(Debug, Clone)]
 pub enum Outgoing {
     Event(Delivery),
-    /// A structured reply to a read query, bound for one connection. Only a
+    /// A structured reply to a typed request, bound for one connection. Only a
     /// pointing client (WebSocket) provokes one; the transport serializes it to the
     /// JSON envelope, and a telnet connection never receives one.
-    Reply(ConnectionId, ServerMsg),
+    Reply(ConnectionId, Reply),
     /// Drop a connection (e.g. after `@quit`). Net flushes any already-queued
     /// content for it first, then closes the socket.
     Close(ConnectionId),
@@ -193,7 +191,7 @@ impl Delivery {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum EventKind {
     /// Server-originated notice (connect banner, shutdown warning).
     System,

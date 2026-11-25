@@ -36,7 +36,7 @@ affordances never branch on transport.
   `Connection` impl (`musce_net::ws`) behind the same accept/serve path as TCP.
   Unlike telnet it owns a wire *format*: each frame is a JSON envelope
   (`musce_proto::web`), which the transport parses into a typed `Input` and
-  produces from a typed `ServerMsg`. This is why the transport boundary yields
+  produces from a typed `Delivery` or `Reply` (wrapped as a `ServerMsg`). This is why the transport boundary yields
   `Input` (not raw strings): each transport owns its own framing and parsing, and
   the sim only ever sees typed values. Carries text commands, the structured read
   pair, and canonical perform requests carrying typed named inputs. The envelope's entity

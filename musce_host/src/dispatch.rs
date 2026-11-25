@@ -12,7 +12,7 @@ use musce_action::{
 };
 use musce_core::World;
 use musce_proto::{
-    Command, ConnectionId, Delivery, EventKind, Input, Outgoing, Perform, Query, ServerMsg,
+    Command, ConnectionId, Delivery, EventKind, Input, Outgoing, Perform, Query, Reply,
 };
 
 use crate::accounts::{AccountEffect, AccountOp, AccountOutcome, AccountResponse};
@@ -121,7 +121,7 @@ impl Dispatch {
             ))),
             AccountResponse::Credential(operation) => emit(Outgoing::Reply(
                 outcome.conn,
-                ServerMsg::Credentials(musce_proto::CredentialReply {
+                Reply::Credentials(musce_proto::CredentialReply {
                     operation,
                     accepted: outcome.accepted,
                     message: outcome.line,
@@ -182,7 +182,7 @@ impl Dispatch {
         };
         let actor = resolve_actor(world, character);
         let reply = match query {
-            Query::Snapshot => ServerMsg::Snapshot((self.app.snapshot)(world, actor)),
+            Query::Snapshot => Reply::Snapshot((self.app.snapshot)(world, actor)),
             Query::Offers { clicked } => {
                 let Some(target) = parse_wire_id(&clicked).filter(|target| world.contains(*target))
                 else {
@@ -210,7 +210,7 @@ impl Dispatch {
                         }
                     })
                     .collect();
-                ServerMsg::Offers { offers, clicked }
+                Reply::Offers { offers, clicked }
             }
         };
         emit(Outgoing::Reply(id, reply));
@@ -297,7 +297,7 @@ impl Dispatch {
             Ok(PerformOutcome::Committed(outcome)) => {
                 emit(Outgoing::Reply(
                     id,
-                    ServerMsg::Performed(performed_to_wire(&self.affordances, &action, &outcome)),
+                    Reply::Performed(performed_to_wire(&self.affordances, &action, &outcome)),
                 ));
             }
             Ok(PerformOutcome::Refused(refusal)) => emit(Outgoing::Event(Delivery::new(
@@ -790,7 +790,7 @@ mod tests {
         let reply = out
             .iter()
             .find_map(|o| match o {
-                Outgoing::Reply(_, ServerMsg::Snapshot(data)) => Some(data),
+                Outgoing::Reply(_, Reply::Snapshot(data)) => Some(data),
                 _ => None,
             })
             .expect("a snapshot reply");
@@ -826,7 +826,7 @@ mod tests {
         let (clicked, offers) = out
             .iter()
             .find_map(|o| match o {
-                Outgoing::Reply(_, ServerMsg::Offers { clicked, offers }) => {
+                Outgoing::Reply(_, Reply::Offers { clicked, offers }) => {
                     Some((clicked.clone(), offers))
                 }
                 _ => None,
@@ -883,7 +883,7 @@ mod tests {
         assert!(
             matches!(
                 out.as_slice(),
-                [Outgoing::Reply(_, ServerMsg::Performed(Performed { affordance, results }))]
+                [Outgoing::Reply(_, Reply::Performed(Performed { affordance, results }))]
                     if affordance == "ping" && results.is_empty()
             ),
             "got: {out:?}"
@@ -912,7 +912,7 @@ mod tests {
         assert!(conn_texts(&out).iter().any(|text| text == "not exposed"));
         assert!(
             out.iter()
-                .all(|outgoing| !matches!(outgoing, Outgoing::Reply(_, ServerMsg::Performed(_))))
+                .all(|outgoing| !matches!(outgoing, Outgoing::Reply(_, Reply::Performed(_))))
         );
     }
 
@@ -948,7 +948,11 @@ mod tests {
             caps: Arc::new(CapRegistry::new()),
             login_veto: |_| Ok(()),
             decode_cold: |_| Ok(String::new()),
-            snapshot: |_, _| musce_proto::SnapshotData::default(),
+            snapshot: |_, _| musce_proto::SnapshotData {
+                root: String::new(),
+                actor: String::new(),
+                entities: Vec::new(),
+            },
             interactions: crate::InteractionPolicy::none(),
         };
         let mut world = World::new();

@@ -717,7 +717,11 @@ mod tests {
             caps: Arc::new(CapRegistry::new()),
             login_veto: |_| Ok(()),
             decode_cold: |_| Ok(String::new()),
-            snapshot: |_, _| musce_proto::SnapshotData::default(),
+            snapshot: |_, _| musce_proto::SnapshotData {
+                root: String::new(),
+                actor: String::new(),
+                entities: Vec::new(),
+            },
             interactions: InteractionPolicy::none(),
         }
     }

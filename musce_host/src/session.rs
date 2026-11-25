@@ -20,7 +20,7 @@ use musce_auth::AccountId;
 use musce_core::{EntityId, World};
 use musce_proto::{
     ConnectionId, ConnectionSecurity, CredentialKind, CredentialReply, CredentialRequest, Delivery,
-    EventKind, Outgoing, ServerMsg, TransportKind, TransportProtection,
+    EventKind, Outgoing, Reply, TransportKind, TransportProtection,
 };
 
 use crate::ChooseActor;
@@ -734,7 +734,7 @@ fn credential_reply(
 ) {
     emit(Outgoing::Reply(
         id,
-        ServerMsg::Credentials(CredentialReply {
+        Reply::Credentials(CredentialReply {
             operation,
             accepted,
             message: message.to_string(),

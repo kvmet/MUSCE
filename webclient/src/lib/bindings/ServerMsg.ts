@@ -6,8 +6,8 @@ import type { Performed } from "./Performed";
 import type { SnapshotData } from "./SnapshotData";
 
 /**
- * A message to the web client: a streamed event or a query reply, tagged so the
- * client can route it. The transport serializes this; the sim produces the
- * in-process forms (`Delivery` for events, this enum for replies).
+ * A message to the web client: a streamed event or a reply, tagged so the client
+ * can route it. The transport builds it from a `Delivery` or a [`Reply`] and
+ * serializes it.
  */
 export type ServerMsg = { "t": "event", kind: EventKind, text: string, } | { "t": "snapshot" } & SnapshotData | { "t": "offers", clicked: string, offers: Array<Offer>, } | { "t": "performed" } & Performed | { "t": "credentials" } & CredentialReply;

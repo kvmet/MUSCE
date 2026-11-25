@@ -12,7 +12,7 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use musce_net::{NetworkConfig, WebSocketListenerConfig};
 use musce_proto::{
-    Command, Delivery, EventKind, Input, Offer, OfferStatus, Outgoing, Perform, Query, ServerMsg,
+    Command, Delivery, EventKind, Input, Offer, OfferStatus, Outgoing, Perform, Query, Reply,
     TransportKind, TransportProtection,
 };
 use serde_json::Value;
@@ -153,7 +153,7 @@ async fn websocket_speaks_the_json_envelope_both_ways() {
     event_tx
         .send(Outgoing::Reply(
             conn,
-            ServerMsg::Offers {
+            Reply::Offers {
                 clicked: "42".into(),
                 offers: vec![Offer {
                     affordance: "give".into(),

@@ -30,7 +30,7 @@ use crate::{EventKind, Input};
 /// never sent by a client, so it is absent here.
 #[derive(Clone, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
-#[serde(tag = "t", rename_all = "lowercase")]
+#[serde(tag = "t", rename_all = "snake_case")]
 pub enum ClientMsg {
     /// A text command, exactly what a telnet client would type.
     Line { line: String },
@@ -137,11 +137,11 @@ pub struct Perform {
     pub inputs: Vec<ParameterBinding>,
 }
 
-/// A read the client asks of the world, answered by a [`ServerMsg`] reply; it never
+/// A read the client asks of the world, answered by a [`Reply`]; it never
 /// mutates. Performing an offered action is a command, not a query.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
-#[serde(tag = "q", rename_all = "lowercase")]
+#[serde(tag = "q", rename_all = "snake_case")]
 pub enum Query {
     /// The perceivable containment tree for the actor (its room and, nested, what
     /// it holds).
@@ -150,12 +150,37 @@ pub enum Query {
     Offers { clicked: String },
 }
 
-/// A message to the web client: a streamed event or a query reply, tagged so the
-/// client can route it. The transport serializes this; the sim produces the
-/// in-process forms (`Delivery` for events, this enum for replies).
+/// The sim's answer to one structured request. An event has no variant here, so
+/// the only event path to a connection is `Outgoing::Event`.
+#[derive(Debug, Clone)]
+pub enum Reply {
+    /// The reply to [`Query::Snapshot`].
+    Snapshot(SnapshotData),
+    /// The reply to [`Query::Offers`].
+    Offers { clicked: String, offers: Vec<Offer> },
+    /// Typed results from a successfully committed [`Perform`] request.
+    Performed(Performed),
+    /// Result of a private typed credential request.
+    Credentials(CredentialReply),
+}
+
+impl From<Reply> for ServerMsg {
+    fn from(reply: Reply) -> Self {
+        match reply {
+            Reply::Snapshot(data) => ServerMsg::Snapshot(data),
+            Reply::Offers { clicked, offers } => ServerMsg::Offers { clicked, offers },
+            Reply::Performed(performed) => ServerMsg::Performed(performed),
+            Reply::Credentials(reply) => ServerMsg::Credentials(reply),
+        }
+    }
+}
+
+/// A message to the web client: a streamed event or a reply, tagged so the client
+/// can route it. The transport builds it from a `Delivery` or a [`Reply`] and
+/// serializes it.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
-#[serde(tag = "t", rename_all = "lowercase")]
+#[serde(tag = "t", rename_all = "snake_case")]
 pub enum ServerMsg {
     /// Streamed narration/feedback, the same content the text pipe renders.
     Event { kind: EventKind, text: String },
@@ -191,7 +216,7 @@ pub struct Entity {
 /// The snapshot reply payload: the tree root (the actor's room), the actor, and
 /// every perceivable entity. `entities[actor].contents` is the actor's inventory,
 /// so it needs no separate query.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct SnapshotData {
     pub root: String,
@@ -214,7 +239,7 @@ pub struct Offer {
 /// Current classification of an app-exposed partial grounding.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum OfferStatus {
     Available,
     Vetoed { reason: String },
@@ -223,18 +248,18 @@ pub enum OfferStatus {
 
 /// Canonical parameter mode. The client may bind inputs only; results are shown
 /// in signatures and returned by the server.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum ParameterMode {
     Input,
     Result,
 }
 
 /// Canonical value sort in a wire-safe representation.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ParameterSort {
     Entity,
     Text,
@@ -242,7 +267,7 @@ pub enum ParameterSort {
 }
 
 /// One app-defined parameter declaration carried in an offer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct ParameterDecl {
     pub id: String,
@@ -254,7 +279,7 @@ pub struct ParameterDecl {
 /// One typed canonical value. Entity ids remain strings to preserve all u64 bits.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AffordanceValue {
     Entity { id: String },
     Text { text: String },
@@ -394,7 +419,7 @@ mod tests {
     }
 
     /// The reply envelope inlines its payload under the `t` tag, and the status
-    /// discriminator is the `kind` / `camelCase` shape the client renders on.
+    /// discriminator is the `kind` shape the client renders on.
     #[test]
     fn server_messages_serialize_to_the_wire_shape() {
         let snap = ServerMsg::Snapshot(SnapshotData {

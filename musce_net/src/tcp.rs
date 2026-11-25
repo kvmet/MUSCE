@@ -7,7 +7,7 @@ use std::io;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 
-use musce_proto::{Capabilities, Delivery, Input, ServerMsg, TransportKind, TransportProtection};
+use musce_proto::{Capabilities, Delivery, Input, Reply, TransportKind, TransportProtection};
 
 use crate::connection::{Connection, EventWriter, InputReader};
 
@@ -81,7 +81,7 @@ impl EventWriter for TcpWriter {
         self.0.flush().await
     }
 
-    async fn write_reply(&mut self, _reply: &ServerMsg) -> io::Result<()> {
+    async fn write_reply(&mut self, _reply: Reply) -> io::Result<()> {
         // A line-mode client never sends a query, so it never receives a reply. One
         // routed here is an upstream bug, not content to render; drop it with a
         // trace rather than dumping JSON onto a telnet session.
