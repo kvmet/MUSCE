@@ -277,7 +277,16 @@ impl World {
                 return Err(MutateError::UnregisteredComponent(tag));
             }
         }
-        self.spawn_built(builder.components)
+        let EntityBuilder { components, types } = builder;
+        let id = self.spawn_built(components)?;
+        // A builder that adds one type twice holds one component, so it emits once.
+        let mut tags: Vec<&str> = types.iter().map(|&(_, tag)| tag).collect();
+        tags.sort_unstable();
+        tags.dedup();
+        for tag in tags {
+            self.note_component_change(id, tag);
+        }
+        Ok(id)
     }
 
     fn spawn_built(
@@ -350,7 +359,7 @@ impl World {
         self.dirty.insert(id);
     }
 
-    /// Emit `ComponentChanged` for a tag-driven mutation (set/remove/create), gated
+    /// Emit `ComponentChanged` for a tag-driven mutation (set/remove/create/spawn), gated
     /// on the tracked set. The runtime `tag` is resolved to its registered
     /// `&'static str` for the fact; an unregistered tag never reaches here (the
     /// mutation would have failed first) and would carry no static tag anyway.

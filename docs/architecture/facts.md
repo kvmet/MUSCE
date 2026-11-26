@@ -33,8 +33,8 @@ fact for one of two reasons, and only these:
    react to the handful of entities that moved instead of the whole table. This is
    the **trigger** role; `ComponentChanged` fills it. It stays bounded by an explicit
    opt-in (`World::track_component`): a component emits nothing until a consumer asks
-   to track it. The secondary-index registry makes that request automatically when
-   its baseline activates, keeping registration intent and tracking from drifting.
+   to track it. `Index::build` makes that request before its scan, so an index and
+   the tracking it depends on cannot drift apart.
 
 The two roles are not disjoint, and that is the point that keeps widening honest:
 `Destroyed` already serves both. It carries an unrecoverable payload for `death_cry`
@@ -46,9 +46,10 @@ A mutation whose result is fully queryable afterward *and* that no maintainer ne
 trigger for earns no fact; an app that wants to fire on such an event uses a marker
 or a system, not this channel. Facts recover the *unrecoverable* or feed a *bounded
 maintainer*; they do not narrate. This is the test every candidate fact is measured
-against. `Created` has no consumer requiring a separate birth signal: boot-time
-creation is covered by the index baseline, and runtime creation uses tracked
-`ComponentChanged` triggers from `create`.
+against. `Created` has no consumer requiring a separate birth signal: every
+creation path (`spawn` and `create`) emits `ComponentChanged` per tracked
+component, and an index activated later covers earlier writes with its
+baseline scan.
 
 ## Where facts are emitted, and when they are read
 
@@ -163,18 +164,18 @@ also does not split set from remove: reread folds both into one reconcile step
 consumer nothing it cannot already see by presence, and is not added.
 
 **Bounded by opt-in.** A component emits nothing until a consumer calls
-`World::track_component::<C>()`; `IndexRegistry::baseline` does so automatically
-for each registered index source before scanning. The tracked set is what stops this from becoming a
+`World::track_component::<C>()`; `Index::build` does so automatically for its
+source component before scanning. The tracked set is what stops this from becoming a
 narrate-every-write channel: fact volume is proportional to the components someone
 actually indexes, not to all mutation.
 
 **Emitted from the mutator layer, at every write it mediates:** `set_component` /
 `remove_component` (tag-driven), the typed `insert<C>` / `remove<C>`, `create` (once
-per tracked tag in the blob, post-spawn so a rereading maintainer sees the new
-values), and `modify<C>`. It is **not** emitted from `spawn`: boot content built
-through `spawn` (and `seed`, which runs through it) is covered by a maintainer's
-one-time baseline scan. Runtime creation of tracked components uses `create` or a
-post-spawn typed `insert`.
+per tracked tag in the blob) and `spawn` (once per tracked component type in the
+builder), both post-spawn so a rereading maintainer sees the new values, and
+`modify<C>`. The rule has no exception: every write of a tracked component emits.
+`World::load` is not a mutator write and emits no facts, so an index already
+active before a load must be re-baselined after it.
 Typed `remove<C>` or `modify<C>` on an absent component returns `Ok(false)` and
 emits nothing; the closure passed to `modify` is not invoked. Tag-driven
 `remove_component` has its existing whole-request `Result<()>` contract. A missing
@@ -221,7 +222,5 @@ rather than the reverse-membership the side map already gives, which nothing nee
 yet.
 
 `Created` carries no unrecoverable state and has no current trigger consumer.
-Creation reaches a maintainer through the baseline scan at boot and through
-`ComponentChanged` from runtime `create`/`insert`/`set`. `EntityBuilder` exposes its
-component types, so `spawn` could emit tracked component triggers if a runtime
-builder consumer requires them. That remains deferred until such a consumer exists.
+Creation reaches a maintainer through `ComponentChanged` from `spawn` and `create`,
+and through the baseline scan for writes made before the index activated.

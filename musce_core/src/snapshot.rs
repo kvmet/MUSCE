@@ -169,6 +169,7 @@ impl World {
     /// indexes are rebuilt. On any error after the freshness precondition passes,
     /// the receiver has no live entities and can be reused for another load attempt
     /// without repeating startup wiring.
+    /// Load emits no facts, so an index that is already active must be re-baselined.
     pub fn load(&mut self, blobs: &[EntityBlob], next_id: u64) -> Result<(), LoadError> {
         if !self.is_fresh_for_load() {
             return Err(LoadError::WorldNotFresh);

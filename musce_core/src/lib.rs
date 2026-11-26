@@ -972,6 +972,23 @@ mod tests {
     }
 
     #[test]
+    fn tracked_spawn_emits_only_for_tracked_tags() {
+        let mut w = World::new();
+        w.track_component::<Description>();
+
+        let mut b = EntityBuilder::new();
+        b.add(Name("lamp".into())).add(Description("a lamp".into()));
+        let id = w.spawn(b).unwrap();
+        let facts = w.take_facts();
+
+        assert_eq!(changed_tags(&facts), ["description"]);
+        assert!(matches!(
+            facts[0],
+            Fact::ComponentChanged { entity, .. } if entity == id
+        ));
+    }
+
+    #[test]
     fn modify_emits_when_present_and_is_silent_when_absent() {
         let mut w = World::new();
         w.track_component::<Description>();

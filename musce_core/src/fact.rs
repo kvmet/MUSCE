@@ -100,7 +100,7 @@ pub enum Fact {
     ///
     /// Emitted only for components a consumer opted into via
     /// `World::track_component`, and only from the `World` mutator layer (set/remove
-    /// by tag, typed insert/remove, `create`, and `modify`), never from a raw
+    /// by tag, typed insert/remove, `spawn`, `create`, and `modify`), never from a raw
     /// in-crate `&mut` component write, which bypasses the mutator entirely (see
     /// `World::modify` and the tracking guard). Duplicate triggers in a tick are
     /// safe: reread is idempotent, and order against a same-entity `Destroyed` is
