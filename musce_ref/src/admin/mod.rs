@@ -559,7 +559,7 @@ pub fn nearby(ctx: &mut Ctx, args: &str) {
         Err(error) => {
             ctx.emit_self(
                 EventKind::Feedback,
-                format!("Spatial index is misconfigured: {error}"),
+                format!("Cannot list nearby rooms: {error}."),
             );
             return;
         }

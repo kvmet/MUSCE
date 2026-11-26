@@ -8,10 +8,9 @@
 use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
-use musce::index::IndexRegistry;
 use musce::world::EntityBuilder;
 use musce::world::{EntityId, Id, World};
-use musce_ref::spatial::{CELL, Xyz, near, register_indexes};
+use musce_ref::spatial::{CELL, Spatial, Xyz, near};
 
 /// Coordinate spacing between adjacent lattice rooms, so a fixed-radius region
 /// holds a bounded, world-size-independent set of rooms.
@@ -72,10 +71,8 @@ fn build(n: usize) -> (World, Xyz) {
         }
     }
 
-    let mut reg = IndexRegistry::default();
-    register_indexes(&mut reg);
-    reg.baseline(&mut world).unwrap();
-    world.insert_resource(reg);
+    let spatial = Spatial::build(&mut world).unwrap();
+    world.insert_resource(spatial);
 
     let mid = (side / 2) * SPACING;
     (

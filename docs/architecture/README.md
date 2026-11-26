@@ -56,7 +56,7 @@ These hold across every subsystem:
   principle (a fact recovers only what a reaction cannot reconstruct), the
   `Destroyed`/`Moved`/`LocusChanged` facts, and the carried-subtree boundary.
   *(Built.)*
-- [indexes.md](indexes.md): the generic secondary-index crate (`musce_index`), the
+- [indexes.md](indexes.md): the typed secondary-index crate (`musce_index`), the
   `World` resource store it is homed in, its `ComponentChanged`-driven maintenance,
   and the reference spatial consumer (`Xyz` on rooms, `@nearby`). *(Built.)*
 - [command-dispatch.md](command-dispatch.md): the command/action boundary, the
@@ -248,13 +248,12 @@ Built:
   query (the renderer-side "what can I do to this?" read over the veto model, with a
   three-way `OfferStatus`; see offers.md); builds the `App`
   and has `main` plus the end-to-end test. A real app forks this crate.
-- `musce_index`: a generic, type-agnostic secondary index over a component (explicit
-  many/unique registration, exact `get`, and keyed borrowed uniqueness diagnostics),
-  maintained incrementally off the
-  `ComponentChanged` trigger and
-  `Destroyed`, homed in a `World` resource (transient, never persisted). Its
+- `musce_index`: a typed secondary index over one component (`Index<C, K>`: one
+  `build` that tracks and scans, exact `get`), maintained incrementally off the
+  `ComponentChanged` trigger and `Destroyed`. The app holds its indexes as typed
+  fields of a struct stored in a `World` resource (transient, never persisted). Its
   reference consumer is `musce_ref`'s coordinate layer: an integer `Xyz` on rooms,
-  the `xyz_cell`/`xyz_level` indexes, `near` range queries, and the
+  the `Spatial` resource with its `cell` index, `near` range queries, and the
   `@setpos`/`@pos`/`@nearby` verbs. See indexes.md.
 
 Current independent work:

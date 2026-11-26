@@ -1,6 +1,6 @@
 # Secondary indexes
 
-> Status: **built.** The generic index crate (`musce_index`), the engine resource
+> Status: **built.** The typed index crate (`musce_index`), the engine resource
 > store it lives in, and the reference app's spatial consumer (`Xyz` on rooms with
 > `@setpos`/`@pos`/`@nearby`) all exist and are exercised by unit tests and a
 > crossover benchmark. This records why a maintained index is shaped the way it is.
@@ -13,15 +13,50 @@ changes, so the query reads the bucket instead of the table.
 
 ## What lives where
 
-- **`musce_index`** (app-side crate) is generic and type-agnostic. It indexes an
-  arbitrary component `C` under an arbitrary key `K` produced by an app-supplied key
-  function. The default is a plain value hash; a custom key (a spatial cell hash) is
-  just a different function, so the crate never learns what a coordinate means.
-- **`musce_ref`** supplies the concrete consumer: an integer `Xyz` on rooms and the
-  spatial queries over it. This is app vocabulary; the engine reads no coordinate.
+- **`musce_index`** (app-side crate) provides one type, `Index<C, K>`: an index over
+  component `C` under key `K`, computed by an app-supplied key closure. The crate
+  never learns what a key means; a spatial cell hash is just a key closure, and a
+  closure may capture configuration such as a cell size.
+- **`musce_ref`** supplies the concrete consumer: an integer `Xyz` on rooms, the
+  `Spatial` struct that holds its indexes, and the spatial queries over them. This
+  is app vocabulary; the engine reads no coordinate.
 - **The engine** contributes exactly two things the index rides on: the
   `Fact::ComponentChanged` trigger (see [facts.md](facts.md)) and a `World` resource
   store to home the index in. Nothing index-specific lives in the engine.
+
+## The API
+
+```rust
+impl<C: NamedComponent, K: Eq + Hash + Clone> Index<C, K> {
+    pub fn build(world: &mut World, key: impl Fn(&C) -> K + Send + Sync + 'static)
+        -> Result<Self, UnregisteredSource>;
+    pub fn apply(&mut self, world: &World, facts: &[Fact]);
+    pub fn get(&self, key: &K) -> &[EntityId];
+}
+```
+
+`build` is the only constructor, so an index that was never baselined cannot exist.
+It errors with `UnregisteredSource { tag }` when the world has not registered `C`.
+`get` returns the entities keyed to `key` in arbitrary order, or an empty slice.
+
+## The app owns its indexes as typed fields
+
+An app holds its indexes as fields of its own struct and stores that struct as one
+`World` resource:
+
+```rust
+pub struct Spatial { pub cell: Index<Xyz, Cell> }
+```
+
+A reader borrows the resource and reaches the field directly, so the key type is
+checked at compile time. A reader errors when the
+resource is absent: an empty answer would hide a wiring bug. The maintainer
+destructures the struct exhaustively (`Spatial { cell }`), so a field added without
+maintenance is a compile error.
+
+Several indexes may read one component with different key closures. Each is its own
+field, and each applies the same fact batch independently. One `Xyz` write emits
+one `ComponentChanged`; every index over `xyz` rereads it.
 
 ## The index is derived state, never persisted
 
@@ -35,79 +70,52 @@ entity persists, and a fresh one spawned each boot leaks. Instead the index live
 `take_resource`) that sits beside the entity table and that `snapshot` never sees,
 the same category as the per-tick facts buffer. It costs nothing at save time and
 starts empty every boot. This is the honest home for any derived, rebuilt-on-boot
-state; the index is its first user.
+state.
 
-## Maintenance: baseline once, then triggers
+## Maintenance: build once, then triggers
 
 A read-model rebuilt by full scan on every query is not maintained: it just moves
 the scan. So the index is built once and kept current by reacting to change:
 
-- **Baseline** on the maintainer system's first run: activation first calls
-  `track_component::<C>()` for every registered source (and errors with the source
-  tag if the component was not registered), then a full scan seeds every index,
-  and the registry is stored in the resource. The scan absorbs all writes before
-  activation; tracking covers all writes after it, so index registration and its
-  trigger prerequisite cannot drift. This runs post-load, inside the tick
-  loop. Listeners start before the sim; this is not a guarantee that no client
-  command can arrive before the first system pass. A boot activation hook remains
-  deferred until a consumer needs indexed reads before that pass.
+- **Build** on the maintainer system's first run. `build` first calls
+  `track_component::<C>()`, then scans every entity holding `C`. The scan covers
+  every write before the build; tracking covers every write after it, so an index
+  and its trigger prerequisite cannot drift. The build runs post-load, so the scan
+  sees the loaded world. `World::load` emits no facts, so an index built before a
+  load would miss it.
 - **Incremental** thereafter: each tick the maintainer applies the fact batch.
-  `Fact::ComponentChanged { entity, tag }` is a payload-free trigger; the index
-  *rereads* the entity's current key and moves it between buckets (a missing
-  component drops it). `Fact::Destroyed` evicts by the reverse map. Reread makes the
-  order within a batch irrelevant: a change and a destroy for one entity converge
-  either way, and a duplicate trigger is idempotent.
+  `Fact::ComponentChanged { entity, tag }` is a payload-free trigger; an index whose
+  component has that tag *rereads* the entity's current key and moves it between
+  buckets (a missing component drops it, and an emptied bucket is removed).
+  `Fact::Destroyed` evicts by the reverse map. Reread makes the order within a batch
+  irrelevant: a change and a destroy for one entity converge either way, and a
+  duplicate trigger is idempotent. Every creation path (`spawn` and `create`) emits
+  `ComponentChanged` for a tracked component, so an entity created at run time
+  enters the index on the next apply.
+
+The maintainer takes the resource out of the world, applies the facts through
+`&World`, and puts it back. The index rereads components while it updates itself, so
+it cannot be borrowed from the world it reads.
 
 The maintainer is registered **first** in `App.systems`, so a later system in the
 same tick reads the updated index. A command-phase reader (`@nearby`) runs before
 the system loop, so it sees last-boundary (one-tick-lagged) values, which is
-consistent with the rest of the reaction channel.
+consistent with the rest of the reaction channel. Commands drain before systems, so
+a command in the first tick runs before the first build and gets the reader's error.
+A boot hook that builds indexes before the first command is deferred until a
+consumer needs indexed reads in that tick.
 
 Only components a consumer opts into emit the trigger, so the fact stream stays
-bounded. `IndexRegistry` registration is that explicit consumer intent and
-activation performs the tracking; non-index consumers may still call
-`World::track_component` directly.
+bounded. `Index::build` is that explicit consumer intent and performs the tracking;
+non-index consumers may still call `World::track_component` directly.
 
-Registration is a pre-activation schema. One source tag denotes exactly one Rust
-component type, matching the component registry's invariant; attempting to reuse a
-tag for another type is rejected before baseline can validate or track the wrong
-source. A successful baseline freezes the schema, so a later registration cannot
-install an untracked, unscanned index. Repeating baseline for the existing schema is
-allowed as an explicit rebuild.
+A relation link cannot be a source: `build` is bounded by `NamedComponent`, which
+`RelTarget<R>` does not implement, because relation writes maintain the core reverse
+index and emit no `ComponentChanged` trigger.
 
-Baseline validates all sources before enabling tracking or scanning. A relation
-link cannot be a source: index sources are bounded by `NamedComponent`, which
-`RelTarget<R>` does not implement, because relation writes maintain the core
-reverse index and emit no `ComponentChanged` trigger.
-
-`maintain` calls `init` only when the resource is absent. A caller may install a
-configured registry before its first run; `maintain` baselines it if it is not yet
-activated. Resource presence alone does not imply activation.
-
-## Many indexes over one component
-
-An index is identified by its own **name**, not the component it reads, so several
-indexes may read one component with different keys. Over `Xyz`, `xyz_cell` (a
-spatial hash for range queries) and `xyz_level` (a bucket per z-level) are two
-indexes both keyed off `"xyz"`. Because the trigger names the *component*, one
-`Xyz` write emits one `ComponentChanged` that the maintainer fans out to every
-index over that component. The engine never learns the index registry exists.
-
-## Cardinality is explicit; uniqueness is diagnosed
-
-Every key maps to a slice of entities. Registration says whether shared keys are
-expected: `register_many` for ordinary buckets, `register_unique` for a key expected
-to identify at most one entity. A rebuilt read model cannot intercept writes, so
-`Unique` is diagnostic metadata, never enforcement. `conflicts()` borrows each
-violating `(key, entities)` bucket without allocating; the app enforces the invariant
-at its write boundary and can inspect the index for drift.
-
-Named lookup is diagnostic rather than optional once a registry exists:
-`index::<K>(name)` returns `IndexLookupError::UnknownName` or `WrongKeyType`, retaining
-the name plus requested/registered Rust type names. A configured registry must
-complete baseline before serving queries; `maintain` activates it on its first run.
-The reference `near` query returns lookup misconfiguration instead of turning it
-into an empty gameplay result.
+Every key maps to a slice of entities. When an app needs a key to identify one
+entity, the app enforces that at its write boundary: a rebuilt read model cannot
+intercept writes.
 
 ## The reference consumer
 
@@ -158,10 +166,10 @@ is wide or open: "floors -1000..1000" with ten floors present hammers the map wi
 empty gets; a continuous coordinate or timestamp key cannot be enumerated at all;
 "floor >= 3" has no upper key to stop at. That regime wants an **ordered** index: a
 `BTreeMap<K, Vec<EntityId>>` whose `range(3..=5)` walks only the keys actually
-present, O(log n + matched keys + results). It is a distinct index *kind* (`K: Ord`
-instead of `K: Hash`, a `range` method the hash index cannot offer), added as a new
-`AnyIndex` implementation beside the hash one, touching neither it nor any existing
-caller. So it stays deferred: it is a clean addition, not a migration, and the only
+present, O(log n + matched keys + results). It is a distinct index *type* (`K: Ord`
+instead of `K: Hash`, a `range` method the hash index cannot offer), added beside
+`Index` as a new field type in an app's struct, touching neither `Index` nor any
+existing caller. So it stays deferred: it is a clean addition, not a migration, and the only
 range query in sight (dense integer floors) is one enumeration already serves. The
 first query over sparse or continuous keys is the trigger to build it.
 
