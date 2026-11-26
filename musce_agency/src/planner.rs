@@ -99,21 +99,6 @@ impl<'a> Planner<'a> {
         }
         plan
     }
-
-    pub fn goal_holds(
-        &self,
-        registry: &AffordanceRegistry,
-        actor: EntityId,
-        goal: &Formula,
-        known: &[EntityId],
-        world: &World,
-    ) -> bool {
-        ground_goals(goal, known).into_iter().any(|conditions| {
-            conditions
-                .iter()
-                .all(|condition| holds(registry, actor, condition, world))
-        })
-    }
 }
 
 #[derive(Clone, Copy)]

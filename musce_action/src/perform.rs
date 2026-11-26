@@ -22,6 +22,8 @@ use crate::schema::{
 use crate::state::{EvaluationError, StateActivationError, StateRegistrationError, StateRegistry};
 
 mod validation;
+
+pub(crate) use validation::validate_formula;
 use validation::{effect_index, validate_schema};
 
 #[cfg(test)]

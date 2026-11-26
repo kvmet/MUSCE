@@ -3,7 +3,8 @@
 > Status: **canonical pursuit state machine built.** It owns no world or registry
 > borrow, yields one grounded canonical action at a time, detects a goal reached
 > ahead of a conservative plan tail, classifies each perform result, excludes
-> refused groundings, replans from live state, and stops on a perform error.
+> refused groundings, replans from live state, and stops on a perform error or
+> a goal it cannot decide.
 > Result references and cross-tick scheduling remain deferred until a consumer
 > needs them.
 
@@ -86,12 +87,16 @@ own node/depth bounds. `MAX_REPLANS` provides an outer bound.
 The driver therefore reports:
 
 ```text
-Progress = Achieved | Abandoned | Failed
+Progress = Achieved | Abandoned | Failed | GoalError(GoalError)
 ```
 
-An already-satisfied goal produces an empty plan and `Achieved`. Exhausting every
-route produces `Abandoned`. A perform error produces `Failed`, and a failed
-pursuit stays failed.
+Before each beat the driver checks the goal with `evaluate_goal`: it validates the
+whole goal with the check registration runs on guards, then evaluates it with its
+Entity locals ranging over the live known entities. An already-satisfied goal
+produces an empty plan and `Achieved`. Exhausting every route produces
+`Abandoned`. A perform error produces `Failed`. A goal that fails validation or a
+read produces `GoalError`, never a false goal. A failed pursuit stays failed: every
+later beat request returns `Failed`.
 
 ## Tick integration
 

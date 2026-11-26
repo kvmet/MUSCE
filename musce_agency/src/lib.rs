@@ -5,10 +5,12 @@ use musce_core::{EntityId, World};
 
 mod arbiter;
 mod driver;
+mod goal;
 mod planner;
 
 pub use arbiter::{Arbiter, Goal, Urgency};
 pub use driver::{Driver, Next, Progress};
+pub use goal::{GoalError, evaluate_goal};
 pub use planner::{Plan, Planner, Step};
 
 pub type Cost = u32;

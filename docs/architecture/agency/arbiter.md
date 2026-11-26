@@ -96,7 +96,10 @@ loop {                                   // once per scheduled agent turn
         }
     };
     match progress {
-        Progress::Achieved | Progress::Abandoned | Progress::Failed => arbiter.release(),
+        Progress::Achieved
+        | Progress::Abandoned
+        | Progress::Failed
+        | Progress::GoalError(_) => arbiter.release(),
     }
 }
 ```

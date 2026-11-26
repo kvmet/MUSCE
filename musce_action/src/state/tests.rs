@@ -544,6 +544,7 @@ fn metered_evaluation_charges_each_condition_read_until_the_first_false() {
             &action,
             None,
             &world,
+            WitnessDomain::Live,
             &mut Meter::new(budget),
         )
     };
@@ -580,6 +581,7 @@ fn metered_evaluation_charges_each_local_candidate() {
             &action,
             None,
             &world,
+            WitnessDomain::Live,
             &mut Meter::new(budget),
         )
     };

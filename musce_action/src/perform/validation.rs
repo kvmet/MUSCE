@@ -69,7 +69,7 @@ fn validate_dense_slots(mode: ParameterMode, slots: &HashSet<u16>) -> Result<(),
     Ok(())
 }
 
-fn validate_formula(
+pub(crate) fn validate_formula(
     formula: &Formula,
     schema: &AffordanceSchema,
     state: &StateRegistry,

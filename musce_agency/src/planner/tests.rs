@@ -8,6 +8,24 @@ use musce_action::{AffordanceRegistryBuilder, GaugeId, GaugeLevel, GaugeTarget, 
 use musce_core::EntityBuilder;
 use musce_core::{Containment, Locus, NamedComponent, Relation};
 
+fn goal_true(
+    registry: &AffordanceRegistry,
+    actor: EntityId,
+    goal: &Formula,
+    known: &[EntityId],
+    world: &World,
+) -> bool {
+    crate::evaluate_goal(
+        registry,
+        actor,
+        goal,
+        known,
+        world,
+        &mut musce_action::Meter::new(u64::MAX),
+    )
+    .unwrap()
+}
+
 #[test]
 fn dead_entities_cannot_witness_existential_goals() {
     let mut world = World::new();
@@ -26,7 +44,7 @@ fn dead_entities_cannot_witness_existential_goals() {
     let planner = Planner::new(&UnitCost);
     let known = [actor, dead];
 
-    assert!(!planner.goal_holds(&registry, actor, &goal, &known, &world));
+    assert!(!goal_true(&registry, actor, &goal, &known, &world));
     assert!(
         planner
             .plan(&registry, actor, &goal, &known, &world)
@@ -56,14 +74,14 @@ fn an_unused_entity_local_still_requires_a_live_known_witness() {
     let planner = Planner::new(&UnitCost);
 
     for known in [&[][..], &[dead][..]] {
-        assert!(!planner.goal_holds(&registry, actor, &goal, known, &world));
+        assert!(!goal_true(&registry, actor, &goal, known, &world));
         assert!(
             planner
                 .plan(&registry, actor, &goal, known, &world)
                 .is_none()
         );
     }
-    assert!(planner.goal_holds(&registry, actor, &goal, &[dead, actor], &world));
+    assert!(goal_true(&registry, actor, &goal, &[dead, actor], &world));
     assert_eq!(
         planner.plan(&registry, actor, &goal, &[dead, actor], &world),
         Some(Vec::new())
@@ -72,7 +90,7 @@ fn an_unused_entity_local_still_requires_a_live_known_witness() {
         entity: Term::Constant(Value::Entity(dead)),
         exists: false,
     }]);
-    assert!(planner.goal_holds(&registry, actor, &dead_constant, &[], &world));
+    assert!(goal_true(&registry, actor, &dead_constant, &[], &world));
 }
 
 #[test]

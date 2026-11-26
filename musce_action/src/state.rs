@@ -199,6 +199,14 @@ impl fmt::Display for StateActivationError {
 impl std::error::Error for StateActivationError {}
 
 /// A malformed grounding, term, or state reference during evaluation.
+/// The identities a formula's Entity locals range over (C-D1.5): every live
+/// entity, or the live members of a supplied knowledge set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WitnessDomain<'a> {
+    Live,
+    LiveKnown(&'a [EntityId]),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EvaluationError {
     UnknownRelation(RelationId),
@@ -607,16 +615,26 @@ impl StateRegistry {
         world: &World,
     ) -> Result<bool, EvaluationError> {
         let mut unlimited = Meter::new(u64::MAX);
-        match self.evaluate_metered(formula, schema, action, outcome, world, &mut unlimited) {
+        match self.evaluate_metered(
+            formula,
+            schema,
+            action,
+            outcome,
+            world,
+            WitnessDomain::Live,
+            &mut unlimited,
+        ) {
             Ok(holds) => Ok(holds),
             Err(Abort::Error(error)) => Err(error),
             Err(Abort::Exhausted) => unreachable!("one evaluation cannot charge u64::MAX units"),
         }
     }
 
-    /// `evaluate` under a work budget: one unit per condition read and one per
-    /// local candidate bound. Evaluation stops at the first false condition, so
-    /// the conditions after it are never charged.
+    /// `evaluate` under a work budget and over a chosen Entity witness domain:
+    /// one unit per condition read and one per local candidate bound. Evaluation
+    /// stops at the first false condition, so the conditions after it are never
+    /// charged.
+    #[allow(clippy::too_many_arguments)]
     pub fn evaluate_metered(
         &self,
         formula: &Formula,
@@ -624,6 +642,7 @@ impl StateRegistry {
         action: &GroundAction,
         outcome: Option<&ActionOutcome>,
         world: &World,
+        domain: WitnessDomain<'_>,
         meter: &mut Meter,
     ) -> Result<bool, Abort<EvaluationError>> {
         let mut locals = HashMap::new();
@@ -634,9 +653,20 @@ impl StateRegistry {
             action,
             outcome,
             world,
+            domain,
             &mut locals,
             meter,
         )
+    }
+
+    /// Check a formula against this vocabulary and `schema`'s parameters without
+    /// evaluating it: the check registration runs on every guard.
+    pub fn validate_formula(
+        &self,
+        formula: &Formula,
+        schema: &AffordanceSchema,
+    ) -> Result<(), String> {
+        crate::perform::validate_formula(formula, schema, self)
     }
 
     /// Resolve a non-local term against one grounded action and optional
@@ -661,6 +691,7 @@ impl StateRegistry {
         action: &GroundAction,
         outcome: Option<&ActionOutcome>,
         world: &World,
+        domain: WitnessDomain<'_>,
         locals: &mut HashMap<LocalId, Value>,
         meter: &mut Meter,
     ) -> Result<bool, Abort<EvaluationError>> {
@@ -678,7 +709,7 @@ impl StateRegistry {
         };
 
         let candidates = self
-            .local_candidates(local.id(), local.sort(), world)
+            .local_candidates(local.id(), local.sort(), world, domain)
             .map_err(Abort::Error)?;
         for candidate in candidates {
             meter.charge()?;
@@ -690,6 +721,7 @@ impl StateRegistry {
                 action,
                 outcome,
                 world,
+                domain,
                 locals,
                 meter,
             )? {
@@ -706,13 +738,21 @@ impl StateRegistry {
         id: &LocalId,
         sort: &ValueSort,
         world: &World,
+        domain: WitnessDomain<'_>,
     ) -> Result<Vec<Value>, EvaluationError> {
         match sort {
-            ValueSort::Entity => Ok(world
-                .query::<&Id>()
-                .iter()
-                .map(|id| Value::Entity(id.0))
-                .collect()),
+            ValueSort::Entity => Ok(match domain {
+                WitnessDomain::Live => world
+                    .query::<&Id>()
+                    .iter()
+                    .map(|id| Value::Entity(id.0))
+                    .collect(),
+                WitnessDomain::LiveKnown(known) => known
+                    .iter()
+                    .filter(|&&entity| world.contains(entity))
+                    .map(|&entity| Value::Entity(entity))
+                    .collect(),
+            }),
             ValueSort::Text => Err(EvaluationError::NonEnumerableLocal(id.clone())),
             ValueSort::Symbol(domain) => self
                 .symbols

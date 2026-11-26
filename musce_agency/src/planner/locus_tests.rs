@@ -192,13 +192,17 @@ impl Scene {
             };
             oracle.verify(registry, &self.world, &outcome).unwrap();
         }
-        assert!(Planner::new(&UnitCost).goal_holds(
-            registry,
-            self.actor,
-            goal,
-            &self.known,
-            &self.world
-        ));
+        assert_eq!(
+            crate::evaluate_goal(
+                registry,
+                self.actor,
+                goal,
+                &self.known,
+                &self.world,
+                &mut musce_action::Meter::new(u64::MAX),
+            ),
+            Ok(true)
+        );
     }
 }
 

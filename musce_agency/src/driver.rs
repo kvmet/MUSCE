@@ -1,18 +1,21 @@
 //! Scheduler-independent canonical pursuit state.
 
 use musce_action::schema::{Formula, GroundAction};
-use musce_action::{AffordanceRegistry, PerformError, PerformOutcome};
+use musce_action::{Abort, AffordanceRegistry, Meter, PerformError, PerformOutcome};
 use musce_core::{EntityId, World};
 
-use crate::Planner;
+use crate::{GoalError, Planner, evaluate_goal};
 
 /// `Failed` follows a perform error: the pursuit stopped without excluding the
 /// grounding, because an error says nothing about whether it applies.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// `GoalError` stops the pursuit because its goal cannot be decided; a later
+/// beat request reports `Failed`.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Progress {
     Achieved,
     Abandoned,
     Failed,
+    GoalError(GoalError),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,9 +66,26 @@ impl Driver {
         if self.failed {
             return Next::Complete(Progress::Failed);
         }
-        if planner.goal_holds(registry, self.actor, &self.goal, known, world) {
-            self.remaining.clear();
-            return Next::Complete(Progress::Achieved);
+        let mut unlimited = Meter::new(u64::MAX);
+        match evaluate_goal(
+            registry,
+            self.actor,
+            &self.goal,
+            known,
+            world,
+            &mut unlimited,
+        ) {
+            Ok(true) => {
+                self.remaining.clear();
+                return Next::Complete(Progress::Achieved);
+            }
+            Ok(false) => {}
+            Err(Abort::Error(error)) => {
+                self.remaining.clear();
+                self.failed = true;
+                return Next::Complete(Progress::GoalError(error));
+            }
+            Err(Abort::Exhausted) => unreachable!("one goal check cannot charge u64::MAX units"),
         }
         if let Some(action) = self.remaining.first().cloned() {
             self.remaining.remove(0);
