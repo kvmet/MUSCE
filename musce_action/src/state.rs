@@ -11,6 +11,7 @@ use std::fmt;
 
 use musce_core::{Component, ComponentRole, Containment, EntityId, Id, Locus, Relation, World};
 
+use crate::meter::{Abort, Meter};
 use crate::schema::{
     ActionOutcome, AffordanceSchema, ComponentId, Condition, Formula, GaugeRegionId, GroundAction,
     LocalId, NameError, OptionalEntity, ParameterId, ParameterMode, RelationId, SymbolDomainId,
@@ -605,8 +606,37 @@ impl StateRegistry {
         outcome: Option<&ActionOutcome>,
         world: &World,
     ) -> Result<bool, EvaluationError> {
+        let mut unlimited = Meter::new(u64::MAX);
+        match self.evaluate_metered(formula, schema, action, outcome, world, &mut unlimited) {
+            Ok(holds) => Ok(holds),
+            Err(Abort::Error(error)) => Err(error),
+            Err(Abort::Exhausted) => unreachable!("one evaluation cannot charge u64::MAX units"),
+        }
+    }
+
+    /// `evaluate` under a work budget: one unit per condition read and one per
+    /// local candidate bound. Evaluation stops at the first false condition, so
+    /// the conditions after it are never charged.
+    pub fn evaluate_metered(
+        &self,
+        formula: &Formula,
+        schema: &AffordanceSchema,
+        action: &GroundAction,
+        outcome: Option<&ActionOutcome>,
+        world: &World,
+        meter: &mut Meter,
+    ) -> Result<bool, Abort<EvaluationError>> {
         let mut locals = HashMap::new();
-        self.evaluate_locals(0, formula, schema, action, outcome, world, &mut locals)
+        self.evaluate_locals(
+            0,
+            formula,
+            schema,
+            action,
+            outcome,
+            world,
+            &mut locals,
+            meter,
+        )
     }
 
     /// Resolve a non-local term against one grounded action and optional
@@ -632,20 +662,37 @@ impl StateRegistry {
         outcome: Option<&ActionOutcome>,
         world: &World,
         locals: &mut HashMap<LocalId, Value>,
-    ) -> Result<bool, EvaluationError> {
+        meter: &mut Meter,
+    ) -> Result<bool, Abort<EvaluationError>> {
         let Some(local) = formula.locals().get(at) else {
             for condition in formula.conditions() {
-                if !self.evaluate_condition(condition, schema, action, outcome, world, locals)? {
+                meter.charge()?;
+                if !self
+                    .evaluate_condition(condition, schema, action, outcome, world, locals)
+                    .map_err(Abort::Error)?
+                {
                     return Ok(false);
                 }
             }
             return Ok(true);
         };
 
-        let candidates = self.local_candidates(local.id(), local.sort(), world)?;
+        let candidates = self
+            .local_candidates(local.id(), local.sort(), world)
+            .map_err(Abort::Error)?;
         for candidate in candidates {
+            meter.charge()?;
             locals.insert(local.id().clone(), candidate);
-            if self.evaluate_locals(at + 1, formula, schema, action, outcome, world, locals)? {
+            if self.evaluate_locals(
+                at + 1,
+                formula,
+                schema,
+                action,
+                outcome,
+                world,
+                locals,
+                meter,
+            )? {
                 locals.remove(local.id());
                 return Ok(true);
             }

@@ -56,6 +56,11 @@ that the budget ran out: it never makes a guard false or a plan absent. The
 charge per unit of work is Rust's own; the planning proofs fix only that a
 completed answer is the specified answer.
 
+`StateRegistry::evaluate_metered` charges one unit per condition read and one per
+local candidate bound, and stops at the first false condition. `evaluate`, which
+dispatch, offers, and the effect oracle call, is the same evaluator under a budget
+no call can spend, so every guard check runs one function.
+
 ## Resolution modes
 
 Every affordance declares one mode:

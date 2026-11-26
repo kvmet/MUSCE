@@ -523,3 +523,125 @@ fn component_kinds_match_their_derived_reads() {
         );
     }
 }
+
+#[test]
+fn metered_evaluation_charges_each_condition_read_until_the_first_false() {
+    let mut world = World::new();
+    let actor = entity(&mut world);
+    let state = StateRegistry::new();
+    let schema = schema(Vec::new());
+    let action = GroundAction::new(AffordanceId::new("test").unwrap(), actor, Vec::new());
+    let exists = |exists| Condition::Exists {
+        entity: Term::Actor,
+        exists,
+    };
+    // Reads true then false and stops: 2 units. A third read would need 3.
+    let formula = Formula::all(vec![exists(true), exists(false), exists(true)]);
+    let run = |budget| {
+        state.evaluate_metered(
+            &formula,
+            &schema,
+            &action,
+            None,
+            &world,
+            &mut Meter::new(budget),
+        )
+    };
+    assert_eq!(run(2), Ok(false));
+    assert_eq!(run(1), Err(Abort::Exhausted));
+}
+
+#[test]
+fn metered_evaluation_charges_each_local_candidate() {
+    let mut world = World::new();
+    let actor = entity(&mut world);
+    entity(&mut world);
+    entity(&mut world);
+    let state = StateRegistry::new();
+    let schema = schema(Vec::new());
+    let action = GroundAction::new(AffordanceId::new("test").unwrap(), actor, Vec::new());
+    let witness = LocalId::new("dead").unwrap();
+    let formula = Formula::new(
+        vec![crate::schema::Local::new(
+            witness.clone(),
+            ValueSort::Entity,
+        )],
+        vec![Condition::Exists {
+            entity: Term::Local(witness),
+            exists: false,
+        }],
+    );
+    // No live entity satisfies the condition, so all 3 candidates are tried:
+    // 3 candidate bindings + 3 condition reads = 6 units.
+    let run = |budget| {
+        state.evaluate_metered(
+            &formula,
+            &schema,
+            &action,
+            None,
+            &world,
+            &mut Meter::new(budget),
+        )
+    };
+    assert_eq!(run(6), Ok(false));
+    assert_eq!(run(5), Err(Abort::Exhausted));
+}
+
+#[test]
+fn dispatch_reports_a_guard_evaluation_error_as_an_error_not_a_refusal() {
+    use crate::{AffordanceRegistryBuilder, HandlerOutcome, PerformError, Verdict};
+
+    let mut world = World::new();
+    let actor = entity(&mut world);
+    let gauge = GaugeId::new("health");
+    let mut state = StateRegistry::new();
+    let all = GaugeRegionId::new("all").unwrap();
+    state
+        .register_gauge(
+            gauge.clone(),
+            vec![GaugeRegion::new(
+                all.clone(),
+                GaugeTarget::at_least(GaugeLevel::MIN),
+            )],
+            |_world, _entity| Some(GaugeLevel::MAX),
+        )
+        .unwrap();
+    // A broken region table exercises errors that valid registration excludes.
+    state.gauges.get_mut(&gauge).unwrap().regions[0] =
+        GaugeRegion::new(all.clone(), GaugeTarget::MIN);
+    let mut builder = AffordanceRegistryBuilder::new(state);
+    let schema = AffordanceSchema::new(
+        AffordanceId::new("test").unwrap(),
+        "test",
+        Vec::new(),
+        vec![Guard::new(
+            Formula::all(vec![Condition::GaugeAtLeast {
+                entity: Term::Actor,
+                gauge: gauge.clone(),
+                region: all,
+            }]),
+            "too weak",
+        )],
+        Vec::new(),
+        Gate::Open,
+        Resolution::Deterministic,
+    );
+    builder
+        .register(schema, |_ctx, _action| {
+            HandlerOutcome::committed(ActionOutcome::empty())
+        })
+        .unwrap();
+    let registry = builder.build(&world).unwrap();
+    let action = GroundAction::new(AffordanceId::new("test").unwrap(), actor, Vec::new());
+    let actual = registry.perform(&mut world, &mut Vec::new(), &Verdict::guest(), &action);
+    assert!(
+        matches!(
+            actual,
+            Err(PerformError::Evaluation(EvaluationError::GaugeLevelOutsideRegions {
+                ref gauge,
+                level: GaugeLevel::MAX,
+            })) if *gauge == GaugeId::new("health")
+        ),
+        "{actual:?}"
+    );
+}
