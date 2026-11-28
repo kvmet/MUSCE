@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use musce_action::{CapRegistry, CapSet};
-use musce_auth::{Account, AccountId, AccountStatus};
+use musce_auth::{Account, AccountId, AccountStatus, Credential, Username};
 use musce_core::Value;
 use musce_persistence::{AccountStore, WorldStore};
 use musce_proto::{ConnectionId, CredentialKind};
@@ -19,7 +19,11 @@ use tokio::sync::mpsc::Receiver;
 
 /// The username of the account seeded when the store holds no superuser. `@operator`
 /// authenticates as it from local raw TCP so a fresh world is administrable.
-pub(crate) const OPERATOR_USERNAME: &str = "operator";
+pub(crate) fn operator_username() -> Username {
+    "operator"
+        .parse()
+        .expect("\"operator\" is a valid username")
+}
 
 /// A restricted view of an account handed to the app's login veto: identity and the
 /// app's own data, never the credential hash. The app reads `status`/`app_data` to
@@ -45,20 +49,20 @@ pub(crate) enum AccountOp {
     /// `@login` always supplies a password, verified against the stored credential.
     Authenticate {
         conn: ConnectionId,
-        username: String,
+        username: Username,
         password: Option<String>,
         response: AccountResponse,
     },
     /// Create a new account with the given password (hashed off-thread here).
     Create {
         conn: ConnectionId,
-        username: String,
+        username: Username,
         password: String,
     },
     /// Add or remove a capability on an account.
     Grant {
         conn: ConnectionId,
-        target: String,
+        target: Username,
         cap: String,
         add: bool,
     },
@@ -227,10 +231,10 @@ pub(crate) async fn account_task(
 /// Resolve an account's grant names to a `CapSet`, logging any the vocabulary no
 /// longer defines rather than dropping them silently.
 fn resolve_caps(caps: &CapRegistry, account: &Account) -> CapSet {
-    let (set, unknown) = caps.resolve_set(account.caps());
+    let (set, unknown) = caps.resolve_set(&account.caps);
     if !unknown.is_empty() {
         tracing::warn!(
-            username = account.username(),
+            username = %account.username,
             ?unknown,
             "account holds capability grants the vocabulary no longer defines"
         );
@@ -243,7 +247,7 @@ async fn authenticate(
     caps: &CapRegistry,
     veto: LoginVeto,
     conn: ConnectionId,
-    username: String,
+    username: Username,
     password: Option<String>,
 ) -> AccountOutcome {
     let account = match store.account_by_username(&username).await {
@@ -252,14 +256,14 @@ async fn authenticate(
             return AccountOutcome::refused(conn, format!("No account named \"{username}\"."));
         }
         Err(e) => {
-            tracing::error!(error = %e, username, "account lookup failed");
+            tracing::error!(error = %e, %username, "account lookup failed");
             return AccountOutcome::refused(conn, "Authentication failed.");
         }
     };
 
     // Engine hard gate: a disabled account cannot authenticate, ahead of any app
     // policy, and the app veto below cannot lift it.
-    if account.status() == AccountStatus::Disabled {
+    if account.status == AccountStatus::Disabled {
         return AccountOutcome::refused(conn, "That account is disabled.");
     }
 
@@ -267,7 +271,7 @@ async fn authenticate(
     // (loopback-gated at the floor) and is valid only against a credential-less
     // account; every other combination is a real password verified off-thread, so
     // argon2 never runs on the async runtime's core threads.
-    match (password, account.credential().map(str::to_owned)) {
+    match (password, account.credential.clone()) {
         (None, None) => {}
         (None, Some(_)) => {
             return AccountOutcome::refused(conn, "That account requires a password.");
@@ -275,19 +279,18 @@ async fn authenticate(
         (Some(_), None) => {
             return AccountOutcome::refused(conn, "That account has no password set.");
         }
-        (Some(pw), Some(hash)) => {
-            match tokio::task::spawn_blocking(move || musce_auth::verify_password(&pw, &hash)).await
-            {
+        (Some(pw), Some(credential)) => {
+            match tokio::task::spawn_blocking(move || credential.verify(&pw)).await {
                 Ok(Ok(true)) => {}
                 Ok(Ok(false)) => return AccountOutcome::refused(conn, "Incorrect password."),
                 Ok(Err(e)) => {
-                    // A stored hash that will not parse: corrupt data, never a wrong
-                    // password, so it is logged and refused, not counted as a miss.
-                    tracing::error!(error = %e, username, "stored credential is malformed");
+                    // A fault in the stored hash is never a wrong password: it is
+                    // logged and refused, not counted as a miss.
+                    tracing::error!(error = %e, %username, "stored credential is malformed");
                     return AccountOutcome::refused(conn, "Authentication failed.");
                 }
                 Err(e) => {
-                    tracing::error!(error = %e, username, "verify task failed");
+                    tracing::error!(error = %e, %username, "verify task failed");
                     return AccountOutcome::refused(conn, "Authentication failed.");
                 }
             }
@@ -296,18 +299,18 @@ async fn authenticate(
 
     // App soft veto: may further restrict an otherwise-admitted account.
     let view = AccountView {
-        username: account.username(),
-        status: account.status(),
-        app_data: account.app_data(),
+        username: account.username.as_str(),
+        status: account.status,
+        app_data: &account.app_data,
     };
     if let Err(reason) = veto(&view) {
         return AccountOutcome::refused(conn, reason);
     }
 
     let authz = Authorization {
-        account: account.id(),
+        account: account.id,
         caps: resolve_caps(caps, &account),
-        su: account.is_su(),
+        su: account.su,
     };
     AccountOutcome {
         conn,
@@ -321,7 +324,7 @@ async fn authenticate(
 async fn create(
     store: &WorldStore,
     conn: ConnectionId,
-    username: String,
+    username: Username,
     password: String,
 ) -> AccountOutcome {
     match store.account_by_username(&username).await {
@@ -333,27 +336,26 @@ async fn create(
         }
         Ok(None) => {}
         Err(e) => {
-            tracing::error!(error = %e, username, "account lookup failed");
+            tracing::error!(error = %e, %username, "account lookup failed");
             return AccountOutcome::line(conn, "Could not create the account.");
         }
     }
     // Hash off-thread, like verification: argon2 is deliberately slow.
-    let hash = match tokio::task::spawn_blocking(move || musce_auth::hash_password(&password)).await
-    {
-        Ok(Ok(h)) => h,
+    let credential = match tokio::task::spawn_blocking(move || Credential::hash(&password)).await {
+        Ok(Ok(c)) => c,
         Ok(Err(e)) => {
-            tracing::error!(error = %e, username, "password hashing failed");
+            tracing::error!(error = %e, %username, "password hashing failed");
             return AccountOutcome::line(conn, "Could not create the account.");
         }
         Err(e) => {
-            tracing::error!(error = %e, username, "hash task failed");
+            tracing::error!(error = %e, %username, "hash task failed");
             return AccountOutcome::line(conn, "Could not create the account.");
         }
     };
-    let mut account = Account::new(&username);
-    account.set_credential(Some(hash));
+    let mut account = Account::new(username.clone());
+    account.credential = Some(credential);
     if let Err(e) = store.account_upsert(&account).await {
-        tracing::error!(error = %e, username, "account create failed");
+        tracing::error!(error = %e, %username, "account create failed");
         return AccountOutcome::line(conn, "Could not create the account.");
     }
     AccountOutcome::line(conn, format!("Created account \"{username}\"."))
@@ -380,13 +382,13 @@ async fn set_password(
         }
     };
 
-    let Some(hash) = account.credential().map(str::to_owned) else {
+    let Some(credential) = account.credential.clone() else {
         return AccountOutcome::rejected(conn, "This account has no password to change.");
     };
 
-    // Verify the current password off-thread, exactly as login does; a corrupt stored
-    // hash is a fault, never a wrong password.
-    match tokio::task::spawn_blocking(move || musce_auth::verify_password(&old, &hash)).await {
+    // Verify the current password off-thread, exactly as login does; a fault in the
+    // stored hash is never a wrong password.
+    match tokio::task::spawn_blocking(move || credential.verify(&old)).await {
         Ok(Ok(true)) => {}
         Ok(Ok(false)) => return AccountOutcome::rejected(conn, "Incorrect password."),
         Ok(Err(e)) => {
@@ -401,9 +403,8 @@ async fn set_password(
 
     // Hash the new password off-thread and persist it. Authorization is unchanged, so
     // no session refresh: existing live sessions keep running under their cached caps.
-    let new_hash = match tokio::task::spawn_blocking(move || musce_auth::hash_password(&new)).await
-    {
-        Ok(Ok(h)) => h,
+    let new_credential = match tokio::task::spawn_blocking(move || Credential::hash(&new)).await {
+        Ok(Ok(c)) => c,
         Ok(Err(e)) => {
             tracing::error!(error = %e, %account_id, "password hashing failed");
             return AccountOutcome::rejected(conn, "Could not change your password.");
@@ -413,7 +414,7 @@ async fn set_password(
             return AccountOutcome::rejected(conn, "Could not change your password.");
         }
     };
-    account.set_credential(Some(new_hash));
+    account.credential = Some(new_credential);
     if let Err(e) = store.account_upsert(&account).await {
         tracing::error!(error = %e, %account_id, "password change failed");
         return AccountOutcome::rejected(conn, "Could not change your password.");
@@ -444,10 +445,10 @@ async fn set_first_password(
             return AccountOutcome::rejected(conn, "Could not set your password.");
         }
     };
-    if account.username() != OPERATOR_USERNAME
-        || !account.is_su()
-        || account.status() != AccountStatus::Active
-        || account.credential().is_some()
+    if account.username != operator_username()
+        || !account.su
+        || account.status != AccountStatus::Active
+        || account.credential.is_some()
     {
         return AccountOutcome::rejected(
             conn,
@@ -455,8 +456,8 @@ async fn set_first_password(
         );
     }
 
-    let hash = match tokio::task::spawn_blocking(move || musce_auth::hash_password(&new)).await {
-        Ok(Ok(hash)) => hash,
+    let credential = match tokio::task::spawn_blocking(move || Credential::hash(&new)).await {
+        Ok(Ok(credential)) => credential,
         Ok(Err(error)) => {
             tracing::error!(%account_id, %error, "password hashing failed");
             return AccountOutcome::rejected(conn, "Could not set your password.");
@@ -466,7 +467,7 @@ async fn set_first_password(
             return AccountOutcome::rejected(conn, "Could not set your password.");
         }
     };
-    account.set_credential(Some(hash));
+    account.credential = Some(credential);
     if let Err(error) = store.account_upsert(&account).await {
         tracing::error!(%account_id, %error, "first password save failed");
         return AccountOutcome::rejected(conn, "Could not set your password.");
@@ -484,7 +485,7 @@ async fn mutate(
     store: &WorldStore,
     caps: &CapRegistry,
     conn: ConnectionId,
-    target: String,
+    target: Username,
     cap: String,
     add: bool,
 ) -> AccountOutcome {
@@ -498,15 +499,15 @@ async fn mutate(
         Ok(Some(a)) => a,
         Ok(None) => return AccountOutcome::line(conn, format!("No account named \"{target}\".")),
         Err(e) => {
-            tracing::error!(error = %e, target, "account lookup failed");
+            tracing::error!(error = %e, username = %target, "account lookup failed");
             return AccountOutcome::line(conn, "Could not update the account.");
         }
     };
 
     let changed = if add {
-        account.grant(&cap)
+        account.caps.insert(cap.clone())
     } else {
-        account.revoke(&cap)
+        account.caps.remove(&cap)
     };
     if !changed {
         let state = if add { "already has" } else { "does not have" };
@@ -514,7 +515,7 @@ async fn mutate(
     }
 
     if let Err(e) = store.account_upsert(&account).await {
-        tracing::error!(error = %e, target, "account update failed");
+        tracing::error!(error = %e, username = %target, "account update failed");
         return AccountOutcome::line(conn, "Could not update the account.");
     }
 
@@ -527,9 +528,9 @@ async fn mutate(
         conn,
         line: format!("{verb} \"{cap}\" {prep} {target}."),
         effect: AccountEffect::Refresh(Authorization {
-            account: account.id(),
+            account: account.id,
             caps: resolve_caps(caps, &account),
-            su: account.is_su(),
+            su: account.su,
         }),
         response: AccountResponse::Event,
         accepted: true,
@@ -540,6 +541,11 @@ async fn mutate(
 mod tests {
     use super::*;
     use musce_persistence::AccountStore;
+    use std::collections::BTreeSet;
+
+    fn name(text: &str) -> Username {
+        text.parse().unwrap()
+    }
 
     async fn store() -> WorldStore {
         let s = WorldStore::connect("sqlite::memory:").await.unwrap();
@@ -563,11 +569,14 @@ mod tests {
         let (op_tx, op_rx) = tokio::sync::mpsc::channel(8);
         let (outcome_tx, outcome_rx) = crossbeam_channel::unbounded();
         for username in ["first", "second", "third"] {
-            store.account_upsert(&Account::new(username)).await.unwrap();
+            store
+                .account_upsert(&Account::new(name(username)))
+                .await
+                .unwrap();
             op_tx
                 .send(AccountOp::Grant {
                     conn: ConnectionId(1),
-                    target: username.into(),
+                    target: name(username),
                     cap: "build".into(),
                     add: true,
                 })
@@ -578,8 +587,12 @@ mod tests {
         drop(outcome_rx);
         account_task(store.clone(), Arc::new(caps()), admit, op_rx, outcome_tx).await;
         for username in ["first", "second", "third"] {
-            let account = store.account_by_username(username).await.unwrap().unwrap();
-            assert_eq!(account.caps(), ["build"], "{username} was not updated");
+            let account = store
+                .account_by_username(&name(username))
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(account.caps.contains("build"), "{username} was not updated");
         }
     }
 
@@ -587,7 +600,7 @@ mod tests {
     fn saturated_typed_auth_returns_a_typed_refusal_and_clears_pending() {
         let outcome = AccountOp::Authenticate {
             conn: ConnectionId(7),
-            username: "builder".into(),
+            username: name("builder"),
             password: Some("secret".into()),
             response: AccountResponse::Credential(CredentialKind::Login),
         }
@@ -606,17 +619,15 @@ mod tests {
     #[tokio::test]
     async fn bootstrap_operator_can_set_its_first_password_once() {
         let store = store().await;
-        let mut operator = Account::new(OPERATOR_USERNAME);
-        operator.set_su(true);
-        let id = operator.id();
+        let mut operator = Account::new(operator_username());
+        operator.su = true;
+        let id = operator.id;
         store.account_upsert(&operator).await.unwrap();
 
         let outcome = set_first_password(&store, ConnectionId(1), id, "  two words  ".into()).await;
         assert!(outcome.accepted);
         let stored = store.account_by_id(&id).await.unwrap().unwrap();
-        assert!(
-            musce_auth::verify_password("  two words  ", stored.credential().unwrap()).unwrap()
-        );
+        assert!(stored.credential.unwrap().verify("  two words  ").unwrap());
 
         let repeated = set_first_password(&store, ConnectionId(1), id, "other".into()).await;
         assert!(!repeated.accepted);
@@ -625,8 +636,8 @@ mod tests {
     #[tokio::test]
     async fn first_password_refuses_other_credentialless_accounts() {
         let store = store().await;
-        let account = Account::new("external");
-        let id = account.id();
+        let account = Account::new(name("external"));
+        let id = account.id;
         store.account_upsert(&account).await.unwrap();
         let outcome = set_first_password(&store, ConnectionId(1), id, "secret".into()).await;
         assert!(!outcome.accepted);
@@ -636,7 +647,7 @@ mod tests {
                 .await
                 .unwrap()
                 .unwrap()
-                .credential()
+                .credential
                 .is_none()
         );
     }
@@ -644,8 +655,8 @@ mod tests {
     #[tokio::test]
     async fn authenticate_binds_a_known_account_with_resolved_caps() {
         let store = store().await;
-        let mut acc = Account::new("builder");
-        acc.grant("build");
+        let mut acc = Account::new(name("builder"));
+        acc.caps.insert("build".into());
         store.account_upsert(&acc).await.unwrap();
 
         // A passwordless account authenticates via the `None` (operator/stub) path.
@@ -654,14 +665,14 @@ mod tests {
             &caps(),
             admit,
             ConnectionId(1),
-            "builder".into(),
+            name("builder"),
             None,
         )
         .await;
         let AccountEffect::Authentication(Some(authz)) = out.effect else {
             panic!("a known account authenticates")
         };
-        assert_eq!(authz.account, acc.id());
+        assert_eq!(authz.account, acc.id);
         assert!(!authz.su);
         assert_eq!(authz.caps.len(), 1, "the build grant resolved");
     }
@@ -669,7 +680,7 @@ mod tests {
     #[tokio::test]
     async fn create_hashes_a_password_and_login_verifies_it() {
         let store = store().await;
-        create(&store, ConnectionId(1), "alice".into(), "hunter2".into()).await;
+        create(&store, ConnectionId(1), name("alice"), "hunter2".into()).await;
 
         // The correct password binds.
         let ok = authenticate(
@@ -677,7 +688,7 @@ mod tests {
             &caps(),
             admit,
             ConnectionId(1),
-            "alice".into(),
+            name("alice"),
             Some("hunter2".into()),
         )
         .await;
@@ -692,7 +703,7 @@ mod tests {
             &caps(),
             admit,
             ConnectionId(1),
-            "alice".into(),
+            name("alice"),
             Some("nope".into()),
         )
         .await;
@@ -703,13 +714,16 @@ mod tests {
     #[tokio::test]
     async fn password_login_refused_when_no_credential_is_set() {
         let store = store().await;
-        store.account_upsert(&Account::new("noword")).await.unwrap();
+        store
+            .account_upsert(&Account::new(name("noword")))
+            .await
+            .unwrap();
         let out = authenticate(
             &store,
             &caps(),
             admit,
             ConnectionId(1),
-            "noword".into(),
+            name("noword"),
             Some("x".into()),
         )
         .await;
@@ -720,17 +734,9 @@ mod tests {
     #[tokio::test]
     async fn passwordless_stub_refused_against_a_password_account() {
         let store = store().await;
-        create(&store, ConnectionId(1), "alice".into(), "hunter2".into()).await;
+        create(&store, ConnectionId(1), name("alice"), "hunter2".into()).await;
         // The `@operator` stub path (no password) cannot claim a password account.
-        let out = authenticate(
-            &store,
-            &caps(),
-            admit,
-            ConnectionId(1),
-            "alice".into(),
-            None,
-        )
-        .await;
+        let out = authenticate(&store, &caps(), admit, ConnectionId(1), name("alice"), None).await;
         assert!(matches!(out.effect, AccountEffect::Authentication(None)));
         assert!(out.line.contains("requires a password"));
     }
@@ -742,7 +748,7 @@ mod tests {
             &caps(),
             admit,
             ConnectionId(1),
-            "ghost".into(),
+            name("ghost"),
             None,
         )
         .await;
@@ -753,8 +759,8 @@ mod tests {
     #[tokio::test]
     async fn engine_gate_refuses_a_disabled_account_before_the_veto() {
         let store = store().await;
-        let mut acc = Account::new("banned");
-        acc.set_status(AccountStatus::Disabled);
+        let mut acc = Account::new(name("banned"));
+        acc.status = AccountStatus::Disabled;
         store.account_upsert(&acc).await.unwrap();
 
         // A veto that would admit anything still never runs: the hard gate is first.
@@ -763,7 +769,7 @@ mod tests {
             &caps(),
             admit,
             ConnectionId(1),
-            "banned".into(),
+            name("banned"),
             None,
         )
         .await;
@@ -777,17 +783,12 @@ mod tests {
             Err("pending approval".into())
         }
         let store = store().await;
-        store.account_upsert(&Account::new("newbie")).await.unwrap();
+        store
+            .account_upsert(&Account::new(name("newbie")))
+            .await
+            .unwrap();
 
-        let out = authenticate(
-            &store,
-            &caps(),
-            deny,
-            ConnectionId(1),
-            "newbie".into(),
-            None,
-        )
-        .await;
+        let out = authenticate(&store, &caps(), deny, ConnectionId(1), name("newbie"), None).await;
         assert!(matches!(out.effect, AccountEffect::Authentication(None)));
         assert!(out.line.contains("pending approval"));
     }
@@ -795,13 +796,13 @@ mod tests {
     #[tokio::test]
     async fn set_password_changes_the_credential_when_the_old_one_matches() {
         let store = store().await;
-        create(&store, ConnectionId(1), "alice".into(), "old-pw".into()).await;
+        create(&store, ConnectionId(1), name("alice"), "old-pw".into()).await;
         let id = store
-            .account_by_username("alice")
+            .account_by_username(&name("alice"))
             .await
             .unwrap()
             .unwrap()
-            .id();
+            .id;
 
         let out = set_password(
             &store,
@@ -819,7 +820,7 @@ mod tests {
             &caps(),
             admit,
             ConnectionId(1),
-            "alice".into(),
+            name("alice"),
             Some("new-pw".into()),
         )
         .await;
@@ -833,7 +834,7 @@ mod tests {
             &caps(),
             admit,
             ConnectionId(1),
-            "alice".into(),
+            name("alice"),
             Some("old-pw".into()),
         )
         .await;
@@ -846,13 +847,13 @@ mod tests {
     #[tokio::test]
     async fn set_password_refuses_a_wrong_old_password() {
         let store = store().await;
-        create(&store, ConnectionId(1), "alice".into(), "old-pw".into()).await;
+        create(&store, ConnectionId(1), name("alice"), "old-pw".into()).await;
         let id = store
-            .account_by_username("alice")
+            .account_by_username(&name("alice"))
             .await
             .unwrap()
             .unwrap()
-            .id();
+            .id;
 
         let out = set_password(&store, ConnectionId(1), id, "wrong".into(), "new-pw".into()).await;
         assert!(out.line.contains("Incorrect password"));
@@ -863,7 +864,7 @@ mod tests {
             &caps(),
             admit,
             ConnectionId(1),
-            "alice".into(),
+            name("alice"),
             Some("old-pw".into()),
         )
         .await;
@@ -876,13 +877,13 @@ mod tests {
     #[tokio::test]
     async fn set_password_refuses_a_passwordless_account() {
         let store = store().await;
-        let acc = Account::new("noword");
+        let acc = Account::new(name("noword"));
         store.account_upsert(&acc).await.unwrap();
 
         let out = set_password(
             &store,
             ConnectionId(1),
-            acc.id(),
+            acc.id,
             "anything".into(),
             "new-pw".into(),
         )
@@ -894,7 +895,7 @@ mod tests {
     async fn grant_persists_and_refreshes() {
         let store = store().await;
         store
-            .account_upsert(&Account::new("builder"))
+            .account_upsert(&Account::new(name("builder")))
             .await
             .unwrap();
 
@@ -902,7 +903,7 @@ mod tests {
             &store,
             &caps(),
             ConnectionId(1),
-            "builder".into(),
+            name("builder"),
             "build".into(),
             true,
         )
@@ -913,15 +914,19 @@ mod tests {
         assert_eq!(authz.caps.len(), 1);
 
         // It is durable: a re-fetch holds the grant.
-        let back = store.account_by_username("builder").await.unwrap().unwrap();
-        assert_eq!(back.caps(), ["build".to_string()]);
+        let back = store
+            .account_by_username(&name("builder"))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(back.caps, BTreeSet::from(["build".to_string()]));
     }
 
     #[tokio::test]
     async fn grant_of_an_unknown_capability_is_refused() {
         let store = store().await;
         store
-            .account_upsert(&Account::new("builder"))
+            .account_upsert(&Account::new(name("builder")))
             .await
             .unwrap();
 
@@ -929,7 +934,7 @@ mod tests {
             &store,
             &caps(),
             ConnectionId(1),
-            "builder".into(),
+            name("builder"),
             "nonesuch".into(),
             true,
         )
@@ -939,60 +944,5 @@ mod tests {
             "an unknown cap is never persisted"
         );
         assert!(out.line.contains("no capability"));
-    }
-
-    #[tokio::test]
-    async fn revoke_removes_duplicate_grants_from_store_and_refresh() {
-        let store = store().await;
-        let fresh = Account::new("builder");
-        let account = Account::from_stored(
-            fresh.id(),
-            "builder".into(),
-            None,
-            vec!["build".into(), "build".into()],
-            false,
-            AccountStatus::Active,
-            fresh.app_data().clone(),
-        );
-        store.account_upsert(&account).await.unwrap();
-        let caps = caps();
-        let outcome = mutate(
-            &store,
-            &caps,
-            ConnectionId(1),
-            "builder".into(),
-            "build".into(),
-            false,
-        )
-        .await;
-        assert!(outcome.line.contains("Revoked"));
-        let AccountEffect::Refresh(authz) = outcome.effect else {
-            panic!("a revoke refreshes the target")
-        };
-        assert!(authz.caps.is_empty());
-        let saved = store.account_by_id(&account.id()).await.unwrap().unwrap();
-        assert!(
-            !saved.caps().iter().any(|cap| cap == "build"),
-            "successful revoke persisted a remaining grant"
-        );
-    }
-
-    #[tokio::test]
-    async fn truncated_credential_is_refused_as_a_storage_fault() {
-        let store = store().await;
-        let mut account = Account::new("builder");
-        account.set_credential(Some("$argon2id".into()));
-        store.account_upsert(&account).await.unwrap();
-        let out = authenticate(
-            &store,
-            &caps(),
-            admit,
-            ConnectionId(1),
-            "builder".into(),
-            Some("password".into()),
-        )
-        .await;
-        assert!(matches!(out.effect, AccountEffect::Authentication(None)));
-        assert_eq!(out.line, "Authentication failed.");
     }
 }

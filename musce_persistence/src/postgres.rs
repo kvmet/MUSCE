@@ -1,6 +1,6 @@
 use std::str::FromStr;
 
-use musce_auth::{Account, AccountId};
+use musce_auth::{Account, AccountId, Credential, Username};
 use musce_core::Snapshot;
 use sqlx::postgres::{PgPool, PgPoolOptions};
 use sqlx::{QueryBuilder, Row};
@@ -221,12 +221,12 @@ impl AccountStore for PostgresStore {
         Ok(())
     }
 
-    async fn account_by_username(&self, username: &str) -> Result<Option<Account>> {
+    async fn account_by_username(&self, username: &Username) -> Result<Option<Account>> {
         let row = sqlx::query(
             "SELECT id, username, credential, caps, su, status, app_data
              FROM accounts WHERE username = $1",
         )
-        .bind(username)
+        .bind(username.as_str())
         .fetch_optional(&self.pool)
         .await?;
         row.map(account_from_row).transpose()
@@ -255,13 +255,13 @@ impl AccountStore for PostgresStore {
                  status     = excluded.status,
                  app_data   = excluded.app_data",
         )
-        .bind(account.id().to_string())
-        .bind(account.username())
-        .bind(account.credential())
-        .bind(serde_json::to_string(account.caps())?)
-        .bind(account.is_su())
-        .bind(account.status().as_str())
-        .bind(serde_json::to_string(account.app_data())?)
+        .bind(account.id.to_string())
+        .bind(account.username.as_str())
+        .bind(account.credential.as_ref().map(Credential::expose))
+        .bind(serde_json::to_string(&account.caps)?)
+        .bind(account.su)
+        .bind(account.status.as_str())
+        .bind(serde_json::to_string(&account.app_data)?)
         .execute(&self.pool)
         .await?;
         Ok(())

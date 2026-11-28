@@ -1,8 +1,8 @@
 # Authorization
 
 > Status: built for local use. Typed browser login and password change, redacted
-> secrets, credential byte limits, bounded account admission, and first-password
-> bootstrap retirement are implemented. Local raw TCP retains inline credential
+> secrets, the username rule, a password byte limit, bounded account admission, and
+> first-password bootstrap retirement are implemented. Local raw TCP retains inline credential
 > commands; local WebSocket accepts only typed secret operations and cannot invoke
 > passwordless operator bootstrap. Command authority is enforced by `CommandTable`
 > gates and canonical affordance authority by the shared performer before app code
@@ -30,56 +30,12 @@ execution is lent through `Ctx`, which also rejects an action naming a different
 actor; autonomous execution is lent through `SystemCtx` with an explicit
 app-supplied verdict (see [affordances.md](affordances.md)).
 
-## Accounts live in the one store, not a parallel one
+## The account record and its storage
 
-A prior design gave accounts their own authority object, their own database, their
-own snapshot-the-whole-set writer, and their own id space. That was a parallel
-universe bolted onto a World-as-truth engine, and it is the design this replaces.
-
-The rule that holds instead is the same one the rest of the engine follows: **one
-persistence path.** The `accounts` table lives in the shared `WorldStore` (same
-database, same trait, same pool, same migration story), written with ordinary
-per-row upserts. A dedicated *table* is not a separate *path*; the mistake was the
-parallel store and the whole-set snapshot, never the fact that accounts have their
-own rows.
-
-The account authentication secret is not special-cased out of this. A password hash
-is a column on the account row like any other, kept out of the hot world for free
-because accounts are not resident world state to begin with.
-
-## The account record
-
-`Account` ([account.rs](../../musce_auth/src/account.rs)) is deliberately dumb and
-app-agnostic. Its fields, and why each is shaped the way it is:
-
-- **`id`** — a stable, opaque v7-UUID surrogate key, minted at creation, never
-  reused. Everything durable (sessions later, character ownership later) points at
-  this, not at the name. Natural keys are the problem it avoids.
-- **`username`** — the unique human login name. Kept *separate* from the id and
-  therefore free to change: rename is a non-event precisely because the username is
-  not load-bearing. Uniqueness is a store-level `UNIQUE` constraint plus a
-  creation-time check; the record cannot enforce it alone.
-- **`credential`** — a nullable PHC hash. `None` is a real state: a fresh bootstrap
-  operator and future external-auth accounts have no password. Passwordless
-  bootstrap works only while the seeded operator remains credentialless.
-- **`caps`** — capability *names*, as a JSON array. Names, not ids: the record is a
-  leaf that knows nothing of any app's interned vocabulary. Stored as names because
-  a `CapId` is a runtime handle, not a stable key (see below). Revocation removes
-  every matching name, including duplicates reconstructed from storage.
-- **`su`** — the superuser bit, its own column. A distinct axis, *not* a capability,
-  so it maps onto the verdict's su override and stays off the generic grant path
-  (elevating someone to su is a guarded operation, not "grant a cap like any
-  other"), and "who are the superusers" is a real query.
-- **`status`** — `Active` / `Disabled`, the one authorization axis the engine
-  enforces itself. See below.
-- **`app_data`** — an opaque JSON value the engine stores and hands back but never
-  reads. All the app's own account machinery (subscriber tiers, approval flags, ban
-  reasons) lives here. Same treatment as cold content: the engine carries structure
-  it does not interpret.
-
-The engine reads exactly two account axes, `su` and `status`, and holds each as a
-column; caps are opaque membership; everything else is app data. That is "the engine
-owns a kind iff it reads it" applied to accounts.
+The `Account` row, the `Username` and `Credential` types that hold its invariants,
+and the `accounts` table are in [accounts.md](accounts.md). This doc uses three
+facts from there: an account holds capability *names* and a separate `su` bit; a
+`Disabled` status refuses authentication; the account task is the only writer.
 
 ## Capabilities and the verdict
 
@@ -123,47 +79,6 @@ Two properties the verdict enforces:
   god-mode only"; it is "act as a plain user," which is what the vast majority of
   connections already are.
 
-## Credentials and hashing
-
-Password hashing ([password.rs](../../musce_auth/src/password.rs)) is argon2id,
-PHC-string encoded (algorithm, cost parameters, and a per-hash random salt all
-embedded in the output). It owns no storage: it turns a password into a
-self-describing string and checks a password against one.
-
-Two rules it holds:
-
-- **Never on the sim thread.** argon2 is deliberately slow; a verify on the 10 Hz
-  tick would stall every connected player. Hashing and verifying run on the async
-  side, on a blocking pool.
-- **A corrupt hash is not a wrong password.** `verify_password` returns `Ok(false)`
-  for a valid hash the password does not satisfy, but `Err` for a stored hash that
-  is malformed, incomplete (missing salt or digest), or unsupported. A storage
-  fault must never be counted as an ordinary failed login.
-
-## Storage: the `accounts` table
-
-The table is columnar, one column per field
-([accounts_table_ddl](../../musce_persistence/src/lib.rs)): `id`, `username`
-(`UNIQUE`), `credential` (nullable), `caps` (JSON text), `su` (the dialect's boolean
-word, `INTEGER` on SQLite / `BOOLEAN` on Postgres), `status`, and `app_data` (JSON
-text). Columnar over a JSON blob so the row is legible and `username`/`su` are real
-indexed columns rather than fields buried in a document.
-
-Stored column decoding is fallible. SQLite accepts only integer 0 or 1 for `su`;
-other values are storage errors on either account lookup. Bootstrap checks all
-stored authority values and rejects malformed authority even when a valid
-superuser also exists. PostgreSQL uses its native boolean column. Accepted account
-operations drain after the sim exits, even when their outcomes cannot be delivered.
-
-`AccountStore` is a trait beside `Persistence` and `KvStore`, implemented on both
-backends and forwarded through `WorldStore`, with five methods: `accounts_init`,
-`account_by_username` (login and admin lookup), `account_by_id` (self-service, where
-a connection holds its authenticated `AccountId`, not a typed username),
-`account_upsert` (create / grant / revoke / status / password change), and
-`any_superuser` (the bootstrap gate). No full load, no whole-set snapshot: the sim
-holds no global account map, so the store is read by username or id on demand and
-written per row on mutation.
-
 ## The runtime flow
 
 **Startup.** The app declares its cap vocabulary (each name interned to a `CapId`);
@@ -171,17 +86,19 @@ the shared store opens (world tables, kv, and `accounts` in one database). Boots
 if `any_superuser` is false, seed one su operator so the world can be administered.
 
 **Authenticate** (an async round-trip, the `ColdOp` analogue). A typed request or
-local raw TCP login reaches the sim, which issues an auth op to the bounded
-off-thread account task and marks the connection *pending-auth*. Further input from
+local raw TCP login reaches the sim. The session floor parses the name into a
+`Username`, refusing an invalid one with the rule, then issues an auth op to the
+bounded off-thread account task and marks the connection *pending-auth*. Further input from
 a pending connection is **rejected**, not queued, so one connection cannot request
 parallel argon2 work. The auth task looks the account
 up by username, applies the **engine hard gate** (`Disabled` is refused,
 unconditionally), verifies the password against the stored argon2 hash on a blocking
 pool (a `None` password is the passwordless `@operator` bootstrap, valid only against
 a credential-less account), then runs the **app login veto**: an injected hook given
-the account's status and `app_data` that may refuse an `Active` account (approval
-workflows, region locks). The veto can only *further restrict*; it cannot lift
-`Disabled`. On success the task hands the sim
+an `AccountView` (the username, the status, and `app_data`) that may refuse the
+account (approval workflows, region locks). The veto runs after the hard gate, so
+the status it sees is always `Active`; it is not given `su` or the credential. The
+veto can only *further restrict*; it cannot lift `Disabled`. On success the task hands the sim
 `{ conn, AccountId, CapSet, su }`, and the sim caches the resolved caps and su in the
 connection's session. Changing account identity clears the character attachment;
 reauthenticating the same account preserves it. Account outcomes distinguish
@@ -192,9 +109,9 @@ pending flag. A grant or unrelated feedback cannot complete a pending login.
 **Authorized command.** The gate builds the `Verdict` from the session's cached
 `{ CapSet, su, quelled }`, no store touch on the hot path.
 
-**Mutation.** `@grant` / `@revoke` / account admin (su-gated) load the target by
-username, mutate, and upsert per-row; if the target is online, its cached caps are
-refreshed too.
+**Mutation.** `@grant` / `@revoke` / `@account new` (su-gated) carry a `Username`
+parsed at the floor. Grant and revoke load the target by username, change `caps`,
+and upsert the row; if the target is online, its cached caps are refreshed too.
 
 **Self-service password change.** A typed request, or local raw TCP
 `@password <old> <new>` with alias `@pw`, changes the authenticated account's own
@@ -238,24 +155,28 @@ contract and browser-storage boundary are in
 
 Built and tested:
 
-- Password hashing (`hash_password` / `verify_password`).
-- The `Account` record and its `AccountId` / `AccountStatus`, with the columnar
-  reconstruction API (`from_stored`, `AccountId: Display + FromStr`,
-  `AccountStatus::as_str`).
+- `Credential`: argon2id hashing and verification, with stored strings validated
+  at load (`Credential::hash` / `from_stored` / `verify`).
+- `Username`: the one login-name rule, applied at the session floor and checked
+  again on every account read.
+- The `Account` row with public fields, `caps` as a set, and the string forms the
+  store uses (`AccountId: Display + FromStr`, `AccountStatus::as_str` + `FromStr`).
 - The `accounts` table and `AccountStore` (including `account_by_id`) on SQLite and
-  Postgres.
+  Postgres, with every stored field checked on read and corrupt rows reported by
+  account id and field.
 - The `CapRegistry` interner and `Verdict::resolved` (the quell rule).
 - The bounded off-thread account task and its ops (authenticate, create,
   grant/revoke, self-service password change, and bootstrap first password), the
   async round-trip with pending rejection, the app login veto, operator bootstrap
   seeding, and session-cached authorization.
 - Typed WebSocket credential requests and replies, redacted secret diagnostics,
-  private browser controls, and username/password byte limits.
+  private browser controls, and the password byte limit.
 - Real credential verification: local raw TCP and typed local WebSocket login
   verify the stored Argon2 hash off-thread. `@operator` is available only on local
   raw TCP while the seeded operator has no credential.
 - First-password retirement: the authenticated bootstrap operator can set its
-  initial password once, after which passwordless bootstrap no longer matches.
+  initial password once; passwordless bootstrap cannot match an account that has a
+  credential.
 - Self-service password change keyed by the session's `AccountId`, with both
   hashing steps off-thread.
 
@@ -270,5 +191,17 @@ Deferred with triggers:
 - OpenID Connect with an identity-provider requirement, resolving the same
   `AccountId` and current authorization.
 - Ownership and character selection with a multi-character account consumer.
+- A disable verb, paired with session invalidation, with the first operator who
+  must lock an account out without a database edit. `status` has no write path.
+- An `app_data` write path with the first app whose login veto or account
+  machinery needs stored data. Nothing an app can reach writes `app_data`.
+- A rename verb with the first request to change a login name. It writes one
+  column because nothing durable points at the name.
+- Login replies that do not reveal account state. The replies distinguish an
+  unknown name, a disabled account, an account with no password, and a wrong
+  password, and an unknown name skips argon2, so an unauthenticated connection can
+  enumerate accounts by reply text or by timing. Fix it with the first
+  authenticated nonloopback deployment (see
+  [transport and auth hardening](production-hardening-transport-and-auth.md)).
 
 See [production hardening](production-hardening.md) for the coupled contracts.

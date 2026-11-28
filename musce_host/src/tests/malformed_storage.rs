@@ -32,22 +32,35 @@ fn execute_sql(path: &Path, sql: &str) {
 #[ignore = "requires sqlite3 CLI to inject malformed rows"]
 async fn account_lookup_failure_refuses_and_worker_serves_next_op() {
     let (store, path) = file_store("malformed-account").await;
-    for username in ["malformed", "valid"] {
-        store.account_upsert(&Account::new(username)).await.unwrap();
+    for username in ["malformed", "plaintext", "valid"] {
+        store
+            .account_upsert(&Account::new(username.parse().unwrap()))
+            .await
+            .unwrap();
     }
     execute_sql(
         &path,
-        "UPDATE accounts SET caps = X'00' WHERE username = 'malformed'",
+        "UPDATE accounts SET caps = X'00' WHERE username = 'malformed';
+         UPDATE accounts SET credential = 'hunter2' WHERE username = 'plaintext'",
     );
-    assert!(store.account_by_username("malformed").await.is_err());
+    assert!(
+        store
+            .account_by_username(&"malformed".parse().unwrap())
+            .await
+            .is_err()
+    );
     let (op_tx, op_rx) = tokio::sync::mpsc::channel(8);
     let (outcome_tx, outcome_rx) = crossbeam_channel::unbounded();
-    for username in ["malformed", "valid"] {
+    for (username, password) in [
+        ("malformed", None),
+        ("plaintext", Some("hunter2")),
+        ("valid", None),
+    ] {
         op_tx
             .send(AccountOp::Authenticate {
                 conn: ConnectionId(1),
-                username: username.into(),
-                password: None,
+                username: username.parse().unwrap(),
+                password: password.map(str::to_owned),
                 response: crate::accounts::AccountResponse::Event,
             })
             .await
@@ -62,12 +75,14 @@ async fn account_lookup_failure_refuses_and_worker_serves_next_op() {
         outcome_tx,
     )
     .await;
-    let refused = outcome_rx.try_recv().unwrap();
-    assert!(matches!(
-        refused.effect,
-        AccountEffect::Authentication(None)
-    ));
-    assert_eq!(refused.line, "Authentication failed.");
+    for _ in ["malformed", "plaintext"] {
+        let refused = outcome_rx.try_recv().unwrap();
+        assert!(matches!(
+            refused.effect,
+            AccountEffect::Authentication(None)
+        ));
+        assert_eq!(refused.line, "Authentication failed.");
+    }
     let admitted = outcome_rx.try_recv().unwrap();
     assert!(matches!(
         admitted.effect,
@@ -137,11 +152,11 @@ async fn cold_read_failure_reports_feedback_and_worker_serves_next_op() {
 #[ignore = "requires sqlite3 CLI to inject malformed rows"]
 async fn bootstrap_refuses_invalid_authority_alongside_valid_superuser() {
     let (store, path) = file_store("malformed-authority").await;
-    let mut valid = Account::new("valid");
-    valid.set_su(true);
+    let mut valid = Account::new("valid".parse().unwrap());
+    valid.su = true;
     store.account_upsert(&valid).await.unwrap();
     store
-        .account_upsert(&Account::new("malformed"))
+        .account_upsert(&Account::new("malformed".parse().unwrap()))
         .await
         .unwrap();
     execute_sql(
@@ -164,18 +179,18 @@ async fn bootstrap_refuses_invalid_authority_alongside_valid_superuser() {
     );
     assert!(
         store
-            .account_by_username(OPERATOR_USERNAME)
+            .account_by_username(&operator_username())
             .await
             .unwrap()
             .is_none()
     );
     assert!(
         store
-            .account_by_username("valid")
+            .account_by_username(&"valid".parse().unwrap())
             .await
             .unwrap()
             .unwrap()
-            .is_su()
+            .su
     );
     assert!(store.load().await.unwrap().entities.is_empty());
     std::fs::remove_file(path).unwrap();

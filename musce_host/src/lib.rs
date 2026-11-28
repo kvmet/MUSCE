@@ -25,7 +25,7 @@ use musce_proto::{Command, EventKind, Outgoing};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
 
-use crate::accounts::{AccountOp, AccountOutcome, OPERATOR_USERNAME, account_task};
+use crate::accounts::{AccountOp, AccountOutcome, account_task, operator_username};
 use crate::dispatch::{Dispatch, HostOp};
 
 pub use musce_net::{NetworkConfig, NetworkLimits, TcpListenerConfig, WebSocketListenerConfig};
@@ -46,7 +46,6 @@ pub struct RuntimeLimits {
     pub event_capacity: usize,
     pub account_capacity: usize,
     pub max_commands_per_tick: usize,
-    pub max_username_bytes: usize,
     pub max_password_bytes: usize,
 }
 
@@ -57,7 +56,6 @@ impl Default for RuntimeLimits {
             event_capacity: 1024,
             account_capacity: 64,
             max_commands_per_tick: 128,
-            max_username_bytes: 64,
             max_password_bytes: 1024,
         }
     }
@@ -238,10 +236,10 @@ pub async fn run(
     // working once the operator has a credential. Checked after a successful load,
     // so a store that failed to read never mints an operator over unread accounts.
     if !store.any_superuser().await? {
-        let mut operator = Account::new(OPERATOR_USERNAME);
-        operator.set_su(true);
+        let mut operator = Account::new(operator_username());
+        operator.su = true;
         store.account_upsert(&operator).await?;
-        tracing::info!(username = OPERATOR_USERNAME, "seeded bootstrap operator");
+        tracing::info!(username = %operator.username, "seeded bootstrap operator");
     }
 
     let (snap_tx, snap_rx) = tokio::sync::mpsc::unbounded_channel::<Snapshot>();
@@ -331,7 +329,6 @@ fn validate_config(config: &Config) -> Result<(), std::io::Error> {
         || limits.event_capacity == 0
         || limits.account_capacity == 0
         || limits.max_commands_per_tick == 0
-        || limits.max_username_bytes == 0
         || limits.max_password_bytes == 0
     {
         return Err(std::io::Error::new(
@@ -487,7 +484,6 @@ fn sim_loop(
     }
 
     let credential_limits = session::CredentialLimits {
-        username_bytes: config.limits.max_username_bytes,
         password_bytes: config.limits.max_password_bytes,
     };
     let mut dispatch = match Dispatch::with_credential_limits(app, &world, credential_limits) {
@@ -914,8 +910,8 @@ mod tests {
         store.kv_init().await.unwrap();
         store.accounts_init().await.unwrap();
         store.save(&World::new().snapshot()).await.unwrap();
-        let mut account = Account::new("operator");
-        account.set_su(true);
+        let mut account = Account::new(operator_username());
+        account.su = true;
         store.account_upsert(&account).await.unwrap();
         let readonly = WorldStore::connect(&format!("sqlite://{}?mode=ro", path.display()))
             .await

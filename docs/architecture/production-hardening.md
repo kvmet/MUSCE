@@ -52,9 +52,10 @@ and world durability have separate completion gates.
 The concrete transport defaults are 16 KiB TCP lines, 1 MiB WebSocket messages,
 256 KiB WebSocket frames, 64 pending handshakes, 1024 live connections, 256
 outbound messages per connection, 1024 inbound commands, 1024 shared outbound
-messages, 128 commands per tick, 64 account operations, 64-byte usernames,
-1024-byte passwords, and 10-second handshake and write deadlines. Applications may
-configure them, but zero values fail startup.
+messages, 128 commands per tick, 64 account operations, 1024-byte passwords, and
+10-second handshake and write deadlines. Applications may configure them, but zero
+values fail startup. The username rule (1 to 32 bytes of `a-z`, `0-9`, `_`, `-`) is
+fixed by the `Username` type, not configured.
 
 ## Next decision: protected remote access
 

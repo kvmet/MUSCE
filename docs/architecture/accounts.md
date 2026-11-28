@@ -1,0 +1,143 @@
+# Accounts
+
+> Status: built. The `Account` row, `Username`, `Credential`, and the `accounts`
+> table on SQLite and Postgres are implemented and tested. What is deferred is
+> listed in [authorization.md](authorization.md).
+
+An account is infrastructure, not a world entity (see
+[authorization.md](authorization.md) for why, and for how a login and a grant flow
+through the runtime). This doc covers the record itself: its fields, the types that
+hold their invariants, and how the row is stored.
+
+## Accounts live in the one store, not a parallel one
+
+Accounts follow the same rule as the rest of the engine: **one persistence path.**
+The `accounts` table lives in the shared `WorldStore` (same database, same trait,
+same pool, same migration story), written with ordinary per-row upserts. A
+dedicated *table* is not a separate *path*.
+
+**One writer.** `account_upsert` replaces the whole row, so two writers that each
+read, change, and write one account would lose one change. The upsert is safe
+because the account task is the only writer after boot and it serves one op at a
+time: each read, change, and write of a row finishes before the next op starts. The
+bootstrap seed writes before that task starts.
+
+The account authentication secret is not special-cased out of this. A password hash
+is a column on the account row like any other, kept out of the hot world for free
+because accounts are not resident world state to begin with.
+
+## The account record
+
+`Account` ([account.rs](../../musce_auth/src/account.rs)) is a plain row with public
+fields. Each field's type holds that field's invariant, so every `Account` value is
+a valid account and no constructor or setter stands between a caller and a field.
+The fields:
+
+- **`id: AccountId`**: a stable, opaque v7-UUID surrogate key, minted by
+  `Account::new`, never reused. Everything durable points at the id, not at the
+  name.
+- **`username: Username`**: the unique login name
+  ([username.rs](../../musce_auth/src/username.rs)). A `Username` is 1 to 32 bytes
+  of `a-z`, `0-9`, `_`, and `-`. Parsing folds ASCII uppercase to lowercase and
+  refuses everything else: no trimming, no whitespace, no other characters. The
+  rule is strict from the start because it is the uniqueness rule: with one
+  spelling per name, the store's `UNIQUE` column alone guarantees that no two
+  accounts differ only by case or by a character a person cannot see, and widening
+  the alphabet later is an addition while narrowing it would strand stored names.
+  The session floor parses the typed name, the one synchronous place that can tell
+  the connection the rule (`Usernames use 1 to 32 of the characters a-z, 0-9, _
+  and -.`); past the floor only a `Username` travels, through `AccountOp` and into
+  `AccountStore::account_by_username`. The name is not the key, so a rename would
+  touch one column, but no rename path exists.
+- **`credential: Option<Credential>`**: the password hash. `None` is a real state:
+  the seeded bootstrap operator has no password, and passwordless bootstrap works
+  only while that stays true.
+- **`caps: BTreeSet<String>`**: capability *names*. Names, not ids, because a
+  `CapId` is a runtime handle, not a stable key (see
+  [authorization.md](authorization.md)). A set, so a name is
+  held once: `insert` and `remove` report whether the grant or revoke changed
+  anything. Stored as a JSON array; a stored array that lists a name twice is
+  corrupt data and fails the load.
+- **`su: bool`**: the superuser bit, its own column. A distinct axis, *not* a
+  capability, so it maps onto the verdict's su override, the generic grant path
+  cannot set it, and "who are the superusers" is a real query. The bootstrap seed
+  is the only operation that sets it.
+- **`status: AccountStatus`**: `Active` or `Disabled`, the one authorization axis
+  the engine enforces itself: a `Disabled` account cannot authenticate. No
+  operation writes it; disabling an account is a manual database edit, and it does
+  not end that account's live sessions.
+- **`app_data: Value`**: an opaque JSON value the engine stores and hands back but
+  never reads, reserved for the app's own account machinery (subscriber tiers,
+  approval flags, ban reasons). `Account::new` sets an empty object and nothing an
+  app can reach writes it; the login veto reads it.
+
+`AccountStatus` has one string form, `as_str` and `FromStr`, used by the store
+column. The record has no serde form: the store is its only encoding.
+
+The engine reads exactly two account axes, `su` and `status`, and holds each as a
+column; caps are opaque membership; everything else is app data. That is "the engine
+owns a kind iff it reads it" applied to accounts.
+
+## Credentials and hashing
+
+`Credential` ([credential.rs](../../musce_auth/src/credential.rs)) is an argon2id
+PHC string (algorithm, version, cost parameters, a per-hash random salt, and the
+digest in one string) that this build can verify. It has two constructors and both
+guarantee that:
+
+- `Credential::hash(password)` hashes with the default cost parameters and a fresh
+  salt from the OS random source.
+- `Credential::from_stored(phc)` accepts a stored string only if the algorithm is
+  `argon2id`, the version is 19, the cost parameters are ones argon2 accepts, the
+  salt decodes to at least 8 bytes, and the digest is 32 bytes. It parses and
+  computes no hash, so the store runs it on every account read.
+
+`verify(password)` returns `Ok(true)` or `Ok(false)`. It keeps an `Err` for a fault
+argon2 reports on a credential that passed construction, so that fault is logged
+and refused instead of panicking the account task.
+
+Three rules it holds:
+
+- **Never on the sim thread.** argon2 is deliberately slow; a verify on the 10 Hz
+  tick would stall every connected player. `hash` and `verify` run on the account
+  task's blocking pool.
+- **A corrupt hash is not a wrong password.** A stored string that `from_stored`
+  refuses fails the account read as a storage error, before any login is judged.
+  The connection sees the generic `Authentication failed.` and the fault is logged.
+- **The hash stays out of text.** `Credential` has no `Display` and no serde form,
+  its `Debug` prints a redaction, and `MalformedCredential` carries a fixed reason,
+  never any part of the stored string. `expose` returns the string for the store
+  column.
+
+## Storage: the `accounts` table
+
+The table is columnar, one column per field
+([accounts_table_ddl](../../musce_persistence/src/lib.rs)): `id`, `username`
+(`UNIQUE`), `credential` (nullable), `caps` (JSON text), `su` (the dialect's boolean
+word, `INTEGER` on SQLite / `BOOLEAN` on Postgres), `status`, and `app_data` (JSON
+text). Columnar over a JSON blob so the row is legible and `username`/`su` are real
+indexed columns rather than fields buried in a document.
+
+Stored column decoding is fallible, and a row that fails it is a
+`MalformedAccount` error naming the account id and the field, never a repaired or
+defaulted value. Both backends decode through one `assemble_account`: the id is a
+UUID; the username parses as a `Username` and equals the stored bytes exactly (a
+stored `Operator` is corrupt, not folded); a present credential passes
+`Credential::from_stored`, and the error never includes credential content; `caps`
+is a JSON array of strings with no name listed twice, in any order; the status is a
+known status; `app_data` is JSON. Writes store `caps` as a sorted array. SQLite
+accepts only integer 0 or 1 for `su`; other values are storage errors on either
+account lookup. Bootstrap checks all stored authority values and rejects malformed
+authority even when a valid superuser also exists. PostgreSQL uses its native
+boolean column. Accepted account operations drain after the sim exits, even when
+their outcomes cannot be delivered.
+
+`AccountStore` is a trait beside `Persistence` and `KvStore`, implemented on both
+backends and forwarded through `WorldStore`, with five methods: `accounts_init`,
+`account_by_username` (login and admin lookup, keyed by a `Username`),
+`account_by_id` (self-service, where a connection holds its authenticated
+`AccountId`, not a typed username), `account_upsert` (the bootstrap seed, create,
+grant, revoke, and password change), and
+`any_superuser` (the bootstrap gate). No full load, no whole-set snapshot: the sim
+holds no global account map, so the store is read by username or id on demand and
+written per row on mutation.

@@ -182,7 +182,7 @@ fn operator_raises_an_auth_op_only_from_raw_tcp_loopback() {
     assert!(matches!(
         ops.as_slice(),
         [AccountOp::Authenticate { conn, username, password: None, .. }]
-            if *conn == local && username == OPERATOR_USERNAME
+            if *conn == local && *username == operator_username()
     ));
     assert!(s.is_pending(local));
 
@@ -210,13 +210,13 @@ fn login_raises_an_auth_op_with_username_and_password() {
     assert!(matches!(
         ops.as_slice(),
         [AccountOp::Authenticate { username, password: Some(pw), .. }]
-            if username == "builder" && pw == "secret"
+            if username.as_str() == "builder" && pw == "secret"
     ));
     assert!(s.is_pending(id));
 }
 
 #[test]
-fn typed_login_preserves_password_spaces_and_trims_username() {
+fn typed_login_preserves_password_spaces_and_folds_username_case() {
     let mut sessions = Sessions::default();
     let id = ConnectionId(1);
     sessions.connect(id, websocket_loopback(), &mut |_| {});
@@ -224,7 +224,7 @@ fn typed_login_preserves_password_spaces_and_trims_username() {
     sessions.credentials(
         id,
         CredentialRequest::Login {
-            username: " builder ".into(),
+            username: "Builder".into(),
             password: musce_proto::Secret::new("  two words  "),
         },
         &mut ops,
@@ -237,17 +237,14 @@ fn typed_login_preserves_password_spaces_and_trims_username() {
             password: Some(password),
             response: AccountResponse::Credential(CredentialKind::Login),
             ..
-        }] if username == "builder" && password == "  two words  "
+        }] if username.as_str() == "builder" && password == "  two words  "
     ));
     assert!(sessions.is_pending(id));
 }
 
 #[test]
 fn typed_login_rejects_oversized_credentials_before_queueing() {
-    let mut sessions = Sessions::with_credential_limits(CredentialLimits {
-        username_bytes: 3,
-        password_bytes: 8,
-    });
+    let mut sessions = Sessions::with_credential_limits(CredentialLimits { password_bytes: 8 });
     let id = ConnectionId(1);
     sessions.connect(id, websocket_loopback(), &mut |_| {});
     let mut ops = Vec::new();
@@ -255,7 +252,7 @@ fn typed_login_rejects_oversized_credentials_before_queueing() {
     sessions.credentials(
         id,
         CredentialRequest::Login {
-            username: "long".into(),
+            username: "x".repeat(Username::MAX_BYTES + 1),
             password: musce_proto::Secret::new("secret"),
         },
         &mut ops,
@@ -357,12 +354,12 @@ fn account_admin_and_grant_require_the_operator() {
     let (_, ops) = cmd(&mut s, &world, id, "account new builder pw");
     assert!(matches!(
         ops.as_slice(),
-        [AccountOp::Create { username, password, .. }] if username == "builder" && password == "pw"
+        [AccountOp::Create { username, password, .. }] if username.as_str() == "builder" && password == "pw"
     ));
     let (_, ops) = cmd(&mut s, &world, id, "grant builder build");
     assert!(matches!(
         ops.as_slice(),
-        [AccountOp::Grant { target, cap, add: true, .. }] if target == "builder" && cap == "build"
+        [AccountOp::Grant { target, cap, add: true, .. }] if target.as_str() == "builder" && cap == "build"
     ));
 }
 
@@ -575,4 +572,101 @@ fn guest_attachment_is_cleared_on_authentication() {
     sessions.attach(id, actor);
     sessions.bind(id, su_authz());
     assert_eq!(sessions.character_of(id), None);
+}
+
+const USERNAME_RULE: &str = "Usernames use 1 to 32 of the characters a-z, 0-9, _ and -.";
+
+/// The username a typed login queues, or the refusal the connection is sent.
+fn typed_login_username(text: &str) -> Result<Username, String> {
+    let mut sessions = Sessions::default();
+    let id = ConnectionId(1);
+    sessions.connect(id, websocket_loopback(), &mut |_| {});
+    let mut ops = Vec::new();
+    let mut out = Vec::new();
+    sessions.credentials(
+        id,
+        CredentialRequest::Login {
+            username: text.into(),
+            password: musce_proto::Secret::new("secret"),
+        },
+        &mut ops,
+        &mut |message| out.push(message),
+    );
+    match (ops.pop(), out.pop()) {
+        (Some(AccountOp::Authenticate { username, .. }), None) => Ok(username),
+        (
+            None,
+            Some(Outgoing {
+                output:
+                    Output::Server(ServerMsg::Credentials(CredentialReply {
+                        accepted: false,
+                        message,
+                        ..
+                    })),
+                ..
+            }),
+        ) => Err(message),
+        _ => panic!("a typed login either queues one op or sends one refusal"),
+    }
+}
+
+/// The username an operator's inline command queues, or the refusal it is sent.
+fn inline_username(command: &str) -> Result<Username, String> {
+    let mut sessions = Sessions::default();
+    let world = test_world();
+    let id = ConnectionId(1);
+    sessions.connect(id, loopback(), &mut |_| {});
+    sessions.bind(id, su_authz());
+    let (out, mut ops) = cmd(&mut sessions, &world, id, command);
+    match (ops.pop(), conn_texts(&out).pop()) {
+        (
+            Some(
+                AccountOp::Authenticate { username, .. }
+                | AccountOp::Create { username, .. }
+                | AccountOp::Grant {
+                    target: username, ..
+                },
+            ),
+            None,
+        ) => Ok(username),
+        (None, Some(text)) => Err(text),
+        _ => panic!("{command:?} either queues one op or sends one refusal"),
+    }
+}
+
+#[test]
+fn every_path_that_names_an_account_applies_the_one_username_rule() {
+    let too_long = "x".repeat(Username::MAX_BYTES + 1);
+    let longest = "x".repeat(Username::MAX_BYTES);
+    for text in [
+        "builder",
+        "Builder",
+        "a-b_9",
+        longest.as_str(),
+        too_long.as_str(),
+        "dot.name",
+        "caf\u{e9}",
+        "bell\u{7}",
+        "\u{ff21}lice",
+    ] {
+        let expected = text
+            .parse::<Username>()
+            .map_err(|_| USERNAME_RULE.to_string());
+        assert_eq!(typed_login_username(text), expected, "typed login {text:?}");
+        for command in [
+            format!("login {text} secret"),
+            format!("account new {text} secret"),
+            format!("grant {text} build"),
+            format!("revoke {text} build"),
+        ] {
+            assert_eq!(inline_username(&command), expected, "{command:?}");
+        }
+    }
+}
+
+#[test]
+fn typed_login_refuses_a_padded_or_empty_username() {
+    for text in ["", " builder ", "two words", "tab\tbed"] {
+        assert_eq!(typed_login_username(text), Err(USERNAME_RULE.to_string()));
+    }
 }

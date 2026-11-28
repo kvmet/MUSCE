@@ -65,9 +65,11 @@ These hold across every subsystem:
 - [admin-verbs.md](admin-verbs.md): the admin/builder `@`-verbs and the
   type-erased reflection primitives they ride (the full structural `Action` set,
   `SetComponent` granularity, the generic mutators and guards). *(Built.)*
-- [authorization.md](authorization.md): authentication vs authorization, the
-  account record and its columnar store, capabilities and the verdict (with the
-  quell rule), and the async auth flow. *(Built: the account model and store, the
+- [accounts.md](accounts.md): the `Account` row, the `Username` and `Credential`
+  types that hold its invariants, and the columnar `accounts` table with its
+  checked reads and single writer. *(Built.)*
+- [authorization.md](authorization.md): authentication vs authorization,
+  capabilities and the verdict (with the quell rule), and the async auth flow. *(Built: the account model and store, the
   interner and verdict, the bounded off-thread account task, typed browser
   credentials, local password login and self-service password change, and
   first-password bootstrap retirement. Protected remote login, operator recovery,
@@ -171,12 +173,13 @@ Built:
   world before load so an app's own component types deserialize and persist. Holds
   no app content; library-only (no binary).
 - `musce_auth`: a pure domain leaf for account identity and authentication: the
-  `Account` record (v7-UUID id, unique mutable username, nullable PHC credential
-  hash, capability names, the `su` and `status` axes, opaque `app_data`) and
-  argon2id password hashing (`hash_password`/`verify_password`, PHC-encoded, run off
-  the sim thread). Holds no storage (that lives in `musce_persistence`) and no
+  `Account` row (v7-UUID id, `Username`, optional `Credential`, a set of capability
+  names, the `su` and `status` axes, opaque `app_data`), whose field types hold
+  every invariant; `Username` (1 to 32 bytes of `a-z`, `0-9`, `_`, `-`, ASCII case
+  folded); and `Credential` (an argon2id PHC string validated at construction,
+  `Credential::hash`/`verify` run off the sim thread). Holds no storage (that lives in `musce_persistence`) and no
   capability vocabulary or verdict (that lives in `musce_action`). See
-  authorization.md.
+  accounts.md.
 - `musce_net`: bounded raw TCP and WebSocket transports behind one `Connection`,
   plus the commands-in/events-out pipe and event router. An owned `Network`
   provides atomic listener startup, acceptor-owned security facts, Origin policy,

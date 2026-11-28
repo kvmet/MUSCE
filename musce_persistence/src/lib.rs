@@ -7,9 +7,9 @@
 //! Postgres both back these, one schema behind the traits, picked by the
 //! connection URL's scheme. See `docs/architecture/persistence.md`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
-use musce_auth::{Account, AccountId, AccountStatus};
+use musce_auth::{Account, AccountId, AccountStatus, Credential, Username};
 use musce_core::{EntityBlob, EntityId, Id, Map, Snapshot, Value};
 
 mod postgres;
@@ -114,7 +114,7 @@ pub trait AccountStore {
     /// The account with this username, or `None` if there is none.
     fn account_by_username(
         &self,
-        username: &str,
+        username: &Username,
     ) -> impl std::future::Future<Output = Result<Option<Account>>> + Send;
     /// The account with this id, or `None` if there is none. The by-id counterpart of
     /// [`account_by_username`](Self::account_by_username), for a caller that already
@@ -198,9 +198,8 @@ fn accounts_table_ddl(bool_ty: &str) -> String {
 }
 
 /// Rebuild an [`Account`] from the primitives a backend read out of a row, enforcing
-/// the parse invariants once for both stores: a valid uuid id, a known status, and
-/// well-formed `caps`/`app_data` JSON. Corrupt data surfaces as an error, never a
-/// silently defaulted field.
+/// the parse invariants once for both stores. Corrupt data is an error naming the
+/// account and the field, never a silently defaulted or repaired value.
 fn assemble_account(
     id: String,
     username: String,
@@ -210,17 +209,43 @@ fn assemble_account(
     status: String,
     app_data: String,
 ) -> Result<Account> {
-    let account_id = id
-        .parse::<AccountId>()
-        .map_err(|e| Error::MalformedAccount(format!("id {id:?}: {e}")))?;
+    let malformed = |field: &str, reason: &dyn std::fmt::Display| {
+        Error::MalformedAccount(format!("account {id}: {field}: {reason}"))
+    };
+    let account_id = id.parse::<AccountId>().map_err(|e| malformed("id", &e))?;
+    // A name that parses but is stored in another spelling (`Operator`) would be
+    // unreachable by lookup, so only the exact stored form is accepted.
+    let username = match username.parse::<Username>() {
+        Ok(parsed) if parsed.as_str() == username => parsed,
+        Ok(parsed) => {
+            let reason = format!("{username:?} must be stored as {parsed}");
+            return Err(malformed("username", &reason));
+        }
+        Err(e) => return Err(malformed("username", &e)),
+    };
+    let credential = credential
+        .map(Credential::from_stored)
+        .transpose()
+        .map_err(|e| malformed("credential", &e))?;
+    let listed: Vec<String> = serde_json::from_str(&caps).map_err(|e| malformed("caps", &e))?;
+    let listed_len = listed.len();
+    let caps: BTreeSet<String> = listed.into_iter().collect();
+    if caps.len() != listed_len {
+        return Err(malformed("caps", &"a capability is listed twice"));
+    }
     let status = status
         .parse::<AccountStatus>()
-        .map_err(|e| Error::MalformedAccount(e.to_string()))?;
-    let caps: Vec<String> = serde_json::from_str(&caps)?;
-    let app_data: Value = serde_json::from_str(&app_data)?;
-    Ok(Account::from_stored(
-        account_id, username, credential, caps, su, status, app_data,
-    ))
+        .map_err(|e| malformed("status", &e))?;
+    let app_data: Value = serde_json::from_str(&app_data).map_err(|e| malformed("app_data", &e))?;
+    Ok(Account {
+        id: account_id,
+        username,
+        credential,
+        caps,
+        su,
+        status,
+        app_data,
+    })
 }
 
 /// Reassemble the rows a backend read into the world's `Loaded` form, enforcing
@@ -386,7 +411,7 @@ impl AccountStore for WorldStore {
         }
     }
 
-    async fn account_by_username(&self, username: &str) -> Result<Option<Account>> {
+    async fn account_by_username(&self, username: &Username) -> Result<Option<Account>> {
         match self {
             WorldStore::Sqlite(s) => s.account_by_username(username).await,
             WorldStore::Postgres(p) => p.account_by_username(username).await,
@@ -504,21 +529,29 @@ mod tests {
         (id, Id::TAG.to_string(), id.to_string())
     }
 
+    fn name(text: &str) -> Username {
+        text.parse().unwrap()
+    }
+
     #[tokio::test]
     async fn account_upsert_then_by_username_roundtrips_every_column() {
         let store = test_world_store().await;
         store.accounts_init().await.unwrap();
 
-        let mut acc = Account::new("alice");
-        acc.set_credential(Some("$argon2id$v=19$m=19456,t=2,p=1$stub".into()));
-        acc.grant("build");
-        acc.grant("teleport");
-        acc.set_su(true);
-        acc.set_status(AccountStatus::Disabled);
-        acc.set_app_data(serde_json::json!({ "tier": "founder" }));
+        let mut acc = Account::new(name("alice"));
+        acc.credential = Some(Credential::hash("password").unwrap());
+        acc.caps.insert("teleport".into());
+        acc.caps.insert("build".into());
+        acc.su = true;
+        acc.status = AccountStatus::Disabled;
+        acc.app_data = serde_json::json!({ "tier": "founder" });
         store.account_upsert(&acc).await.unwrap();
 
-        let back = store.account_by_username("alice").await.unwrap().unwrap();
+        let back = store
+            .account_by_username(&name("alice"))
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(back, acc, "every column round-trips through the store");
     }
 
@@ -526,7 +559,13 @@ mod tests {
     async fn account_by_username_unknown_is_none() {
         let store = test_world_store().await;
         store.accounts_init().await.unwrap();
-        assert!(store.account_by_username("nobody").await.unwrap().is_none());
+        assert!(
+            store
+                .account_by_username(&name("nobody"))
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -534,11 +573,10 @@ mod tests {
         let store = test_world_store().await;
         store.accounts_init().await.unwrap();
 
-        let mut acc = Account::new("dave");
-        acc.set_credential(Some("$argon2id$v=19$m=19456,t=2,p=1$stub".into()));
+        let acc = Account::new(name("dave"));
         store.account_upsert(&acc).await.unwrap();
 
-        let back = store.account_by_id(&acc.id()).await.unwrap().unwrap();
+        let back = store.account_by_id(&acc.id).await.unwrap().unwrap();
         assert_eq!(back, acc, "by-id returns the full record");
         assert!(
             store
@@ -555,28 +593,19 @@ mod tests {
         let store = test_world_store().await;
         store.accounts_init().await.unwrap();
 
-        let mut acc = Account::new("bob");
+        let mut acc = Account::new(name("bob"));
         store.account_upsert(&acc).await.unwrap();
-        // Same id, now mutated: the row updates in place rather than duplicating.
-        acc.grant("build");
-        acc.set_status(AccountStatus::Disabled);
+        // Same id, mutated: the row updates in place rather than duplicating.
+        acc.caps.insert("build".into());
+        acc.status = AccountStatus::Disabled;
         store.account_upsert(&acc).await.unwrap();
 
-        let back = store.account_by_username("bob").await.unwrap().unwrap();
-        assert_eq!(back.caps(), ["build".to_string()]);
-        assert_eq!(back.status(), AccountStatus::Disabled);
-    }
-
-    #[tokio::test]
-    async fn account_nullable_credential_roundtrips() {
-        let store = test_world_store().await;
-        store.accounts_init().await.unwrap();
-        store.account_upsert(&Account::new("carol")).await.unwrap();
-        let back = store.account_by_username("carol").await.unwrap().unwrap();
-        assert!(
-            back.credential().is_none(),
-            "a passwordless account stays null through the round-trip"
-        );
+        let back = store
+            .account_by_username(&name("bob"))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(back, acc);
     }
 
     #[tokio::test]
@@ -588,19 +617,154 @@ mod tests {
             "an empty store has no superuser"
         );
 
-        store.account_upsert(&Account::new("plain")).await.unwrap();
+        store
+            .account_upsert(&Account::new(name("plain")))
+            .await
+            .unwrap();
         assert!(
             !store.any_superuser().await.unwrap(),
             "a non-su account does not flip it"
         );
 
-        let mut op = Account::new("operator");
-        op.set_su(true);
+        let mut op = Account::new(name("operator"));
+        op.su = true;
         store.account_upsert(&op).await.unwrap();
         assert!(
             store.any_superuser().await.unwrap(),
             "an su account flips it"
         );
+    }
+
+    /// The stored columns of a valid passwordless account, for one field to be
+    /// corrupted at a time.
+    struct StoredAccount {
+        id: String,
+        username: String,
+        credential: Option<String>,
+        caps: String,
+        status: String,
+        app_data: String,
+    }
+
+    impl StoredAccount {
+        fn valid() -> Self {
+            StoredAccount {
+                id: AccountId::generate().to_string(),
+                username: "alice".into(),
+                credential: None,
+                caps: "[]".into(),
+                status: "active".into(),
+                app_data: "{}".into(),
+            }
+        }
+
+        fn assemble(self) -> Result<Account> {
+            assemble_account(
+                self.id,
+                self.username,
+                self.credential,
+                self.caps,
+                false,
+                self.status,
+                self.app_data,
+            )
+        }
+
+        /// The error text of a row that must not load, checked to name the account
+        /// and the corrupt field.
+        fn refusal(self, field: &str) -> String {
+            let id = self.id.clone();
+            let Err(Error::MalformedAccount(text)) = self.assemble() else {
+                panic!("a corrupt {field} must be a MalformedAccount");
+            };
+            assert!(
+                text.starts_with(&format!("account {id}: {field}: ")),
+                "{text}"
+            );
+            text
+        }
+    }
+
+    #[test]
+    fn stored_account_with_valid_columns_loads() {
+        let credential = Credential::hash("password").unwrap();
+        let account = StoredAccount {
+            credential: Some(credential.expose().to_owned()),
+            caps: r#"["teleport","build"]"#.into(),
+            ..StoredAccount::valid()
+        }
+        .assemble()
+        .unwrap();
+        assert_eq!(account.username, name("alice"));
+        assert_eq!(account.credential, Some(credential));
+        assert_eq!(
+            account.caps,
+            BTreeSet::from(["build".to_string(), "teleport".to_string()]),
+            "an unsorted stored array is valid"
+        );
+    }
+
+    #[test]
+    fn stored_username_in_another_spelling_is_corrupt() {
+        for stored in ["Operator", "two words", "", "caf\u{e9}"] {
+            StoredAccount {
+                username: stored.into(),
+                ..StoredAccount::valid()
+            }
+            .refusal("username");
+        }
+    }
+
+    #[test]
+    fn stored_duplicate_capability_is_corrupt() {
+        StoredAccount {
+            caps: r#"["build","read","build"]"#.into(),
+            ..StoredAccount::valid()
+        }
+        .refusal("caps");
+        StoredAccount {
+            caps: "not json".into(),
+            ..StoredAccount::valid()
+        }
+        .refusal("caps");
+    }
+
+    #[test]
+    fn stored_credential_that_cannot_verify_is_corrupt_and_stays_secret() {
+        for stored in [
+            "hunter2",
+            "$argon2id",
+            "$argon2i$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$AAAA",
+        ] {
+            let text = StoredAccount {
+                credential: Some(stored.into()),
+                ..StoredAccount::valid()
+            }
+            .refusal("credential");
+            assert!(!text.contains(stored), "{text}");
+        }
+    }
+
+    #[test]
+    fn stored_id_status_and_app_data_are_checked() {
+        let Err(Error::MalformedAccount(text)) = (StoredAccount {
+            id: "not-a-uuid".into(),
+            ..StoredAccount::valid()
+        })
+        .assemble() else {
+            panic!("a corrupt id must be a MalformedAccount");
+        };
+        assert!(text.starts_with("account not-a-uuid: id: "), "{text}");
+        StoredAccount {
+            status: "banned".into(),
+            ..StoredAccount::valid()
+        }
+        .refusal("status");
+        StoredAccount {
+            app_data: "{".into(),
+            ..StoredAccount::valid()
+        }
+        .refusal("app_data");
     }
 
     // `assemble` is the backend-free heart of every `load`: both stores hand it

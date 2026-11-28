@@ -1,6 +1,6 @@
 use std::str::FromStr;
 
-use musce_auth::{Account, AccountId};
+use musce_auth::{Account, AccountId, Credential, Username};
 use musce_core::Snapshot;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePool, SqlitePoolOptions};
 use sqlx::{QueryBuilder, Row};
@@ -235,12 +235,12 @@ impl AccountStore for SqliteStore {
         Ok(())
     }
 
-    async fn account_by_username(&self, username: &str) -> Result<Option<Account>> {
+    async fn account_by_username(&self, username: &Username) -> Result<Option<Account>> {
         let row = sqlx::query(
             "SELECT id, username, credential, caps, su, status, app_data
              FROM accounts WHERE username = ?",
         )
-        .bind(username)
+        .bind(username.as_str())
         .fetch_optional(&self.pool)
         .await?;
         row.map(account_from_row).transpose()
@@ -269,13 +269,13 @@ impl AccountStore for SqliteStore {
                  status     = excluded.status,
                  app_data   = excluded.app_data",
         )
-        .bind(account.id().to_string())
-        .bind(account.username())
-        .bind(account.credential())
-        .bind(serde_json::to_string(account.caps())?)
-        .bind(account.is_su())
-        .bind(account.status().as_str())
-        .bind(serde_json::to_string(account.app_data())?)
+        .bind(account.id.to_string())
+        .bind(account.username.as_str())
+        .bind(account.credential.as_ref().map(Credential::expose))
+        .bind(serde_json::to_string(&account.caps)?)
+        .bind(account.su)
+        .bind(account.status.as_str())
+        .bind(serde_json::to_string(&account.app_data)?)
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -296,22 +296,26 @@ impl AccountStore for SqliteStore {
 /// Reassemble one `SELECT`ed row into an [`Account`] through the shared, backend-free
 /// [`assemble_account`], so both stores enforce the same parse checks.
 fn account_from_row(row: sqlx::sqlite::SqliteRow) -> Result<Account> {
+    let id: String = row.try_get("id")?;
+    let su = strict_su(&row, &id)?;
     assemble_account(
-        row.try_get("id")?,
+        id,
         row.try_get("username")?,
         row.try_get("credential")?,
         row.try_get("caps")?,
-        strict_su(&row)?,
+        su,
         row.try_get("status")?,
         row.try_get("app_data")?,
     )
 }
 
-fn strict_su(row: &sqlx::sqlite::SqliteRow) -> Result<bool> {
+fn strict_su(row: &sqlx::sqlite::SqliteRow, id: &str) -> Result<bool> {
     match row.try_get::<Option<i64>, _>("su")? {
         Some(0) => Ok(false),
         Some(1) => Ok(true),
-        _ => Err(Error::MalformedAccount("su must be integer 0 or 1".into())),
+        _ => Err(Error::MalformedAccount(format!(
+            "account {id}: su: must be integer 0 or 1"
+        ))),
     }
 }
 
@@ -326,6 +330,9 @@ mod tests {
             .fetch_one(&store.pool)
             .await
             .unwrap();
-        assert!(matches!(strict_su(&row), Err(Error::MalformedAccount(_))));
+        assert!(matches!(
+            strict_su(&row, "id"),
+            Err(Error::MalformedAccount(_))
+        ));
     }
 }

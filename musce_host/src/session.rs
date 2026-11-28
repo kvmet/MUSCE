@@ -16,7 +16,7 @@
 use std::collections::HashMap;
 
 use musce_action::{Actors, CapSet, Verdict};
-use musce_auth::AccountId;
+use musce_auth::{AccountId, Username};
 use musce_core::{EntityId, World};
 use musce_proto::{
     ConnectionId, ConnectionSecurity, CredentialKind, CredentialReply, CredentialRequest,
@@ -24,18 +24,16 @@ use musce_proto::{
 };
 
 use crate::ChooseActor;
-use crate::accounts::{AccountOp, AccountResponse, Authorization, OPERATOR_USERNAME};
+use crate::accounts::{AccountOp, AccountResponse, Authorization, operator_username};
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct CredentialLimits {
-    pub username_bytes: usize,
     pub password_bytes: usize,
 }
 
 impl Default for CredentialLimits {
     fn default() -> Self {
         Self {
-            username_bytes: 64,
             password_bytes: 1024,
         }
     }
@@ -269,23 +267,26 @@ impl Sessions {
 
         match request {
             CredentialRequest::Login { username, password } => {
-                let username = username.trim();
-                if username.is_empty()
-                    || !valid_username(username, limits)
-                    || password.len_bytes() > limits.password_bytes
-                {
+                let username = match username.parse::<Username>() {
+                    Ok(username) => username,
+                    Err(invalid) => {
+                        credential_reply(id, kind, false, &invalid.to_string(), emit);
+                        return;
+                    }
+                };
+                if password.len_bytes() > limits.password_bytes {
                     credential_reply(
                         id,
                         kind,
                         false,
-                        "Username or password exceeds the configured limit.",
+                        "Password exceeds the configured limit.",
                         emit,
                     );
                     return;
                 }
                 self.begin_auth(
                     id,
-                    username.to_string(),
+                    username,
                     Some(password.expose()),
                     AccountResponse::Credential(kind),
                     ops,
@@ -433,7 +434,7 @@ impl Sessions {
     fn begin_auth(
         &mut self,
         id: ConnectionId,
-        username: String,
+        username: Username,
         password: Option<String>,
         response: AccountResponse,
         ops: &mut Vec<AccountOp>,
@@ -460,13 +461,7 @@ impl Sessions {
             feedback(id, "Operator elevation requires local raw TCP.", emit);
             return;
         }
-        self.begin_auth(
-            id,
-            OPERATOR_USERNAME.to_string(),
-            None,
-            AccountResponse::Event,
-            ops,
-        );
+        self.begin_auth(id, operator_username(), None, AccountResponse::Event, ops);
     }
 
     /// `@login <username> <password>`: authenticate as `username`, verified against
@@ -490,17 +485,16 @@ impl Sessions {
             return;
         }
         let password = password.expect("checked above");
-        if !valid_username(username, limits) || !valid_password(password, limits) {
-            feedback(
-                id,
-                "Username or password exceeds the configured limit.",
-                emit,
-            );
+        let Some(username) = parse_username(id, username, emit) else {
+            return;
+        };
+        if !valid_password(password, limits) {
+            feedback(id, "Password exceeds the configured limit.", emit);
             return;
         }
         self.begin_auth(
             id,
-            username.to_string(),
+            username,
             Some(password.to_string()),
             AccountResponse::Event,
             ops,
@@ -624,17 +618,16 @@ impl Sessions {
             return;
         }
         let password = password.expect("checked above");
-        if !valid_username(username, limits) || !valid_password(password, limits) {
-            feedback(
-                id,
-                "Username or password exceeds the configured limit.",
-                emit,
-            );
+        let Some(username) = parse_username(id, username, emit) else {
+            return;
+        };
+        if !valid_password(password, limits) {
+            feedback(id, "Password exceeds the configured limit.", emit);
             return;
         }
         ops.push(AccountOp::Create {
             conn: id,
-            username: username.to_string(),
+            username,
             password: password.to_string(),
         });
     }
@@ -665,9 +658,12 @@ impl Sessions {
             feedback(id, &format!("Usage: {verb} <username> <capability>."), emit);
             return;
         }
+        let Some(target) = parse_username(id, username, emit) else {
+            return;
+        };
         ops.push(AccountOp::Grant {
             conn: id,
-            target: username.to_string(),
+            target,
             cap: cap.to_string(),
             add,
         });
@@ -717,8 +713,20 @@ impl Sessions {
     }
 }
 
-fn valid_username(username: &str, limits: CredentialLimits) -> bool {
-    !username.is_empty() && username.len() <= limits.username_bytes
+/// Parse a login name here, the one synchronous place that can tell the connection
+/// the rule; past the floor only a [`Username`] travels.
+fn parse_username(
+    id: ConnectionId,
+    text: &str,
+    emit: &mut impl FnMut(Outgoing),
+) -> Option<Username> {
+    match text.parse::<Username>() {
+        Ok(username) => Some(username),
+        Err(invalid) => {
+            feedback(id, &invalid.to_string(), emit);
+            None
+        }
+    }
 }
 
 fn valid_password(password: &str, limits: CredentialLimits) -> bool {

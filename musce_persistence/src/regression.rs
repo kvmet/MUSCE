@@ -224,10 +224,10 @@ async fn sqlite_rejects_malformed_authority_even_with_an_operator() {
     use sqlx::Row;
     let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
     store.accounts_init().await.unwrap();
-    let mut op = Account::new("operator");
-    op.set_su(true);
+    let mut op = Account::new("operator".parse().unwrap());
+    op.su = true;
     store.account_upsert(&op).await.unwrap();
-    let bad = Account::new("bad");
+    let bad = Account::new("bad".parse().unwrap());
     store.account_upsert(&bad).await.unwrap();
     for (value, kind) in [
         ("2", "integer"),
@@ -247,19 +247,17 @@ async fn sqlite_rejects_malformed_authority_even_with_an_operator() {
             .await
             .unwrap();
         assert_eq!(row.try_get::<String, _>("kind").unwrap(), kind);
-        assert!(store.account_by_username("bad").await.is_err());
-        assert!(store.account_by_id(&bad.id()).await.is_err());
+        assert!(
+            store
+                .account_by_username(&"bad".parse().unwrap())
+                .await
+                .is_err()
+        );
+        assert!(store.account_by_id(&bad.id).await.is_err());
         assert!(store.any_superuser().await.is_err());
     }
     store.account_upsert(&bad).await.unwrap();
-    assert!(
-        !store
-            .account_by_id(&bad.id())
-            .await
-            .unwrap()
-            .unwrap()
-            .is_su()
-    );
+    assert!(!store.account_by_id(&bad.id).await.unwrap().unwrap().su);
     assert!(store.any_superuser().await.unwrap());
 }
 
@@ -269,17 +267,29 @@ async fn sqlite_decode_errors_leave_the_store_usable() {
     store.init().await.unwrap();
     store.accounts_init().await.unwrap();
     store.kv_init().await.unwrap();
-    store.account_upsert(&Account::new("bad")).await.unwrap();
+    store
+        .account_upsert(&Account::new("bad".parse().unwrap()))
+        .await
+        .unwrap();
     sqlx::query("UPDATE accounts SET caps = X'01'")
         .execute(&store.pool)
         .await
         .unwrap();
     assert!(matches!(
-        store.account_by_username("bad").await,
+        store.account_by_username(&"bad".parse().unwrap()).await,
         Err(Error::Sqlx(_))
     ));
-    store.account_upsert(&Account::new("good")).await.unwrap();
-    assert!(store.account_by_username("good").await.unwrap().is_some());
+    store
+        .account_upsert(&Account::new("good".parse().unwrap()))
+        .await
+        .unwrap();
+    assert!(
+        store
+            .account_by_username(&"good".parse().unwrap())
+            .await
+            .unwrap()
+            .is_some()
+    );
     sqlx::query("INSERT INTO kv (key, value) VALUES ('bad', 17)")
         .execute(&store.pool)
         .await

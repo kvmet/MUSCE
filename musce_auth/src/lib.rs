@@ -1,11 +1,11 @@
-//! Account authentication and identity primitives.
-//!
-//! Currently: the [`Account`] record (identity, credential, capability names,
-//! engine-owned status, opaque app data) and password hashing (see [`password`]).
-//! Storage is a separate concern implemented by `musce_persistence`.
+//! Account identity and authentication primitives: the [`Account`] row, the
+//! [`Username`] it logs in by, and the [`Credential`] that checks its password.
+//! Storage is `musce_persistence`'s concern.
 
 mod account;
-mod password;
+mod credential;
+mod username;
 
 pub use account::{Account, AccountId, AccountStatus, ParseStatusError};
-pub use password::{HashError, VerifyError, hash_password, verify_password};
+pub use credential::{Credential, HashError, MalformedCredential};
+pub use username::{InvalidUsername, Username};

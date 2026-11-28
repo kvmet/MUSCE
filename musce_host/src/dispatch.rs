@@ -52,7 +52,6 @@ impl Dispatch {
             app,
             world,
             CredentialLimits {
-                username_bytes: 64,
                 password_bytes: 1024,
             },
         )

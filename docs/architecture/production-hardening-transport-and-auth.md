@@ -133,7 +133,7 @@ Put admission ahead of `spawn_blocking`, not merely around the session parser:
   does not reveal account existence by timing;
 - reveal disabled-account or app-veto detail only after proving the supplied
   credential, and do not let the app veto bypass engine throttling;
-- retain the built username and password byte limits before hashing;
+- retain the built username rule and password byte limit before hashing;
 - retain the built malformed-hash operational error and generic public refusal.
 
 Successful authentication clears the relevant account failure streak without
