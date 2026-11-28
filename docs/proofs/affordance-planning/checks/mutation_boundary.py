@@ -191,6 +191,12 @@ MUTATIONS = [
      "  o.bind (o.call ⟨(rels.flatMap fun r => (finList U).map fun s => (rv r s).1).sum +\n",
      "  o.bind (o.call ⟨0 * (rels.flatMap fun r => (finList U).map fun s => (rv r s).1).sum +\n",
      "regression", "MeterTests"),
+    # Tech debt: no mutation reopens a new subject's unmentioned slot in
+    # `relVals` (`else [none]`). `relTab_mem_relVals` rewrites that branch with
+    # `List.mem_singleton`, so the mutation fails in Enumeration.lean although
+    # the theorem stays true; MeterTests section 6 never compiles against it.
+    # Prove that membership without the singleton rewrite, then add the
+    # mutation as `regression` in MeterTests.
 ]
 
 
