@@ -158,6 +158,9 @@ pub(crate) enum AccountEffect {
     ClearPending,
     Authentication(Option<Authorization>),
     Refresh(Authorization),
+    /// The connection changed this account's password, which ends the account's
+    /// other sessions.
+    PasswordChanged(AccountId),
 }
 
 /// An account operation's reply and its session effect.
@@ -435,7 +438,7 @@ async fn set_password(
     AccountOutcome {
         conn,
         line: "Password changed.".to_string(),
-        effect: AccountEffect::ClearPending,
+        effect: AccountEffect::PasswordChanged(account_id),
         response: AccountResponse::Event,
         accepted: true,
     }

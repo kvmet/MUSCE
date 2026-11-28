@@ -16,6 +16,23 @@ pub struct TcpReader {
     reader: BufReader<OwnedReadHalf>,
     partial: Vec<u8>,
     max_line_bytes: usize,
+    at_first_line: bool,
+}
+
+impl TcpReader {
+    /// A browser opens every connection with an HTTP request line that the page
+    /// cannot change, so refusing that first line keeps a web page from sending
+    /// commands through a visitor's browser.
+    fn line(&mut self) -> io::Result<Input> {
+        let line = finish_line(std::mem::take(&mut self.partial), self.max_line_bytes)?;
+        if std::mem::take(&mut self.at_first_line) && is_http_request_line(&line) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "HTTP request on the line-mode TCP port",
+            ));
+        }
+        Ok(Input::line(line))
+    }
 }
 
 impl InputReader for TcpReader {
@@ -26,8 +43,7 @@ impl InputReader for TcpReader {
                 if self.partial.is_empty() {
                     return Ok(None);
                 }
-                let line = finish_line(std::mem::take(&mut self.partial), self.max_line_bytes)?;
-                return Ok(Some(Input::line(line)));
+                return self.line().map(Some);
             }
 
             let newline = available.iter().position(|byte| *byte == b'\n');
@@ -50,11 +66,23 @@ impl InputReader for TcpReader {
             self.reader.consume(consumed);
 
             if newline.is_some() {
-                let line = finish_line(std::mem::take(&mut self.partial), self.max_line_bytes)?;
-                return Ok(Some(Input::line(line)));
+                return self.line().map(Some);
             }
         }
     }
+}
+
+/// `<METHOD> <target> HTTP/<version>`, the first line of every HTTP request.
+fn is_http_request_line(line: &str) -> bool {
+    let mut words = line.split(' ');
+    let (Some(method), Some(_target), Some(version), None) =
+        (words.next(), words.next(), words.next(), words.next())
+    else {
+        return false;
+    };
+    !method.is_empty()
+        && method.bytes().all(|byte| byte.is_ascii_uppercase())
+        && version.starts_with("HTTP/")
 }
 
 fn finish_line(mut bytes: Vec<u8>, max_line_bytes: usize) -> io::Result<String> {
@@ -132,11 +160,43 @@ impl Connection for TcpConnection {
                 reader: BufReader::new(r),
                 partial: Vec::new(),
                 max_line_bytes: self.max_line_bytes,
+                at_first_line: true,
             },
             TcpWriter(w),
         )
     }
     async fn close(_reader: &mut Self::Reader, writer: &mut Self::Writer) -> io::Result<()> {
         writer.0.shutdown().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_http_request_line;
+
+    #[test]
+    fn http_request_lines_are_recognized() {
+        for line in [
+            "POST / HTTP/1.1",
+            "GET /chat?x=1 HTTP/1.1",
+            "OPTIONS * HTTP/1.0",
+        ] {
+            assert!(is_http_request_line(line), "{line}");
+        }
+    }
+
+    #[test]
+    fn command_lines_are_not_http_request_lines() {
+        for line in [
+            "",
+            "look",
+            "say GET / HTTP/1.1",
+            "get lamp HTTP",
+            "POST / HTTP/1.1 extra",
+            "post / HTTP/1.1",
+            "@login alice HTTP/1.1",
+        ] {
+            assert!(!is_http_request_line(line), "{line}");
+        }
     }
 }

@@ -309,6 +309,20 @@ fn account_admin_and_grant_require_the_operator() {
 }
 
 #[test]
+fn grant_and_revoke_refuse_a_word_after_the_capability() {
+    let mut s = Sessions::default();
+    let world = test_world();
+    let id = ConnectionId(1);
+    s.connect(id, loopback(), &mut |_| {});
+    s.bind(id, su_authz());
+
+    for line in ["grant builder build admin", "revoke builder build admin"] {
+        let (_, ops) = cmd(&mut s, &world, id, line);
+        assert!(ops.is_empty(), "{line:?} raised an op");
+    }
+}
+
+#[test]
 fn password_change_raises_a_set_password_op_for_the_bound_account() {
     let mut s = Sessions::default();
     let world = test_world();

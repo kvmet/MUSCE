@@ -73,44 +73,29 @@ async fn connect_raw_tcp(addr: std::net::SocketAddr) -> tokio::net::TcpStream {
     panic!("the host never accepted a raw TCP connection");
 }
 
-/// Read server output until it contains `marker`.
-async fn read_until(stream: &mut tokio::net::TcpStream, marker: &str) -> String {
-    use tokio::io::AsyncReadExt;
-    let mut seen = String::new();
-    let mut chunk = [0u8; 4096];
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
-    while !seen.contains(marker) {
-        let read = tokio::time::timeout_at(deadline, stream.read(&mut chunk))
-            .await
-            .unwrap_or_else(|_| panic!("no {marker:?} in server output: {seen:?}"))
-            .unwrap();
-        assert_ne!(read, 0, "connection closed before {marker:?}: {seen:?}");
-        seen.push_str(&String::from_utf8_lossy(&chunk[..read]));
-    }
-    seen
-}
-
-/// A web page in a local browser can POST a text body to the raw TCP port, and each
-/// body line arrives as a command line. No such line can authenticate without a
-/// password: the filler lines give any pending authentication ticks to complete
-/// before the account command that needs superuser.
+/// A web page in a local browser can POST a text body to the raw TCP port. The
+/// request line closes the connection, so no body line runs as a command.
 #[tokio::test]
-async fn http_post_to_raw_tcp_cannot_take_the_operator_account() {
-    use tokio::io::AsyncWriteExt;
+async fn http_post_to_raw_tcp_runs_no_command() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
     let (addr, shutdown, running) = start_host(store.clone(), test_app()).await;
     let mut stream = connect_raw_tcp(addr).await;
-    let body = format!(
-        "@operator\n{}@bootstrap-password takeover\n@account new intruder takeover\n",
-        "filler\n".repeat(600)
-    );
+    let body = "@account new intruder takeover\n";
     let request = format!(
         "POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     );
     stream.write_all(request.as_bytes()).await.unwrap();
-    let output = read_until(&mut stream, "Only the operator may administer accounts.").await;
-    assert!(!output.contains("logged in"), "a body line authenticated");
+    let mut output = String::new();
+    tokio::time::timeout(Duration::from_secs(10), stream.read_to_string(&mut output))
+        .await
+        .expect("the server kept an HTTP connection open")
+        .unwrap();
+    assert!(
+        !output.contains("administer accounts"),
+        "a body line ran as a command: {output:?}"
+    );
     let operator = store
         .account_by_username(&operator_username())
         .await

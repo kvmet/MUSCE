@@ -29,8 +29,8 @@ backend-specific.
 ### Lifecycle policy
 
 Explicit logout revokes the presented token. Self-service password change revokes
-all resumable tokens while allowing the connection that proved the old password to
-remain live. Operator reset revokes all tokens and all live sessions for the target
+all resumable tokens and ends the account's other live sessions, while allowing the
+connection that proved the old password to remain live. Operator reset revokes all tokens and all live sessions for the target
 account. Account disablement prevents resume and invalidates tokens. Every resume
 reloads the account and resolves current grants; no cached authorization is
 embedded in the token.

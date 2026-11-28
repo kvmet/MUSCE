@@ -48,8 +48,8 @@ travels through `Connection`, `spawn_serve`, `Input::Connected`, dispatch, and
   protection boundary.
 
 Tests prove raw TCP and WebSocket report their fixed state, plaintext remote
-connections cannot submit secrets, an HTTP request body sent to the raw TCP port
-authenticates nothing, and disallowed browser origins never create a session. A future protected acceptor
+connections cannot submit secrets, an HTTP request sent to the raw TCP port
+closes the connection before any body line runs, and disallowed browser origins never create a session. A future protected acceptor
 may carry typed secrets, but remote release also requires the verifier controls
 below.
 

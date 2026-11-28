@@ -367,3 +367,64 @@ fn refused_reauthentication_preserves_account_attachment_and_quell() {
     line(&mut d, &mut world, id, "@quell");
     assert!(d.floor.verdict_of(id).is_su());
 }
+
+/// A password change ends every other session of that account, so a connection
+/// opened with the old password loses its authority.
+#[test]
+fn password_change_ends_the_other_sessions_of_the_account() {
+    let app = test_app();
+    let mut world = test_world();
+    (app.seed)(&mut world);
+    let mut d = Dispatch::new(app, &world).unwrap();
+    let (changer, other, bystander) = (ConnectionId(1), ConnectionId(2), ConnectionId(3));
+    let account = AccountId::generate();
+    for (id, account) in [
+        (changer, account),
+        (other, account),
+        (bystander, AccountId::generate()),
+    ] {
+        connect(&mut d, &mut world, id);
+        d.floor.bind(
+            id,
+            Authorization {
+                account,
+                caps: CapSet::new(),
+                su: true,
+            },
+        );
+    }
+    line(&mut d, &mut world, other, "@play");
+    assert!(d.floor.character_of(other).is_some());
+
+    let mut out = Vec::new();
+    d.apply_account_outcome(
+        AccountOutcome {
+            conn: changer,
+            line: "Password changed.".into(),
+            effect: AccountEffect::PasswordChanged(account),
+            response: AccountResponse::Event,
+            accepted: true,
+        },
+        &mut |o| out.push(o),
+    );
+
+    assert!(
+        d.floor.verdict_of(changer).is_su(),
+        "the changer stays bound"
+    );
+    assert!(
+        d.floor.verdict_of(bystander).is_su(),
+        "another account is untouched"
+    );
+    assert!(
+        !d.floor.verdict_of(other).is_su(),
+        "the other session lost su"
+    );
+    assert!(
+        d.floor.character_of(other).is_none(),
+        "the other session lost its character"
+    );
+    let told: Vec<_> = out.iter().filter(|o| o.to == other).collect();
+    assert_eq!(told.len(), 1, "the other session is told once");
+    assert!(out.iter().all(|o| o.to != bystander));
+}

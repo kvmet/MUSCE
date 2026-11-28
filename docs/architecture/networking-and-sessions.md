@@ -52,8 +52,11 @@ affordances never branch on transport.
 
 Neither built transport proves encryption. They remain useful for local development
 and non-secret commands. Local raw TCP may carry inline credential commands.
-Transport grants no authority: every login verifies a password, because a web page
-in a local browser can POST command lines to the raw TCP port. Local WebSocket
+Transport grants no authority: every login verifies a password. A web page in a
+local browser can POST to the raw TCP port, so the line reader closes a connection
+whose first line is an HTTP request line (`<METHOD> <target> HTTP/<version>`). A
+browser always sends that line first and the page cannot change it, so no body line
+runs as a command. Local WebSocket
 accepts typed secret requests and rejects inline credential commands. Plain nonloopback connections
 cannot carry secrets. Remote password authentication remains unavailable until a
 protected acceptor and hostile-load verifier controls ship together.

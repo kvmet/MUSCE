@@ -25,8 +25,9 @@ and world durability have separate completion gates.
   replies, and private password inputs. Generic line diagnostics redact the full
   input because local raw TCP still supports migration forms with inline secrets.
 - Plain remote connections cannot carry secret operations. Local WebSocket can use
-  typed credentials, but cannot submit inline password commands. Inline commands
-  refuse extra words, and a new password is non-empty.
+  typed credentials, but cannot submit inline password commands. Inline credential
+  commands, `@grant`, and `@revoke` refuse extra words, and a new password is
+  non-empty.
 - WebSocket handshakes enforce a configured exact Origin allowlist for browser
   requests. Missing Origin can be allowed explicitly for nonbrowser local clients;
   it grants no authority.

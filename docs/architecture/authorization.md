@@ -119,8 +119,13 @@ holds, so a grant that outlived its capability can be removed. An outcome is
 **Self-service password change.** A typed request, or local raw TCP
 `@password <old> <new>` with alias `@pw`, changes the authenticated account's own
 password. It loads by the session's `AccountId`, verifies the current password on
-the blocking pool, hashes the new one there, and upserts. It changes no authority,
-so live sessions retain their cached caps.
+the blocking pool, hashes the new one there, and upserts. Once the row is written,
+the sim ends every other session of that account: each drops to a guest with no
+character, stays connected, and is told to log in again. The connection that
+proved the old password stays bound. A password is often changed because someone
+else knows it, so a session opened with the old password must not outlive it.
+`Sessions::end_sessions(account, keep)` is the one primitive for this; a disable
+verb and operator reset use it with no connection kept.
 
 **New passwords.** Every path that sets a password (`@account new`, the typed and
 inline password change) refuses an empty one at the session floor. That is the
@@ -201,13 +206,14 @@ Built and tested:
   private browser controls, and the password byte limit.
 - Real credential verification: local raw TCP and typed local WebSocket login
   verify the stored Argon2 hash off-thread. No login skips the password.
-- New passwords are non-empty, and inline credential commands refuse extra words.
+- New passwords are non-empty. Inline credential commands, `@grant`, and `@revoke`
+  refuse extra words.
 - Self-service password change keyed by the session's `AccountId`, with both
-  hashing steps off-thread.
+  hashing steps off-thread, ending the account's other sessions.
 
 Deferred with triggers:
 
-- Operator reset for other accounts; pair live authorization, session invalidation,
+- Operator reset for other accounts; pair live authorization, `end_sessions`,
   and redacted durable audit. Revoke resumable tokens when present, without making
   tokens a prerequisite.
 - Protected remote passwords and cross-connection abuse controls with the first
@@ -216,7 +222,7 @@ Deferred with triggers:
 - OpenID Connect with an identity-provider requirement, resolving the same
   `AccountId` and current authorization.
 - Ownership and character selection with a multi-character account consumer.
-- A disable verb, paired with session invalidation, with the first operator who
+- A disable verb, paired with `end_sessions`, with the first operator who
   must lock an account out without a database edit. `status` has no write path.
 - An `app_data` write path with the first app whose login veto or account
   machinery needs stored data. Nothing an app can reach writes `app_data`.

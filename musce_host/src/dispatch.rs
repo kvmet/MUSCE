@@ -141,6 +141,16 @@ impl Dispatch {
                 }
             }
             AccountEffect::Refresh(authz) => self.floor.refresh(authz),
+            AccountEffect::PasswordChanged(account) => {
+                self.floor.clear_pending(outcome.conn);
+                for ended in self.floor.end_sessions(account, Some(outcome.conn)) {
+                    emit(Outgoing::event(
+                        ended,
+                        EventKind::Feedback,
+                        "The password for this account changed. Log in again.",
+                    ));
+                }
+            }
         }
     }
 

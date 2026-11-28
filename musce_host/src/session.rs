@@ -201,6 +201,27 @@ impl Sessions {
         }
     }
 
+    /// End every session of `account` except `keep`: each drops to a guest with no
+    /// character and stays connected. Returns the connections that were ended.
+    pub fn end_sessions(
+        &mut self,
+        account: AccountId,
+        keep: Option<ConnectionId>,
+    ) -> Vec<ConnectionId> {
+        let mut ended = Vec::new();
+        for (&id, s) in &mut self.map {
+            if s.account == Some(account) && Some(id) != keep {
+                s.account = None;
+                s.caps = CapSet::new();
+                s.su = false;
+                s.quelled = false;
+                s.character = None;
+                ended.push(id);
+            }
+        }
+        ended
+    }
+
     /// Attach a connection to the character its bare commands will drive.
     fn attach(&mut self, id: ConnectionId, character: EntityId) {
         if let Some(s) = self.map.get_mut(&id) {
@@ -382,12 +403,12 @@ impl Sessions {
             }
             "grant" => {
                 let username = parts.next().unwrap_or("");
-                let cap = parts.next().unwrap_or("");
+                let cap = last_argument(&mut parts).unwrap_or("");
                 self.grant_cap(id, username, cap, true, ops, emit);
             }
             "revoke" => {
                 let username = parts.next().unwrap_or("");
-                let cap = parts.next().unwrap_or("");
+                let cap = last_argument(&mut parts).unwrap_or("");
                 self.grant_cap(id, username, cap, false, ops, emit);
             }
             "quell" => self.quell(id, emit),
