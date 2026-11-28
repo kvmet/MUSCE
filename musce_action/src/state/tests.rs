@@ -1,6 +1,6 @@
 use super::*;
-use musce_core::EntityBuilder;
 use musce_core::{Cascade, Containment, Description, Locus, NamedComponent};
+use musce_core::{EntityBuilder, Id};
 
 use crate::Gate;
 use crate::schema::{AffordanceId, Guard, Parameter, Resolution};

@@ -9,7 +9,7 @@ use std::any::{TypeId, type_name};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
-use musce_core::{Component, ComponentRole, Containment, EntityId, Id, Locus, Relation, World};
+use musce_core::{Component, ComponentRole, Containment, EntityId, Locus, Relation, World};
 
 use crate::meter::{Abort, Meter};
 use crate::schema::{
@@ -19,7 +19,9 @@ use crate::schema::{
 };
 use crate::{GaugeId, GaugeLevel, GaugeTarget};
 
+mod reads;
 mod validation;
+pub use reads::{Node, StateReads};
 use validation::{validate_gauge_name, validate_regions};
 
 #[cfg(test)]
@@ -240,6 +242,9 @@ pub enum EvaluationError {
         gauge: GaugeId,
         level: GaugeLevel,
     },
+    /// A gauge reader computes from the live world, so a modeled node has no
+    /// reading for it.
+    GaugeAtModeledState(GaugeId),
 }
 
 impl fmt::Display for EvaluationError {
@@ -291,6 +296,11 @@ impl fmt::Display for EvaluationError {
                 "gauge {} returned level {} outside its registered regions",
                 gauge.as_str(),
                 level.get()
+            ),
+            EvaluationError::GaugeAtModeledState(gauge) => write!(
+                f,
+                "gauge {} cannot be read at a modeled state",
+                gauge.as_str()
             ),
         }
     }
@@ -478,6 +488,20 @@ impl StateRegistry {
         Ok((entry.read)(world, entity))
     }
 
+    /// The target of `source` in the relation registered under `id`.
+    pub fn read_relation(
+        &self,
+        id: &RelationId,
+        world: &World,
+        source: EntityId,
+    ) -> Result<Option<EntityId>, EvaluationError> {
+        let entry = self
+            .relations
+            .get(id)
+            .ok_or_else(|| EvaluationError::UnknownRelation(id.clone()))?;
+        Ok((entry.read)(world, source))
+    }
+
     /// The kind of the component registered under `id`.
     pub fn component_kind(&self, id: &ComponentId) -> Result<ComponentKind, EvaluationError> {
         let entry = self
@@ -635,13 +659,13 @@ impl StateRegistry {
     /// stops at the first false condition, so the conditions after it are never
     /// charged.
     #[allow(clippy::too_many_arguments)]
-    pub fn evaluate_metered(
+    pub fn evaluate_metered<S: StateReads + ?Sized>(
         &self,
         formula: &Formula,
         schema: &AffordanceSchema,
         action: &GroundAction,
         outcome: Option<&ActionOutcome>,
-        world: &World,
+        reads: &S,
         domain: WitnessDomain<'_>,
         meter: &mut Meter,
     ) -> Result<bool, Abort<EvaluationError>> {
@@ -652,7 +676,7 @@ impl StateRegistry {
             schema,
             action,
             outcome,
-            world,
+            reads,
             domain,
             &mut locals,
             meter,
@@ -683,14 +707,14 @@ impl StateRegistry {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn evaluate_locals(
+    fn evaluate_locals<S: StateReads + ?Sized>(
         &self,
         at: usize,
         formula: &Formula,
         schema: &AffordanceSchema,
         action: &GroundAction,
         outcome: Option<&ActionOutcome>,
-        world: &World,
+        reads: &S,
         domain: WitnessDomain<'_>,
         locals: &mut HashMap<LocalId, Value>,
         meter: &mut Meter,
@@ -699,7 +723,7 @@ impl StateRegistry {
             for condition in formula.conditions() {
                 meter.charge()?;
                 if !self
-                    .evaluate_condition(condition, schema, action, outcome, world, locals)
+                    .evaluate_condition(condition, schema, action, outcome, reads, locals)
                     .map_err(Abort::Error)?
                 {
                     return Ok(false);
@@ -709,7 +733,7 @@ impl StateRegistry {
         };
 
         let candidates = self
-            .local_candidates(local.id(), local.sort(), world, domain)
+            .local_candidates(local.id(), local.sort(), reads, domain)
             .map_err(Abort::Error)?;
         for candidate in candidates {
             meter.charge()?;
@@ -720,7 +744,7 @@ impl StateRegistry {
                 schema,
                 action,
                 outcome,
-                world,
+                reads,
                 domain,
                 locals,
                 meter,
@@ -733,23 +757,19 @@ impl StateRegistry {
         Ok(false)
     }
 
-    fn local_candidates(
+    fn local_candidates<S: StateReads + ?Sized>(
         &self,
         id: &LocalId,
         sort: &ValueSort,
-        world: &World,
+        reads: &S,
         domain: WitnessDomain<'_>,
     ) -> Result<Vec<Value>, EvaluationError> {
         match sort {
             ValueSort::Entity => Ok(match domain {
-                WitnessDomain::Live => world
-                    .query::<&Id>()
-                    .iter()
-                    .map(|id| Value::Entity(id.0))
-                    .collect(),
+                WitnessDomain::Live => reads.live().into_iter().map(Value::Entity).collect(),
                 WitnessDomain::LiveKnown(known) => known
                     .iter()
-                    .filter(|&&entity| world.contains(entity))
+                    .filter(|&&entity| reads.contains(entity))
                     .map(|&entity| Value::Entity(entity))
                     .collect(),
             }),
@@ -768,13 +788,13 @@ impl StateRegistry {
         }
     }
 
-    fn evaluate_condition(
+    fn evaluate_condition<S: StateReads + ?Sized>(
         &self,
         condition: &Condition,
         schema: &AffordanceSchema,
         action: &GroundAction,
         outcome: Option<&ActionOutcome>,
-        world: &World,
+        reads: &S,
         locals: &HashMap<LocalId, Value>,
     ) -> Result<bool, EvaluationError> {
         match condition {
@@ -784,11 +804,7 @@ impl StateRegistry {
                 target,
             } => {
                 let source = self.entity(source, schema, action, outcome, locals)?;
-                let entry = self
-                    .relations
-                    .get(relation)
-                    .ok_or_else(|| EvaluationError::UnknownRelation(relation.clone()))?;
-                let actual = (entry.read)(world, source);
+                let actual = reads.relation_target(self, relation, source)?;
                 self.optional_entity(actual, target, schema, action, outcome, locals)
             }
             Condition::ComponentPresent {
@@ -797,12 +813,12 @@ impl StateRegistry {
                 present,
             } => {
                 let entity = self.entity(entity, schema, action, outcome, locals)?;
-                Ok(self.read_component(component, world, entity)? == *present)
+                Ok(reads.component_present(self, component, entity)? == *present)
             }
             Condition::LocusOf { entity, locus } => {
                 let entity = self.entity(entity, schema, action, outcome, locals)?;
                 self.optional_entity(
-                    world.enclosing_locus(entity),
+                    reads.locus(self, entity)?,
                     locus,
                     schema,
                     action,
@@ -815,18 +831,18 @@ impl StateRegistry {
                 gauge,
                 region,
             } => self.gauge_threshold(
-                entity, gauge, region, true, schema, action, outcome, world, locals,
+                entity, gauge, region, true, schema, action, outcome, reads, locals,
             ),
             Condition::GaugeAtMost {
                 entity,
                 gauge,
                 region,
             } => self.gauge_threshold(
-                entity, gauge, region, false, schema, action, outcome, world, locals,
+                entity, gauge, region, false, schema, action, outcome, reads, locals,
             ),
             Condition::Exists { entity, exists } => {
                 let entity = self.entity(entity, schema, action, outcome, locals)?;
-                Ok(world.contains(entity) == *exists)
+                Ok(reads.contains(entity) == *exists)
             }
             Condition::Distinct { left, right } => Ok(self
                 .resolve(left, schema, action, outcome, locals)?
@@ -835,7 +851,7 @@ impl StateRegistry {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn gauge_threshold(
+    fn gauge_threshold<S: StateReads + ?Sized>(
         &self,
         entity: &Term,
         gauge: &GaugeId,
@@ -844,7 +860,7 @@ impl StateRegistry {
         schema: &AffordanceSchema,
         action: &GroundAction,
         outcome: Option<&ActionOutcome>,
-        world: &World,
+        reads: &S,
         locals: &HashMap<LocalId, Value>,
     ) -> Result<bool, EvaluationError> {
         let entity = self.entity(entity, schema, action, outcome, locals)?;
@@ -858,7 +874,7 @@ impl StateRegistry {
                 region: region.clone(),
             }
         })?;
-        let Some(reading) = self.read_gauge(gauge, world, entity)? else {
+        let Some(reading) = reads.gauge(self, gauge, entity)? else {
             return Ok(false);
         };
         Ok(if at_least {

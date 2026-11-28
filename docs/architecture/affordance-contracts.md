@@ -63,6 +63,20 @@ a supplied set), the two Entity local domains of C-D1.5. `evaluate`, which
 dispatch, offers, and the effect oracle call, is the same evaluator under a budget
 no call can spend, so every guard check runs one function.
 
+## Modeled state
+
+`evaluate_metered` reads through the sealed `StateReads` trait, implemented by
+`World` and by `Node`. A `Node` is a borrowed `World` plus a sparse delta: deaths,
+relation targets keyed by source and tag, and stored-component presence keyed by
+entity and tag. A slot the delta does not name reads from the world, so a planning
+step copies only what it changes. A dead entity reads as absent, with no relation
+targets and no components. Id and relation-link presence derive from liveness and
+the relation target, and locus walks the node's own containment. A gauge reader
+computes from the live world, so a gauge read at a node is the error
+`GaugeAtModeledState`, never a reading. Outside `musce_action` a node can only
+be built empty; successor construction (C-D2.4 to C-D2.9), which will write the
+delta, is not built yet.
+
 ## Resolution modes
 
 Every affordance declares one mode:
