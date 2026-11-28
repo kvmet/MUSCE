@@ -129,13 +129,41 @@ impl<'w> Node<'w> {
         self.components.insert((entity, component), present);
     }
 
-    #[cfg_attr(not(test), expect(dead_code))]
     pub(crate) fn kill(&mut self, entity: EntityId) {
         self.died.insert(entity);
     }
 
     pub(crate) fn world(&self) -> &'w World {
         self.world
+    }
+
+    /// `target`'s live sources in the relation stored under `tag`: the world's
+    /// sources that no override moves away, plus the overrides that point at
+    /// `target`.
+    pub(crate) fn sources_by_tag(
+        &self,
+        tag: &RelationId,
+        target: EntityId,
+    ) -> Result<Vec<EntityId>, RelationError> {
+        let mut sources: Vec<EntityId> = self
+            .world
+            .sources_by_tag(target, tag.as_str())?
+            .iter()
+            .copied()
+            .filter(|&source| {
+                self.contains(source) && self.relation_override(source, tag).is_none()
+            })
+            .collect();
+        sources.extend(
+            self.relations
+                .iter()
+                .filter(|((source, relation), new)| {
+                    relation == tag && **new == Some(target) && self.contains(*source)
+                })
+                .map(|((source, _), _)| *source),
+        );
+        sources.sort();
+        Ok(sources)
     }
 
     /// Whether `entity` is live and carries the Locus marker.

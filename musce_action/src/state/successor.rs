@@ -1,12 +1,13 @@
-//! Successor construction (C-D2.4 to C-D2.9) for relation, component, and
-//! locus effects. The node is coherent (C-D1.3), so every check starts from a changed
-//! slot instead of scanning the whole graph: a new cycle must pass through a
-//! changed edge, and a Focus edge can break only if it changed or a Controls
-//! edge on its path changed.
+//! Successor construction (C-D2.4 to C-D2.9) for relation, component, locus,
+//! and destruction effects. The node is coherent (C-D1.3), so every check
+//! starts from a changed slot instead of scanning the whole graph: deaths are
+//! found through the sources of dying entities, a new cycle must pass through a
+//! patched or repaired edge, and a Focus edge can break only if it changed or a
+//! Controls edge on its path changed.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use musce_core::{Containment, Controls, EntityId, Focus, Relation, RelationError};
+use musce_core::{Cascade, Containment, Controls, EntityId, Focus, Relation, RelationError};
 
 use super::{ComponentKind, EvaluationError, Node, StateReads, StateRegistry};
 use crate::meter::{Abort, Meter};
@@ -61,6 +62,7 @@ struct Patch {
     components: BTreeMap<(EntityId, ComponentId), BTreeSet<bool>>,
     must_live: Vec<EntityId>,
     loci: Vec<(EntityId, Option<EntityId>)>,
+    roots: Vec<EntityId>,
 }
 
 type Charged<T> = Result<T, Abort<SuccessorError>>;
@@ -85,10 +87,6 @@ impl StateRegistry {
             Some(components) => components,
             None => return Ok(Vec::new()),
         };
-        if patch.must_live.iter().any(|&entity| !node.contains(entity)) {
-            return Ok(Vec::new());
-        }
-
         let open: Vec<usize> = (0..slots.len())
             .filter(|&i| matches!(slots[i].1, Slot::Choose))
             .collect();
@@ -110,7 +108,7 @@ impl StateRegistry {
             for (at, &slot) in open.iter().enumerate() {
                 targets[slot].1 = Some(live[choice[at]]);
             }
-            if let Some(child) = build(node, &targets, &components, &patch.loci, meter)? {
+            if let Some(child) = build(node, &slots, &targets, &components, &patch, meter)? {
                 out.push(child);
             }
             if !advance(&mut choice, live.len()) {
@@ -177,11 +175,7 @@ impl StateRegistry {
                 } => {
                     let subject = entity(subject)?;
                     match kind(component)? {
-                        ComponentKind::Identity => {
-                            return Err(Abort::Error(SuccessorError::UnmodeledEffect(
-                                effect.clone(),
-                            )));
-                        }
+                        ComponentKind::Identity => patch.roots.push(subject),
                         ComponentKind::RelationLink(tag) => {
                             patch.relation(subject, &link_relation(tag)).unset = true;
                         }
@@ -198,7 +192,8 @@ impl StateRegistry {
                 Effect::ClearLocus { entity: subject } => {
                     patch.loci.push((entity(subject)?, None));
                 }
-                Effect::ShiftGauge { .. } | Effect::Create { .. } | Effect::Destroy { .. } => {
+                Effect::Destroy { entity: subject } => patch.roots.push(entity(subject)?),
+                Effect::ShiftGauge { .. } | Effect::Create { .. } => {
                     return Err(Abort::Error(SuccessorError::UnmodeledEffect(
                         effect.clone(),
                     )));
@@ -290,16 +285,18 @@ fn advance(choice: &mut [usize], width: usize) -> bool {
     false
 }
 
-/// Apply one fully chosen patch to `parent` and validate it (C-D2.6, C-D2.8's
-/// acyclicity, C-D2.9's Focus cleanup and final clauses).
+/// Apply one fully chosen patch to `parent` and validate it: the patch
+/// (C-D2.6), death closure (C-D2.7), repair and acyclicity (C-D2.8), and the
+/// Focus cleanup and final clauses (C-D2.9).
 ///
 /// A locus clause on `e` checks only `e`'s locus: every member of `Area(O', e)`
 /// reaches `e` through unmarked entities, so each has `e`'s locus.
 fn build<'w>(
     parent: &Node<'w>,
+    slots: &[((EntityId, RelationId), Slot)],
     targets: &[((EntityId, RelationId), Option<EntityId>)],
     components: &[((EntityId, ComponentId), bool)],
-    loci: &[(EntityId, Option<EntityId>)],
+    patch: &Patch,
     meter: &mut Meter,
 ) -> Charged<Option<Node<'w>>> {
     let mut child = parent.clone();
@@ -310,24 +307,43 @@ fn build<'w>(
         child.set_component(*entity, component.clone(), *present);
     }
 
+    let dead = closure(&child, &patch.roots, meter)?;
+    let repairs = repairs(&child, &dead, meter)?;
+    for &entity in &dead {
+        child.kill(entity);
+    }
+    for (source, relation, target) in &repairs {
+        child.set_relation(*source, relation.clone(), *target);
+    }
+    let changed: Vec<(EntityId, &RelationId, Option<EntityId>)> = targets
+        .iter()
+        .map(|((source, relation), target)| (*source, relation, *target))
+        .chain(
+            repairs
+                .iter()
+                .map(|(source, relation, target)| (*source, relation, *target)),
+        )
+        .collect();
+
     let focus = link_relation(Focus::TARGET_TAG);
     let controls = link_relation(Controls::TARGET_TAG);
-    for ((source, relation), target) in targets {
+    for &(source, relation, target) in &changed {
         let Some(target) = target else { continue };
-        if *relation != focus
+        if child.contains(source)
+            && *relation != focus
             && acyclic(parent, relation)?
-            && cycles(&child, relation, *source, *target, meter)?
+            && cycles(&child, relation, source, target, meter)?
         {
             return Ok(None);
         }
     }
 
     let mut controllers = BTreeSet::new();
-    for ((source, relation), _) in targets {
+    for &(source, relation, _) in &changed {
         if *relation == focus {
-            controllers.insert(*source);
+            controllers.insert(source);
         } else if *relation == controls {
-            let mut above = parent.target_by_tag(&controls, *source).map_err(abort)?;
+            let mut above = parent.target_by_tag(&controls, source).map_err(abort)?;
             while let Some(ancestor) = above {
                 meter.charge()?;
                 controllers.insert(ancestor);
@@ -343,18 +359,114 @@ fn build<'w>(
         }
     }
 
-    for ((source, relation), target) in targets {
+    for ((source, relation), slot) in slots {
         meter.charge()?;
-        if child.target_by_tag(relation, *source).map_err(abort)? != *target {
+        let actual = child.target_by_tag(relation, *source).map_err(abort)?;
+        let holds = match slot {
+            Slot::Fixed(target) => actual == *target,
+            Slot::Choose => actual.is_some(),
+        };
+        if !holds {
             return Ok(None);
         }
     }
-    for &(entity, locus) in loci {
+    let must_live = components
+        .iter()
+        .filter(|(_, present)| *present)
+        .map(|((entity, _), _)| entity)
+        .chain(&patch.must_live);
+    for &entity in must_live {
+        meter.charge()?;
+        if !child.contains(entity) {
+            return Ok(None);
+        }
+    }
+    for &(entity, locus) in &patch.loci {
         if locus_of(&child, entity, meter)? != locus {
             return Ok(None);
         }
     }
     Ok(Some(child))
+}
+
+/// The death closure of `roots` over the patched graph (C-D2.7): every live
+/// source whose `DespawnSources` target dies, until no more die. A root that is
+/// already dead has no live source, so it adds nothing.
+fn closure(node: &Node<'_>, roots: &[EntityId], meter: &mut Meter) -> Charged<BTreeSet<EntityId>> {
+    let mut dead: BTreeSet<EntityId> = roots.iter().copied().collect();
+    let mut pending: Vec<EntityId> = dead.iter().copied().collect();
+    let cascading: Vec<RelationId> = node
+        .world()
+        .relation_kinds()
+        .iter()
+        .filter(|kind| kind.cascade == Cascade::DespawnSources)
+        .map(|kind| link_relation(kind.tag))
+        .collect();
+    while let Some(target) = pending.pop() {
+        meter.charge()?;
+        for relation in &cascading {
+            for source in node.sources_by_tag(relation, target).map_err(abort)? {
+                meter.charge()?;
+                if dead.insert(source) {
+                    pending.push(source);
+                }
+            }
+        }
+    }
+    Ok(dead)
+}
+
+/// The repaired target of every survivor that points into `dead` (C-D2.8),
+/// each read from the patched graph in `node`, never from another repair.
+fn repairs(
+    node: &Node<'_>,
+    dead: &BTreeSet<EntityId>,
+    meter: &mut Meter,
+) -> Charged<Vec<(EntityId, RelationId, Option<EntityId>)>> {
+    let mut out = Vec::new();
+    for kind in node.world().relation_kinds() {
+        let relation = link_relation(kind.tag);
+        for &target in dead {
+            for source in node.sources_by_tag(&relation, target).map_err(abort)? {
+                meter.charge()?;
+                if dead.contains(&source) {
+                    continue;
+                }
+                let repaired = match kind.cascade {
+                    Cascade::Reparent => reparent(node, &relation, target, dead, meter)?,
+                    Cascade::Detach => None,
+                    Cascade::DespawnSources => {
+                        unreachable!("the closure kills every DespawnSources source")
+                    }
+                };
+                out.push((source, relation.clone(), repaired));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The first survivor on `relation`'s path from `target` through dead
+/// entities, or `None` when the path ends or repeats a dead entity.
+fn reparent(
+    node: &Node<'_>,
+    relation: &RelationId,
+    mut target: EntityId,
+    dead: &BTreeSet<EntityId>,
+    meter: &mut Meter,
+) -> Charged<Option<EntityId>> {
+    let mut seen = HashSet::new();
+    while dead.contains(&target) {
+        meter.charge()?;
+        if !seen.insert(target) {
+            return Ok(None);
+        }
+        match node.target_by_tag(relation, target).map_err(abort)? {
+            Some(next) => target = next,
+            None => return Ok(None),
+        }
+    }
+    Ok(Some(target))
 }
 
 /// The nearest Locus-marked strict containment ancestor of `entity`.

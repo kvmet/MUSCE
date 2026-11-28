@@ -1,5 +1,6 @@
 //! The sparse construction against a literal reading of C-D2.6 to C-D2.9 that
-//! revalidates the whole graph, over every small world and effect list below.
+//! scans and revalidates the whole graph, over every small world and effect
+//! list below.
 
 use musce_core::{Cascade, Containment, Controls, Description, EntityBuilder, Focus, Id, Locus};
 use musce_core::{NamedComponent, RelTarget, Relation, World};
@@ -16,16 +17,48 @@ impl Relation for Likes {
     const TARGET_TAG: &'static str = "likes";
 }
 
-/// Relation tags in a fixed order: containment, controls, focus, likes.
-const RELATIONS: [&str; 4] = [
+/// A `DespawnSources` relation that permits cycles.
+struct Holds;
+
+impl Relation for Holds {
+    const ACYCLIC: bool = false;
+    const ON_TARGET_DESPAWN: Cascade = Cascade::DespawnSources;
+    const TARGET_TAG: &'static str = "held_by";
+}
+
+/// An acyclic `DespawnSources` relation.
+struct Part;
+
+impl Relation for Part {
+    const ACYCLIC: bool = true;
+    const ON_TARGET_DESPAWN: Cascade = Cascade::DespawnSources;
+    const TARGET_TAG: &'static str = "part_of";
+}
+
+/// Relation tags by index, with each relation's cascade.
+const RELATIONS: [&str; R] = [
     Containment::TARGET_TAG,
     Controls::TARGET_TAG,
     Focus::TARGET_TAG,
     Likes::TARGET_TAG,
+    Holds::TARGET_TAG,
+    Part::TARGET_TAG,
 ];
+const CASCADES: [Cascade; R] = [
+    Cascade::Reparent,
+    Cascade::Detach,
+    Cascade::Detach,
+    Cascade::Detach,
+    Cascade::DespawnSources,
+    Cascade::DespawnSources,
+];
+/// Relations whose acyclicity the construction validates.
+const ACYCLIC: [usize; 3] = [CONTAINMENT, CONTROLS, PART];
+const R: usize = 6;
 const CONTAINMENT: usize = 0;
 const CONTROLS: usize = 1;
 const FOCUS: usize = 2;
+const PART: usize = 5;
 /// Stored component tags.
 const COMPONENTS: [&str; 2] = [Description::TAG, <Locus as NamedComponent>::TAG];
 /// Relations whose link component is registered.
@@ -45,6 +78,8 @@ enum TestEffect {
     Live(usize),
     SetLocus(usize, usize),
     ClearLocus(usize),
+    Destroy(usize),
+    Kill(usize),
 }
 
 /// Every read of one state: liveness, each relation target, and each stored
@@ -52,7 +87,7 @@ enum TestEffect {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Full {
     live: [bool; N],
-    relations: [[Option<usize>; N]; 4],
+    relations: [[Option<usize>; N]; R],
     components: [[bool; N]; 2],
 }
 
@@ -86,6 +121,8 @@ fn marked_fixture(
 ) -> Fixture {
     let mut world = World::new();
     world.register_relation::<Likes>();
+    world.register_relation::<Holds>();
+    world.register_relation::<Part>();
     let ids: [EntityId; N] = std::array::from_fn(|i| {
         let mut builder = EntityBuilder::new();
         if i == 0 {
@@ -107,6 +144,8 @@ fn marked_fixture(
     }
     world.relate::<Likes>(ids[0], ids[1]).unwrap();
     world.relate::<Likes>(ids[1], ids[0]).unwrap();
+    world.relate::<Holds>(ids[0], ids[2]).unwrap();
+    world.relate::<Holds>(ids[2], ids[0]).unwrap();
     if focus {
         for controller in 0..3 {
             let below = (0..3).find(|&t| {
@@ -122,6 +161,8 @@ fn marked_fixture(
     state.register_relation::<Controls>().unwrap();
     state.register_relation::<Focus>().unwrap();
     state.register_relation::<Likes>().unwrap();
+    state.register_relation::<Holds>().unwrap();
+    state.register_relation::<Part>().unwrap();
     state.register_component::<Description>().unwrap();
     state.register_component::<Id>().unwrap();
     state
@@ -136,12 +177,12 @@ fn read(fx: &Fixture, node: &Node<'_>) -> Full {
     let index = |id: Option<EntityId>| id.map(|id| fx.ids.iter().position(|&e| e == id).unwrap());
     let mut full = Full {
         live: [false; N],
-        relations: [[None; N]; 4],
+        relations: [[None; N]; R],
         components: [[false; N]; 2],
     };
     for (e, &id) in fx.ids.iter().enumerate() {
         full.live[e] = node.contains(id);
-        for r in 0..4 {
+        for r in 0..R {
             full.relations[r][e] = index(node.relation_target(&fx.state, &rel(r), id).unwrap());
         }
         for (c, tag) in COMPONENTS.iter().enumerate() {
@@ -188,6 +229,11 @@ fn schema_effect(fx: &Fixture, effect: TestEffect) -> Effect {
             locus: term(t),
         },
         TestEffect::ClearLocus(e) => Effect::ClearLocus { entity: term(e) },
+        TestEffect::Destroy(e) => Effect::Destroy { entity: term(e) },
+        TestEffect::Kill(e) => Effect::RemoveComponent {
+            entity: term(e),
+            component: comp(Id::TAG),
+        },
     }
 }
 
@@ -241,6 +287,7 @@ fn clauses_hold(full: &Full, effects: &[TestEffect]) -> bool {
         TestEffect::Live(e) => full.live[e],
         TestEffect::SetLocus(e, t) => area(full, e).iter().all(|&m| locus(full, m) == Some(t)),
         TestEffect::ClearLocus(e) => area(full, e).iter().all(|&m| locus(full, m).is_none()),
+        TestEffect::Destroy(e) | TestEffect::Kill(e) => !full.live[e],
     })
 }
 
@@ -276,14 +323,18 @@ fn locus(full: &Full, e: usize) -> Option<usize> {
     None
 }
 
-/// C-D2.6 to C-D2.9 read literally: every positively constrained slot ranges
-/// over all live targets, then the whole graph is validated, every Focus edge
-/// is rechecked, and every clause is rechecked.
+/// C-D2.6 to C-D2.9 read literally: an exact assignment pins its slot, a
+/// presence-only slot ranges over all live targets, then the whole graph is
+/// scanned for deaths and validated, every Focus edge is rechecked, and every
+/// clause is rechecked.
 fn literal(parent: &Full, effects: &[TestEffect]) -> Vec<Full> {
     let mut positive: Vec<(usize, usize)> = Vec::new();
     for &effect in effects {
-        if let TestEffect::Set(r, s, _) | TestEffect::Present(r, s) = effect
+        if let TestEffect::Present(r, s) = effect
             && !positive.contains(&(r, s))
+            && !effects
+                .iter()
+                .any(|e| matches!(e, TestEffect::Set(r2, s2, _) if (*r2, *s2) == (r, s)))
         {
             positive.push((r, s));
         }
@@ -296,6 +347,7 @@ fn literal(parent: &Full, effects: &[TestEffect]) -> Vec<Full> {
         for &effect in effects {
             match effect {
                 TestEffect::Clear(r, s) | TestEffect::Absent(r, s) => full.relations[r][s] = None,
+                TestEffect::Set(r, s, t) => full.relations[r][s] = Some(t),
                 TestEffect::Add(c, e) => full.components[c][e] = true,
                 TestEffect::Remove(c, e) => full.components[c][e] = false,
                 _ => {}
@@ -304,8 +356,49 @@ fn literal(parent: &Full, effects: &[TestEffect]) -> Vec<Full> {
         for (at, &(r, s)) in positive.iter().enumerate() {
             full.relations[r][s] = live.get(choice[at]).copied();
         }
+
+        let mut dead: Vec<usize> = Vec::new();
+        for &effect in effects {
+            if let TestEffect::Destroy(e) | TestEffect::Kill(e) = effect
+                && full.live[e]
+                && !dead.contains(&e)
+            {
+                dead.push(e);
+            }
+        }
+        let mut pending = dead.clone();
+        while let Some(target) = pending.pop() {
+            for source in 0..N {
+                let cascades = (0..R).any(|r| {
+                    CASCADES[r] == Cascade::DespawnSources
+                        && full.relations[r][source] == Some(target)
+                });
+                if full.live[source] && cascades && !dead.contains(&source) {
+                    dead.push(source);
+                    pending.push(source);
+                }
+            }
+        }
+        let patched = full.clone();
+        for source in (0..N).filter(|&e| patched.live[e] && !dead.contains(&e)) {
+            for (r, cascade) in CASCADES.iter().enumerate() {
+                if let Some(target) = patched.relations[r][source]
+                    && dead.contains(&target)
+                {
+                    full.relations[r][source] = match cascade {
+                        Cascade::Detach => None,
+                        Cascade::Reparent => reparent_literal(&patched, r, target, &dead),
+                        Cascade::DespawnSources => panic!("the closure missed {source}"),
+                    };
+                }
+            }
+        }
+        for &e in &dead {
+            full.live[e] = false;
+        }
+
         for e in (0..N).filter(|&e| !full.live[e]) {
-            for r in 0..4 {
+            for r in 0..R {
                 full.relations[r][e] = None;
             }
             for c in 0..2 {
@@ -313,8 +406,8 @@ fn literal(parent: &Full, effects: &[TestEffect]) -> Vec<Full> {
             }
         }
         let endpoints =
-            (0..N).all(|s| (0..4).all(|r| full.relations[r][s].is_none_or(|t| full.live[t])));
-        if endpoints && !has_cycle(&full, CONTAINMENT) && !has_cycle(&full, CONTROLS) {
+            (0..N).all(|s| (0..R).all(|r| full.relations[r][s].is_none_or(|t| full.live[t])));
+        if endpoints && !ACYCLIC.iter().any(|&r| has_cycle(&full, r)) {
             for s in 0..N {
                 if let Some(t) = full.relations[FOCUS][s] {
                     let mut up = full.relations[CONTROLS][t];
@@ -340,9 +433,22 @@ fn literal(parent: &Full, effects: &[TestEffect]) -> Vec<Full> {
     out
 }
 
+/// C-D2.8's `reparent`, read from the patched map.
+fn reparent_literal(patched: &Full, r: usize, mut target: usize, dead: &[usize]) -> Option<usize> {
+    let mut seen = Vec::new();
+    while dead.contains(&target) {
+        if seen.contains(&target) {
+            return None;
+        }
+        seen.push(target);
+        target = patched.relations[r][target]?;
+    }
+    Some(target)
+}
+
 fn single_effects() -> Vec<TestEffect> {
     let mut all = Vec::new();
-    for r in 0..4 {
+    for r in 0..R {
         for s in 0..N {
             for t in 0..N {
                 all.push(TestEffect::Set(r, s, t));
@@ -364,6 +470,8 @@ fn single_effects() -> Vec<TestEffect> {
             all.push(TestEffect::SetLocus(e, t));
         }
         all.push(TestEffect::ClearLocus(e));
+        all.push(TestEffect::Destroy(e));
+        all.push(TestEffect::Kill(e));
     }
     all
 }
@@ -453,8 +561,8 @@ fn a_successor_leaves_its_parent_and_world_unchanged() {
 #[test]
 fn unmodeled_effects_are_errors() {
     let fx = fixture([None; 3], [None; 3], false);
-    let effect = Effect::Destroy {
-        entity: Term::Constant(Value::Entity(fx.ids[0])),
+    let effect = Effect::Create {
+        result: crate::schema::ParameterId::new("made").unwrap(),
     };
     let schema = AffordanceSchema::new(
         AffordanceId::new("test").unwrap(),
@@ -552,4 +660,49 @@ fn locus_clauses_agree_with_the_literal_area_under_every_marker_layout() {
             }
         }
     }
+}
+
+/// The one successor of `effects`, after checking it against the literal
+/// construction.
+fn only_successor(fx: &Fixture, effects: &[TestEffect]) -> Full {
+    assert_agrees(fx, effects);
+    let mut out = sparse(fx, effects);
+    assert_eq!(out.len(), 1, "effects {effects:?}");
+    out.pop().unwrap()
+}
+
+#[test]
+fn an_explicit_detach_rescues_a_source_from_the_death_closure() {
+    let fx = fixture([None; 3], [None; 3], false);
+    let destroyed = only_successor(&fx, &[TestEffect::Destroy(0)]);
+    assert_eq!(destroyed.live, [false, true, false, false]);
+    let rescued = only_successor(&fx, &[TestEffect::Destroy(0), TestEffect::Clear(4, 2)]);
+    assert_eq!(rescued.live, [false, true, true, false]);
+}
+
+#[test]
+fn reparent_moves_a_survivor_to_the_first_live_ancestor() {
+    let fx = fixture([None, Some(0), Some(1)], [None; 3], false);
+    let after = only_successor(&fx, &[TestEffect::Kill(1)]);
+    assert_eq!(after.relations[CONTAINMENT][2], Some(0));
+}
+
+#[test]
+fn a_patched_cycle_through_a_dying_entity_is_accepted() {
+    let fx = fixture([None; 3], [None, Some(0), Some(1)], false);
+    let after = only_successor(
+        &fx,
+        &[TestEffect::Set(CONTROLS, 0, 2), TestEffect::Destroy(1)],
+    );
+    assert_eq!(after.relations[CONTROLS][0], Some(2));
+    assert_eq!(after.relations[CONTROLS][2], None);
+}
+
+#[test]
+fn a_death_inside_a_controls_chain_clears_the_focus_above_it() {
+    let mut fx = fixture([None; 3], [None, Some(0), Some(1)], false);
+    fx.world.relate::<Focus>(fx.ids[0], fx.ids[2]).unwrap();
+    let after = only_successor(&fx, &[TestEffect::Destroy(1)]);
+    assert_eq!(after.relations[CONTROLS][2], None);
+    assert_eq!(after.relations[FOCUS][0], None);
 }

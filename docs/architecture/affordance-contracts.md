@@ -82,17 +82,22 @@ a relation-link component write is a relation clause and `SetComponent(Id)`
 requires a live entity. Clauses on one slot must agree, and a positive clause
 needs live endpoints. A slot required set but not pinned yields one successor
 per live target. An empty list means the effects cannot hold together; it is
-never an error. Each check starts from a changed slot, since the node is
-coherent: a new cycle must pass through a changed edge, and a Focus edge can
-break only if it changed or a Controls edge below its controller changed.
-Invalid Focus edges are cleared, then every relation clause is rechecked. A
+never an error. `Destroy` and `RemoveComponent(Id)` are death roots. The
+closure kills every live source whose `DespawnSources` target dies, over the
+patched graph, so an explicit detach in the same action rescues a source. Each
+survivor pointing into the dead set is then repaired from the patched graph:
+`Detach` clears it, `Reparent` follows the dead chain to the first survivor.
+Each check starts from a changed slot, since the node is coherent: deaths are
+found through `World::sources_by_tag`, a new cycle must pass through a patched
+or repaired edge, and a Focus edge can break only if it changed or a Controls
+edge below its controller changed. Invalid Focus edges are cleared, then every
+relation clause is rechecked, and a positive clause on a dead entity fails. A
 locus effect writes nothing; it is a final clause. `SetLocus(e, t)` holds when
 `e`'s locus is `t`, which is the Area clause of C-D2.3: every Area member
 reaches `e` through unmarked entities, so each has `e`'s locus. A test compares
 this against a literal whole-graph construction, with Area built by traversal,
-on every small world it enumerates. `Destroy`, `RemoveComponent(Id)`, and
-`Create` are not modeled yet and return `SuccessorError::UnmodeledEffect`; a
-gauge effect always does.
+on every small world it enumerates. `Create` is not modeled yet and returns
+`SuccessorError::UnmodeledEffect`; a gauge effect always does.
 
 ## Resolution modes
 
