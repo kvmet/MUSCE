@@ -20,8 +20,10 @@ use crate::schema::{
 use crate::{GaugeId, GaugeLevel, GaugeTarget};
 
 mod reads;
+mod successor;
 mod validation;
 pub use reads::{Node, StateReads};
+pub use successor::SuccessorError;
 use validation::{validate_gauge_name, validate_regions};
 
 #[cfg(test)]

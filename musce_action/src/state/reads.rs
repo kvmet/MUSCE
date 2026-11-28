@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use musce_core::{Containment, EntityId, Id, Locus, Relation, World};
+use musce_core::{Containment, EntityId, Id, Locus, Relation, RelationError, World};
 
 use super::{ComponentKind, EvaluationError, GaugeReading, StateRegistry};
 use crate::GaugeId;
@@ -110,7 +110,6 @@ pub struct Node<'w> {
     components: HashMap<(EntityId, ComponentId), bool>,
 }
 
-#[cfg_attr(not(test), expect(dead_code))]
 impl<'w> Node<'w> {
     pub(crate) fn set_relation(
         &mut self,
@@ -130,8 +129,27 @@ impl<'w> Node<'w> {
         self.components.insert((entity, component), present);
     }
 
+    #[cfg_attr(not(test), expect(dead_code))]
     pub(crate) fn kill(&mut self, entity: EntityId) {
         self.died.insert(entity);
+    }
+
+    pub(crate) fn world(&self) -> &'w World {
+        self.world
+    }
+
+    /// The target of `source` in the relation stored under `tag`, for any
+    /// relation the world registers.
+    pub(crate) fn target_by_tag(
+        &self,
+        tag: &RelationId,
+        source: EntityId,
+    ) -> Result<Option<EntityId>, RelationError> {
+        let base = self.world.target_by_tag(source, tag.as_str())?;
+        if !self.contains(source) {
+            return Ok(None);
+        }
+        Ok(self.relation_override(source, tag).unwrap_or(base))
     }
 }
 

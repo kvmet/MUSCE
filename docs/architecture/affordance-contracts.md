@@ -74,8 +74,22 @@ targets and no components. Id and relation-link presence derive from liveness an
 the relation target, and locus walks the node's own containment. A gauge reader
 computes from the live world, so a gauge read at a node is the error
 `GaugeAtModeledState`, never a reading. Outside `musce_action` a node can only
-be built empty; successor construction (C-D2.4 to C-D2.9), which will write the
-delta, is not built yet.
+be built empty or by `StateRegistry::successors`.
+
+`successors(node, schema, action, outcome, meter)` returns every successor of
+one grounded action (C-D2.4 to C-D2.9). Effects are normalized by resolved slot:
+a relation-link component write is a relation clause and `SetComponent(Id)`
+requires a live entity. Clauses on one slot must agree, and a positive clause
+needs live endpoints. A slot required set but not pinned yields one successor
+per live target. An empty list means the effects cannot hold together; it is
+never an error. Each check starts from a changed slot, since the node is
+coherent: a new cycle must pass through a changed edge, and a Focus edge can
+break only if it changed or a Controls edge below its controller changed.
+Invalid Focus edges are cleared, then every relation clause is rechecked. A test
+compares this against a literal whole-graph construction on every small world
+it enumerates. Locus effects, `Destroy`, `RemoveComponent(Id)`, and `Create`
+are not modeled yet and return `SuccessorError::UnmodeledEffect`; a gauge
+effect always does.
 
 ## Resolution modes
 

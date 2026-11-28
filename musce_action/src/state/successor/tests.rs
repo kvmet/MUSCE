@@ -1,0 +1,459 @@
+//! The sparse construction against a literal reading of C-D2.6 to C-D2.9 that
+//! revalidates the whole graph, over every small world and effect list below.
+
+use musce_core::{Cascade, Containment, Controls, Description, EntityBuilder, Focus, Id, Locus};
+use musce_core::{NamedComponent, RelTarget, Relation, World};
+
+use super::*;
+use crate::schema::{AffordanceId, Resolution, Value};
+use crate::{Abort, Gate, Meter};
+
+struct Likes;
+
+impl Relation for Likes {
+    const ACYCLIC: bool = false;
+    const ON_TARGET_DESPAWN: Cascade = Cascade::Detach;
+    const TARGET_TAG: &'static str = "likes";
+}
+
+/// Relation tags in a fixed order: containment, controls, focus, likes.
+const RELATIONS: [&str; 4] = [
+    Containment::TARGET_TAG,
+    Controls::TARGET_TAG,
+    Focus::TARGET_TAG,
+    Likes::TARGET_TAG,
+];
+const CONTAINMENT: usize = 0;
+const CONTROLS: usize = 1;
+const FOCUS: usize = 2;
+/// Stored component tags.
+const COMPONENTS: [&str; 2] = [Description::TAG, <Locus as NamedComponent>::TAG];
+/// Relations whose link component is registered.
+const LINKED: [usize; 2] = [CONTAINMENT, 3];
+
+/// Entities 0 to 2 are live; entity 3 is dead.
+const N: usize = 4;
+
+#[derive(Clone, Copy, Debug)]
+enum TestEffect {
+    Set(usize, usize, usize),
+    Clear(usize, usize),
+    Add(usize, usize),
+    Remove(usize, usize),
+    Present(usize, usize),
+    Absent(usize, usize),
+    Live(usize),
+}
+
+/// Every read of one state: liveness, each relation target, and each stored
+/// component, by entity index.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Full {
+    live: [bool; N],
+    relations: [[Option<usize>; N]; 4],
+    components: [[bool; N]; 2],
+}
+
+struct Fixture {
+    world: World,
+    state: StateRegistry,
+    ids: [EntityId; N],
+}
+
+fn rel(i: usize) -> RelationId {
+    RelationId::new(RELATIONS[i]).unwrap()
+}
+
+fn comp(tag: &str) -> ComponentId {
+    ComponentId::new(tag).unwrap()
+}
+
+/// A world over three live entities and one dead one, with the given
+/// containment and Controls parents. Each controller with a Controls
+/// descendant focuses its lowest-numbered one when `focus` is set.
+fn fixture(containment: [Option<usize>; 3], controls: [Option<usize>; 3], focus: bool) -> Fixture {
+    let mut world = World::new();
+    world.register_relation::<Likes>();
+    let ids: [EntityId; N] = std::array::from_fn(|i| {
+        let mut builder = EntityBuilder::new();
+        if i == 0 {
+            builder.add(Description("zero".into()));
+        }
+        if i == 1 {
+            builder.add(Locus);
+        }
+        world.spawn(builder).unwrap()
+    });
+    world.despawn(ids[3]);
+    for s in 0..3 {
+        if let Some(t) = containment[s] {
+            world.relate::<Containment>(ids[s], ids[t]).unwrap();
+        }
+        if let Some(t) = controls[s] {
+            world.relate::<Controls>(ids[s], ids[t]).unwrap();
+        }
+    }
+    world.relate::<Likes>(ids[0], ids[1]).unwrap();
+    world.relate::<Likes>(ids[1], ids[0]).unwrap();
+    if focus {
+        for controller in 0..3 {
+            let below = (0..3).find(|&t| {
+                std::iter::successors(controls[t], |&p| controls[p]).any(|p| p == controller)
+            });
+            if let Some(t) = below {
+                world.relate::<Focus>(ids[controller], ids[t]).unwrap();
+            }
+        }
+    }
+
+    let mut state = StateRegistry::new();
+    state.register_relation::<Controls>().unwrap();
+    state.register_relation::<Focus>().unwrap();
+    state.register_relation::<Likes>().unwrap();
+    state.register_component::<Description>().unwrap();
+    state.register_component::<Id>().unwrap();
+    state
+        .register_component::<RelTarget<Containment>>()
+        .unwrap();
+    state.register_component::<RelTarget<Likes>>().unwrap();
+    state.validate_world(&world).unwrap();
+    Fixture { world, state, ids }
+}
+
+fn read(fx: &Fixture, node: &Node<'_>) -> Full {
+    let index = |id: Option<EntityId>| id.map(|id| fx.ids.iter().position(|&e| e == id).unwrap());
+    let mut full = Full {
+        live: [false; N],
+        relations: [[None; N]; 4],
+        components: [[false; N]; 2],
+    };
+    for (e, &id) in fx.ids.iter().enumerate() {
+        full.live[e] = node.contains(id);
+        for r in 0..4 {
+            full.relations[r][e] = index(node.relation_target(&fx.state, &rel(r), id).unwrap());
+        }
+        for (c, tag) in COMPONENTS.iter().enumerate() {
+            full.components[c][e] = node.component_present(&fx.state, &comp(tag), id).unwrap();
+        }
+    }
+    full
+}
+
+fn schema_effect(fx: &Fixture, effect: TestEffect) -> Effect {
+    let term = |e: usize| Term::Constant(Value::Entity(fx.ids[e]));
+    match effect {
+        TestEffect::Set(r, s, t) => Effect::SetRelation {
+            source: term(s),
+            relation: rel(r),
+            target: term(t),
+        },
+        TestEffect::Clear(r, s) => Effect::ClearRelation {
+            source: term(s),
+            relation: rel(r),
+        },
+        TestEffect::Add(c, e) => Effect::SetComponent {
+            entity: term(e),
+            component: comp(COMPONENTS[c]),
+        },
+        TestEffect::Remove(c, e) => Effect::RemoveComponent {
+            entity: term(e),
+            component: comp(COMPONENTS[c]),
+        },
+        TestEffect::Present(r, s) => Effect::SetComponent {
+            entity: term(s),
+            component: comp(RELATIONS[r]),
+        },
+        TestEffect::Absent(r, s) => Effect::RemoveComponent {
+            entity: term(s),
+            component: comp(RELATIONS[r]),
+        },
+        TestEffect::Live(e) => Effect::SetComponent {
+            entity: term(e),
+            component: comp(Id::TAG),
+        },
+    }
+}
+
+fn sparse(fx: &Fixture, effects: &[TestEffect]) -> Vec<Full> {
+    let schema = AffordanceSchema::new(
+        AffordanceId::new("test").unwrap(),
+        "Test",
+        Vec::new(),
+        Vec::new(),
+        effects
+            .iter()
+            .map(|&e| schema_effect(fx, e))
+            .collect::<Vec<_>>(),
+        Gate::Open,
+        Resolution::Deterministic,
+    );
+    let action = GroundAction::new(schema.id().clone(), fx.ids[0], Vec::new());
+    let root = Node::new(&fx.world);
+    let mut out: Vec<Full> = fx
+        .state
+        .successors(&root, &schema, &action, None, &mut Meter::new(u64::MAX))
+        .unwrap()
+        .iter()
+        .map(|node| read(fx, node))
+        .collect();
+    out.sort();
+    out
+}
+
+/// Whether following relation `r` from any live entity repeats an entity.
+fn has_cycle(full: &Full, r: usize) -> bool {
+    (0..N).any(|start| {
+        let mut current = full.relations[r][start];
+        (0..=N).all(|_| match current {
+            Some(e) => {
+                current = full.relations[r][e];
+                true
+            }
+            None => false,
+        })
+    })
+}
+
+fn clauses_hold(full: &Full, effects: &[TestEffect]) -> bool {
+    effects.iter().all(|&effect| match effect {
+        TestEffect::Set(r, s, t) => full.relations[r][s] == Some(t),
+        TestEffect::Clear(r, s) | TestEffect::Absent(r, s) => full.relations[r][s].is_none(),
+        TestEffect::Present(r, s) => full.relations[r][s].is_some(),
+        TestEffect::Add(c, e) => full.components[c][e],
+        TestEffect::Remove(c, e) => !full.components[c][e],
+        TestEffect::Live(e) => full.live[e],
+    })
+}
+
+/// C-D2.6 to C-D2.9 read literally: every positively constrained slot ranges
+/// over all live targets, then the whole graph is validated, every Focus edge
+/// is rechecked, and every clause is rechecked.
+fn literal(parent: &Full, effects: &[TestEffect]) -> Vec<Full> {
+    let mut positive: Vec<(usize, usize)> = Vec::new();
+    for &effect in effects {
+        if let TestEffect::Set(r, s, _) | TestEffect::Present(r, s) = effect
+            && !positive.contains(&(r, s))
+        {
+            positive.push((r, s));
+        }
+    }
+    let live: Vec<usize> = (0..N).filter(|&e| parent.live[e]).collect();
+    let mut out = Vec::new();
+    let mut choice = vec![0usize; positive.len()];
+    loop {
+        let mut full = parent.clone();
+        for &effect in effects {
+            match effect {
+                TestEffect::Clear(r, s) | TestEffect::Absent(r, s) => full.relations[r][s] = None,
+                TestEffect::Add(c, e) => full.components[c][e] = true,
+                TestEffect::Remove(c, e) => full.components[c][e] = false,
+                _ => {}
+            }
+        }
+        for (at, &(r, s)) in positive.iter().enumerate() {
+            full.relations[r][s] = live.get(choice[at]).copied();
+        }
+        for e in (0..N).filter(|&e| !full.live[e]) {
+            for r in 0..4 {
+                full.relations[r][e] = None;
+            }
+            for c in 0..2 {
+                full.components[c][e] = false;
+            }
+        }
+        let endpoints =
+            (0..N).all(|s| (0..4).all(|r| full.relations[r][s].is_none_or(|t| full.live[t])));
+        if endpoints && !has_cycle(&full, CONTAINMENT) && !has_cycle(&full, CONTROLS) {
+            for s in 0..N {
+                if let Some(t) = full.relations[FOCUS][s] {
+                    let mut up = full.relations[CONTROLS][t];
+                    let mut valid = false;
+                    while let Some(p) = up {
+                        valid |= p == s;
+                        up = full.relations[CONTROLS][p];
+                    }
+                    if t == s || !valid {
+                        full.relations[FOCUS][s] = None;
+                    }
+                }
+            }
+            if clauses_hold(&full, effects) {
+                out.push(full);
+            }
+        }
+        if !advance(&mut choice, live.len().max(1)) {
+            break;
+        }
+    }
+    out.sort();
+    out
+}
+
+fn single_effects() -> Vec<TestEffect> {
+    let mut all = Vec::new();
+    for r in 0..4 {
+        for s in 0..N {
+            for t in 0..N {
+                all.push(TestEffect::Set(r, s, t));
+            }
+            all.push(TestEffect::Clear(r, s));
+        }
+    }
+    for e in 0..N {
+        for c in 0..2 {
+            all.push(TestEffect::Add(c, e));
+            all.push(TestEffect::Remove(c, e));
+        }
+        for r in LINKED {
+            all.push(TestEffect::Present(r, e));
+            all.push(TestEffect::Absent(r, e));
+        }
+        all.push(TestEffect::Live(e));
+    }
+    all
+}
+
+/// Every parent assignment over three entities with no cycle.
+fn forests() -> Vec<[Option<usize>; 3]> {
+    let choices = [None, Some(0), Some(1), Some(2)];
+    let mut out = Vec::new();
+    for a in choices {
+        for b in choices {
+            for c in choices {
+                let parents = [a, b, c];
+                let acyclic = (0..3).all(|start| {
+                    let mut current = parents[start];
+                    (0..=3).any(|_| match current {
+                        Some(p) => {
+                            current = parents[p];
+                            false
+                        }
+                        None => true,
+                    })
+                });
+                if acyclic {
+                    out.push(parents);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn assert_agrees(fx: &Fixture, effects: &[TestEffect]) {
+    let parent = read(fx, &Node::new(&fx.world));
+    assert_eq!(
+        sparse(fx, effects),
+        literal(&parent, effects),
+        "effects {effects:?} on {parent:?}"
+    );
+}
+
+#[test]
+fn every_single_effect_agrees_with_the_literal_construction_on_every_world() {
+    let forests = forests();
+    assert_eq!(forests.len(), 16);
+    let effects = single_effects();
+    for &containment in &forests {
+        for &controls in &forests {
+            for focus in [false, true] {
+                let fx = fixture(containment, controls, focus);
+                for &effect in &effects {
+                    assert_agrees(&fx, &[effect]);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn every_effect_pair_agrees_with_the_literal_construction() {
+    let worlds = [
+        ([None, Some(0), Some(1)], [None, Some(0), Some(1)]),
+        ([Some(1), None, Some(1)], [Some(2), Some(2), None]),
+        ([None, None, None], [Some(1), None, Some(1)]),
+    ];
+    let effects = single_effects();
+    for (containment, controls) in worlds {
+        let fx = fixture(containment, controls, true);
+        for &first in &effects {
+            for &second in &effects {
+                assert_agrees(&fx, &[first, second]);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_successor_leaves_its_parent_and_world_unchanged() {
+    let fx = fixture([None, Some(0), Some(1)], [None, Some(0), Some(1)], true);
+    let root = Node::new(&fx.world);
+    let before = read(&fx, &root);
+    let after = sparse(&fx, &[TestEffect::Clear(CONTROLS, 1)]);
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0].relations[FOCUS][0], None);
+    assert_eq!(read(&fx, &root), before);
+}
+
+#[test]
+fn unmodeled_effects_are_errors() {
+    let fx = fixture([None; 3], [None; 3], false);
+    let effect = Effect::Destroy {
+        entity: Term::Constant(Value::Entity(fx.ids[0])),
+    };
+    let schema = AffordanceSchema::new(
+        AffordanceId::new("test").unwrap(),
+        "Test",
+        Vec::new(),
+        Vec::new(),
+        vec![effect.clone()],
+        Gate::Open,
+        Resolution::Deterministic,
+    );
+    let action = GroundAction::new(schema.id().clone(), fx.ids[0], Vec::new());
+    assert_eq!(
+        fx.state
+            .successors(
+                &Node::new(&fx.world),
+                &schema,
+                &action,
+                None,
+                &mut Meter::new(u64::MAX)
+            )
+            .map(|nodes| nodes.len()),
+        Err(Abort::Error(SuccessorError::UnmodeledEffect(effect)))
+    );
+}
+
+#[test]
+fn a_budget_too_small_for_the_construction_is_exhausted() {
+    let fx = fixture([None, Some(0), Some(1)], [None; 3], false);
+    let schema = AffordanceSchema::new(
+        AffordanceId::new("test").unwrap(),
+        "Test",
+        Vec::new(),
+        Vec::new(),
+        vec![schema_effect(&fx, TestEffect::Present(CONTAINMENT, 0))],
+        Gate::Open,
+        Resolution::Deterministic,
+    );
+    let action = GroundAction::new(schema.id().clone(), fx.ids[0], Vec::new());
+    let root = Node::new(&fx.world);
+    let mut full = Meter::new(u64::MAX);
+    let done = fx
+        .state
+        .successors(&root, &schema, &action, None, &mut full)
+        .unwrap();
+    let spent = u64::MAX - full.remaining();
+    assert_eq!(
+        done.len(),
+        0,
+        "every target of entity 0 closes a containment cycle"
+    );
+    assert_eq!(
+        fx.state
+            .successors(&root, &schema, &action, None, &mut Meter::new(spent - 1))
+            .map(|nodes| nodes.len()),
+        Err(Abort::Exhausted)
+    );
+}
