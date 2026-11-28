@@ -1,12 +1,12 @@
-//! Successor construction (C-D2.4 to C-D2.9) for relation and component
-//! effects. The node is coherent (C-D1.3), so every check starts from a changed
+//! Successor construction (C-D2.4 to C-D2.9) for relation, component, and
+//! locus effects. The node is coherent (C-D1.3), so every check starts from a changed
 //! slot instead of scanning the whole graph: a new cycle must pass through a
 //! changed edge, and a Focus edge can break only if it changed or a Controls
 //! edge on its path changed.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use musce_core::{Controls, EntityId, Focus, Relation, RelationError};
+use musce_core::{Containment, Controls, EntityId, Focus, Relation, RelationError};
 
 use super::{ComponentKind, EvaluationError, Node, StateReads, StateRegistry};
 use crate::meter::{Abort, Meter};
@@ -60,6 +60,7 @@ struct Patch {
     relations: BTreeMap<(EntityId, RelationId), RelationClauses>,
     components: BTreeMap<(EntityId, ComponentId), BTreeSet<bool>>,
     must_live: Vec<EntityId>,
+    loci: Vec<(EntityId, Option<EntityId>)>,
 }
 
 type Charged<T> = Result<T, Abort<SuccessorError>>;
@@ -109,7 +110,7 @@ impl StateRegistry {
             for (at, &slot) in open.iter().enumerate() {
                 targets[slot].1 = Some(live[choice[at]]);
             }
-            if let Some(child) = build(node, &targets, &components, meter)? {
+            if let Some(child) = build(node, &targets, &components, &patch.loci, meter)? {
                 out.push(child);
             }
             if !advance(&mut choice, live.len()) {
@@ -187,11 +188,17 @@ impl StateRegistry {
                         ComponentKind::Stored => patch.component(subject, component, false),
                     }
                 }
-                Effect::SetLocus { .. }
-                | Effect::ClearLocus { .. }
-                | Effect::ShiftGauge { .. }
-                | Effect::Create { .. }
-                | Effect::Destroy { .. } => {
+                Effect::SetLocus {
+                    entity: subject,
+                    locus,
+                } => {
+                    let locus = entity(locus)?;
+                    patch.loci.push((entity(subject)?, Some(locus)));
+                }
+                Effect::ClearLocus { entity: subject } => {
+                    patch.loci.push((entity(subject)?, None));
+                }
+                Effect::ShiftGauge { .. } | Effect::Create { .. } | Effect::Destroy { .. } => {
                     return Err(Abort::Error(SuccessorError::UnmodeledEffect(
                         effect.clone(),
                     )));
@@ -285,10 +292,14 @@ fn advance(choice: &mut [usize], width: usize) -> bool {
 
 /// Apply one fully chosen patch to `parent` and validate it (C-D2.6, C-D2.8's
 /// acyclicity, C-D2.9's Focus cleanup and final clauses).
+///
+/// A locus clause on `e` checks only `e`'s locus: every member of `Area(O', e)`
+/// reaches `e` through unmarked entities, so each has `e`'s locus.
 fn build<'w>(
     parent: &Node<'w>,
     targets: &[((EntityId, RelationId), Option<EntityId>)],
     components: &[((EntityId, ComponentId), bool)],
+    loci: &[(EntityId, Option<EntityId>)],
     meter: &mut Meter,
 ) -> Charged<Option<Node<'w>>> {
     let mut child = parent.clone();
@@ -338,7 +349,27 @@ fn build<'w>(
             return Ok(None);
         }
     }
+    for &(entity, locus) in loci {
+        if locus_of(&child, entity, meter)? != locus {
+            return Ok(None);
+        }
+    }
     Ok(Some(child))
+}
+
+/// The nearest Locus-marked strict containment ancestor of `entity`.
+fn locus_of(node: &Node<'_>, entity: EntityId, meter: &mut Meter) -> Charged<Option<EntityId>> {
+    let containment = link_relation(Containment::TARGET_TAG);
+    meter.charge()?;
+    let mut current = node.target_by_tag(&containment, entity).map_err(abort)?;
+    while let Some(ancestor) = current {
+        meter.charge()?;
+        if node.marked(ancestor) {
+            return Ok(Some(ancestor));
+        }
+        current = node.target_by_tag(&containment, ancestor).map_err(abort)?;
+    }
+    Ok(None)
 }
 
 fn abort(error: RelationError) -> Abort<SuccessorError> {

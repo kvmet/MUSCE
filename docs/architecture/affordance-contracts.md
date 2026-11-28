@@ -85,11 +85,14 @@ per live target. An empty list means the effects cannot hold together; it is
 never an error. Each check starts from a changed slot, since the node is
 coherent: a new cycle must pass through a changed edge, and a Focus edge can
 break only if it changed or a Controls edge below its controller changed.
-Invalid Focus edges are cleared, then every relation clause is rechecked. A test
-compares this against a literal whole-graph construction on every small world
-it enumerates. Locus effects, `Destroy`, `RemoveComponent(Id)`, and `Create`
-are not modeled yet and return `SuccessorError::UnmodeledEffect`; a gauge
-effect always does.
+Invalid Focus edges are cleared, then every relation clause is rechecked. A
+locus effect writes nothing; it is a final clause. `SetLocus(e, t)` holds when
+`e`'s locus is `t`, which is the Area clause of C-D2.3: every Area member
+reaches `e` through unmarked entities, so each has `e`'s locus. A test compares
+this against a literal whole-graph construction, with Area built by traversal,
+on every small world it enumerates. `Destroy`, `RemoveComponent(Id)`, and
+`Create` are not modeled yet and return `SuccessorError::UnmodeledEffect`; a
+gauge effect always does.
 
 ## Resolution modes
 

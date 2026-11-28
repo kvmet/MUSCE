@@ -138,6 +138,19 @@ impl<'w> Node<'w> {
         self.world
     }
 
+    /// Whether `entity` is live and carries the Locus marker.
+    pub(crate) fn marked(&self, entity: EntityId) -> bool {
+        if !self.contains(entity) {
+            return false;
+        }
+        let marker =
+            ComponentId::new(<Locus as musce_core::Component>::STORED_AS).expect("static id");
+        self.components
+            .get(&(entity, marker))
+            .copied()
+            .unwrap_or_else(|| self.world.has::<Locus>(entity))
+    }
+
     /// The target of `source` in the relation stored under `tag`, for any
     /// relation the world registers.
     pub(crate) fn target_by_tag(

@@ -43,6 +43,8 @@ enum TestEffect {
     Present(usize, usize),
     Absent(usize, usize),
     Live(usize),
+    SetLocus(usize, usize),
+    ClearLocus(usize),
 }
 
 /// Every read of one state: liveness, each relation target, and each stored
@@ -72,6 +74,16 @@ fn comp(tag: &str) -> ComponentId {
 /// containment and Controls parents. Each controller with a Controls
 /// descendant focuses its lowest-numbered one when `focus` is set.
 fn fixture(containment: [Option<usize>; 3], controls: [Option<usize>; 3], focus: bool) -> Fixture {
+    marked_fixture(containment, controls, focus, [false, true, false])
+}
+
+/// `fixture` with a Locus marker on each entity `marked` sets.
+fn marked_fixture(
+    containment: [Option<usize>; 3],
+    controls: [Option<usize>; 3],
+    focus: bool,
+    marked: [bool; 3],
+) -> Fixture {
     let mut world = World::new();
     world.register_relation::<Likes>();
     let ids: [EntityId; N] = std::array::from_fn(|i| {
@@ -79,7 +91,7 @@ fn fixture(containment: [Option<usize>; 3], controls: [Option<usize>; 3], focus:
         if i == 0 {
             builder.add(Description("zero".into()));
         }
-        if i == 1 {
+        if i < 3 && marked[i] {
             builder.add(Locus);
         }
         world.spawn(builder).unwrap()
@@ -171,6 +183,11 @@ fn schema_effect(fx: &Fixture, effect: TestEffect) -> Effect {
             entity: term(e),
             component: comp(Id::TAG),
         },
+        TestEffect::SetLocus(e, t) => Effect::SetLocus {
+            entity: term(e),
+            locus: term(t),
+        },
+        TestEffect::ClearLocus(e) => Effect::ClearLocus { entity: term(e) },
     }
 }
 
@@ -222,7 +239,41 @@ fn clauses_hold(full: &Full, effects: &[TestEffect]) -> bool {
         TestEffect::Add(c, e) => full.components[c][e],
         TestEffect::Remove(c, e) => !full.components[c][e],
         TestEffect::Live(e) => full.live[e],
+        TestEffect::SetLocus(e, t) => area(full, e).iter().all(|&m| locus(full, m) == Some(t)),
+        TestEffect::ClearLocus(e) => area(full, e).iter().all(|&m| locus(full, m).is_none()),
     })
+}
+
+const MARKER: usize = 1;
+
+/// `Area(O', e)` as C-D2.3 states it: `e`, then its containment children
+/// recursively, including each visited child but not descending from a marked
+/// one. A marked or dead root contributes only itself.
+fn area(full: &Full, e: usize) -> Vec<usize> {
+    let mut members = vec![e];
+    let mut frontier = vec![e];
+    while let Some(x) = frontier.pop() {
+        if !full.live[x] || full.components[MARKER][x] {
+            continue;
+        }
+        for child in (0..N).filter(|&c| full.live[c] && full.relations[CONTAINMENT][c] == Some(x)) {
+            members.push(child);
+            frontier.push(child);
+        }
+    }
+    members
+}
+
+/// The nearest marked strict containment ancestor (C-D1.3).
+fn locus(full: &Full, e: usize) -> Option<usize> {
+    let mut up = full.relations[CONTAINMENT][e];
+    while let Some(p) = up {
+        if full.components[MARKER][p] {
+            return Some(p);
+        }
+        up = full.relations[CONTAINMENT][p];
+    }
+    None
 }
 
 /// C-D2.6 to C-D2.9 read literally: every positively constrained slot ranges
@@ -309,6 +360,10 @@ fn single_effects() -> Vec<TestEffect> {
             all.push(TestEffect::Absent(r, e));
         }
         all.push(TestEffect::Live(e));
+        for t in 0..N {
+            all.push(TestEffect::SetLocus(e, t));
+        }
+        all.push(TestEffect::ClearLocus(e));
     }
     all
 }
@@ -456,4 +511,45 @@ fn a_budget_too_small_for_the_construction_is_exhausted() {
             .map(|nodes| nodes.len()),
         Err(Abort::Exhausted)
     );
+}
+
+#[test]
+fn locus_clauses_agree_with_the_literal_area_under_every_marker_layout() {
+    let markers = [
+        [false, false, false],
+        [true, false, false],
+        [false, true, false],
+        [true, true, false],
+        [false, true, true],
+    ];
+    let effects = single_effects();
+    let loci: Vec<TestEffect> = effects
+        .iter()
+        .copied()
+        .filter(|e| matches!(e, TestEffect::SetLocus(..) | TestEffect::ClearLocus(_)))
+        .collect();
+    let moves: Vec<TestEffect> = effects
+        .iter()
+        .copied()
+        .filter(|e| {
+            matches!(
+                e,
+                TestEffect::Set(CONTAINMENT, ..)
+                    | TestEffect::Clear(CONTAINMENT, _)
+                    | TestEffect::Add(MARKER, _)
+                    | TestEffect::Remove(MARKER, _)
+            )
+        })
+        .collect();
+    for containment in forests() {
+        for marked in markers {
+            let fx = marked_fixture(containment, [None; 3], false, marked);
+            for &clause in &loci {
+                assert_agrees(&fx, &[clause]);
+                for &change in &moves {
+                    assert_agrees(&fx, &[change, clause]);
+                }
+            }
+        }
+    }
 }
