@@ -130,7 +130,9 @@ theorem keepCand_wf (hes : es = []) (hB : B = ∅) (hO : O.Valid cont) :
     (keepCand O).WF idComp alias_of es O (Uset O B) := by
   subst hes hB
   refine ⟨fun r s _ => ?_, fun r s hs => hO.deadSource r s (by simpa [Uset] using hs),
-    ?_, ?_, ?_, ?_, ?_, ?_, fun _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩
+    ?_, ?_, ?_, ?_, ?_, ?_, fun _ _ _ _ => rfl, fun _ _ _ _ _ => rfl,
+    fun s hs hl => absurd (by simpa [Uset] using hs) hl,
+    fun s hs hl => absurd (by simpa [Uset] using hs) hl⟩
   · rcases h : O.relTarget r s with _ | t
     · exact Or.inl h
     · exact Or.inr ⟨t, by simpa [Uset] using hO.liveTargets r s t h, h⟩

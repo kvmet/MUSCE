@@ -68,22 +68,28 @@ the theorem's reach is exactly the sections' reach.
 ## Evidence
 
 Run `python3 docs/proofs/affordance-planning/checks/composition.py`. A bounded
-model (four identities; one Create action whose four `Post_Q` successors share
-one result tuple and differ on two newborn flags, enumeration order fixing the
-route annotation; one guarded SetRelation action; goal `Exists x. C(x) and
-R(x) == e1` over the live witnesses; reference search over that model) checks:
-the reference validator's 4 world runs report `ObservedSuccess` exactly on the
-2 runs whose real terminal goal holds and `Blocked` on the 2 runs whose
-committed newborn falsifies the next guard; a lax pipeline combining three
+model (four identities; one Create action that declares component `C` and a
+relation-presence constraint on the new identity for an acyclic relation `H`,
+so its three `Post_Q` successors share one result tuple and differ only on the
+`H` target chosen in `U` (C-D2.4), enumeration order fixing the route
+annotation; one SetRelation action guarded by `Relation(n, H, IsNot(g))`; goal
+`Exists x. C(x) and Relation(x, H, IsNot(g)) and R(x) == e1` over the live
+witnesses; reference search over that model) checks:
+the reference validator's 3 world runs report `ObservedSuccess` exactly on the
+2 runs whose real terminal goal holds and `Blocked` on the 1 run whose
+committed target falsifies the next guard; a lax pipeline combining three
 bypasses (stale dispatch from the accepted node, tuple-only support, terminal
-goal evaluated on the model node) reports `ObservedSuccess` on the 2
-false-guard worlds where the reference blocks, and with the terminal rule
-restored to fresh evaluation both of those become `Mismatch` while the
-true-guard worlds still succeed: on these runs either fresh clause alone,
+goal evaluated on the model node) reports `ObservedSuccess` on the 1
+false-guard world where the reference blocks, and with the terminal rule
+restored to fresh evaluation that run becomes `Mismatch` while the
+true-guard worlds still succeed: on this run either fresh clause alone,
 dispatch or the terminal rule, rejects the unsafe run; the
 annotation-chain-trusting validator loses the reference success on the 1 world
 where the commit re-anchors to a different `Post_Q` successor (a completeness
-violation that witness re-anchoring avoids); an empty route executes to
+violation that witness re-anchoring avoids); a commit that attaches an
+undeclared component to the new identity matches no `Post_Q` successor, so the
+reference reports `Mismatch` while tuple-only support accepts the commit; an
+empty route executes to
 `ObservedSuccess` with no dispatch while a mutant requiring a commit diverges;
 handler refusal yields `Refused` and a failed create `Error` with an unextended
 store, neither a success. These finite runs demonstrate the chain and its two

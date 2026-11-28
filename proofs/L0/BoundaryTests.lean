@@ -469,7 +469,8 @@ theorem wf6 :
     cand6.WF TComp.c0 nof ([] : List (ResolvedEffect TRel TComp TPrm))
       O6 (Uset O6 ∅) := by
   refine ⟨fun r s _ => Or.inl (relStar6 r s), fun r s _ => relStar6 r s,
-    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun s _ _ r _ => relStar6 r s,
+    fun s _ _ c _ _ => compStar6 c s⟩
   · intro r s t h
     obtain ⟨ef, hmem, _⟩ := h
     exact absurd hmem (by cases hmem)
@@ -2076,5 +2077,37 @@ example : ref21 ∈ P21p.argChoice [st21a] TA.a2 pos23 := by
   obtain ⟨rfl, rfl⟩ := h
   rw [refs23_make]
   exact List.mem_singleton_self _
+
+/-! ## 24. A new subject starts empty (C-D2.6)
+
+Section 11's step Creates 4 and has no other effect. A table that gives 4 a
+containment target, or the ordinary component `marker`, fails validation,
+though either choice meets every other check. The table that leaves 4 empty
+validates. -/
+
+def tab24rel : Tabulated TRel TComp (Uset O11 (traceBOf es11 β11))
+    (Vset O11 (traceBOf es11 β11) es11) :=
+  { relTab := fun _ s => if s.1 = 4 then some ⟨1, by decide⟩ else none
+    compTab := fun _ _ => false }
+
+def tab24comp : Tabulated TRel TComp (Uset O11 (traceBOf es11 β11))
+    (Vset O11 (traceBOf es11 β11) es11) :=
+  { relTab := fun _ _ => none
+    compTab := fun c s => decide (c = TComp.marker ∧ s.1 = 4) }
+
+/-- Regression: a containment target at the new subject that no effect sets. -/
+example : ¬ validTab TComp.c0 nof TRel.containment TRel.containment TRel.containment
+    TComp.marker es11 mt11 O11 (traceBOf es11 β11) β11 (Tabulated.ofTab _ _ tab24rel) := by
+  decide
+
+/-- Regression: an ordinary component at the new subject that no effect sets. -/
+example : ¬ validTab TComp.c0 nof TRel.containment TRel.containment TRel.containment
+    TComp.marker es11 mt11 O11 (traceBOf es11 β11) β11 (Tabulated.ofTab _ _ tab24comp) := by
+  decide
+
+/-- Positive: the new subject with no relation target and no component. -/
+example : validTab TComp.c0 nof TRel.containment TRel.containment TRel.containment
+    TComp.marker es11 mt11 O11 (traceBOf es11 β11) β11 (Tabulated.ofTab _ _ tab11) := by
+  decide
 
 end

@@ -10,15 +10,17 @@ finite maps, not on an executing handler. Let `U = O.L union B` as in C-D2.2.
 ## C-D2.6 Candidate patch
 
 For each old live subject, start with its relation targets and ordinary component
-presence in `O`. For each new subject in `B`, choose these properties freely.
-Chosen relation targets are in `U` or None. Apply all normalized explicit slot
-assignments simultaneously, producing `P*` and `C*`. A relation-presence constraint
-chooses a target; all constraints on that slot must agree with the choice.
+presence in `O`. For each new subject in `B`, start with no relation target and
+no ordinary component (C-D2.2). Apply all normalized explicit slot assignments
+simultaneously, producing `P*` and `C*`. A relation-presence constraint chooses
+a target in `U`; all constraints on that slot must agree with the choice. This
+target is the only free choice in the patch, for old and new subjects alike.
 
 Unmentioned old ordinary component slots and relation slots retain their original
-values at this stage. A negative component or clear-relation clause on a subject
-outside `U` already holds. A positive clause on such a subject cannot hold. Reject
-any positive relation assignment whose source or target is outside `U`.
+values at this stage. Unmentioned slots of a new subject stay absent. A negative
+component or clear-relation clause on a subject outside `U` already holds. A
+positive clause on such a subject cannot hold. Reject any positive relation
+assignment whose source or target is outside `U`.
 
 The candidate need not satisfy final native invariants before destruction.
 Final validation occurs after closure. Effects that differ only by aliases still
@@ -113,8 +115,8 @@ handler restore Focus. An intended final loss can be declared as
 `ClearRelation(s, Focus)`. Focus must be registered in the authored vocabulary
 to name that effect.
 
-For surviving old subjects, ordinary components take their values from `C*`.
-New subjects take their selected values. All nonlive subjects have no components.
+For surviving subjects, old and new, ordinary components take their values from
+`C*`. All nonlive subjects have no components.
 Derive Id presence from `L'` and relation-component presence from repaired targets.
 Compute locus using final containment and final Locus markers, as in C-D1.3.
 Recheck every final structural clause in C-D2.3, including the boundary-aware locus
@@ -122,7 +124,10 @@ clauses. Any disagreement rejects the candidate.
 
 ## C-D2.10 Exact structural frame
 
-For old identities, the construction permits only these structural changes:
+The construction permits only these structural changes. For an old identity
+the change is from its value in `O`. For a new identity in `B` the change is
+from the empty start of C-D2.2: live, no relation target, no ordinary
+component, and the derived reads of that state.
 
 | Slot | Permitted cause of change |
 | --- | --- |
@@ -132,8 +137,8 @@ For old identities, the construction permits only these structural changes:
 | Id or relation-component presence | Change of its underlying native slot |
 | Locus | Change of a primitive read used by the original ancestor lookup |
 
-All other old structural slots retain their values. Birth opens the new subject's
-properties as specified in C-D2.2.
+All other structural slots retain their values: an old slot its value in `O`,
+a new subject's slot its absence.
 
 The locus lookup reads subject liveness, containment targets along the traversed
 path, and marker presence at each visited strict ancestor, stopping at the first

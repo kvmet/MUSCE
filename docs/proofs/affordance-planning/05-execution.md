@@ -98,7 +98,7 @@ step `j` commits with actual result tuple `beta`, observation `O'`, and frontier
 If one exists, it becomes `r(j+1)`; the next step is validated against it. The
 route's annotated successor chain is the search witness, not an execution
 constraint: `Post_Q` holds several successors under one label differing on
-unconstrained reads (C-D2.4 target choice), so comparing actual state against
+a relation-presence target (C-D2.4), so comparing actual state against
 the stale annotation chain would be wrong.
 
 The result tuple alone never identifies the successor (C-D3.2), so condition 2 is

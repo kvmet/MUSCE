@@ -2,21 +2,28 @@
 """Bounded end-to-end checks for Section 6 (composition).
 
 A tiny D4.6-style reference search plans over a model with one Create
-action (newborn flags C, D unconstrained: four Post_Q successors sharing
-one result tuple, annotation = first enumeration) and one guarded
-SetRelation action, toward the admitted core goal Exists x. C(x) and
-R(x) == e1. A reference validator executes under D5.1 to D5.3:
-fresh dispatch, full-agreement support over Post_Q of the current
-witness node, terminal goal on the committed observation. Mutants:
-a lax pipeline combining stale dispatch, tuple-only support, and a
-modeled terminal goal (plus a variant keeping only the first two),
+action and one guarded SetRelation action. `make` declares Create(n),
+SetComponent(n, C), and SetComponent(n, Held), where Held is the
+forward-component of the acyclic relation H. The newborn starts empty
+(C-D2.2), so its final state is the declared C plus one H target chosen
+in U (C-D2.4): three Post_Q successors sharing one result tuple,
+annotation = first enumeration. `tune` requires Relation(n, H, IsNot(g))
+and sets R(n) = e1. The admitted core goal is Exists x. C(x) and
+Relation(x, H, IsNot(g)) and R(x) == e1. A reference validator executes
+under D5.1 to D5.3: fresh dispatch, full-agreement support over Post_Q
+of the current witness node, terminal goal on the committed observation.
+Mutants: a lax pipeline combining stale dispatch, tuple-only support,
+and a modeled terminal goal (plus a variant keeping only the first two),
 annotation-chain trust, and empty-route refusal. Safety: reference
 ObservedSuccess only when the real goal holds. Completeness: mutants
-lose reference successes at recorded worlds.
+lose reference successes at recorded worlds. A handler that attaches an
+undeclared component to the newborn lands outside Nominal: the reference
+reports Mismatch.
 """
 
 IDS = ["e0", "e1", "n", "g"]
-ORD = [(True, True), (True, False), (False, True), (False, False)]
+# H targets of the newborn: U minus n, which H's acyclicity excludes.
+ORD = ["e0", "e1", "g"]
 
 
 def st(live, comp, rel):
@@ -30,31 +37,38 @@ def obs(s):
         o[("L", e)] = live
         o[("C", e)] = live and ("C", e) in s["comp"]
         o[("D", e)] = live and ("D", e) in s["comp"]
-        o[("R", e)] = s["rel"].get(e) if live else None
+        o[("H", e)] = s["rel"].get(("H", e)) if live else None
+        o[("R", e)] = s["rel"].get(("R", e)) if live else None
     return o
 
 
 def goal(s):
     """Core-admitted goal: an Entity existential over the live witnesses,
-    Exists x. ComponentPresent(x, C) and RelationTarget(x) == e1."""
+    Exists x. Component(x, C, true) and Relation(x, H, IsNot(g)) and
+    Relation(x, R, Is(e1))."""
     o = obs(s)
-    return any(o[("C", e)] and o[("R", e)] == "e1" for e in IDS)
+    return any(o[("C", e)] and o[("H", e)] != "g" and o[("R", e)] == "e1"
+               for e in IDS if o[("L", e)])
 
 
-INIT = st(["e0", "e1", "g"], [], {"g": None})
+INIT = st(["e0", "e1", "g"], [], {})
+DONE = st(["e0", "e1", "g"], [("C", "g")], {("R", "g"): "e1"})
+
+
+def born(s, target, undeclared=False):
+    comp = set(s["comp"]) | {("C", "n")}
+    if undeclared:
+        comp.add(("D", "n"))
+    return st(list(s["live"]) + ["n"], comp, {**s["rel"], ("H", "n"): target})
 
 
 def post(label, s, store):
     if label == "make":
-        return [(st(list(s["live"]) + ["n"],
-                    ([("C", "n")] if c else []) +
-                    ([("D", "n")] if d else []),
-                    {**s["rel"], "n": None}), {(0, 0): "n"})
-                for (c, d) in ORD]
+        return [(born(s, t), {(0, 0): "n"}) for t in ORD]
     e = store.get((0, 0))
-    if e is None or not obs(s)[("C", e)]:
+    if e is None or obs(s)[("H", e)] == "g":
         return []
-    return [(st(s["live"], s["comp"], {**s["rel"], e: "e1"}), store)]
+    return [(st(s["live"], s["comp"], {**s["rel"], ("R", e): "e1"}), store)]
 
 
 def search(state0, fixed_goal):
@@ -88,19 +102,17 @@ def run_validator(route, nodes, world, mode, state0=None, refuse=False,
         if label == "make" and fail_make:
             return ("Error", goal(real))
         belief = real if mode == "ref" else r
-        if label == "tune" and not obs(belief)[("C", "n")]:
+        if label == "tune" and obs(belief)[("H", "n")] == "g":
             return ("Blocked", goal(real))
         if label == "make":
-            c, d = world
-            real = st(["e0", "e1", "g", "n"],
-                      ([("C", "n")] if c else []) +
-                      ([("D", "n")] if d else []), {"g": None, "n": None})
+            target, undeclared = world
+            real = born(real, target, undeclared)
             store = {(0, 0): "n"}
         elif refuse:
             return ("Refused", goal(real))
         else:
             real = st(real["live"], real["comp"],
-                      {**real["rel"], "n": "e1"})
+                      {**real["rel"], ("R", "n"): "e1"})
         if mode == "annot":
             cands = [(nodes[j + 1], store)]
         else:
@@ -121,47 +133,57 @@ def main():
     assert not goal(INIT)
     route, nodes = search(INIT, False)
     assert route == ["make", "tune"], "reference search finds the route"
-    assert search(st(["e0", "e1", "g"], [("C", "g")], {"g": "e1"}),
-                  True)[0] == []
+    assert len(post("make", INIT, {})) == 3
+    assert len({tuple(b.items()) for _, b in post("make", INIT, {})}) == 1
+    assert search(DONE, True)[0] == []
     ok, lt, la, tf, blocked = 0, [], [], [], []
-    for w in ORD:
+    for t in ORD:
+        w = (t, False)
         k, rg = run_validator(route, nodes, w, "ref")
-        assert k != "Success" or rg, f"unsafe reference success at {w}"
+        assert k != "Success" or rg, f"unsafe reference success at {t}"
         ok += k == "Success"
-        blocked.append((k, w[0]))
+        blocked.append((k, t))
         assert k == "Blocked" or k == "Success"
         km, rgm = run_validator(route, nodes, w, "tuple")
         kf, rgf = run_validator(route, nodes, w, "tuple_fresh")
         tf.append(kf)
         if km == "Success" and not rgm:
-            lt.append(w)
-            assert kf == "Mismatch" and not rgf, w
+            lt.append(t)
+            assert kf == "Mismatch" and not rgf, t
         ka, _ = run_validator(route, nodes, w, "annot")
         if ka != "Success" and k == "Success":
-            la.append(w)
-    assert ok == 2 and blocked.count(("Blocked", False)) == 2
-    assert lt == [(False, True), (False, False)], lt
-    assert tf == ["Success", "Success", "Mismatch", "Mismatch"], tf
-    assert la == [(True, False)], la
-    er, en = search(st(["e0", "e1", "g"], [("C", "g")], {"g": "e1"}), True)
-    e0 = en[0]
-    ke, rge = run_validator(er, en, ORD[0], "ref", e0)
+            la.append(t)
+    assert ok == 2 and blocked == [("Success", "e0"), ("Success", "e1"),
+                                   ("Blocked", "g")], blocked
+    assert lt == ["g"], lt
+    assert tf == ["Success", "Success", "Mismatch"], tf
+    assert la == ["e1"], la
+    off = ("e0", True)
+    ko, _ = run_validator(route, nodes, off, "ref")
+    assert ko == "Mismatch", ko
+    kt, _ = run_validator(route, nodes, off, "tuple")
+    assert kt == "Success", kt
+    er, en = search(DONE, True)
+    first = (ORD[0], False)
+    ke, rge = run_validator(er, en, first, "ref", en[0])
     assert ke == "Success" and rge
-    kn, _ = run_validator(er, en, ORD[0], "noempty", e0)
+    kn, _ = run_validator(er, en, first, "noempty", en[0])
     assert kn == "Unsupported-empty"
-    kr, _ = run_validator(route, nodes, (True, True), "ref", refuse=True)
+    kr, _ = run_validator(route, nodes, first, "ref", refuse=True)
     assert kr == "Refused"
-    kf2, _ = run_validator(route, nodes, ORD[0], "ref", fail_make=True)
+    kf2, _ = run_validator(route, nodes, first, "ref", fail_make=True)
     assert kf2 == "Error"
-    print(f"route worlds: 4 runs, reference successes {ok} "
-          f"(safety: never with a false real goal), 2 Blocked on the "
+    print(f"route worlds: 3 runs, reference successes {ok} "
+          f"(safety: never with a false real goal), 1 Blocked on the "
           f"false guard")
     print(f"lax pipeline (stale dispatch + tuple-only support + modeled "
-          f"terminal goal): {len(lt)} false successes {lt}")
+          f"terminal goal): {len(lt)} false success {lt}")
     print(f"same mutant with fresh terminal goal: "
-          f"{tf.count('Mismatch')} of them become Mismatch; only worlds "
+          f"{tf.count('Mismatch')} becomes Mismatch; only worlds "
           f"where the guard holds still succeed")
     print(f"annotation-chain mutant: {len(la)} lost success {la}")
+    print("undeclared newborn component: reference Mismatch; tuple-only "
+          "support accepts the commit")
     print("empty route: reference Success with no dispatch; noempty "
           "mutant diverges; refusal -> Refused; failed commit -> Error "
           "with an unextended store")

@@ -45,10 +45,15 @@ section conditions its construction on a finite, certified fresh `B`. Concrete
 entity constants remain unrestricted by an allocation-frontier rule.
 
 Set `U = O.L union B`. New live identities in the predicted final state must be
-in `B`. New identities' ordinary properties are unconstrained except by declared
-effects and native invariants. Create does not specify their component bundle or
-relation targets. Allocations removed before observation are not constrained by
-this live-state rule; C-D3.4 and C-D3.5 fix their effect on allocator state.
+in `B`. A new identity starts empty: live, with no relation target and no
+ordinary component. Its final state is exactly what the schema's other effects
+declare about it, for example `SetComponent(result, c)` or
+`SetRelation(result, r, t)`, plus the native consequences. This is the frame
+applied to a new subject: its unmentioned state is absent, as an old subject's
+unmentioned state is preserved. A handler that attaches undeclared state to a
+new identity produces an outcome outside Nominal (C-D2.1). Allocations removed
+before observation are not constrained by this live-state rule; C-D3.4 and
+C-D3.5 fix their effect on allocator state.
 
 ## C-D2.3 Final effect clauses
 
@@ -89,8 +94,10 @@ SetComponent(Id) cannot create an identity without Create. Locus effects constra
 the derived state and do not grant an unspecified containment write. Without a
 permitted change to containment, markers, or liveness, an unsatisfied locus clause
 has no successor; an already satisfied clause allows unchanged structural state.
-New objects' properties are chosen jointly with the patch. Explicit final clauses
-are checked after all repairs; a repair cannot silently weaken an advertised effect.
+A new subject contributes no choice of its own: its patch starts empty
+(C-D2.6), and a relation-presence target is the only free choice on any
+subject. Explicit final clauses are checked after all repairs; a repair cannot
+silently weaken an advertised effect.
 
 ## C-D2.5 Combined relation
 

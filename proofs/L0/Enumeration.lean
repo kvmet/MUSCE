@@ -234,15 +234,20 @@ def pinC (rels : List R) (U : Finset Entity) (cand : Candidate R C) :
   | ef => (1, pinOkB idComp alias_of U cand ef)
 
 /-- `Candidate.WF` of a tabulated candidate read off the effect list and the
-finite live set: every effect's pins, and the frame of every unmentioned
-live slot. The range conditions hold of every table (`wfB_iff`). -/
+finite sets `O.live` and `U`: every effect's pins, the frame of every
+unmentioned live slot, and the empty value of every unmentioned slot of a new
+subject. The range conditions hold of every table (`wfB_iff`). -/
 abbrev wfB (es : List (ResolvedEffect R C Prm)) (O : Observation R C)
     (U : Finset Entity) (cand : Candidate R C) : Prop :=
   (∀ ef ∈ es, pinOkB idComp alias_of U cand ef = true) ∧
     (∀ s ∈ O.live, ∀ r, es.any (mentionsRel alias_of r s) = false →
       cand.relStar r s = O.relTarget r s) ∧
     (∀ s ∈ O.live, ∀ c, ordinaryComp idComp alias_of c →
-      es.any (mentionsComp c s) = false → cand.compStar c s = O.componentRead c s)
+      es.any (mentionsComp c s) = false → cand.compStar c s = O.componentRead c s) ∧
+    (∀ s ∈ U \ O.live, ∀ r, es.any (mentionsRel alias_of r s) = false →
+      cand.relStar r s = none) ∧
+    (∀ s ∈ U \ O.live, ∀ c, ordinaryComp idComp alias_of c →
+      es.any (mentionsComp c s) = false → cand.compStar c s = false)
 
 omit [Fintype C] [DecidableEq Prm] in
 theorem wfB_iff (es : List (ResolvedEffect R C Prm)) (O : Observation R C)
@@ -250,11 +255,15 @@ theorem wfB_iff (es : List (ResolvedEffect R C Prm)) (O : Observation R C)
     wfB idComp alias_of es O U (Tabulated.ofTab U V t) ↔
       (Tabulated.ofTab U V t).WF idComp alias_of es O U := by
   constructor
-  · rintro ⟨hpin, hfr, hfc⟩
+  · rintro ⟨hpin, hfr, hfc, hnr, hnc⟩
     refine ⟨fun r s hs => ?_, fun r s hs => ofTab_relStar_notin U V t r s hs,
       ?_, ?_, ?_, ?_, ?_, ?_,
       fun s hs r hn => hfr s hs r ((any_mentionsRel_false alias_of es r s).mpr hn),
-      fun s hs c ho hn => hfc s hs c ho ((any_mentionsComp_false es c s).mpr hn)⟩
+      fun s hs c ho hn => hfc s hs c ho ((any_mentionsComp_false es c s).mpr hn),
+      fun s hs hl r hn => hnr s (Finset.mem_sdiff.mpr ⟨hs, hl⟩) r
+        ((any_mentionsRel_false alias_of es r s).mpr hn),
+      fun s hs hl c ho hn => hnc s (Finset.mem_sdiff.mpr ⟨hs, hl⟩) c ho
+        ((any_mentionsComp_false es c s).mpr hn)⟩
     · rw [ofTab_relStar_apply U V t r s hs]
       cases t.relTab r ⟨s, hs⟩ with
       | none => exact Or.inl rfl
@@ -274,7 +283,11 @@ theorem wfB_iff (es : List (ResolvedEffect R C Prm)) (O : Observation R C)
   · intro hw
     refine ⟨fun ef hef => ?_,
       fun s hs r h => hw.frameRel s hs r ((any_mentionsRel_false alias_of es r s).mp h),
-      fun s hs c ho h => hw.frameComp s hs c ho ((any_mentionsComp_false es c s).mp h)⟩
+      fun s hs c ho h => hw.frameComp s hs c ho ((any_mentionsComp_false es c s).mp h),
+      fun s hs r h => hw.newRel s (Finset.mem_sdiff.mp hs).1 (Finset.mem_sdiff.mp hs).2 r
+        ((any_mentionsRel_false alias_of es r s).mp h),
+      fun s hs c ho h => hw.newComp s (Finset.mem_sdiff.mp hs).1 (Finset.mem_sdiff.mp hs).2 c ho
+        ((any_mentionsComp_false es c s).mp h)⟩
     cases ef with
     | setRelation s r t' => exact decide_eq_true (hw.setPins r s t' ⟨_, hef, rfl⟩)
     | clearRelation s r => exact decide_eq_true (hw.clearPins r s ⟨_, hef, rfl⟩)
@@ -773,10 +786,12 @@ bounded quantifiers over the listed vocabularies, each decided by the piece of
 (`pinC`); each frame slot of a live subject, one unit for the slot and its
 read of `O` plus its mention test, which charges each effect it inspects
 (`mentionsRelC`, `mentionsCompC`), after the ordinary-component test of a
-component slot (`ordinaryCompC`); one unit for each prefix length of the
-acyclicity test from each survivor in each acyclic relation, with each read of
-that prefix walk (`cycleChecks`); one unit for each survivor's targets in each
-relation; and each effect's final clause at its counted work (`clauseC`).
+component slot (`ordinaryCompC`); each slot of a new subject the same way,
+its one unit paying for the slot, which takes the empty value; one unit for
+each prefix length of the acyclicity test from each survivor in each acyclic
+relation, with each read of that prefix walk (`cycleChecks`); one unit for
+each survivor's targets in each relation; and each effect's final clause at
+its counted work (`clauseC`).
 `tabStep` charges them up to the first failure. -/
 def validTabChecks (rels : List R) (comps : List C) (controls focus cont : R) (mark : C)
     (es : List (ResolvedEffect R C Prm)) (mt : R → RelMeta) (O : Observation R C)
@@ -790,6 +805,13 @@ def validTabChecks (rels : List R) (comps : List C) (controls focus cont : R) (m
           (if (ordinaryCompC idComp alias_of rels c).2 then (mentionsCompC es c s).1 else 0),
         decide (ordinaryComp idComp alias_of c →
           es.any (mentionsComp c s) = false → cand.compStar c s = O.componentRead c s)))) ++
+    ((Uset O B \ O.live).sort (· ≤ ·)).flatMap (fun s =>
+      rels.map (fun r => (1 + (mentionsRelC alias_of es r s).1,
+        decide (es.any (mentionsRel alias_of r s) = false → cand.relStar r s = none))) ++
+      comps.map (fun c => (1 + (ordinaryCompC idComp alias_of rels c).1 +
+          (if (ordinaryCompC idComp alias_of rels c).2 then (mentionsCompC es c s).1 else 0),
+        decide (ordinaryComp idComp alias_of c →
+          es.any (mentionsComp c s) = false → cand.compStar c s = false)))) ++
     (rels.filter fun r => (mt r).acyclic).flatMap (fun r =>
       ((liveC mt idComp es O B cand).sort (· ≤ ·)).flatMap fun e =>
         cycleChecks (finalRel idComp alias_of controls focus es mt O B cand r)
@@ -1002,11 +1024,11 @@ end Lists
 
 /-! ## The open slots of a table (C-D3.9)
 
-C-D3.9 enumerates the properties of new subjects and the targets of
-relation-presence choices. Every other slot is pinned by an effect (C-D2.4,
-C-D2.6) or by the frame of an unmentioned live slot, or no read of the
-validation or the projection reaches it, and it takes its one value without
-a choice. -/
+C-D3.9 enumerates the targets of relation-presence choices. Every other
+slot is pinned by an effect (C-D2.4, C-D2.6), by the frame of an unmentioned
+live slot, or by the empty value of an unmentioned slot of a new subject, or
+no read of the validation or the projection reaches it, and it takes its one
+value without a choice. -/
 
 section OpenSlots
 
@@ -1043,7 +1065,7 @@ def optIn (U : Finset Entity) : Option Entity → List (Option U)
 /-- The values C-D3.9 enumerates at relation slot `(r, s)`: the value the
 first exact pin demands (`exactPin`); every identity of `U` under presence
 pins alone (`presencePin`); the frame value at an unmentioned live subject;
-and every choice at an unmentioned new subject. -/
+and none at an unmentioned new subject. -/
 def relVals (es : List (ResolvedEffect R C Prm)) (O : Observation R C) (U : Finset Entity)
     (r : R) (s : U) : List (Option U) :=
   match es.findSome? (exactPin alias_of r s) with
@@ -1051,7 +1073,7 @@ def relVals (es : List (ResolvedEffect R C Prm)) (O : Observation R C) (U : Fins
   | none =>
       if es.any (presencePin alias_of r s) then (finList U).map some
       else if s.1 ∈ O.live then optIn U (O.relTarget r s)
-      else none :: (finList U).map some
+      else [none]
 
 /-- A component slot that no pin or frame constrains and no ordinary-component
 read reaches: a component that is not ordinary, or a subject outside `U` that
@@ -1063,14 +1085,14 @@ def compFixed (es : List (ResolvedEffect R C Prm)) (U : Finset Entity) (c : C)
 
 /-- The values C-D3.9 enumerates at component slot `(c, s)`: `false` at a
 fixed slot (`compFixed`); the value the first pin demands (`compPin`); the
-frame value at an unmentioned live subject; and both values at an
-unmentioned new subject. -/
+frame value at an unmentioned live subject; and `false` at an unmentioned new
+subject. -/
 def compVals (es : List (ResolvedEffect R C Prm)) (O : Observation R C) (U : Finset Entity)
     (c : C) (s : Entity) : List Bool :=
   if compFixed idComp alias_of es U c s then [false]
   else match es.findSome? (compPin c s) with
     | some b => [b]
-    | none => if s ∈ O.live then [O.componentRead c s] else [false, true]
+    | none => if s ∈ O.live then [O.componentRead c s] else [false]
 
 /-- `relVals` with its D4.5 work: one unit for the slot, one per effect
 scanned for its pins, and one read of `O` at a slot the frame pins. -/
@@ -1164,17 +1186,19 @@ theorem relTab_mem_relVals {es : List (ResolvedEffect R C Prm)} {O : Observation
           · exact List.mem_map.mpr ⟨u', mem_finList U u', rfl⟩
       | _ => simp [presencePin] at hpe
     · rw [ite_eq_right hp]
+      have hn : es.any (mentionsRel alias_of r s) = false :=
+        List.any_eq_false.mpr fun ef hef hm => by
+          rcases mentionsRel_pin alias_of ef hm with he | he
+          · rw [List.findSome?_eq_none_iff.mp hx ef hef] at he
+            exact absurd he (by simp)
+          · exact hp (List.any_eq_true.mpr ⟨ef, hef, he⟩)
       by_cases hl : s.1 ∈ O.live
       · rw [ite_eq_left hl]
-        refine mem_optIn.mpr (hrel ▸ hw.2.1 s hl r (List.any_eq_false.mpr fun ef hef hm => ?_))
-        rcases mentionsRel_pin alias_of ef hm with he | he
-        · rw [List.findSome?_eq_none_iff.mp hx ef hef] at he
-          exact absurd he (by simp)
-        · exact hp (List.any_eq_true.mpr ⟨ef, hef, he⟩)
-      · rw [ite_eq_right hl]
-        cases t.relTab r s with
-        | none => exact List.mem_cons_self
-        | some u => exact List.mem_cons_of_mem _ (List.mem_map.mpr ⟨u, mem_finList U u, rfl⟩)
+        exact mem_optIn.mpr (hrel ▸ hw.2.1 s hl r hn)
+      · have hnone := hw.2.2.2.1 s (Finset.mem_sdiff.mpr ⟨s.2, hl⟩) r hn
+        rw [hrel] at hnone
+        rw [ite_eq_right hl, List.mem_singleton]
+        simpa using hnone
   · obtain ⟨ef, hef, hv⟩ := List.exists_of_findSome?_eq_some hx
     refine mem_optIn.mpr (hrel ▸ ?_)
     have hpin := hw.1 ef hef
@@ -1218,14 +1242,19 @@ theorem compTab_mem_compVals {es : List (ResolvedEffect R C Prm)} {O : Observati
     by_contra ho
     exact hf (by simp [compFixed, ho])
   rcases hx : es.findSome? (compPin c s) with _ | b
-  · by_cases hl : s.1 ∈ O.live
-    · rw [ite_eq_left hl, ← hcomp, hw.2.2 s hl c hord (List.any_eq_false.mpr fun ef hef hm => ?_)]
-      · exact List.mem_singleton_self _
-      · have := mentionsComp_pin ef hm
+  · have hn : es.any (mentionsComp c s) = false :=
+      List.any_eq_false.mpr fun ef hef hm => by
+        have := mentionsComp_pin ef hm
         rw [List.findSome?_eq_none_iff.mp hx ef hef] at this
         exact absurd this (by simp)
-    · rw [ite_eq_right hl]
-      cases t.compTab c s <;> simp
+    by_cases hl : s.1 ∈ O.live
+    · rw [ite_eq_left hl, ← hcomp, hw.2.2.1 s hl c hord hn]
+      exact List.mem_singleton_self _
+    · have hU : s.1 ∈ U := by
+        by_contra hU
+        exact hf (by simp [compFixed, hU, hx])
+      rw [ite_eq_right hl, ← hcomp, hw.2.2.2.2 s (Finset.mem_sdiff.mpr ⟨hU, hl⟩) c hord hn]
+      exact List.mem_singleton_self _
   · obtain ⟨ef, hef, hb⟩ := List.exists_of_findSome?_eq_some hx
     have hpin := hw.1 ef hef
     rw [← hcomp]
@@ -1375,7 +1404,11 @@ theorem validTab_normalize (es : List (ResolvedEffect R C Prm)) (O : Observation
       frameComp := fun s hs c ho hn => by
         rw [compStar_normalize idComp alias_of t (compFixed_false idComp alias_of ho
           (Or.inl (Finset.mem_union_left _ hs)))]
-        exact hwf.frameComp s hs c ho hn }
+        exact hwf.frameComp s hs c ho hn
+      newRel := hwf.newRel
+      newComp := fun s hs hl c ho hn => by
+        rw [compStar_normalize idComp alias_of t (compFixed_false idComp alias_of ho (Or.inl hs))]
+        exact hwf.newComp s hs hl c ho hn }
   refine ⟨(wfB_iff idComp alias_of es O _ _ _).mpr hw', ?_, ?_, ?_⟩
   · rw [hl, hfin]
     exact hacy

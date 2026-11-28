@@ -79,8 +79,8 @@ first marked strict ancestor. Thus locus is total and coherent. The Area
 traversal terminates and includes exactly the root and descendants before each
 marker boundary.
 
-For the frame, the initial copy retains every old slot. The patch changes only
-declared normalized slots. Subsequent changes are exactly death, target repair,
+For the frame, the initial copy retains every old slot and gives every new
+subject the empty start. The patch changes only declared normalized slots. Subsequent changes are exactly death, target repair,
 and invalid Focus cleanup. Derived reads change only with their defining
 primitives. These exhaust the construction's write sites and C-D2.10's exceptions.
 For locus, unchanged reads along the original lookup give the same next ancestor
@@ -95,7 +95,8 @@ this proof alone does not establish it.
 
 **Statement.** Construction followed by final validation accepts exactly the
 nominal successors in C-D2.5, provided all permitted bindings, fresh identities,
-new properties, and relation-presence targets are supplied. This is acceptance
+and relation-presence targets are supplied. A new subject adds no choice: its
+patch starts empty (C-D2.6). This is acceptance
 equivalence relative to C-D2.5's construction-based definition: final validation
 adds no restriction beyond its listed clauses.
 

@@ -452,9 +452,10 @@ structure Candidate (R C : Type) where
   compStar : C → Entity → Bool
 
 /-- Well-formedness of a candidate (C-D2.6): target ranges, simultaneous pin
-agreement (C-D2.4), the negative frame on unmentioned old slots, and the
-vacuity of out-of-range assignments. Conflicting pins on one slot make this
-unsatisfiable, so an impossible conjunction has no successor (C-D2.5). -/
+agreement (C-D2.4), the negative frame on unmentioned old slots, the empty
+value at unmentioned slots of new subjects, and the vacuity of out-of-range
+assignments. Conflicting pins on one slot make this unsatisfiable, so an
+impossible conjunction has no successor (C-D2.5). -/
 structure Candidate.WF {R C Prm : Type} (idComp : C) (alias_of : R → Option C)
     (es : List (ResolvedEffect R C Prm)) (O : Observation R C)
     (U : Finset Entity) (cand : Candidate R C) : Prop where
@@ -476,6 +477,13 @@ structure Candidate.WF {R C Prm : Type} (idComp : C) (alias_of : R → Option C)
   frameComp : ∀ s ∈ O.live, ∀ c, ordinaryComp idComp alias_of c →
     (¬ pinsCompTrue es c s) ∧ (¬ pinsCompFalse es c s) →
     cand.compStar c s = O.componentRead c s
+  newRel : ∀ s ∈ U, s ∉ O.live → ∀ r,
+    (¬ ∃ t, pinsRelSet es r s t) ∧ ¬ pinsRelClear es r s ∧
+      ¬ relByCompSet alias_of es r s ∧ ¬ relByCompClear alias_of es r s →
+    cand.relStar r s = none
+  newComp : ∀ s ∈ U, s ∉ O.live → ∀ c, ordinaryComp idComp alias_of c →
+    (¬ pinsCompTrue es c s) ∧ (¬ pinsCompFalse es c s) →
+    cand.compStar c s = false
 
 /-- Every patched target lies in `U` (C-T2.1's assumption, discharged by the
 `targets` and `outside` clauses). -/
@@ -1511,6 +1519,51 @@ theorem cT2_3_frame_comp {idComp : C} {alias_of : R → Option C} {controls focu
   rw [compC_ordinary idComp ho]
   rw [if_pos ((cT2_3_frame_live mt cand hs).mpr hd)]
   exact hwf.frameComp s hs c ho ⟨hn, hn2⟩
+
+/-- C-D2.10 (birth, relation targets): an unmentioned relation slot of a new
+subject is empty in the successor. -/
+theorem cT2_3_birth_rel {idComp : C} {alias_of : R → Option C} {controls focus : R}
+    {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
+    {O : Observation R C} {B : Finset Entity} {β : Prm → Entity}
+    (cand : Candidate R C)
+    (hv : validC idComp alias_of controls focus cont mark es mt O B β cand)
+    {r s} (hs : s ∈ B) (hn : s ∉ O.live)
+    (hp : (¬ ∃ t, pinsRelSet es r s t) ∧ ¬ pinsRelClear es r s ∧
+      ¬ relByCompSet alias_of es r s ∧ ¬ relByCompClear alias_of es r s) :
+    (projC idComp alias_of controls focus es mt O B cand).relTarget r s = none := by
+  obtain ⟨hwf, _, _, _⟩ := hv
+  classical
+  have hrep : ∀ r', cand.relStar r' s = none → repairedC mt idComp es O B cand r' s = none :=
+    fun r' h => by unfold repairedC repairTarget; rw [h]
+  have hnone := hwf.newRel s (Finset.mem_union_right _ hs) hn r hp
+  show finalRel idComp alias_of controls focus es mt O B cand r s = none
+  by_cases hl : s ∈ liveC mt idComp es O B cand
+  · by_cases hf : r = focus
+    · rw [finalRel_focus_live idComp alias_of controls focus es mt O B cand hf hl]
+      subst hf
+      unfold focusSlot
+      rw [hrep r hnone]
+    · rw [finalRel_other idComp alias_of controls focus es mt O B cand hf hl, hrep r hnone]
+  · exact finalRel_dead idComp alias_of controls focus es mt O B cand hl
+
+/-- C-D2.10 (birth, components): an unmentioned ordinary component of a new
+subject is absent in the successor. -/
+theorem cT2_3_birth_comp {idComp : C} {alias_of : R → Option C} {controls focus : R}
+    {es : List (ResolvedEffect R C Prm)} {mt : R → RelMeta}
+    {O : Observation R C} {B : Finset Entity} {β : Prm → Entity}
+    (cand : Candidate R C)
+    (hv : validC idComp alias_of controls focus cont mark es mt O B β cand)
+    {c s} (ho : ordinaryComp idComp alias_of c) (hs : s ∈ B) (hn : s ∉ O.live)
+    (hp : ¬ pinsCompTrue es c s) (hp2 : ¬ pinsCompFalse es c s) :
+    (projC idComp alias_of controls focus es mt O B cand).componentRead c s = false := by
+  obtain ⟨hwf, _, _, _⟩ := hv
+  classical
+  show compC idComp alias_of cand.compStar (liveC mt idComp es O B cand)
+      (finalRel idComp alias_of controls focus es mt O B cand) c s = false
+  rw [compC_ordinary idComp ho]
+  split_ifs
+  · exact hwf.newComp s (Finset.mem_union_right _ hs) hn c ho ⟨hp, hp2⟩
+  · rfl
 
 /-- C-D2.10 (locus frame): if the final observation agrees with the predecessor
 on the primitive reads the original locus lookup traverses from `e`, up to its
@@ -2603,6 +2656,24 @@ theorem Candidate.WF.cov {idComp : C} {alias_of : R → Option C}
       ⟨fun h => hp.1 ((pinsCompTrue_cov p).mpr h), fun h => hp.2 ((pinsCompFalse_cov p).mpr h)⟩
     rw [Candidate.compStar_map, hw.frameComp v hv c hoc hnp,
       Observation.component_map]
+  newRel := by
+    intro s hs hl r hp
+    obtain ⟨v, hv, rfl⟩ := Finset.mem_image.mp hs
+    have hvl : v ∉ O.live := fun h => hl (Finset.mem_image_of_mem p h)
+    have hnp : (¬ ∃ t, pinsRelSet es r v t) ∧ ¬ pinsRelClear es r v ∧
+        ¬ relByCompSet alias_of es r v ∧ ¬ relByCompClear alias_of es r v :=
+      ⟨fun ⟨t, hp2⟩ => hp.1 ⟨p t, (pinsRelSet_cov p).mpr hp2⟩,
+        fun h => hp.2.1 ((pinsRelClear_cov p).mpr h),
+        fun h => hp.2.2.1 ((relByCompSet_cov p).mpr h),
+        fun h => hp.2.2.2 ((relByCompClear_cov p).mpr h)⟩
+    rw [Candidate.relStar_map, hw.newRel v hv hvl r hnp, Option.map_none]
+  newComp := by
+    intro s hs hl c hoc hp
+    obtain ⟨v, hv, rfl⟩ := Finset.mem_image.mp hs
+    have hvl : v ∉ O.live := fun h => hl (Finset.mem_image_of_mem p h)
+    have hnp : (¬ pinsCompTrue es c v) ∧ (¬ pinsCompFalse es c v) :=
+      ⟨fun h => hp.1 ((pinsCompTrue_cov p).mpr h), fun h => hp.2 ((pinsCompFalse_cov p).mpr h)⟩
+    rw [Candidate.compStar_map, hw.newComp v hv hvl c hoc hnp]
 
 /-- Candidate well-formedness transports: pins constrain only fixed
 identities, and the frame reads transport. -/

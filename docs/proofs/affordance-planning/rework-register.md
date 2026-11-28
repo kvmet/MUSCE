@@ -86,6 +86,32 @@ applied:
 
 All nine checks pass again.
 
+### New-subject frame (specification correction)
+
+A Create identity starts empty: live, with no relation target and no ordinary
+component. Its final state is what the schema's other effects declare about
+it, plus the native consequences (C-D2.2, C-D2.6, C-D2.9, C-D2.10, C-D3.9).
+
+- Rationale: this is the frame applied to a new subject. Unmentioned state of
+  an old subject is preserved; unmentioned state of a new subject is absent.
+  An effect list then states the whole predicted result of a Create, and a
+  planner can read a new identity's state from the schema alone.
+- Cost: leaving every slot of a new subject open gives about
+  `(|U|+1)^relations * 2^components` successors per Create, none of which an
+  author declared. The empty start gives one successor per choice of
+  relation-presence targets.
+- Unchanged: a relation-presence constraint still chooses any target in `U`
+  (C-D2.4), on old and new subjects, and frontier choices `F'` still range
+  over temporaries (C-D3.5). `Post_Q` therefore still holds several successors
+  under one result tuple, and D5.3 condition 2 stays required.
+- Handlers: a handler that attaches undeclared state to a new identity commits
+  an outcome outside Nominal. D5.3 reports `Mismatch` and D5.5 replans.
+- checks/composition.py: the Create action declares component `C` and a
+  relation-presence constraint whose target ranges over three identities. The
+  check keeps its mutant boundaries (3 world runs, 2 reference successes, 1
+  `Blocked`, 1 lax false success, 1 annotation-chain lost success) and adds an
+  undeclared-component commit that the reference reports as `Mismatch`.
+
 Extension 1 (ordinal state: measure chains with direction effects, state
 attributes with set-to effects) owes, at minimum: conservativity over core
 truth and core-atom transitions; evaluation, frame, and effect-alignment for

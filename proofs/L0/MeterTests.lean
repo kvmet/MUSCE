@@ -253,14 +253,16 @@ example : (([1, 2, 3] : List Entity).map fun e =>
 
 /-! ## 6. A table is built one charged choice per open slot
 
-Identity `1` is live with no relation targets, and the effects Create one
-new subject, `2`. Over `U = {1, 2}` with no component slots, the frame pins
-`containment` and `link` at `1` to `none`, and both relations at `2` are open
-over `none`, `1`, and `2`. The slot values cost one unit per slot, one per
-effect scanned for its pins, and one read of `O` per frame-pinned slot:
-`3 + 2 + 3 + 2 = 10`. A pinned slot takes its value without a choice, so the
-two open slots cost `3 + 3 * 3 = 12` choices for 9 tables, `22` in all, and
-the first table is complete at `10 + 1 + 1 = 12`. -/
+Identity `1` is live with no relation targets. The effects Create one new
+subject, `2`, and set `c0`, the forward-component alias of `link`, at `1` and
+at `2`. Over `U = {1, 2}` with no component slots, the frame pins
+`containment` at `1` to `none`, and the new subject `2` starts empty, so
+`containment` at `2` is `none`. The presence pins open `link` at `1` and at
+`2` over `1` and `2`. The slot values cost one unit per slot, one per effect
+scanned for its pins, and one read of `O` per frame-pinned slot:
+`5 + 4 + 4 + 4 = 17`. A pinned slot takes its value without a choice, so the
+two open slots cost `2 + 2 * 2 = 6` choices for 4 tables, `23` in all, and
+the first table is complete at `17 + 1 + 1 = 19`. -/
 
 theorem sort12 : ({1, 2} : Finset Entity).sort (· ≤ ·) = [1, 2] := by
   rw [show ({1, 2} : Finset Entity) = [1, 2].toFinset by decide]
@@ -283,26 +285,27 @@ def newO : Observation MRel MComp where
   relTarget := fun _ _ => none
   componentRead := fun _ _ => false
 
-def newEs : List (ResolvedEffect MRel MComp MPrm) := [.create MPrm.p]
+def newEs : List (ResolvedEffect MRel MComp MPrm) :=
+  [.create MPrm.p, .setComponent 1 MComp.c0, .setComponent 2 MComp.c0]
 
 /-- The counted slot values of section 6 (`relValsC`, `compValsC`). -/
-def relV6 := relValsC noAlias newEs newO {1, 2}
+def relV6 := relValsC aliasL newEs newO {1, 2}
 
 def compV6 (c : MComp) (s : (∅ : Finset Entity)) : Nat × List Bool :=
-  compValsC MComp.idc noAlias chainRels newEs newO {1, 2} c s
+  compValsC MComp.idc aliasL chainRels newEs newO {1, 2} c s
 
 /-- A consumer that raises an error when it is reached. -/
 def failK : Unit → Tabulated MRel MComp ({1, 2} : Finset Entity) ∅ → Meter Unit Unit :=
   fun _ _ => mOps.call ⟨0, .error ()⟩
 
-/-- Eleven units pay for the slot values and the first open slot's choice:
+/-- Eighteen units pay for the slot values and the first open slot's choice:
 exhausted inside the first table's construction, before the consumer runs. -/
-example : mOps.tabsM chainRels [] {1, 2} ∅ relV6 compV6 failK () 11 = .error .exhausted := by
+example : mOps.tabsM chainRels [] {1, 2} ∅ relV6 compV6 failK () 18 = .error .exhausted := by
   simp only [Ops.tabsM, relV6, relValsC, relVals, finList12]
   rfl
 
-/-- Twelve units complete the first table, and the consumer raises its error. -/
-example : mOps.tabsM chainRels [] {1, 2} ∅ relV6 compV6 failK () 12 = .error (.err ()) := by
+/-- Nineteen units complete the first table, and the consumer raises its error. -/
+example : mOps.tabsM chainRels [] {1, 2} ∅ relV6 compV6 failK () 19 = .error (.err ()) := by
   simp only [Ops.tabsM, relV6, relValsC, relVals, finList12]
   rfl
 
@@ -310,13 +313,13 @@ example : mOps.tabsM chainRels [] {1, 2} ∅ relV6 compV6 failK () 12 = .error (
 def countK : Nat → Tabulated MRel MComp ({1, 2} : Finset Entity) ∅ → Meter Unit Nat :=
   fun n _ => mOps.ret (n + 1)
 
-/-- All 9 tables cost 22 units: one unit short is exhausted, and the full
+/-- All 4 tables cost 23 units: one unit short is exhausted, and the full
 work counts every table. -/
-example : mOps.tabsM chainRels [] {1, 2} ∅ relV6 compV6 countK 0 21 = .error .exhausted := by
+example : mOps.tabsM chainRels [] {1, 2} ∅ relV6 compV6 countK 0 22 = .error .exhausted := by
   simp only [Ops.tabsM, relV6, relValsC, relVals, finList12]
   rfl
 
-example : mOps.tabsM chainRels [] {1, 2} ∅ relV6 compV6 countK 0 22 = .ok (9, 0) := by
+example : mOps.tabsM chainRels [] {1, 2} ∅ relV6 compV6 countK 0 23 = .ok (4, 0) := by
   simp only [Ops.tabsM, relV6, relValsC, relVals, finList12]
   rfl
 

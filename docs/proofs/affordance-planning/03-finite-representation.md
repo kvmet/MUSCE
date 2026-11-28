@@ -158,15 +158,17 @@ for each participating affordance:
         for each F' in {F, ..., M}:
             for each joint Entity result binding:
                 require the Create certificate C-D3.5
-                enumerate new-subject component and relation properties
+                start each Create identity empty (C-D2.2)
                 enumerate targets for normalized relation-presence choices
                 apply C-D2.6 through C-D2.10 and validate structural clauses
                 emit accepted successors
 ```
 
-Each finite component choice is Boolean. A relation choice is None or an
-identity in `U`; constraints and final invariants reject invalid choices. Resolve
-effect aliases before applying these choices. Extend the result store with the
+A relation-presence choice is an identity in `U`; constraints and final
+invariants reject invalid choices. No component slot and no other relation slot
+is a choice: an old subject's unmentioned slot keeps its value and a new
+subject's unmentioned slot is absent. Resolve effect aliases before applying
+these choices. Extend the result store with the
 whole accepted result tuple. The enumeration draws Entity results from `I` over
 the exact unreduced representation. No identity reduction participates in this
 enumeration: a relabeling is proved only over completed traces (C-T3.4), a
@@ -176,7 +178,8 @@ criterion first.
 An empty result tuple has one assignment at every frontier choice. With no
 Create, every `F' >= F` still occurs: all allocated identities are temporary.
 C-D3.5 excludes their intermediate properties from the final-state construction;
-only the declared Create identities receive new-subject properties.
+only the declared Create identities enter `U`, each with the empty start of
+C-D2.2.
 
 This is a specification of exhaustive enumeration, not an efficient search
 algorithm. Errors propagate. Every enumeration and observation consumes work;

@@ -1426,7 +1426,11 @@ theorem tabOf_wf (es : List (ResolvedEffect R C Prm)) (O : Observation R C)
     fun s hs r hcond => by rw [hP r s]; exact hw.frameRel s hs r hcond,
     fun s hs c hoc hcond => by
       rw [hc c (s : Entity) (Finset.mem_union_left _ (Finset.mem_union_left B hs))]
-      exact hw.frameComp s hs c hoc hcond⟩
+      exact hw.frameComp s hs c hoc hcond,
+    fun s hs hn r hcond => by rw [hP r s]; exact hw.newRel s hs hn r hcond,
+    fun s hs hn c hoc hcond => by
+      rw [hc c (s : Entity) (Finset.mem_union_left _ hs)]
+      exact hw.newComp s hs hn c hoc hcond⟩
 
 /-- Validation transfers from a candidate to the candidate of its table. -/
 theorem tabOf_valid (controls focus cont : R) (mark : C) (mt : R → RelMeta)
