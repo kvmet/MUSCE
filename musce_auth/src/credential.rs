@@ -3,7 +3,7 @@
 //! argon2 is slow on purpose, so hashing and verifying must run off the sim thread:
 //! at a 10 Hz tick one verify would stall every connected player.
 
-use argon2::password_hash::rand_core::OsRng;
+use argon2::password_hash::rand_core::{OsRng, RngCore};
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, Salt, SaltString};
 use argon2::{ARGON2ID_IDENT, Argon2, MIN_SALT_LEN, Params};
 
@@ -102,9 +102,25 @@ impl Credential {
     }
 }
 
+/// A fresh random password: 128 bits from the OS random source as 32 lowercase hex
+/// characters, so a whitespace-split command line can carry it.
+pub fn generate_password() -> String {
+    let mut bytes = [0u8; 16];
+    OsRng.fill_bytes(&mut bytes);
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generated_passwords_are_32_hex_characters_and_differ() {
+        let first = generate_password();
+        assert_eq!(first.len(), 32);
+        assert!(first.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        assert_ne!(first, generate_password());
+    }
 
     #[test]
     fn hash_then_verify_roundtrips_through_the_stored_form() {

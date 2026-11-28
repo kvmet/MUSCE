@@ -1,5 +1,6 @@
 use super::*;
 use crate::accounts::AccountEffect;
+use musce_auth::Account;
 use musce_proto::ConnectionId;
 use std::path::{Path, PathBuf};
 
@@ -33,10 +34,9 @@ fn execute_sql(path: &Path, sql: &str) {
 async fn account_lookup_failure_refuses_and_worker_serves_next_op() {
     let (store, path) = file_store("malformed-account").await;
     for username in ["malformed", "plaintext", "valid"] {
-        store
-            .account_upsert(&Account::new(username.parse().unwrap()))
-            .await
-            .unwrap();
+        let mut account = Account::new(username.parse().unwrap());
+        account.credential = Some(musce_auth::Credential::hash("hunter2").unwrap());
+        store.account_upsert(&account).await.unwrap();
     }
     execute_sql(
         &path,
@@ -51,16 +51,12 @@ async fn account_lookup_failure_refuses_and_worker_serves_next_op() {
     );
     let (op_tx, op_rx) = tokio::sync::mpsc::channel(8);
     let (outcome_tx, outcome_rx) = crossbeam_channel::unbounded();
-    for (username, password) in [
-        ("malformed", None),
-        ("plaintext", Some("hunter2")),
-        ("valid", None),
-    ] {
+    for username in ["malformed", "plaintext", "valid"] {
         op_tx
             .send(AccountOp::Authenticate {
                 conn: ConnectionId(1),
                 username: username.parse().unwrap(),
-                password: password.map(str::to_owned),
+                password: "hunter2".into(),
                 response: crate::accounts::AccountResponse::Event,
             })
             .await

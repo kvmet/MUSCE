@@ -3,7 +3,7 @@
 > Status: built for raw TCP and WebSocket transport, the authenticated session
 > floor, durable embodiment, structured reads, canonical pointing actions, typed
 > local browser credentials, Origin enforcement, resource limits, and command
-> fairness. Acceptor-owned security facts keep passwordless operator bootstrap on
+> fairness. Acceptor-owned security facts keep inline credential commands on
 > local raw TCP and reject secrets on plain remote connections. SSH, input-mode
 > switching, protected remote authentication, resumable sessions, multi-puppet
 > slots, and modal overlays remain conditional.
@@ -21,7 +21,7 @@ mostly-dumb pipe**, and the sim owns the logic. Net turns a transport into
 `Command { connection_id, input }` for the sim and renders output back. Net also
 attests immutable connection facts that only its acceptor can know: peer address,
 transport kind, and protection. These are separate from client presentation
-capabilities. The session floor uses them for secret-channel and bootstrap policy;
+capabilities. The session floor uses them for secret-channel policy;
 gameplay dispatch remains transport-neutral.
 
 ## Transports: one `Connection`, many backends
@@ -51,16 +51,16 @@ affordances never branch on transport.
 - **Telnet** — the classic, but the cruftiest (IAC option negotiation). Optional/later behind the same abstraction.
 
 Neither built transport proves encryption. They remain useful for local development
-and non-secret commands. Local raw TCP may carry inline credential commands and is
-the only path to passwordless `@operator`. Local WebSocket accepts typed secret
-requests and rejects inline credential commands. Plain nonloopback connections
+and non-secret commands. Local raw TCP may carry inline credential commands.
+Transport grants no authority: every login verifies a password, because a web page
+in a local browser can POST command lines to the raw TCP port. Local WebSocket
+accepts typed secret requests and rejects inline credential commands. Plain nonloopback connections
 cannot carry secrets. Remote password authentication remains unavailable until a
 protected acceptor and hostile-load verifier controls ship together.
 
 WebSocket handshakes enforce a configured exact Origin allowlist. A browser request
 from any other Origin is rejected before `Input::Connected`. Missing Origin can be
-allowed for nonbrowser local clients, but never grants protection or bootstrap
-authority.
+allowed for nonbrowser local clients, but never grants protection or authority.
 
 Output renders `Event`s to the connection's format (ANSI text first). Keep events semantic where reasonable so a web client can render richly later.
 
@@ -211,10 +211,9 @@ Connect needs an identity-provider integration. None is a mandatory next step.
    shared narrating performer.
 3. **Account/session floor and local password authentication built.** Account
    creation, typed browser login and self-service password changes, raw TCP
-   compatibility commands, first-password bootstrap retirement, capability
+   compatibility commands, the seeded operator password, capability
    resolution, and `@play` are wired. Plain remote connections cannot carry
-   secrets. Local WebSocket cannot use inline credentials or passwordless operator
-   bootstrap.
+   secrets. Local WebSocket cannot use inline credentials.
 4. **Embodiment**, in sub-steps (the model is spelled out under "Sessions and
    control" above):
    - **Built.** The session attachment: `@play` records which actor a connection

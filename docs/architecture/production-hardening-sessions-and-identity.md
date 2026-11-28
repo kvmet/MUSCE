@@ -79,10 +79,10 @@ revocation should use the same administration service rather than accumulating
 command-specific store code.
 
 Recovery does not require a token store when resumption is absent. Choose audit
-retention and its durable sink with this feature. The narrow first-password
-operation for the seeded bootstrap operator is already built. Resetting another
-account remains a separate authorized recovery operation from both bootstrap and
-self-service password change.
+retention and its durable sink with this feature. A lost operator password is
+recovered by deleting the `operator` row, which the next boot reseeds. Resetting
+another account remains a separate authorized recovery operation from both the
+seed and self-service password change.
 
 The operator supplies the replacement password through a protected/no-echo client
 surface. The server does not generate a password and print it into event history.

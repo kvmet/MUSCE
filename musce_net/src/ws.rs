@@ -32,7 +32,10 @@ impl InputReader for WsReader {
                 Some(Ok(Message::Text(t))) => match serde_json::from_str::<ClientMsg>(t.as_str()) {
                     Ok(msg) => return Ok(Some(Input::Client(msg))),
                     Err(e) => {
-                        tracing::warn!(error = %e, "unparseable client frame; skipping");
+                        tracing::warn!(
+                            fault = %parse_fault(&e),
+                            "unparseable client frame; skipping"
+                        );
                         continue;
                     }
                 },
@@ -42,6 +45,17 @@ impl InputReader for WsReader {
             }
         }
     }
+}
+
+/// The category and position of a parse error. The error's own text can quote a
+/// value from the frame, and a frame can hold a password.
+fn parse_fault(error: &serde_json::Error) -> String {
+    format!(
+        "{:?} error at line {} column {}",
+        error.classify(),
+        error.line(),
+        error.column()
+    )
 }
 
 /// The write half: each server message goes out as one WebSocket text frame
@@ -99,5 +113,25 @@ impl Connection for WsConnection {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_parse_fault_names_no_frame_content() {
+        let frame =
+            r#"{"t":"credentials","operation":"login","username":"builder","password":20261126}"#;
+        let error = serde_json::from_str::<ClientMsg>(frame).unwrap_err();
+        let fault = parse_fault(&error);
+        assert!(!fault.contains("20261126"), "{fault}");
+        // A tagged enum is parsed from a buffered value, which holds no position.
+        assert_eq!(fault, "Data error at line 0 column 0");
+
+        let error =
+            serde_json::from_str::<ClientMsg>(r#"{"t":"line","line":"@login a b"#).unwrap_err();
+        assert_eq!(parse_fault(&error), "Eof error at line 1 column 30");
     }
 }

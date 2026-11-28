@@ -70,6 +70,9 @@ state advanced by app logic is a component, not context, and stays out of
 
 The writer stops at its first failed save, discarding queued later deltas. The sim
 stops with an error on a failed acknowledgement or persistence channel closure.
+The account task and the cold task run app code (the login veto, the cold
+decoder). If either ends while the sim runs, the sim stops on its next tick and
+`run` returns an error holding the task's panic message.
 On shutdown, successful outstanding saves settle before one final snapshot is
 submitted and confirmed. A pending failure aborts that final submission. Accepted
 account and cold operations drain before the host returns, even after the sim has

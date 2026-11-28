@@ -71,8 +71,8 @@ These hold across every subsystem:
 - [authorization.md](authorization.md): authentication vs authorization,
   capabilities and the verdict (with the quell rule), and the async auth flow. *(Built: the account model and store, the
   interner and verdict, the bounded off-thread account task, typed browser
-  credentials, local password login and self-service password change, and
-  first-password bootstrap retirement. Protected remote login, operator recovery,
+  credentials, local password login and self-service password change, and the
+  operator seed with its logged password. Protected remote login, operator recovery,
   resumption, and OpenID Connect are conditional.)*
 - [engine-and-app.md](engine-and-app.md): the boundary between the engine
   substrate and an app built on it, the `App` the runtime is parameterized over,
@@ -154,7 +154,7 @@ Built:
   (`run(store, config, shutdown, app)`): the tick loop (fixed cadence, `TickCtx`
   carrying both clocks), boot load, periodic + graceful-shutdown persistence, the
   session floor (`@quit`/`@who`/`@help`/`@play`, the actor choice app-injected, plus
-  the account-auth verbs `@operator`/`@login`/`@account`/`@grant`/`@revoke`/`@quell`,
+  the account-auth verbs `@login`/`@password`/`@account`/`@grant`/`@revoke`/`@quell`,
   whose store-touching work runs off-thread on an account task), and a single command
   dispatcher draining the inbox each
   tick:

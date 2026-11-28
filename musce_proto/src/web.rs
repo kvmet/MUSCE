@@ -109,9 +109,6 @@ pub enum CredentialRequest {
         current_password: Secret,
         new_password: Secret,
     },
-    SetFirstPassword {
-        new_password: Secret,
-    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -120,7 +117,6 @@ pub enum CredentialRequest {
 pub enum CredentialKind {
     Login,
     ChangePassword,
-    SetFirstPassword,
 }
 
 /// The typed result of one credential operation. It carries no reusable secret.

@@ -7,5 +7,5 @@ mod credential;
 mod username;
 
 pub use account::{Account, AccountId, AccountStatus, ParseStatusError};
-pub use credential::{Credential, HashError, MalformedCredential};
+pub use credential::{Credential, HashError, MalformedCredential, generate_password};
 pub use username::{InvalidUsername, Username};

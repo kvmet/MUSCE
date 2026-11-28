@@ -1,15 +1,14 @@
 # Production Hardening: Transport and Password Authentication
 
 > Status: typed local-browser credentials, acceptor-owned security metadata,
-> Origin enforcement, bootstrap retirement, and resource bounds are built.
+> Origin enforcement, the seeded operator password, and resource bounds are built.
 > Protected remote login and hostile-load verifier controls are deferred until an
 > authenticated nonloopback deployment needs them. See
 > [production-hardening.md](production-hardening.md).
 
 ## Built local boundary
 
-The WebSocket protocol carries typed login, password-change, and first-password
-requests. Secret fields have redacted diagnostics, replies are typed, and the web
+The WebSocket protocol carries typed login and password-change requests. Secret fields have redacted diagnostics, replies are typed, and the web
 client uses private password inputs. Full line input is redacted in diagnostics
 because local raw TCP compatibility commands can still contain passwords. Username
 and password byte limits apply before account work is queued.
@@ -37,8 +36,7 @@ carry secrets, and the risks being defended are written as executable boundaries
 
 **Built work.** Connection security metadata is separate from `Capabilities` and
 travels through `Connection`, `spawn_serve`, `Input::Connected`, dispatch, and
-`Sessions::connect`. The session floor centralizes secret-channel and bootstrap
-policy. The threat model is:
+`Sessions::connect`. The session floor centralizes secret-channel policy. The threat model is:
 
 - an unauthenticated remote client controls all bytes and WebSocket headers it
   sends and may reconnect or parallelize requests;
@@ -50,8 +48,8 @@ policy. The threat model is:
   protection boundary.
 
 Tests prove raw TCP and WebSocket report their fixed state, plaintext remote
-connections cannot submit secrets, local WebSocket cannot bootstrap the operator,
-and disallowed browser origins never create a session. A future protected acceptor
+connections cannot submit secrets, an HTTP request body sent to the raw TCP port
+authenticates nothing, and disallowed browser origins never create a session. A future protected acceptor
 may carry typed secrets, but remote release also requires the verifier controls
 below.
 

@@ -16,18 +16,20 @@ and world durability have separate completion gates.
 - The acceptor attaches immutable peer, transport, and protection facts to each
   connection. Presentation `Capabilities` remain separate and cannot assert
   security properties.
-- Passwordless `@operator` works only from actual loopback raw TCP. It authenticates
-  only the credentialless bootstrap operator. Setting that account's first password
-  retires passwordless bootstrap permanently for the stored account.
+- Every login verifies a password; no transport grants authority. A store with no
+  superuser is seeded with an `operator` account whose random password is logged
+  once at boot. Loopback raw TCP alone proves nothing, because a web page in a
+  local browser can POST command lines to that port. A lost operator password is
+  recovered by deleting the `operator` row; the next boot seeds a new one.
 - Browser password operations use typed requests, redacted secret wrappers, typed
   replies, and private password inputs. Generic line diagnostics redact the full
   input because local raw TCP still supports migration forms with inline secrets.
 - Plain remote connections cannot carry secret operations. Local WebSocket can use
-  typed credentials, but cannot invoke passwordless operator bootstrap or submit
-  inline password commands.
+  typed credentials, but cannot submit inline password commands. Inline commands
+  refuse extra words, and a new password is non-empty.
 - WebSocket handshakes enforce a configured exact Origin allowlist for browser
   requests. Missing Origin can be allowed explicitly for nonbrowser local clients;
-  it does not grant operator bootstrap.
+  it grants no authority.
 - Limits cover TCP lines, WebSocket frames and messages, pending handshakes, live
   connections, handshake time, write time, per-connection output, net-to-sim input,
   sim-to-net output, queued account work, credential byte length, and commands per
@@ -38,9 +40,11 @@ and world durability have separate completion gates.
   persistence scheduling live under continuous input.
 - Argon2id hashing and verification run off the sim thread. The bounded serial
   account task permits one active password job and rejects excess queued work
-  without leaving a session pending.
+  without leaving a session pending. If the account task or the cold task ends
+  while the sim runs, the sim stops and `run` returns the error.
 - Malformed stored password hashes produce operational errors and a generic public
-  refusal.
+  refusal. The warning for an unparseable WebSocket frame logs the error category
+  and position, never the error text, which can quote a value from the frame.
 - Listener startup is atomic. Shutdown stops admission, cancels pending
   handshakes, drains queued output, bounds close writes, and releases listeners.
 - Sessions end on disconnect. Durable `Controls` and `Focus` survive; account login
@@ -91,8 +95,8 @@ password authentication remains denied.
   equally reviewed host adapter. Page-memory reconnect is a smaller separate
   feature.
 - **Operator recovery:** add operated-account recovery with live session
-  invalidation and redacted durable audit. First-password bootstrap retirement is
-  already built and is not the recovery feature.
+  invalidation and redacted durable audit. Reseeding the operator by deleting its
+  row is built and is not this feature.
 - **SSH, Telnet, or OpenID Connect:** require a named client or deployment. Each
   converges on the existing `AccountId` and current authorization.
 - **First-message timeout:** add only if deployment policy forbids idle established

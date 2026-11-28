@@ -1,9 +1,8 @@
 //! The session floor: the always-present bottom of the input stack. Once a
 //! connection is authenticated it has an account bound here, and `@`-namespaced
 //! account commands route to it no matter what is overlaid on top. Authentication
-//! is asynchronous: the loopback `@operator` bootstrap and the password-checked
-//! `@login` raise an authenticate op the account task resolves off-thread, and the
-//! resulting authorization (account, resolved caps, su) is cached on the session
+//! is asynchronous: a login raises an authenticate op the account task resolves
+//! off-thread, and the resulting authorization (account, resolved caps, su) is cached on the session
 //! when the outcome lands.
 //!
 //! The floor also includes `@play`, which binds the connection to a character so
@@ -24,7 +23,7 @@ use musce_proto::{
 };
 
 use crate::ChooseActor;
-use crate::accounts::{AccountOp, AccountResponse, Authorization, operator_username};
+use crate::accounts::{AccountOp, AccountResponse, Authorization};
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct CredentialLimits {
@@ -141,14 +140,6 @@ impl Sessions {
         self.map.get(&id).is_some_and(|s| s.pending_auth)
     }
 
-    fn may_bootstrap_operator(&self, id: ConnectionId) -> bool {
-        self.map.get(&id).is_some_and(|session| {
-            session.security.is_some_and(|security| {
-                security.is_loopback() && security.transport == TransportKind::RawTcp
-            })
-        })
-    }
-
     fn may_carry_secrets(&self, id: ConnectionId) -> bool {
         self.map.get(&id).is_some_and(|session| {
             session.security.is_some_and(|security| {
@@ -239,7 +230,6 @@ impl Sessions {
         let kind = match &request {
             CredentialRequest::Login { .. } => CredentialKind::Login,
             CredentialRequest::ChangePassword { .. } => CredentialKind::ChangePassword,
-            CredentialRequest::SetFirstPassword { .. } => CredentialKind::SetFirstPassword,
         };
         if !self.is_live(id) {
             return;
@@ -287,7 +277,7 @@ impl Sessions {
                 self.begin_auth(
                     id,
                     username,
-                    Some(password.expose()),
+                    password.expose(),
                     AccountResponse::Credential(kind),
                     ops,
                 );
@@ -308,6 +298,10 @@ impl Sessions {
                     );
                     return;
                 }
+                if new_password.len_bytes() == 0 {
+                    credential_reply(id, kind, false, EMPTY_NEW_PASSWORD, emit);
+                    return;
+                }
                 let Some(account) = self.map.get(&id).and_then(|session| session.account) else {
                     credential_reply(
                         id,
@@ -325,31 +319,6 @@ impl Sessions {
                     conn: id,
                     account,
                     old: current_password.expose(),
-                    new: new_password.expose(),
-                    response: AccountResponse::Credential(kind),
-                });
-            }
-            CredentialRequest::SetFirstPassword { new_password } => {
-                if new_password.len_bytes() > limits.password_bytes {
-                    credential_reply(
-                        id,
-                        kind,
-                        false,
-                        "Password exceeds the configured limit.",
-                        emit,
-                    );
-                    return;
-                }
-                let Some(account) = self.map.get(&id).and_then(|session| session.account) else {
-                    credential_reply(id, kind, false, "Log in before setting a password.", emit);
-                    return;
-                };
-                if let Some(session) = self.map.get_mut(&id) {
-                    session.pending_auth = true;
-                }
-                ops.push(AccountOp::SetFirstPassword {
-                    conn: id,
-                    account,
                     new: new_password.expose(),
                     response: AccountResponse::Credential(kind),
                 });
@@ -389,28 +358,26 @@ impl Sessions {
             "help" => {
                 feedback(
                     id,
-                    "Commands: @play, @operator, @login, @password, @bootstrap-password, \
-                     @account, @grant, @revoke, @quell, @quit, @who, @help.",
+                    "Commands: @play, @login, @password, @account, @grant, @revoke, @quell, \
+                     @quit, @who, @help.",
                     emit,
                 );
             }
             "play" => self.play(id, world, choose_actor, emit),
-            "operator" => self.operator(id, ops, emit),
             "login" => {
                 let username = parts.next().unwrap_or("");
-                let password = parts.next();
+                let password = last_argument(&mut parts);
                 self.login(id, username, password, limits, ops, emit);
             }
             "password" | "pw" => {
                 let old = parts.next();
-                let new = parts.next();
+                let new = last_argument(&mut parts);
                 self.change_password(id, old, new, limits, ops, emit);
             }
-            "bootstrap-password" => self.set_first_password(id, parts.next(), limits, ops, emit),
             "account" => {
                 let sub = parts.next().unwrap_or("");
                 let username = parts.next().unwrap_or("");
-                let password = parts.next();
+                let password = last_argument(&mut parts);
                 self.account_admin(id, sub, username, password, ops, emit);
             }
             "grant" => {
@@ -429,13 +396,12 @@ impl Sessions {
         true
     }
 
-    /// Mark the connection pending and raise an authenticate op. `password` is `None`
-    /// only for the loopback `@operator` bootstrap; `@login` always carries one.
+    /// Mark the connection pending and raise an authenticate op.
     fn begin_auth(
         &mut self,
         id: ConnectionId,
         username: Username,
-        password: Option<String>,
+        password: String,
         response: AccountResponse,
         ops: &mut Vec<AccountOp>,
     ) {
@@ -448,20 +414,6 @@ impl Sessions {
             password,
             response,
         });
-    }
-
-    /// `@operator`: raw-TCP loopback elevation to the bootstrap superuser.
-    fn operator(
-        &mut self,
-        id: ConnectionId,
-        ops: &mut Vec<AccountOp>,
-        emit: &mut impl FnMut(Outgoing),
-    ) {
-        if !self.may_bootstrap_operator(id) {
-            feedback(id, "Operator elevation requires local raw TCP.", emit);
-            return;
-        }
-        self.begin_auth(id, operator_username(), None, AccountResponse::Event, ops);
     }
 
     /// `@login <username> <password>`: authenticate as `username`, verified against
@@ -495,7 +447,7 @@ impl Sessions {
         self.begin_auth(
             id,
             username,
-            Some(password.to_string()),
+            password.to_string(),
             AccountResponse::Event,
             ops,
         );
@@ -530,6 +482,10 @@ impl Sessions {
             feedback(id, "Password exceeds the configured limit.", emit);
             return;
         }
+        if new.is_empty() {
+            feedback(id, EMPTY_NEW_PASSWORD, emit);
+            return;
+        }
         let Some(account) = self.map.get(&id).and_then(|s| s.account) else {
             feedback(id, "Log in before changing your password.", emit);
             return;
@@ -541,49 +497,6 @@ impl Sessions {
             conn: id,
             account,
             old: old.to_string(),
-            new: new.to_string(),
-            response: AccountResponse::Event,
-        });
-    }
-
-    fn set_first_password(
-        &mut self,
-        id: ConnectionId,
-        new: Option<&str>,
-        limits: CredentialLimits,
-        ops: &mut Vec<AccountOp>,
-        emit: &mut impl FnMut(Outgoing),
-    ) {
-        let Some(new) = new else {
-            feedback(
-                id,
-                "Set the first password: @bootstrap-password <new>.",
-                emit,
-            );
-            return;
-        };
-        if !self.may_carry_inline_secrets(id) {
-            feedback(
-                id,
-                "Use a private credential form for password changes.",
-                emit,
-            );
-            return;
-        }
-        if !valid_password(new, limits) {
-            feedback(id, "Password exceeds the configured limit.", emit);
-            return;
-        }
-        let Some(account) = self.map.get(&id).and_then(|session| session.account) else {
-            feedback(id, "Log in before setting a password.", emit);
-            return;
-        };
-        if let Some(session) = self.map.get_mut(&id) {
-            session.pending_auth = true;
-        }
-        ops.push(AccountOp::SetFirstPassword {
-            conn: id,
-            account,
             new: new.to_string(),
             response: AccountResponse::Event,
         });
@@ -623,6 +536,10 @@ impl Sessions {
         };
         if !valid_password(password, limits) {
             feedback(id, "Password exceeds the configured limit.", emit);
+            return;
+        }
+        if password.is_empty() {
+            feedback(id, EMPTY_NEW_PASSWORD, emit);
             return;
         }
         ops.push(AccountOp::Create {
@@ -728,6 +645,15 @@ fn parse_username(
         }
     }
 }
+
+/// The last argument an inline credential command takes, or `None` when a word
+/// follows it: a password with a space would otherwise be stored cut short.
+fn last_argument<'a>(parts: &mut std::str::SplitWhitespace<'a>) -> Option<&'a str> {
+    let argument = parts.next()?;
+    parts.next().is_none().then_some(argument)
+}
+
+const EMPTY_NEW_PASSWORD: &str = "A new password cannot be empty.";
 
 fn valid_password(password: &str, limits: CredentialLimits) -> bool {
     password.len() <= limits.password_bytes

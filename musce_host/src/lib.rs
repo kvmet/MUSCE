@@ -18,14 +18,13 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crossbeam_channel::{Receiver, Sender, TryRecvError};
 use musce_action::{AffordanceRegistry, CapRegistry, ColdOp, CommandTable, RegistryError, System};
-use musce_auth::Account;
 use musce_core::{EntityBlob, EntityId, Snapshot, World};
 use musce_persistence::{AccountStore, KvStore, Loaded, Persistence, SCHEMA_VERSION, WorldStore};
 use musce_proto::{Command, EventKind, Outgoing};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
 
-use crate::accounts::{AccountOp, AccountOutcome, account_task, operator_username};
+use crate::accounts::{AccountOp, AccountOutcome, account_task, operator_username, seed_operator};
 use crate::dispatch::{Dispatch, HostOp};
 
 pub use musce_net::{NetworkConfig, NetworkLimits, TcpListenerConfig, WebSocketListenerConfig};
@@ -231,15 +230,16 @@ pub async fn run(
     store.accounts_init().await?; // accounts share the world's store, own table
     let loaded = store.load().await?; // boot load, before any tick
 
-    // Bootstrap: a store with no superuser gets one seeded operator, so a fresh
-    // world is administrable. Passwordless access requires local raw TCP and stops
-    // working once the operator has a credential. Checked after a successful load,
-    // so a store that failed to read never mints an operator over unread accounts.
-    if !store.any_superuser().await? {
-        let mut operator = Account::new(operator_username());
-        operator.su = true;
-        store.account_upsert(&operator).await?;
-        tracing::info!(username = %operator.username, "seeded bootstrap operator");
+    // Checked after a successful load, so a store that failed to read never mints
+    // an operator over unread accounts. This log line is the one place the
+    // generated password is shown.
+    if let Some(password) = seed_operator(&store).await? {
+        let (username, password) = (operator_username(), password.expose());
+        tracing::info!(
+            "Created superuser account \"{username}\" with password {password}. Log in \
+             with \"@login {username} {password}\", then set a new password with \
+             \"@password {password} <new password>\"."
+        );
     }
 
     let (snap_tx, snap_rx) = tokio::sync::mpsc::unbounded_channel::<Snapshot>();
@@ -310,16 +310,26 @@ pub async fn run(
     // The cold and account tasks end when the sim drops their op senders; awaiting
     // drains any buffered work (a final `inscribe`'s bytes, an in-flight account
     // upsert) to durability, the same reason the snapshot writer is awaited.
-    let _ = cold.await;
-    let _ = account.await;
+    let cold_ended = cold.await;
+    let account_ended = account.await;
     let _ = sim.join();
     let network_result = network.shutdown().await;
     // The writer retains the save cause even if the sim saw a closed snapshot
     // channel before it could receive the failure acknowledgement.
     persisted??;
     network_result?;
+    // A join error holds the panic that ended the task, which the sim cannot see.
+    if let Err(error) = account_ended {
+        return Err(format!("{ACCOUNT_TASK_STOPPED}: {error}").into());
+    }
+    if let Err(error) = cold_ended {
+        return Err(format!("{COLD_TASK_STOPPED}: {error}").into());
+    }
     report?.map_err(Box::<dyn std::error::Error + Send + Sync>::from)
 }
+
+const ACCOUNT_TASK_STOPPED: &str = "account task stopped";
+const COLD_TASK_STOPPED: &str = "cold task stopped";
 
 fn validate_config(config: &Config) -> Result<(), std::io::Error> {
     let limits = &config.limits;
@@ -514,6 +524,15 @@ fn sim_loop(
                     break 'ticks Err("persistence acknowledgement channel closed".into());
                 }
             }
+        }
+
+        // Each task ends only after the sim drops its sender, so a closed channel
+        // here means the task failed and its requests would go unanswered.
+        if account_op_tx.is_closed() {
+            break Err(ACCOUNT_TASK_STOPPED.into());
+        }
+        if cold_tx.is_closed() {
+            break Err(COLD_TASK_STOPPED.into());
         }
 
         if shutdown.load(Ordering::Relaxed) {
@@ -910,9 +929,7 @@ mod tests {
         store.kv_init().await.unwrap();
         store.accounts_init().await.unwrap();
         store.save(&World::new().snapshot()).await.unwrap();
-        let mut account = Account::new(operator_username());
-        account.su = true;
-        store.account_upsert(&account).await.unwrap();
+        assert!(seed_operator(&store).await.unwrap().is_some());
         let readonly = WorldStore::connect(&format!("sqlite://{}?mode=ro", path.display()))
             .await
             .unwrap();

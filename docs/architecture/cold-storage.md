@@ -39,7 +39,8 @@ model already leaves room for it without a migration.
   the normal event outbox **straight to the reader's connection** (no round-trip back
   through the sim, since a read mutates nothing). Decoding a fetched value into
   deliverable text is **app knowledge** (the app encoded it), so it is an injected
-  `App.decode_cold` the task calls; the engine still interprets nothing. A read of an
+  `App.decode_cold` the task calls; the engine still interprets nothing. A panic in the
+  decoder ends the cold task, which stops the sim and makes `run` return the error. A read of an
   absent key delivers a blank-page line, not an error. The task applies same-key ops in
   issue order (read-your-writes, no lost writes), free today from the single consumer;
   parallelize only if measured queue pressure requires it, preserving that

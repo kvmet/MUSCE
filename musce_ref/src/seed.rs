@@ -302,8 +302,7 @@ fn avatar(world: &mut World, name: &str, desc: &str) -> EntityId {
     spawn(world, |b| {
         b.add(Player);
         b.add(GiftRecipient);
-        // No permission marker on the body: admin authority is account-scoped now
-        // (the loopback `@operator` stub in slice 1). See
+        // No permission marker on the body: admin authority is account-scoped. See
         // docs/architecture/authorization.md.
         b.add(Name(name.into()));
         b.add(Description(desc.into()));

@@ -59,6 +59,66 @@ fn first_id(s: &str) -> u64 {
         .expect("digits after #")
 }
 
+/// The host log, captured for one test. The seeded operator's password reaches an
+/// operator only through the boot log, so a test reads it from there too.
+struct BootLog {
+    buffer: LogBuffer,
+    _capturing: tracing::subscriber::DefaultGuard,
+}
+
+#[derive(Clone, Default)]
+struct LogBuffer(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogBuffer {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogBuffer {
+    type Writer = LogBuffer;
+
+    fn make_writer(&'a self) -> Self::Writer {
+        self.clone()
+    }
+}
+
+impl BootLog {
+    /// Capture the log of this thread. Call it before `run` is spawned: the test
+    /// runtime is single-threaded, so the boot log lands here.
+    fn capture() -> Self {
+        let buffer = LogBuffer::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(buffer.clone())
+            .with_ansi(false)
+            .finish();
+        BootLog {
+            buffer,
+            _capturing: tracing::subscriber::set_default(subscriber),
+        }
+    }
+
+    /// The login command the boot log tells the operator to run. Call it after a
+    /// connection is accepted, which is after the seed.
+    fn operator_login(&self) -> String {
+        let log = String::from_utf8(self.buffer.0.lock().unwrap().clone()).unwrap();
+        let command = "@login operator ";
+        let start = log
+            .find(command)
+            .expect("the boot log names the operator login");
+        let password: String = log[start + command.len()..]
+            .chars()
+            .take_while(char::is_ascii_hexdigit)
+            .collect();
+        format!("{command}{password}")
+    }
+}
+
 /// Write one command line (newline-terminated) and flush it.
 async fn send(writer: &mut OwnedWriteHalf, line: &str) {
     writer
@@ -292,6 +352,7 @@ async fn possess_then_pilot_drives_a_created_thing() {
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
+    let log = BootLog::capture();
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -301,7 +362,7 @@ async fn possess_then_pilot_drives_a_created_thing() {
 
     let (mut reader, mut writer) = connect(addr).await;
     let _welcome = read_burst(&mut reader).await;
-    send(&mut writer, "@operator").await;
+    send(&mut writer, &log.operator_login()).await;
     let _op = read_burst(&mut reader).await;
     send(&mut writer, "@play").await;
     let _played = read_burst(&mut reader).await;
@@ -351,6 +412,7 @@ async fn a_wandering_creature_moves_with_no_input() {
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(100));
+    let log = BootLog::capture();
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -360,7 +422,7 @@ async fn a_wandering_creature_moves_with_no_input() {
 
     let (mut reader, mut writer) = connect(addr).await;
     let _welcome = read_burst(&mut reader).await;
-    send(&mut writer, "@operator").await;
+    send(&mut writer, &log.operator_login()).await;
     let _op = read_burst(&mut reader).await;
     send(&mut writer, "@play").await;
     let _played = read_burst(&mut reader).await;
@@ -399,6 +461,7 @@ async fn a_hungry_creature_finds_and_eats_food_with_no_input() {
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
+    let log = BootLog::capture();
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -408,7 +471,7 @@ async fn a_hungry_creature_finds_and_eats_food_with_no_input() {
 
     let (mut reader, mut writer) = connect(addr).await;
     let _welcome = read_burst(&mut reader).await;
-    send(&mut writer, "@operator").await;
+    send(&mut writer, &log.operator_login()).await;
     let _op = read_burst(&mut reader).await;
     send(&mut writer, "@play").await;
     let _played = read_burst(&mut reader).await;
@@ -452,6 +515,7 @@ async fn destroying_a_thing_cries_out_in_the_room() {
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
+    let log = BootLog::capture();
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -461,7 +525,7 @@ async fn destroying_a_thing_cries_out_in_the_room() {
 
     let (mut reader, mut writer) = connect(addr).await;
     let _welcome = read_burst(&mut reader).await;
-    send(&mut writer, "@operator").await;
+    send(&mut writer, &log.operator_login()).await;
     let _op = read_burst(&mut reader).await;
     send(&mut writer, "@play").await;
     let _played = read_burst(&mut reader).await;
@@ -487,8 +551,8 @@ async fn destroying_a_thing_cries_out_in_the_room() {
     let _ = handle.await.unwrap();
 }
 
-/// The admin frame end to end: the connection elevates to the operator account via
-/// the loopback `@operator` stub, so `@create`/`@set`/`@dig` reach the admin table
+/// The admin frame end to end: the connection logs in as the seeded operator, so
+/// `@create`/`@set`/`@dig` reach the admin table
 /// (su bypasses their capability gates) and mutate the world. Verified by chaining on
 /// the id `@create` reports and reading the result back through a bare `look`.
 #[tokio::test]
@@ -498,6 +562,7 @@ async fn admin_verbs_build_the_world() {
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
+    let log = BootLog::capture();
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -507,7 +572,7 @@ async fn admin_verbs_build_the_world() {
 
     let (mut reader, mut writer) = connect(addr).await;
     let _welcome = read_burst(&mut reader).await;
-    send(&mut writer, "@operator").await;
+    send(&mut writer, &log.operator_login()).await;
     let _op = read_burst(&mut reader).await;
     send(&mut writer, "@play").await;
     let _played = read_burst(&mut reader).await;
@@ -811,6 +876,7 @@ async fn a_granted_builder_creates_until_quelled() {
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
+    let log = BootLog::capture();
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -822,7 +888,7 @@ async fn a_granted_builder_creates_until_quelled() {
     let _welcome = read_burst(&mut reader).await;
 
     // As the operator, mint a builder account and grant it the build cap.
-    send(&mut writer, "@operator").await;
+    send(&mut writer, &log.operator_login()).await;
     let _ = read_burst(&mut reader).await;
     send(&mut writer, "@account new builder hunter2").await;
     let acct = read_burst(&mut reader).await;
@@ -886,7 +952,7 @@ async fn a_granted_builder_creates_until_quelled() {
 /// second sim, where the builder logs straight in and the granted cap still
 /// admits `@create`. Accounts live in the world store now, so one shared store
 /// spans both sims. That one flow falsifies the whole durable path: the account
-/// task persisted the bootstrap operator, the account, and the grant with per-row
+/// task persisted the account and the grant with per-row
 /// upserts; and the second boot loaded them rather than re-bootstrapping (a
 /// re-bootstrap would hold only the operator, so `@login builder` would fail).
 #[tokio::test]
@@ -899,6 +965,7 @@ async fn accounts_survive_a_restart() {
     // Sim 1: mint the builder and grant it build.
     let addr = free_port().await;
     let shutdown = Arc::new(AtomicBool::new(false));
+    let log = BootLog::capture();
     let handle = tokio::spawn(run(
         store.clone(),
         config(addr),
@@ -908,7 +975,7 @@ async fn accounts_survive_a_restart() {
 
     let (mut reader, mut writer) = connect(addr).await;
     let _welcome = read_burst(&mut reader).await;
-    send(&mut writer, "@operator").await;
+    send(&mut writer, &log.operator_login()).await;
     let _ = read_burst(&mut reader).await;
     send(&mut writer, "@account new builder hunter2").await;
     let _ = read_burst(&mut reader).await;
@@ -963,6 +1030,7 @@ async fn login_rejects_a_wrong_password() {
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
+    let log = BootLog::capture();
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -973,7 +1041,7 @@ async fn login_rejects_a_wrong_password() {
     // The operator mints a password account.
     let (mut reader, mut writer) = connect(addr).await;
     let _ = read_burst(&mut reader).await;
-    send(&mut writer, "@operator").await;
+    send(&mut writer, &log.operator_login()).await;
     let _ = read_burst(&mut reader).await;
     send(&mut writer, "@account new mage abracadabra").await;
     let created = read_burst(&mut reader).await;
@@ -1012,6 +1080,7 @@ async fn password_change_takes_effect_for_the_next_login() {
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
+    let log = BootLog::capture();
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -1022,7 +1091,7 @@ async fn password_change_takes_effect_for_the_next_login() {
     // The operator mints an account, which then logs in and changes its password.
     let (mut reader, mut writer) = connect(addr).await;
     let _ = read_burst(&mut reader).await;
-    send(&mut writer, "@operator").await;
+    send(&mut writer, &log.operator_login()).await;
     let _ = read_burst(&mut reader).await;
     send(&mut writer, "@account new sam first-pw").await;
     let _ = read_burst(&mut reader).await;

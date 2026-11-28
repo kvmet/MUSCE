@@ -4,4 +4,4 @@ import type { Secret } from "./Secret";
 /**
  * A credential operation initiated through a typed private input path.
  */
-export type CredentialRequest = { "operation": "login", username: string, password: Secret, } | { "operation": "change_password", current_password: Secret, new_password: Secret, } | { "operation": "set_first_password", new_password: Secret, };
+export type CredentialRequest = { "operation": "login", username: string, password: Secret, } | { "operation": "change_password", current_password: Secret, new_password: Secret, };

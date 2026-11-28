@@ -92,7 +92,7 @@ pub struct Account {
     pub id: AccountId,
     /// Unique across accounts; the store's unique column enforces it.
     pub username: Username,
-    /// `None` for an account with no password (the bootstrap operator).
+    /// `None` for an account with no password: no password login matches it.
     pub credential: Option<Credential>,
     /// Capability names. Resolving a name to the running app's capability id is the
     /// host's job, since only the app knows its vocabulary.

@@ -20,7 +20,7 @@ dedicated *table* is not a separate *path*.
 read, change, and write one account would lose one change. The upsert is safe
 because the account task is the only writer after boot and it serves one op at a
 time: each read, change, and write of a row finishes before the next op starts. The
-bootstrap seed writes before that task starts.
+operator seed writes before that task starts.
 
 The account authentication secret is not special-cased out of this. A password hash
 is a column on the account row like any other, kept out of the hot world for free
@@ -49,9 +49,10 @@ The fields:
   and -.`); past the floor only a `Username` travels, through `AccountOp` and into
   `AccountStore::account_by_username`. The name is not the key, so a rename would
   touch one column, but no rename path exists.
-- **`credential: Option<Credential>`**: the password hash. `None` is a real state:
-  the seeded bootstrap operator has no password, and passwordless bootstrap works
-  only while that stays true.
+- **`credential: Option<Credential>`**: the password hash. `None` is an account no
+  password logs in to; the engine writes none, and the state is kept for accounts
+  that authenticate another way. Boot refuses a superuser `operator` in this state
+  (see [authorization.md](authorization.md)).
 - **`caps: BTreeSet<String>`**: capability *names*. Names, not ids, because a
   `CapId` is a runtime handle, not a stable key (see
   [authorization.md](authorization.md)). A set, so a name is
@@ -60,7 +61,7 @@ The fields:
   corrupt data and fails the load.
 - **`su: bool`**: the superuser bit, its own column. A distinct axis, *not* a
   capability, so it maps onto the verdict's su override, the generic grant path
-  cannot set it, and "who are the superusers" is a real query. The bootstrap seed
+  cannot set it, and "who are the superusers" is a real query. The operator seed
   is the only operation that sets it.
 - **`status: AccountStatus`**: `Active` or `Disabled`, the one authorization axis
   the engine enforces itself: a `Disabled` account cannot authenticate. No
@@ -83,10 +84,12 @@ owns a kind iff it reads it" applied to accounts.
 `Credential` ([credential.rs](../../musce_auth/src/credential.rs)) is an argon2id
 PHC string (algorithm, version, cost parameters, a per-hash random salt, and the
 digest in one string) that this build can verify. It has two constructors and both
-guarantee that:
+guarantee that; a password generator sits beside them:
 
 - `Credential::hash(password)` hashes with the default cost parameters and a fresh
   salt from the OS random source.
+- `generate_password()` returns 128 bits from the OS random source as 32 hex
+  characters; the operator seed hashes one with `Credential::hash`.
 - `Credential::from_stored(phc)` accepts a stored string only if the algorithm is
   `argon2id`, the version is 19, the cost parameters are ones argon2 accepts, the
   salt decodes to at least 8 bytes, and the digest is 32 bytes. It parses and
@@ -136,8 +139,8 @@ their outcomes cannot be delivered.
 backends and forwarded through `WorldStore`, with five methods: `accounts_init`,
 `account_by_username` (login and admin lookup, keyed by a `Username`),
 `account_by_id` (self-service, where a connection holds its authenticated
-`AccountId`, not a typed username), `account_upsert` (the bootstrap seed, create,
+`AccountId`, not a typed username), `account_upsert` (the operator seed, create,
 grant, revoke, and password change), and
-`any_superuser` (the bootstrap gate). No full load, no whole-set snapshot: the sim
+`any_superuser` (the seed gate). No full load, no whole-set snapshot: the sim
 holds no global account map, so the store is read by username or id on demand and
 written per row on mutation.

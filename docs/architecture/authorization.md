@@ -2,9 +2,9 @@
 
 > Status: built for local use. Typed browser login and password change, redacted
 > secrets, the username rule, a password byte limit, bounded account admission, and
-> first-password bootstrap retirement are implemented. Local raw TCP retains inline credential
-> commands; local WebSocket accepts only typed secret operations and cannot invoke
-> passwordless operator bootstrap. Command authority is enforced by `CommandTable`
+> the seeded operator password are implemented. Local raw TCP retains inline
+> credential commands; local WebSocket accepts only typed secret operations. Every
+> login verifies a password. Command authority is enforced by `CommandTable`
 > gates and canonical affordance authority by the shared performer before app code
 > runs. Protected remote login, hostile-load verifier controls, operator recovery,
 > OpenID Connect, and revocable session resumption remain conditional. See
@@ -82,8 +82,8 @@ Two properties the verdict enforces:
 ## The runtime flow
 
 **Startup.** The app declares its cap vocabulary (each name interned to a `CapId`);
-the shared store opens (world tables, kv, and `accounts` in one database). Bootstrap:
-if `any_superuser` is false, seed one su operator so the world can be administered.
+the shared store opens (world tables, kv, and `accounts` in one database). Then the
+operator seed runs (see "The operator seed" below).
 
 **Authenticate** (an async round-trip, the `ColdOp` analogue). A typed request or
 local raw TCP login reaches the sim. The session floor parses the name into a
@@ -93,8 +93,8 @@ a pending connection is **rejected**, not queued, so one connection cannot reque
 parallel argon2 work. The auth task looks the account
 up by username, applies the **engine hard gate** (`Disabled` is refused,
 unconditionally), verifies the password against the stored argon2 hash on a blocking
-pool (a `None` password is the passwordless `@operator` bootstrap, valid only against
-a credential-less account), then runs the **app login veto**: an injected hook given
+pool (an account with no credential refuses every password), then runs the **app
+login veto**: an injected hook given
 an `AccountView` (the username, the status, and `app_data`) that may refuse the
 account (approval workflows, region locks). The veto runs after the hard gate, so
 the status it sees is always `Active`; it is not given `su` or the credential. The
@@ -112,6 +112,9 @@ pending flag. A grant or unrelated feedback cannot complete a pending login.
 **Mutation.** `@grant` / `@revoke` / `@account new` (su-gated) carry a `Username`
 parsed at the floor. Grant and revoke load the target by username, change `caps`,
 and upsert the row; if the target is online, its cached caps are refreshed too.
+Grant refuses a name outside the vocabulary. Revoke removes any name the account
+holds, so a grant that outlived its capability can be removed. An outcome is
+`accepted` only when the operation changed the store.
 
 **Self-service password change.** A typed request, or local raw TCP
 `@password <old> <new>` with alias `@pw`, changes the authenticated account's own
@@ -119,17 +122,42 @@ password. It loads by the session's `AccountId`, verifies the current password o
 the blocking pool, hashes the new one there, and upserts. It changes no authority,
 so live sessions retain their cached caps.
 
-**Bootstrap retirement.** After passwordless `@operator` authentication on local
-raw TCP, `@bootstrap-password <new>` sets the first credential only if the
-authenticated account is the active, credentialless, seeded superuser named
-`operator`. Once the write succeeds, later `@operator` attempts fail because
-passwordless authentication
-cannot match an account with a credential. Normal typed login is then required.
-This narrow first-password operation is not operator recovery for other accounts.
+**New passwords.** Every path that sets a password (`@account new`, the typed and
+inline password change) refuses an empty one at the session floor. That is the
+whole password policy. A login attempt may be empty; it fails verification.
 
 Typed passwords preserve their full UTF-8 byte sequence, including spaces. Local
 raw TCP compatibility commands split on whitespace and therefore cannot represent
-every password the typed path can. They remain migration forms, not the remote API.
+every password the typed path can. `@login`, `@password`, and `@account new`
+refuse with their usage line when a word follows the last argument, so a password
+with a space is never stored cut short. They remain migration forms, not the
+remote API.
+
+**Task failure.** The app's login veto runs inside the account task. If that task
+ends while the sim runs (a panic in the veto), the sim stops on its next tick and
+`run` returns an error that holds the panic message. The cold task, which runs the
+app's cold decoder, is held to the same rule.
+
+## The operator seed
+
+There is one login path: a password checked against a stored credential. No verb
+grants authority by transport. A loopback raw TCP peer is not proof of an
+operator: the listener accepts any newline-delimited bytes, and a web page in a
+local browser can POST a text body to it, each body line arriving as a command.
+
+So operator authority is proven by reading the server log. When the store holds no
+superuser, boot generates a random password (128 bits from the OS random source,
+32 hex characters), hashes it on the blocking pool, stores the superuser
+`operator` with that credential, and logs the password once at `info` with the
+commands to run: `@login operator <password>`, then `@password`. The password is
+kept nowhere else. If hashing or the write fails, boot fails and no operator row is
+written. A store that holds a superuser is not seeded and logs nothing.
+
+Recovery from a lost operator password is deleting the `operator` row: the next
+boot finds no superuser and seeds a new one. Boot refuses to start when `operator`
+is a superuser with no credential, because no connection could log in to it; the
+error names the account and the same remedy. Boot never rewrites a stored
+account's credential.
 
 ## Sessions and resumption
 
@@ -166,17 +194,14 @@ Built and tested:
   account id and field.
 - The `CapRegistry` interner and `Verdict::resolved` (the quell rule).
 - The bounded off-thread account task and its ops (authenticate, create,
-  grant/revoke, self-service password change, and bootstrap first password), the
-  async round-trip with pending rejection, the app login veto, operator bootstrap
-  seeding, and session-cached authorization.
+  grant/revoke, and self-service password change), the async round-trip with
+  pending rejection, the app login veto, the operator seed with its logged
+  password, and session-cached authorization. A failed account task stops the run.
 - Typed WebSocket credential requests and replies, redacted secret diagnostics,
   private browser controls, and the password byte limit.
 - Real credential verification: local raw TCP and typed local WebSocket login
-  verify the stored Argon2 hash off-thread. `@operator` is available only on local
-  raw TCP while the seeded operator has no credential.
-- First-password retirement: the authenticated bootstrap operator can set its
-  initial password once; passwordless bootstrap cannot match an account that has a
-  credential.
+  verify the stored Argon2 hash off-thread. No login skips the password.
+- New passwords are non-empty, and inline credential commands refuse extra words.
 - Self-service password change keyed by the session's `AccountId`, with both
   hashing steps off-thread.
 

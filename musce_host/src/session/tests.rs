@@ -170,37 +170,6 @@ fn unknown_at_command_is_unhandled_and_silent() {
 }
 
 #[test]
-fn operator_raises_an_auth_op_only_from_raw_tcp_loopback() {
-    let mut s = Sessions::default();
-    let world = test_world();
-
-    // Loopback: raises an authenticate op for the operator account and marks
-    // the connection pending.
-    let local = ConnectionId(1);
-    s.connect(local, loopback(), &mut |_| {});
-    let (_, ops) = cmd(&mut s, &world, local, "operator");
-    assert!(matches!(
-        ops.as_slice(),
-        [AccountOp::Authenticate { conn, username, password: None, .. }]
-            if *conn == local && *username == operator_username()
-    ));
-    assert!(s.is_pending(local));
-
-    let browser = ConnectionId(2);
-    s.connect(browser, websocket_loopback(), &mut |_| {});
-    let (out, ops) = cmd(&mut s, &world, browser, "operator");
-    assert!(ops.is_empty() && !s.is_pending(browser));
-    assert!(conn_texts(&out).iter().any(|text| text.contains("raw TCP")));
-
-    // Peerless: refused, no op, not pending.
-    let remote = ConnectionId(3);
-    s.connect(remote, untrusted(), &mut |_| {});
-    let (out, ops) = cmd(&mut s, &world, remote, "operator");
-    assert!(ops.is_empty() && !s.is_pending(remote));
-    assert!(conn_texts(&out).iter().any(|t| t.contains("raw TCP")));
-}
-
-#[test]
 fn login_raises_an_auth_op_with_username_and_password() {
     let mut s = Sessions::default();
     let world = test_world();
@@ -209,7 +178,7 @@ fn login_raises_an_auth_op_with_username_and_password() {
     let (_, ops) = cmd(&mut s, &world, id, "login builder secret");
     assert!(matches!(
         ops.as_slice(),
-        [AccountOp::Authenticate { username, password: Some(pw), .. }]
+        [AccountOp::Authenticate { username, password: pw, .. }]
             if username.as_str() == "builder" && pw == "secret"
     ));
     assert!(s.is_pending(id));
@@ -234,7 +203,7 @@ fn typed_login_preserves_password_spaces_and_folds_username_case() {
         ops.as_slice(),
         [AccountOp::Authenticate {
             username,
-            password: Some(password),
+            password,
             response: AccountResponse::Credential(CredentialKind::Login),
             ..
         }] if username.as_str() == "builder" && password == "  two words  "
@@ -281,30 +250,6 @@ fn typed_login_rejects_oversized_credentials_before_queueing() {
         out.as_slice(),
         [Outgoing { to: target, output: Output::Server(ServerMsg::Credentials(CredentialReply { accepted: false, .. })) }] if *target == id
     ));
-}
-
-#[test]
-fn bootstrap_operator_can_raise_a_first_password_op() {
-    let mut sessions = Sessions::default();
-    let world = test_world();
-    let id = ConnectionId(1);
-    sessions.connect(id, loopback(), &mut |_| {});
-    let account = AccountId::generate();
-    sessions.bind(
-        id,
-        Authorization {
-            account,
-            caps: CapSet::new(),
-            su: true,
-        },
-    );
-    let (_, ops) = cmd(&mut sessions, &world, id, "bootstrap-password secret");
-    assert!(matches!(
-        ops.as_slice(),
-        [AccountOp::SetFirstPassword { account: target, new, .. }]
-            if *target == account && new == "secret"
-    ));
-    assert!(sessions.is_pending(id));
 }
 
 #[test]
@@ -669,4 +614,95 @@ fn typed_login_refuses_a_padded_or_empty_username() {
     for text in ["", " builder ", "two words", "tab\tbed"] {
         assert_eq!(typed_login_username(text), Err(USERNAME_RULE.to_string()));
     }
+}
+
+#[test]
+fn inline_credential_commands_refuse_a_word_after_the_last_argument() {
+    let world = test_world();
+    for (command, usage) in [
+        ("login builder secret extra", "@login <username> <password>"),
+        ("password old new extra", "@password <old> <new>"),
+        ("pw old new extra", "@password <old> <new>"),
+        (
+            "account new builder secret extra",
+            "@account new <username> <password>",
+        ),
+    ] {
+        let mut sessions = Sessions::default();
+        let id = ConnectionId(1);
+        sessions.connect(id, loopback(), &mut |_| {});
+        sessions.bind(id, su_authz());
+        let (out, ops) = cmd(&mut sessions, &world, id, command);
+        assert!(ops.is_empty(), "{command:?} raised an op");
+        assert!(
+            !sessions.is_pending(id),
+            "{command:?} left the session pending"
+        );
+        assert!(
+            conn_texts(&out).iter().any(|text| text.contains(usage)),
+            "{command:?} replied {:?}",
+            conn_texts(&out)
+        );
+    }
+}
+
+const EMPTY_PASSWORD: &str = "A new password cannot be empty.";
+
+/// A bound loopback session, ready to raise a credential op.
+fn bound_session(security: ConnectionSecurity) -> (Sessions, ConnectionId) {
+    let mut sessions = Sessions::default();
+    let id = ConnectionId(1);
+    sessions.connect(id, security, &mut |_| {});
+    sessions.bind(id, su_authz());
+    (sessions, id)
+}
+
+#[test]
+fn typed_password_change_refuses_an_empty_new_password() {
+    let request = CredentialRequest::ChangePassword {
+        current_password: musce_proto::Secret::new("old"),
+        new_password: musce_proto::Secret::new(""),
+    };
+    let (mut sessions, id) = bound_session(websocket_loopback());
+    let mut ops = Vec::new();
+    let mut out = Vec::new();
+    sessions.credentials(id, request, &mut ops, &mut |message| out.push(message));
+    assert!(ops.is_empty());
+    assert!(!sessions.is_pending(id));
+    assert!(matches!(
+        out.as_slice(),
+        [Outgoing { output: Output::Server(ServerMsg::Credentials(CredentialReply { accepted: false, message, .. })), .. }]
+            if message == EMPTY_PASSWORD
+    ));
+}
+
+/// Whitespace splitting never yields an empty word, so these call each inline
+/// setter directly: the rule holds at the setter, whatever parses its arguments.
+#[test]
+fn inline_setters_refuse_an_empty_new_password() {
+    let limits = CredentialLimits::default();
+    type Setter = fn(&mut Sessions, ConnectionId, &mut Vec<AccountOp>, &mut Vec<Outgoing>);
+    let setters: [Setter; 2] = [
+        |sessions, id, ops, out| {
+            sessions.account_admin(id, "new", "builder", Some(""), ops, &mut |o| out.push(o))
+        },
+        |sessions, id, ops, out| {
+            let limits = CredentialLimits::default();
+            sessions.change_password(id, Some("old"), Some(""), limits, ops, &mut |o| out.push(o))
+        },
+    ];
+    for setter in setters {
+        let (mut sessions, id) = bound_session(loopback());
+        let mut ops = Vec::new();
+        let mut out = Vec::new();
+        setter(&mut sessions, id, &mut ops, &mut out);
+        assert!(ops.is_empty());
+        assert!(!sessions.is_pending(id));
+        assert_eq!(conn_texts(&out), [EMPTY_PASSWORD]);
+    }
+    // An empty login attempt is still queued: it fails verification like any miss.
+    let (mut sessions, id) = bound_session(loopback());
+    let mut ops = Vec::new();
+    sessions.login(id, "builder", Some(""), limits, &mut ops, &mut |_| {});
+    assert!(matches!(ops.as_slice(), [AccountOp::Authenticate { .. }]));
 }
