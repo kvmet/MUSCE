@@ -100,9 +100,12 @@ Two small registries are populated at world construction: a component registry
 validation, rebuild, and tag-driven relate/unrelate hooks per relation, the last
 backing the `Relate` action). The relation registry also answers type-erased
 reads: `relation_kinds()` lists every registered kind's tag, `ACYCLIC`, and
-cascade in registration order, and `target_by_tag` reads a source's target by
-tag. Together they let a reader cover every relation, including kinds no app code
-names by type. A complete-world load validates every relation kind
+cascade in registration order, `target_by_tag` reads a source's target by tag,
+and `sources_by_tag` reads a target's sources by tag from the reverse index.
+Together they let a reader cover every relation, including kinds no app code
+names by type; the planner's death prediction needs that, since an app relation
+such as an exit's `LeadsFrom` can cascade without being in any planning
+vocabulary. A complete-world load validates every relation kind
 before rebuilding any reverse list: every target must exist, and an `ACYCLIC`
 relation is checked in O(V) for cycles. Cycles remain legal for relation kinds that
 explicitly declare `ACYCLIC = false`. Tree walks (`ancestors`, `walk_descendants`)

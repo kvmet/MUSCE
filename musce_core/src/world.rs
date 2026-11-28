@@ -22,6 +22,7 @@ type RebuildHandler = fn(&mut World);
 type RelateFn = fn(&mut World, EntityId, EntityId) -> Result<(), RelationError>;
 type UnrelateFn = fn(&mut World, EntityId);
 type TargetFn = fn(&World, EntityId) -> Option<EntityId>;
+type SourcesFn = for<'a> fn(&'a World, EntityId) -> &'a [EntityId];
 
 mod read_query_sealed {
     pub trait Sealed {}
@@ -72,6 +73,7 @@ struct RelationRegistry {
     relate: HashMap<&'static str, RelateFn>,
     unrelate: HashMap<&'static str, UnrelateFn>,
     target: HashMap<&'static str, TargetFn>,
+    sources: HashMap<&'static str, SourcesFn>,
 }
 
 /// The authoritative in-memory app state: a hecs World plus the identity index
@@ -232,6 +234,9 @@ impl World {
         self.relations
             .target
             .insert(R::TARGET_TAG, World::target_of::<R>);
+        self.relations
+            .sources
+            .insert(R::TARGET_TAG, World::sources_of::<R>);
     }
 
     /// Every registered relation kind, in registration order, including kinds no
@@ -753,6 +758,22 @@ impl World {
             .and_then(|m| m.get(&target))
             .map(Vec::as_slice)
             .unwrap_or(&[])
+    }
+
+    /// Type-erased `sources_of`: `target`'s sources in the relation registered
+    /// under `tag`, unordered as in `sources_of`.
+    pub fn sources_by_tag(
+        &self,
+        target: EntityId,
+        tag: &str,
+    ) -> Result<&[EntityId], RelationError> {
+        let f = self
+            .relations
+            .sources
+            .get(tag)
+            .copied()
+            .ok_or_else(|| RelationError::UnknownKind(tag.to_string()))?;
+        Ok(f(self, target))
     }
 
     /// Stream the ancestor chain (immediate target first) without allocating.

@@ -85,6 +85,32 @@ mod tests {
     }
 
     #[test]
+    fn sources_by_tag_reads_the_reverse_index_of_the_tagged_relation() {
+        let mut w = World::new();
+        let hall = locus(&mut w, "hall");
+        let sword = item(&mut w, "sword");
+        let shield = item(&mut w, "shield");
+        w.move_entity(sword, hall).unwrap();
+        w.move_entity(shield, hall).unwrap();
+
+        let mut sources = w
+            .sources_by_tag(hall, Containment::TARGET_TAG)
+            .unwrap()
+            .to_vec();
+        sources.sort();
+        assert_eq!(sources, [sword, shield]);
+        assert!(
+            w.sources_by_tag(hall, Controls::TARGET_TAG)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(matches!(
+            w.sources_by_tag(hall, "missing"),
+            Err(RelationError::UnknownKind(tag)) if tag == "missing"
+        ));
+    }
+
+    #[test]
     fn ancestors_stream_immediate_first_and_can_stop_early_or_collect() {
         let mut w = World::new();
         let root = container(&mut w, "root");
