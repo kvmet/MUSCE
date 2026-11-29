@@ -1639,17 +1639,45 @@ theorem PlanQuery.d5_3_support {x : PNode R C Prm A} {a : PlannedAction A Prm}
 
 /-! ## T6.1 (C1) over the model -/
 
-/-- T6.1 (C1): let the reference search over a planning query return
-`Optimal(route, c)` from complete traversal, and let the reference validator
-execute the route's labels from the initial committed state. If it reports
-observed success with terminal state `t`, then (1) the goal holds in the
-terminal committed observation, (2) the executed labels with the witness
-nodes form a successful route within the horizon of cost `c`, each witness a
-completed nominal trace, and (3) every step dispatched under its current
-authority context at its committed state and its commit was supported by a
-successor of its witness. The current authority contexts are unconstrained.
-Query validity follows from the search's own validation on an initial
-observation meeting O1's support clause (D6.1 premise 3). -/
+/-- T6.1 (C1) for any route the search returns: over a valid query, let
+`route` be a route of the model within the horizon at exact cost `c`, and let
+the reference validator execute the route's labels from the initial committed
+state. If it reports observed success with terminal state `t`, then (1) the
+goal holds in the terminal committed observation, (2) the executed labels with
+the witness nodes form a successful route within the horizon of cost `c`, each
+witness a completed nominal trace, and (3) every step dispatched under its
+current authority context at its committed state and its commit was supported
+by a successor of its witness. The current authority contexts are
+unconstrained. D4.9's guided search meets the route premises by T4.7(1), a
+paper proof outside the Lean target. -/
+theorem c1_route (hQ : Q.Valid)
+    {w : World Au (PlanState R C Prm) (PlannedAction A Prm) (RawCommit R C) BlockReason
+      PlanErr}
+    {route : Trace (PNode R C Prm A) (PlannedAction A Prm)} {c : Nat}
+    (hroute : Route Q.model [] route) (hlen : route.length ≤ Q.H)
+    (hcost : cost Q.model [] route = c)
+    {t : PlanState R C Prm} {ys : List (PNode R C Prm A)}
+    (hexec : execute Q.validator w 0 (Q.validator.st []) [] (route.map Prod.fst) =
+      .observedSuccess t ys) :
+    Q.goalAt t.1 ∧
+      (Succ Q.model Q.H [] (witnessTrace (route.map Prod.fst) ys) ∧
+        (witnessTrace (route.map Prod.fst) ys).map Prod.fst = route.map Prod.fst ∧
+        cost Q.model [] (witnessTrace (route.map Prod.fst) ys) = c ∧
+        NomTrace Q.native.idComp Q.native.alias_of Q.native.controls
+          Q.native.focus Q.native.containment Q.native.marker Q.native.mt Q.init Q.initF
+          (endOf [] (witnessTrace (route.map Prod.fst) ys))) ∧
+      Chain Q.validator w.auth 0 [] (route.map Prod.fst) ys := by
+  obtain ⟨hgoal, ⟨hsucc, hlab, hcost⟩, hchain⟩ :=
+    t6_1_route (t5_1_faithful hQ) PlanQuery.prefixWeights hroute hlen hcost hexec
+  refine ⟨?_, ⟨hsucc, hlab, hcost, (t4_1_witness hQ hsucc.1).1⟩, hchain⟩
+  simp only [PlanQuery.validator, Except.ok.injEq] at hgoal
+  exact (PlanQuery.evalGoal_iff hQ _).mp hgoal
+
+/-- T6.1 (C1) for D4.6: let the reference search over a planning query return
+`Optimal(route, c)` from complete traversal. Query validity follows from the
+search's own validation on an initial observation meeting O1's support clause
+(D6.1 premise 3), and T4.4 gives `c1_route`'s route premises, so the execution
+has `c1_route`'s three conclusions. -/
 theorem c1 (hO1 : Q.init.Supported)
     {w : World Au (PlanState R C Prm) (PlannedAction A Prm) (RawCommit R C) BlockReason
       PlanErr}
@@ -1671,11 +1699,9 @@ theorem c1 (hO1 : Q.init.Supported)
     obtain ⟨⟨⟩, hv, _⟩ := runBind_ok hsearch
     exact hv
   have hQ := PlanQuery.valid_of_validate hO1 hv
-  obtain ⟨hgoal, ⟨hsucc, hlab, hcost⟩, hchain⟩ :=
-    t6_1 (t4_1_sound hQ) (t5_1_faithful hQ) PlanQuery.prefixWeights hsearch hexec
-  refine ⟨?_, ⟨hsucc, hlab, hcost, (t4_1_witness hQ hsucc.1).1⟩, hchain⟩
-  simp only [PlanQuery.validator, Except.ok.injEq] at hgoal
-  exact (PlanQuery.evalGoal_iff hQ _).mp hgoal
+  obtain ⟨_, _, hopt⟩ := t4_4 (t4_1_sound hQ) hsearch
+  obtain ⟨hsucc, hcost, _⟩ := hopt route c rfl
+  exact c1_route hQ hsucc.1 hsucc.2.1 hcost hexec
 
 /-! ## C-D3.7: the reduction sets `N`, `B`, `E`, and `W` -/
 

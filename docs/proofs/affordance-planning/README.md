@@ -8,7 +8,7 @@
 > progress in the [rework register](rework-register.md). The
 > Layer 0 rework (register steps 1 through 7) is approved. The guided search
 > entry (D4.4's `Route`, D4.9, D4.10, D4.11, T4.7, T4.8) and T6.1's `Route` case
-> are written, pending review, with the Lean proof open (P6). Production
+> are written, pending review, outside the Lean target (P6). Production
 > implementation correspondence is mapped, not met.
 
 This package defines the intended predicate, planning, and execution contract for
@@ -112,7 +112,7 @@ specifies algorithms independently of their eventual Rust implementation.
 | 1 | [Language and domains](01-language-and-domains.md), with [evaluation proof](01-evaluation-proof.md) | Entity-only core; approved (register step 1) |
 | 2 | [Transitions](02-transitions.md), [native construction](02-native-closure.md), and [proof](02-transition-proof.md) | Entity-only core; approved (register step 2) |
 | 3 | [Arguments and allocation](03-arguments-and-allocation.md), [finite representation](03-finite-representation.md), and [proof](03-representation-proof.md) | Entity-only core; C-T3.4 relabeling lemma (over completed traces; pins `N union B union E`, exclusions, weights, frontier; prefix canonicalization and merge both open for Section 4), C-T3.5 on the exact unreduced representation, Text/Symbol equality retired; checks passed; four review rounds applied; approved (register step 3) |
-| 4 | [Bounded planning](04-bounded-planning.md) and [proof](04-planning-proof.md): soundness, completeness, costs, termination, and budgets; [guided search](04-guided-search.md) and [proof](04-guided-search-proof.md) at the entry point | Entity-only core; search over the exact unreduced representation; D4.7 records the open prefix-canonicalization and merge obligations; pre-rewrite review re-anchored; finite checks passed; reviewed and approved (register step 4); guided search written, pending review, Lean open (P6) |
+| 4 | [Bounded planning](04-bounded-planning.md) and [proof](04-planning-proof.md): soundness, completeness, costs, termination, and budgets; [guided search](04-guided-search.md) and [proof](04-guided-search-proof.md) at the entry point | Entity-only core; search over the exact unreduced representation; D4.7 records the open prefix-canonicalization and merge obligations; pre-rewrite review re-anchored; finite checks passed; reviewed and approved (register step 4); guided search written, pending review, outside the Lean target (P6) |
 | 5 | [Execution](05-execution.md) and [proof](05-execution-proof.md): dispatch, commit boundary, actual result binding, continuation, observation sufficiency, replanning, and error boundaries | New construction over the core; D5.1 to D5.6, T5.1 to T5.4; O2 spec-level discharge; checks passed; reviewed and approved (register step 6) |
 | 6 | [Composition](06-composition.md), [proof](06-composition-proof.md), and [implementation correspondence](implementation-correspondence.md): named composition premises, the combined theorem, the deferred C2 form, and the coverage map | New construction; D6.1, D6.2 (Extension 1 form), T6.1 (C1), and the criterion-6 map; checks passed; reviewed and approved (register step 7); premise 2's entry case and T6.1's `Route` case pending review |
 
@@ -165,6 +165,17 @@ owners; a missing section result cannot become an assumed World or app contract.
 The kernel checks must pass, and theorem dependency audits may contain only
 `propext`, `Classical.choice`, and `Quot.sound`. In particular, no theorem may
 depend on `sorryAx` or a custom axiom supplying an internal proof obligation.
+
+Guided search (D4.10, D4.11, T4.7, T4.8) is outside the Lean target, and is the
+one internal result that enters Lean as a premise. C1 uses only T4.7's
+soundness clause: `c1_route` takes a route of the model within the horizon at
+its exact cost, which T4.7(1) gives on paper for D4.9's result, and `c1`
+derives the same premises from T4.4 for D4.6. T4.7's completeness, termination,
+and metering decide only whether NoRoute is correct, and T4.8's risk lies in an
+estimator that a lazily grounded relaxation may replace. Both rest on their
+paper proofs and finite checks. Mechanize T4.7 when D4.11's frontier changes
+(for example, when merging lands), and T4.8 when the estimator construction
+settles or a second Lemma B defect appears.
 
 Boundary definitions carry mandatory Lean regressions.
 `proofs/L0/BoundaryTests.lean`, imported from `L0.lean`, exercises the actual

@@ -137,7 +137,9 @@ D6.1 premise 2 accept either result.
   three-state domain; 6 broken variants detected; a budget sweep.
 - checks/relaxation.py: Lemma B over typed effects and the native construction,
   sampled E1 routes, and 3 broken variants detected.
-- Open: the Lean proof (P6) and the production search
+- Lean: outside the target by the gate (P6); `c1_route` takes T4.7(1)'s route
+  premises, and `c1` derives them from T4.4.
+- Open: the production search
   ([correspondence map](implementation-correspondence.md)).
 
 ### Entry point rejects queries named above the frontier (specification correction)

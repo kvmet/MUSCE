@@ -1,8 +1,9 @@
 # 4. Guided search proof
 
 > Status: written, pending review (rework register, "Guided search at the
-> entry point"). Not machine checked: the Lean proof of T4.7 and T4.8 is open
-> (obligation P6).
+> entry point"). Not machine checked: T4.7 and T4.8 are outside the Lean
+> target ([gate](README.md#lean-completion-gate), obligation P6), and T4.7(1)
+> enters C1 as `c1_route`'s route premises.
 
 These results use [D4.10 and D4.11](04-guided-search.md) with D4.1 through D4.9
 and T4.1 through T4.6 ([planning proof](04-planning-proof.md)). Every route
@@ -194,4 +195,4 @@ Controls acyclicity, Focus cleanup, and C-D2.3's final clauses.
 | Broken variants | The table without the Focus rule; the destruction row limited to its own source; the cost computation one round short | Each is detected |
 
 These are finite checks. They do not run unnamed terms, Create, locals,
-Locus, or production code. T4.8 is a paper proof; the Lean obligation is P6.
+Locus, or production code. T4.7 and T4.8 are paper proofs outside the Lean target (P6).

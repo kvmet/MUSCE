@@ -431,8 +431,8 @@ theorem cost_eq_labelCost {root : N} (P : PrefixWeights M root) :
       simp only [cost, List.map_cons, labelCost, P.wt_eq, ← P.edge_labels x a y he]
       rw [cost_eq_labelCost P y s hr]
 
-/-- T6.1 (C1), over the interface: let a sound search over a valid query
-return `Optimal(route, c)` from complete traversal, and let the faithful
+/-- T6.1 (C1), over the interface, for any route the search returns: let
+`route` be a route within the horizon at exact cost `c`, and let the faithful
 reference validator execute the route's labels from the root's committed
 state. If it reports observed success with terminal state `t`, then (1) the
 goal is true at the terminal committed state, (2) the executed labels with the
@@ -442,6 +442,35 @@ committed state and its commit was supported by a successor of its witness
 node. The current authority contexts are unconstrained: the witness chain is a
 route because each witness is a successor under its label. Outcomes other than
 observed success never reach this conclusion (`t5_3_stop`). -/
+theorem t6_1_route {r : N} {H : Nat}
+    {V : Validator Au S N L Raw Rsn E} {scope : L → Prop} {auth : Au}
+    (hF : Faithful V M scope auth)
+    (P : PrefixWeights M r)
+    {w : World Au S L Raw Rsn E} {route : Trace N L} {c : Nat}
+    (hroute : Route M r route) (hlen : route.length ≤ H) (hcost : cost M r route = c)
+    {t : S} {ys : List N}
+    (hexec : execute V w 0 (V.st r) r (route.map Prod.fst) =
+      .observedSuccess t ys) :
+    V.goal t = .ok true ∧
+      (Succ M H r (witnessTrace (route.map Prod.fst) ys) ∧
+        (witnessTrace (route.map Prod.fst) ys).map Prod.fst = route.map Prod.fst ∧
+        cost M r (witnessTrace (route.map Prod.fst) ys) = c) ∧
+      Chain V w.auth 0 r (route.map Prod.fst) ys := by
+  obtain ⟨hc, hgoal, _⟩ := t5_3_success_supported _ 0 _ r t ys rfl hexec
+  have hsc : ∀ a ∈ route.map Prod.fst, scope a := by
+    intro a ha
+    obtain ⟨x, hx⟩ := route_app hroute a ha
+    exact hF.app_scope x a hx
+  obtain ⟨hlenW, _, _⟩ := route_of_chain hF hc hsc
+  obtain ⟨hlab, hrouteW, hg, _⟩ := t5_2_route hF hsc hexec
+  have hlenT : (witnessTrace (route.map Prod.fst) ys).length = route.length := by
+    simp [witnessTrace, hlenW]
+  refine ⟨hgoal, ⟨⟨hrouteW, by rw [hlenT]; exact hlen, hg⟩, hlab, ?_⟩, hc⟩
+  rw [cost_eq_labelCost P _ _ hrouteW, hlab, ← cost_eq_labelCost P _ _ hroute, hcost]
+
+/-- T6.1 (C1) for D4.6: a sound search over a valid query that returns
+`Optimal(route, c)` from complete traversal meets `t6_1_route`'s premises
+(T4.4), so its execution has the same three conclusions. -/
 theorem t6_1 {I : Iface E N L} (hS : Sound I M) {H : Nat}
     {V : Validator Au S N L Raw Rsn E} {scope : L → Prop} {auth : Au}
     (hF : Faithful V M scope auth)
@@ -458,17 +487,7 @@ theorem t6_1 {I : Iface E N L} (hS : Sound I M) {H : Nat}
       Chain V w.auth 0 I.root (route.map Prod.fst) ys := by
   obtain ⟨_, _, hopt⟩ := t4_4 hS hsearch
   obtain ⟨hsucc, hcost, _⟩ := hopt route c rfl
-  obtain ⟨hc, hgoal, _⟩ := t5_3_success_supported _ 0 _ I.root t ys rfl hexec
-  have hsc : ∀ a ∈ route.map Prod.fst, scope a := by
-    intro a ha
-    obtain ⟨x, hx⟩ := route_app hsucc.1 a ha
-    exact hF.app_scope x a hx
-  obtain ⟨hlen, _, _⟩ := route_of_chain hF hc hsc
-  obtain ⟨hlab, hroute, hg, _⟩ := t5_2_route hF hsc hexec
-  have hlenW : (witnessTrace (route.map Prod.fst) ys).length = route.length := by
-    simp [witnessTrace, hlen]
-  refine ⟨hgoal, ⟨⟨hroute, by rw [hlenW]; exact hsucc.2.1, hg⟩, hlab, ?_⟩, hc⟩
-  rw [cost_eq_labelCost P _ _ hroute, hlab, ← cost_eq_labelCost P _ _ hsucc.1, hcost]
+  exact t6_1_route hF P hsucc.1 hsucc.2.1 hcost hexec
 
 end Exec
 
