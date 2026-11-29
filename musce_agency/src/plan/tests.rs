@@ -1,13 +1,15 @@
 use musce_action::schema::{
-    Guard, Local, LocalId, OptionalEntity, Parameter, ParameterMode, RelationId,
+    ComponentId, Guard, Local, LocalId, OptionalEntity, Parameter, ParameterMode, RelationId,
 };
 use musce_action::state::StateRegistry;
 use musce_action::{
     AffordanceRegistryBuilder, CapId, CapRegistry, Gate, GaugeDirection, GaugeId, HandlerOutcome,
 };
-use musce_core::{Containment, EntityBuilder, Locus, Relation, World};
+use musce_core::{Containment, EntityBuilder, Locus, RelTarget, Relation, World};
 
 use super::*;
+
+mod search;
 
 const BOTH: Policy = Policy {
     deterministic: true,
@@ -16,6 +18,8 @@ const BOTH: Policy = Policy {
 
 struct Fixture {
     world: World,
+    /// The goal that always holds.
+    always: Formula,
     cap: CapId,
     registry: AffordanceRegistry,
     actor: EntityId,
@@ -63,6 +67,11 @@ fn containment() -> RelationId {
 /// creates `made`, `unpack()` needs something held, and `locked(item)` needs
 /// `cap`.
 fn fixture() -> Fixture {
+    fixture_with(Vec::new())
+}
+
+/// `fixture` with `extra` registered beside its schemas.
+fn fixture_with(extra: Vec<AffordanceSchema>) -> Fixture {
     let cap = CapRegistry::new().register("build");
     let mut world = World::new();
     let actor = world.spawn(EntityBuilder::new()).unwrap();
@@ -77,7 +86,7 @@ fn fixture() -> Fixture {
         relation: containment(),
         target: Term::Actor,
     };
-    let schemas = [
+    let mut schemas = vec![
         schema(
             "take",
             vec![input("item")],
@@ -146,10 +155,14 @@ fn fixture() -> Fixture {
             Resolution::Deterministic,
         ),
     ];
+    schemas.extend(extra);
 
     let mut state = StateRegistry::new();
     state.register_relation::<Containment>().unwrap();
     state.register_component::<Locus>().unwrap();
+    state
+        .register_component::<RelTarget<Containment>>()
+        .unwrap();
     let mut builder = AffordanceRegistryBuilder::new(state);
     for schema in schemas {
         builder
@@ -161,6 +174,7 @@ fn fixture() -> Fixture {
     let registry = builder.build(&world).unwrap();
     Fixture {
         world,
+        always: Formula::default(),
         cap,
         registry,
         actor,
@@ -175,6 +189,10 @@ fn query<'q>(fx: &'q Fixture, verdict: &'q Verdict) -> Query<'q> {
         |name: &str, input: &str, values: &[EntityId]| ((id(name), param(input)), values.to_vec());
     Query {
         registry: &fx.registry,
+        world: &fx.world,
+        goal: &fx.always,
+        horizon: 0,
+        weights: &Unit,
         actor: fx.actor,
         verdict,
         policy: BOTH,
@@ -187,6 +205,15 @@ fn query<'q>(fx: &'q Fixture, verdict: &'q Verdict) -> Query<'q> {
         .collect(),
         witness: WitnessDomain::Live,
         excluded: Vec::new(),
+    }
+}
+
+/// Every step costs one.
+struct Unit;
+
+impl Weights for Unit {
+    fn weight(&self, _: &World, _: &[PlannedAction], _: &PlannedAction) -> u64 {
+        1
     }
 }
 
@@ -372,6 +399,8 @@ fn a_budget_too_small_for_the_labels_is_exhausted() {
 
 #[test]
 fn admission_follows_the_policy_and_the_layer0_vocabulary() {
+    let fx = fixture();
+    let state = fx.registry.state();
     let entity = parameter("thing", ValueSort::Entity, ParameterMode::Input);
     let with = |parameters: Vec<Parameter>, guards: Vec<Guard>, effects: Vec<Effect>, mode| {
         schema("test", parameters, guards, effects, Gate::Open, mode)
@@ -406,18 +435,29 @@ fn admission_follows_the_policy_and_the_layer0_vocabulary() {
     };
 
     assert!(admitted(
+        state,
         &plain(Resolution::Deterministic),
         only(true, false)
     ));
     assert!(!admitted(
+        state,
         &plain(Resolution::Deterministic),
         only(false, true)
     ));
-    assert!(admitted(&plain(Resolution::Contested), only(false, true)));
-    assert!(!admitted(&plain(Resolution::Contested), only(true, false)));
-    assert!(!admitted(&plain(Resolution::Opaque), BOTH));
+    assert!(admitted(
+        state,
+        &plain(Resolution::Contested),
+        only(false, true)
+    ));
+    assert!(!admitted(
+        state,
+        &plain(Resolution::Contested),
+        only(true, false)
+    ));
+    assert!(!admitted(state, &plain(Resolution::Opaque), BOTH));
     let deterministic = Resolution::Deterministic;
     assert!(!admitted(
+        state,
         &with(
             vec![parameter("words", ValueSort::Text, ParameterMode::Input)],
             Vec::new(),
@@ -427,6 +467,7 @@ fn admission_follows_the_policy_and_the_layer0_vocabulary() {
         BOTH
     ));
     assert!(!admitted(
+        state,
         &with(
             vec![parameter("note", ValueSort::Text, ParameterMode::Result)],
             Vec::new(),
@@ -443,16 +484,21 @@ fn admission_follows_the_policy_and_the_layer0_vocabulary() {
             deterministic,
         )
     };
-    assert!(admitted(&guarded(exists.clone(), ValueSort::Entity), BOTH));
-    assert!(!admitted(&guarded(exists, ValueSort::Text), BOTH));
-    assert!(!admitted(&guarded(gauge, ValueSort::Entity), BOTH));
-    assert!(!admitted(&guarded(text, ValueSort::Entity), BOTH));
+    assert!(admitted(
+        state,
+        &guarded(exists.clone(), ValueSort::Entity),
+        BOTH
+    ));
+    assert!(!admitted(state, &guarded(exists, ValueSort::Text), BOTH));
+    assert!(!admitted(state, &guarded(gauge, ValueSort::Entity), BOTH));
+    assert!(!admitted(state, &guarded(text, ValueSort::Entity), BOTH));
     let shift = Effect::ShiftGauge {
         entity: Term::Actor,
         gauge: GaugeId::new("health"),
         direction: GaugeDirection::Down,
     };
     assert!(!admitted(
+        state,
         &with(Vec::new(), Vec::new(), vec![shift], deterministic),
         BOTH
     ));
@@ -473,4 +519,46 @@ fn guard_locals_range_over_the_query_witness_domain() {
     let first = [fx.first];
     query.witness = WitnessDomain::LiveKnown(&first);
     assert!(actions(&labels_at(&query, &took.node)).contains(&unpack));
+}
+
+#[test]
+fn admission_needs_a_set_relation_to_pin_each_presence_constraint() {
+    let fx = fixture();
+    let state = fx.registry.state();
+    let thing = || Term::Input(param("thing"));
+    let present = Effect::SetComponent {
+        entity: thing(),
+        component: ComponentId::new(Containment::TARGET_TAG).unwrap(),
+    };
+    let pin = |source: Term| Effect::SetRelation {
+        source,
+        relation: containment(),
+        target: Term::Actor,
+    };
+    let with = |effects: Vec<Effect>| {
+        schema(
+            "test",
+            vec![parameter("thing", ValueSort::Entity, ParameterMode::Input)],
+            Vec::new(),
+            effects,
+            Gate::Open,
+            Resolution::Deterministic,
+        )
+    };
+    assert!(!admitted(state, &with(vec![present.clone()]), BOTH));
+    assert!(admitted(
+        state,
+        &with(vec![present.clone(), pin(thing())]),
+        BOTH
+    ));
+    assert!(!admitted(
+        state,
+        &with(vec![present, pin(Term::Actor)]),
+        BOTH
+    ));
+    let stored = Effect::SetComponent {
+        entity: thing(),
+        component: ComponentId::new(<Locus as musce_core::NamedComponent>::TAG).unwrap(),
+    };
+    assert!(admitted(state, &with(vec![stored]), BOTH));
 }

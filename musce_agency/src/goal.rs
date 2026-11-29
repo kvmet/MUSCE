@@ -4,7 +4,7 @@
 use std::fmt;
 
 use musce_action::schema::{AffordanceId, AffordanceSchema, Formula, GroundAction, Resolution};
-use musce_action::state::{EvaluationError, WitnessDomain};
+use musce_action::state::{EvaluationError, StateReads, WitnessDomain};
 use musce_action::{Abort, AffordanceRegistry, Gate, Meter};
 use musce_core::{EntityId, World};
 
@@ -39,7 +39,44 @@ pub fn evaluate_goal(
     world: &World,
     meter: &mut Meter,
 ) -> Result<bool, Abort<GoalError>> {
-    let schema = AffordanceSchema::new(
+    registry
+        .state()
+        .validate_formula(goal, &goal_schema())
+        .map_err(|reason| Abort::Error(GoalError::Invalid(reason)))?;
+    goal_holds(
+        registry,
+        actor,
+        goal,
+        world,
+        WitnessDomain::LiveKnown(known),
+        meter,
+    )
+    .map_err(|abort| match abort {
+        Abort::Exhausted => Abort::Exhausted,
+        Abort::Error(error) => Abort::Error(GoalError::Evaluation(error)),
+    })
+}
+
+/// Whether an already validated `goal` holds for `actor` at `reads`, with its
+/// Entity locals ranging over `domain`.
+pub(crate) fn goal_holds<S: StateReads + ?Sized>(
+    registry: &AffordanceRegistry,
+    actor: EntityId,
+    goal: &Formula,
+    reads: &S,
+    domain: WitnessDomain<'_>,
+    meter: &mut Meter,
+) -> Result<bool, Abort<EvaluationError>> {
+    let schema = goal_schema();
+    let action = GroundAction::new(schema.id().clone(), actor, Vec::new());
+    registry
+        .state()
+        .evaluate_metered(goal, &schema, &action, None, reads, domain, meter)
+}
+
+/// The empty signature a goal is checked and evaluated against.
+fn goal_schema() -> AffordanceSchema {
+    AffordanceSchema::new(
         AffordanceId::new("agency:goal").expect("static id"),
         "agency goal",
         Vec::new(),
@@ -47,26 +84,7 @@ pub fn evaluate_goal(
         Vec::new(),
         Gate::Open,
         Resolution::Opaque,
-    );
-    let state = registry.state();
-    state
-        .validate_formula(goal, &schema)
-        .map_err(|reason| Abort::Error(GoalError::Invalid(reason)))?;
-    let action = GroundAction::new(schema.id().clone(), actor, Vec::new());
-    state
-        .evaluate_metered(
-            goal,
-            &schema,
-            &action,
-            None,
-            world,
-            WitnessDomain::LiveKnown(known),
-            meter,
-        )
-        .map_err(|abort| match abort {
-            Abort::Exhausted => Abort::Exhausted,
-            Abort::Error(error) => Abort::Error(GoalError::Evaluation(error)),
-        })
+    )
 }
 
 #[cfg(test)]

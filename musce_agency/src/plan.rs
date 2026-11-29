@@ -1,5 +1,6 @@
-//! Planned actions, their result bindings, and the labels that may extend a
-//! route at a modeled node (C-D3.1 to C-D3.3, D4.2).
+//! Planned actions, their result bindings, the labels that may extend a route
+//! at a modeled node (C-D3.1 to C-D3.3, D4.2), and the bounded search over
+//! canonical successors (D4.8).
 
 use std::collections::BTreeMap;
 
@@ -7,9 +8,13 @@ use musce_action::schema::{
     ActionOutcome, AffordanceId, AffordanceSchema, Condition, Effect, Formula, GroundAction,
     ParameterId, Resolution, Term, Value, ValueSort,
 };
-use musce_action::state::{EvaluationError, Node, WitnessDomain};
+use musce_action::state::{
+    ComponentKind, EvaluationError, Node, StateRegistry, SuccessorError, WitnessDomain,
+};
 use musce_action::{Abort, AffordanceRegistry, Meter, Verdict};
-use musce_core::EntityId;
+use musce_core::{EntityId, World};
+
+use crate::goal::goal_holds;
 
 #[cfg(test)]
 mod tests;
@@ -63,16 +68,29 @@ pub struct Policy {
     pub contested: bool,
 }
 
+/// A step's weight (C-D3.8). It reads only the query's fixed snapshot, the
+/// planned prefix, and the planned action, whose later inputs stay
+/// `ResultRef`s.
+pub trait Weights {
+    fn weight(&self, snapshot: &World, prefix: &[PlannedAction], action: &PlannedAction) -> u64;
+}
+
 /// The fixed context of one planning query.
 pub struct Query<'q> {
     pub registry: &'q AffordanceRegistry,
+    /// The fixed snapshot the search starts from.
+    pub world: &'q World,
+    pub goal: &'q Formula,
+    /// The most actions a route may take.
+    pub horizon: usize,
+    pub weights: &'q dyn Weights,
     pub actor: EntityId,
     pub verdict: &'q Verdict,
     pub policy: Policy,
     /// The Known values of each input, by affordance and input parameter
     /// (C-D3.3). An input with no entry has no Known values.
     pub known: BTreeMap<(AffordanceId, ParameterId), Vec<EntityId>>,
-    /// The domain of every guard's Entity locals (C-D1.5).
+    /// The domain of the Entity locals of every guard and of the goal (C-D1.5).
     pub witness: WitnessDomain<'q>,
     pub excluded: Vec<GroundAction>,
 }
@@ -93,14 +111,33 @@ pub enum PlanError {
         step: StepId,
         result: ParameterId,
     },
+    Successor(SuccessorError),
+    /// A route's cost does not fit in `u64`.
+    CostOverflow,
+}
+
+/// One action of a route and the result binding its successor took.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RouteStep {
+    pub planned: PlannedAction,
+    pub action: GroundAction,
+    pub outcome: ActionOutcome,
+}
+
+/// A successful route and its exact cost (D4.3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Route {
+    pub steps: Vec<RouteStep>,
+    pub cost: u64,
 }
 
 type Planned<T> = Result<T, Abort<PlanError>>;
 
-/// Whether `schema` takes part in planning under `policy`: its mode is in the
-/// policy, every parameter is an Entity, and its guards and effects use only
-/// Layer 0 vocabulary (Section 1 preamble).
-pub fn admitted(schema: &AffordanceSchema, policy: Policy) -> bool {
+/// Whether the registered `schema` takes part in planning under `policy`
+/// (Section 1 preamble): its mode is in the policy, every parameter is an
+/// Entity, its guards and effects use only Layer 0 vocabulary, and a
+/// `SetRelation` pins each relation-presence constraint.
+fn admitted(state: &StateRegistry, schema: &AffordanceSchema, policy: Policy) -> bool {
     let mode = match schema.resolution() {
         Resolution::Deterministic => policy.deterministic,
         Resolution::Contested => policy.contested,
@@ -115,6 +152,27 @@ pub fn admitted(schema: &AffordanceSchema, policy: Policy) -> bool {
             .effects()
             .iter()
             .any(|effect| matches!(effect, Effect::ShiftGauge { .. }))
+        && pinned(state, schema)
+}
+
+/// Whether each relation-presence constraint has a `SetRelation` on the same
+/// source term and relation, compared as written.
+fn pinned(state: &StateRegistry, schema: &AffordanceSchema) -> bool {
+    schema.effects().iter().all(|effect| {
+        let Effect::SetComponent { entity, component } = effect else {
+            return true;
+        };
+        let kind = state
+            .component_kind(component)
+            .expect("registration admits only registered components");
+        let ComponentKind::RelationLink(tag) = kind else {
+            return true;
+        };
+        schema.effects().iter().any(|other| {
+            matches!(other, Effect::SetRelation { source, relation, .. }
+                if source == entity && relation.as_str() == tag)
+        })
+    })
 }
 
 /// Registration fixes each position's sort, so a non-Entity value can reach a
@@ -159,7 +217,7 @@ impl Query<'_> {
         let mut labels = Vec::new();
         for schema in self.registry.schemas() {
             meter.charge()?;
-            if !admitted(schema, self.policy) {
+            if !admitted(self.registry.state(), schema, self.policy) {
                 continue;
             }
             let mut inputs: Vec<_> = schema.inputs().collect();
@@ -219,6 +277,100 @@ impl Query<'_> {
         Ok(labels)
     }
 
+    /// D4.8 over this query, which must pass D4.1's validation and name only
+    /// identities below its frontier (C-T3.6 premise 1): a cheapest route of
+    /// at most `horizon` actions to a node where the goal holds, or `None`
+    /// when no route exists. Running out of `meter` discards any route found.
+    pub fn search(&self, meter: &mut Meter) -> Planned<Option<Route>> {
+        let mut best = None;
+        self.visit(
+            &Node::new(self.world),
+            0,
+            &[],
+            &Bindings::default(),
+            &[],
+            &mut best,
+            meter,
+        )?;
+        Ok(best)
+    }
+
+    /// D4.6's `visit` from `node`, reached by `steps` at `cost`.
+    #[allow(clippy::too_many_arguments)]
+    fn visit(
+        &self,
+        node: &Node<'_>,
+        cost: u64,
+        prefix: &[PlannedAction],
+        bindings: &Bindings,
+        steps: &[RouteStep],
+        best: &mut Option<Route>,
+        meter: &mut Meter,
+    ) -> Planned<()> {
+        let reached = goal_holds(
+            self.registry,
+            self.actor,
+            self.goal,
+            node,
+            self.witness,
+            meter,
+        )
+        .map_err(evaluation)?;
+        if reached {
+            meter.charge()?;
+            if best.as_ref().is_none_or(|route| cost < route.cost) {
+                *best = Some(Route {
+                    steps: steps.to_vec(),
+                    cost,
+                });
+            }
+            return Ok(());
+        }
+        if prefix.len() == self.horizon {
+            return Ok(());
+        }
+        for label in self.labels(node, prefix, bindings, meter)? {
+            let schema = self.schema(&label.planned.affordance)?;
+            meter.charge()?;
+            let weight = self.weights.weight(self.world, prefix, &label.planned);
+            let next_cost = cost
+                .checked_add(weight)
+                .ok_or(Abort::Error(PlanError::CostOverflow))?;
+            let successors = self
+                .registry
+                .state()
+                .successors(node, schema, &label.action, meter)
+                .map_err(|abort| match abort {
+                    Abort::Exhausted => Abort::Exhausted,
+                    Abort::Error(error) => Abort::Error(PlanError::Successor(error)),
+                })?;
+            let next_prefix = [prefix, std::slice::from_ref(&label.planned)].concat();
+            for successor in successors {
+                let mut next_bindings = bindings.clone();
+                next_bindings.record(label.planned.step, schema, &successor.outcome);
+                let next_steps = [
+                    steps,
+                    &[RouteStep {
+                        planned: label.planned.clone(),
+                        action: label.action.clone(),
+                        outcome: successor.outcome,
+                    }],
+                ]
+                .concat();
+                self.visit(
+                    &successor.node,
+                    next_cost,
+                    &next_prefix,
+                    &next_bindings,
+                    &next_steps,
+                    best,
+                    meter,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     /// D4.2's applicability of a resolved action at `node`.
     fn applies(
         &self,
@@ -230,10 +382,7 @@ impl Query<'_> {
         let blocked = self
             .registry
             .blocked(schema, action, self.verdict, node, self.witness, meter)
-            .map_err(|abort| match abort {
-                Abort::Exhausted => Abort::Exhausted,
-                Abort::Error(error) => Abort::Error(PlanError::Evaluation(error)),
-            })?;
+            .map_err(evaluation)?;
         meter.charge()?;
         Ok(blocked.is_none() && !self.excluded.contains(action))
     }
@@ -242,6 +391,13 @@ impl Query<'_> {
         self.registry
             .schema(id)
             .ok_or_else(|| Abort::Error(PlanError::UnknownAffordance(id.clone())))
+    }
+}
+
+fn evaluation(abort: Abort<EvaluationError>) -> Abort<PlanError> {
+    match abort {
+        Abort::Exhausted => Abort::Exhausted,
+        Abort::Error(error) => Abort::Error(PlanError::Evaluation(error)),
     }
 }
 
