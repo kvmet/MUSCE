@@ -88,9 +88,9 @@ incumbent on its own and re-picks; the loop never calls `release`.
 let mut arbiter = Arbiter::new(hysteresis);
 loop {                                   // once per scheduled agent turn
     let Some(goal) = arbiter.select(&candidate_goals) else { continue };
-    let mut driver = Driver::new(actor, goal.condition().clone());
+    let mut driver = Driver::new(actor, goal.condition().clone(), horizon, budget);
     let progress = loop {
-        match driver.next(&planner, registry, &known, world) {
+        match driver.next(registry, &verdict, &weights, &known, world) {
             Next::Action(action) => driver.record(&perform(action)),
             Next::Complete(progress) => break progress,
         }
@@ -99,7 +99,9 @@ loop {                                   // once per scheduled agent turn
         Progress::Achieved
         | Progress::Abandoned
         | Progress::Failed
-        | Progress::GoalError(_) => arbiter.release(),
+        | Progress::GoalError(_)
+        | Progress::PlanError(_)
+        | Progress::UnresolvedResult(_) => arbiter.release(),
     }
 }
 ```

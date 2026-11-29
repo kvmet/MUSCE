@@ -75,6 +75,15 @@ pub trait Weights {
     fn weight(&self, snapshot: &World, prefix: &[PlannedAction], action: &PlannedAction) -> u64;
 }
 
+/// Every step weighs 1, so the cheapest route is the shortest.
+pub struct Unit;
+
+impl Weights for Unit {
+    fn weight(&self, _: &World, _: &[PlannedAction], _: &PlannedAction) -> u64 {
+        1
+    }
+}
+
 /// The fixed context of one planning query.
 pub struct Query<'q> {
     pub registry: &'q AffordanceRegistry,

@@ -1,8 +1,8 @@
 # Forward Reference Planner
 
-> Status: built through the D4.9 entry point (`Query::plan`). Not yet wired
-> in: the driver and its callers still use the regression planner in
-> [planner.md](planner.md), which this planner replaces.
+> Status: built through the D4.9 entry point (`Query::plan`), and the
+> [driver](execution.md) plans every replan through it. The regression planner
+> in [planner.md](planner.md) has no caller and is due for removal.
 
 The forward planner implements D4.8 and D4.9 of the
 [planning proofs](../../proofs/affordance-planning/README.md). `musce_agency::plan`

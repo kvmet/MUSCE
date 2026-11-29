@@ -19,11 +19,12 @@ use musce::action::schema::{
     ComponentId, Condition, Formula, Local, LocalId, OptionalEntity, RelationId, Term, ValueSort,
 };
 use musce::action::{SystemCtx, Verdict};
-use musce::agency::{Arbiter, Driver, Goal, Next, Planner, Progress, UnitCost};
+use musce::agency::plan::Unit;
+use musce::agency::{Arbiter, Driver, Goal, Next, Progress};
 use musce::world::{Cascade, Containment, Controls, EntityId, Id, NamedComponent, Relation, World};
 use serde::{Deserialize, Serialize};
 
-use crate::agency::known_here;
+use crate::agency::{BUDGET, HORIZON, known_here};
 use crate::kinds::Shiny;
 
 /// A creature that hoards, carrying its current urge to do so. Its presence opts a
@@ -255,7 +256,7 @@ fn commit_and_select(world: &mut World, bird: EntityId, hysteresis: u32) -> Opti
 }
 
 /// What a magpie can perceive for planning: its surroundings, its own claws, and its
-/// own nest. The engine's [`known_here`] gives co-located room contents; a bird also
+/// own nest. [`known_here`] gives the room and its contents; a bird also
 /// knows what it is *holding* and what sits in the cache it owns, because those are
 /// the bird's own state, not the world at large. This is game policy, not an engine
 /// guarantee: a creature is not assumed to see into every container (a locked box it
@@ -275,14 +276,12 @@ fn magpie_known(world: &World, bird: EntityId) -> Vec<EntityId> {
 /// runs in this one call; interleaving it a beat per tick remains an app-level
 /// scheduling choice.
 fn pursue_goal(ctx: &mut SystemCtx<'_>, bird: EntityId, goal: &Formula) -> Progress {
-    let costs = UnitCost;
-    let planner = Planner::new(&costs);
-    let mut pursuit = Driver::new(bird, goal.clone());
+    let mut pursuit = Driver::new(bird, goal.clone(), HORIZON, BUDGET);
     loop {
         let next = {
             let (world, registry) = ctx.planning();
             let known = magpie_known(world, bird);
-            pursuit.next(&planner, registry, &known, world)
+            pursuit.next(registry, &Verdict::guest(), &Unit, &known, world)
         };
         match next {
             Next::Action(action) => {

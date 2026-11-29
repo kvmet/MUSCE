@@ -5,7 +5,9 @@
 > state, including functional inequalities, side-effect interference, and
 > boundary-aware locus proofs. It grounds multiple entity inputs from
 > app-supplied knowledge, emits canonical `GroundAction`s, and excludes refused
-> groundings during pursuit. Fresh-result dependencies remain deferred.
+> groundings during pursuit. The driver plans through the
+> [forward planner](forward-planner.md); the regression planner has no caller.
+> Gauge goals do not plan, and fresh-result dependencies remain deferred.
 
 Agency lets an entity pursue a world-state goal through the same gameplay acts a
 player uses. It adds selection and planning, not a second mutation or rule path.

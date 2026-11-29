@@ -18,11 +18,12 @@
 
 use musce::action::schema::{ComponentId, Condition, Formula, Term};
 use musce::action::{SystemCtx, Verdict};
-use musce::agency::{Driver, Goal, Next, Planner, UnitCost};
+use musce::agency::plan::Unit;
+use musce::agency::{Driver, Goal, Next};
 use musce::world::{Controls, EntityId, Id, NamedComponent, World};
 use serde::{Deserialize, Serialize};
 
-use crate::agency::known_here;
+use crate::agency::{BUDGET, HORIZON, known_here};
 
 /// A creature that gets hungry, carrying its current pang. Its presence opts a
 /// creature into the [`consume_drive`], exactly as [`Hoarder`](crate::hoard::Hoarder)
@@ -109,15 +110,13 @@ pub fn consume_drive(world: &World, eater: EntityId) -> Option<Goal> {
 /// narrates nothing). The whole plan runs in this one call, as the magpie's does;
 /// interleaving it a beat per tick is the deferred sim refinement.
 fn pursue_goal(ctx: &mut SystemCtx<'_>, eater: EntityId, goal: &Formula) {
-    let costs = UnitCost;
-    let planner = Planner::new(&costs);
-    let mut pursuit = Driver::new(eater, goal.clone());
+    let mut pursuit = Driver::new(eater, goal.clone(), HORIZON, BUDGET);
     loop {
         let next = {
             let (world, registry) = ctx.planning();
             let mut known = known_here(world, eater);
             known.extend_from_slice(world.contents(eater));
-            pursuit.next(&planner, registry, &known, world)
+            pursuit.next(registry, &Verdict::guest(), &Unit, &known, world)
         };
         match next {
             Next::Action(action) => {

@@ -93,7 +93,9 @@ mod tests {
     use musce_action::schema::{ComponentId, Condition, Term};
     use musce_core::EntityBuilder;
 
-    use crate::{Driver, Next, Planner, Progress, UnitCost};
+    use crate::plan::Unit;
+    use crate::{Driver, Next, Progress};
+    use musce_action::Verdict;
 
     fn unknown_component(actor_term: Term) -> Condition {
         Condition::ComponentPresent {
@@ -108,15 +110,19 @@ mod tests {
         let mut world = World::new();
         let actor = world.spawn(EntityBuilder::new()).unwrap();
         let registry = AffordanceRegistry::empty(&world).unwrap();
-        let mut driver = Driver::new(actor, Formula::all(vec![unknown_component(Term::Actor)]));
-        let planner = Planner::new(&UnitCost);
+        let mut driver = Driver::new(
+            actor,
+            Formula::all(vec![unknown_component(Term::Actor)]),
+            0,
+            u64::MAX,
+        );
 
         assert!(matches!(
-            driver.next(&planner, &registry, &[actor], &world),
+            driver.next(&registry, &Verdict::guest(), &Unit, &[actor], &world),
             Next::Complete(Progress::GoalError(GoalError::Invalid(_)))
         ));
         assert_eq!(
-            driver.next(&planner, &registry, &[actor], &world),
+            driver.next(&registry, &Verdict::guest(), &Unit, &[actor], &world),
             Next::Complete(Progress::Failed)
         );
     }

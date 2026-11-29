@@ -4,7 +4,8 @@
 > borrow, yields one grounded canonical action at a time, detects a goal reached
 > ahead of a conservative plan tail, classifies each perform result, excludes
 > refused groundings, replans from live state, and stops on a perform error or
-> a goal it cannot decide.
+> a goal it cannot decide. Each replan is one bounded
+> [forward planner](forward-planner.md) query.
 > Result references and cross-tick scheduling remain deferred until a consumer
 > needs them.
 
@@ -13,9 +14,30 @@ planner for a transient plan, runs its steps through the app's shared affordance
 implementation, and replans when a contested step fails or live state invalidates
 the remaining plan. A perform error stops the pursuit instead.
 
+## Planning a beat
+
+When the plan tail is empty and the goal is false, `Driver::next` builds one
+`Query` and calls `Query::plan`. The caller's `known` list is the Known values
+of every Entity input of every schema and the witness domain
+(`LiveKnown(known)`) of the goal and of every guard, so a guard local such as
+`same_locus`'s shared locus needs its witness in `known`. The query plans
+Deterministic and Contested schemas, checks gates against the verdict the caller
+performs with, excludes every grounding refused so far, and spends at most the
+`horizon` and `budget` given to `Driver::new`.
+
+| Plan result | Driver |
+|---|---|
+| a route | its steps' `GroundAction`s become the plan tail |
+| no route, or the budget runs out | `Progress::Abandoned` |
+| `PlanError` | `Progress::PlanError`; the next `next` returns `Progress::Failed` |
+| a route whose step reads a created result | `Progress::UnresolvedResult(step)`; the next `next` returns `Progress::Failed` |
+
+The forward planner admits no gauge vocabulary, so a gauge goal is
+`PlanError::InvalidGoal`.
+
 ## Grounded beats
 
-The built `Step` is a canonical `GroundAction` with supplied values. The intended
+Each beat is a canonical `GroundAction` with supplied values. The intended
 result-aware extension can additionally reference earlier results:
 
 ```rust
@@ -140,10 +162,10 @@ therefore describes the immediate successful commit.
 ## API shape
 
 ```rust
-let mut pursuit = Driver::new(actor, goal);
+let mut pursuit = Driver::new(actor, goal, horizon, budget);
 loop {
     let known = app_knowledge(world, actor);
-    match pursuit.next(&planner, registry, &known, world) {
+    match pursuit.next(registry, &verdict, &weights, &known, world) {
         Next::Action(action) => {
             let result = perform_through_context(action);
             pursuit.record(&result);

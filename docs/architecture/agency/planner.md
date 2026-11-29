@@ -5,7 +5,9 @@
 > inequality, side-effect interference, and boundary-aware locus proofs; and emits
 > grounded canonical actions. Multiple entity-input binding, existential entity
 > goals, cost ordering, and exact-step exclusions are built. Fresh-result
-> references and finite-symbol input enumeration remain deferred.
+> references and finite-symbol input enumeration remain deferred. No caller
+> uses it: the driver plans through the
+> [forward planner](forward-planner.md), and this planner is due for removal.
 
 The planner finds a minimum-cost sequence of affordance steps whose contracted
 successful execution makes a goal condition hold. It manipulates the same canonical

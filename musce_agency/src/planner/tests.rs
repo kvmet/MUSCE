@@ -50,9 +50,15 @@ fn dead_entities_cannot_witness_existential_goals() {
             .plan(&registry, actor, &goal, &known, &world)
             .is_none()
     );
-    let mut driver = crate::Driver::new(actor, goal);
+    let mut driver = crate::Driver::new(actor, goal, 0, u64::MAX);
     assert_eq!(
-        driver.next(&planner, &registry, &known, &world),
+        driver.next(
+            &registry,
+            &musce_action::Verdict::guest(),
+            &crate::plan::Unit,
+            &known,
+            &world
+        ),
         crate::Next::Complete(crate::Progress::Abandoned)
     );
 }

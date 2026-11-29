@@ -159,7 +159,8 @@ mod tests {
     use crate::kinds::{Creature, Item, Player};
     use musce::action::schema::{Condition, Formula, Term, Value};
     use musce::action::{Audience, Ctx, Outbound};
-    use musce::agency::{Driver, Next, Planner, Progress, UnitCost};
+    use musce::agency::plan::{PlanError, Unit};
+    use musce::agency::{Driver, Next, Progress};
     use musce::wire::ConnectionId;
     use musce::world::EntityBuilder;
     use musce::world::{Description, EntityId, Fact, Locus, Name, World};
@@ -423,8 +424,8 @@ mod tests {
     }
 
     #[test]
-    fn planner_drives_attack_to_the_depleted_health_region() {
-        let mut f = fixture();
+    fn a_gauge_goal_is_a_plan_error() {
+        let f = fixture();
         let caps = musce::action::CapRegistry::new();
         let registry = crate::affordances::build(&f.world, &caps).unwrap();
         let goal = Formula::all(vec![Condition::GaugeAtMost {
@@ -432,39 +433,16 @@ mod tests {
             gauge: GaugeId::new(HEALTH_GAUGE),
             region: GaugeRegionId::new(DEPLETED).unwrap(),
         }]);
-        let planner = Planner::new(&UnitCost);
-        let mut driver = Driver::new(f.actor, goal);
-        let mut attacks = 0;
-
-        let progress = loop {
-            match driver.next(&planner, &registry, &[f.rat], &f.world) {
-                Next::Action(action) => {
-                    assert_eq!(action.affordance().as_str(), "attack");
-                    attacks += 1;
-                    let mut out = Vec::new();
-                    let outcome = {
-                        let mut ctx = musce::action::SystemCtx::new(
-                            &mut f.world,
-                            &registry,
-                            1,
-                            std::time::SystemTime::UNIX_EPOCH,
-                            &[],
-                            &mut out,
-                        );
-                        ctx.perform(&musce::action::Verdict::guest(), &action)
-                    };
-                    assert!(matches!(
-                        outcome,
-                        Ok(musce::action::PerformOutcome::Committed(_))
-                    ));
-                    driver.record(&outcome);
-                }
-                Next::Complete(progress) => break progress,
-            }
-        };
-
-        assert_eq!(progress, Progress::Achieved);
-        assert_eq!(attacks, 2, "a large shift may satisfy the goal early");
-        assert_eq!(hp(&f.world, f.rat), 0);
+        let mut driver = Driver::new(f.actor, goal, 1, u64::MAX);
+        assert!(matches!(
+            driver.next(
+                &registry,
+                &musce::action::Verdict::guest(),
+                &Unit,
+                &[f.rat],
+                &f.world
+            ),
+            Next::Complete(Progress::PlanError(PlanError::InvalidGoal(_)))
+        ));
     }
 }

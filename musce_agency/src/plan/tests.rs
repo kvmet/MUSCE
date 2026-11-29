@@ -219,15 +219,6 @@ fn query<'q>(fx: &'q Fixture, verdict: &'q Verdict) -> Query<'q> {
     }
 }
 
-/// Every step costs one.
-struct Unit;
-
-impl Weights for Unit {
-    fn weight(&self, _: &World, _: &[PlannedAction], _: &PlannedAction) -> u64 {
-        1
-    }
-}
-
 fn ground(name: &str, actor: EntityId, inputs: &[EntityId]) -> GroundAction {
     GroundAction::new(
         id(name),
