@@ -311,6 +311,39 @@ pub enum Condition {
     },
 }
 
+impl Condition {
+    /// Every term the condition reads.
+    pub fn terms(&self) -> Vec<&Term> {
+        match self {
+            Condition::RelationTarget { source, target, .. } => {
+                let mut terms = vec![source];
+                terms.extend(target.term());
+                terms
+            }
+            Condition::ComponentPresent { entity, .. }
+            | Condition::GaugeAtLeast { entity, .. }
+            | Condition::GaugeAtMost { entity, .. }
+            | Condition::Exists { entity, .. } => vec![entity],
+            Condition::LocusOf { entity, locus } => {
+                let mut terms = vec![entity];
+                terms.extend(locus.term());
+                terms
+            }
+            Condition::Distinct { left, right } => vec![left, right],
+        }
+    }
+}
+
+impl OptionalEntity {
+    /// The term an `Is` or `IsNot` constraint compares against.
+    pub fn term(&self) -> Option<&Term> {
+        match self {
+            OptionalEntity::Is(term) | OptionalEntity::IsNot(term) => Some(term),
+            OptionalEntity::IsUnset => None,
+        }
+    }
+}
+
 /// A conjunction with formula-local existential witnesses.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Formula {
@@ -377,6 +410,24 @@ pub enum Effect {
     Destroy {
         entity: Term,
     },
+}
+
+impl Effect {
+    /// Every term the effect names. A `Create` names its result by parameter,
+    /// not by term.
+    pub fn terms(&self) -> Vec<&Term> {
+        match self {
+            Effect::SetRelation { source, target, .. } => vec![source, target],
+            Effect::SetLocus { entity, locus } => vec![entity, locus],
+            Effect::ClearRelation { source: entity, .. }
+            | Effect::SetComponent { entity, .. }
+            | Effect::RemoveComponent { entity, .. }
+            | Effect::ClearLocus { entity }
+            | Effect::ShiftGauge { entity, .. }
+            | Effect::Destroy { entity } => vec![entity],
+            Effect::Create { .. } => Vec::new(),
+        }
+    }
 }
 
 /// What true guards promise about resolution.

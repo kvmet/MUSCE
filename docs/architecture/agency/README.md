@@ -191,6 +191,8 @@ not a second semantic model.
   and candidate binding.
 - [planner.md](planner.md): backward search, reverse indexing, binding, and
   termination.
+- [forward-planner.md](forward-planner.md): the D4 forward planner, its query
+  validation, and its search.
 - [regression.md](regression.md): assignment interference, QSIM handling, and
   boundary-aware locus regression.
 - [arbiter.md](arbiter.md): goal selection and commitment.

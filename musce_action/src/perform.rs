@@ -463,6 +463,37 @@ impl AffordanceRegistry {
         self.effects.get(kind).map(Box::as_ref).unwrap_or(&[])
     }
 
+    /// Check `action` against `schema`: its input count, each input's sort,
+    /// and each symbol's domain. Liveness is not part of a grounding.
+    pub fn validate_grounding(
+        &self,
+        schema: &AffordanceSchema,
+        action: &GroundAction,
+    ) -> Result<(), PerformError> {
+        let expected = schema.inputs().count();
+        if action.inputs().len() != expected {
+            return Err(PerformError::InputCount {
+                expected,
+                actual: action.inputs().len(),
+            });
+        }
+        for parameter in schema.inputs() {
+            let slot = parameter.slot() as usize;
+            let value = &action.inputs()[slot];
+            if value.sort() != *parameter.sort() {
+                return Err(PerformError::WrongInputSort {
+                    slot,
+                    expected: parameter.sort().clone(),
+                    actual: value.sort(),
+                });
+            }
+            if matches!(value, Value::Symbol(symbol) if !self.state.has_symbol(symbol)) {
+                return Err(PerformError::UnknownSymbol { slot });
+            }
+        }
+        Ok(())
+    }
+
     /// The first pre-handler block of `action` at `reads`, in `Refusal`'s
     /// declaration order, or `None` when it applies. Execution checks the live
     /// world and planning checks a modeled node through this one function, so
@@ -528,7 +559,7 @@ impl AffordanceRegistry {
             .get(action.affordance())
             .ok_or_else(|| PerformError::UnknownAffordance(action.affordance().clone()))?;
 
-        validate_grounding(&entry.schema, &self.state, action)?;
+        self.validate_grounding(&entry.schema, action)?;
         let mut unlimited = Meter::new(u64::MAX);
         match self.blocked(
             &entry.schema,
@@ -812,35 +843,6 @@ impl From<EvaluationError> for PerformError {
     fn from(value: EvaluationError) -> Self {
         Self::Evaluation(value)
     }
-}
-
-fn validate_grounding(
-    schema: &AffordanceSchema,
-    state: &StateRegistry,
-    action: &GroundAction,
-) -> Result<(), PerformError> {
-    let expected = schema.inputs().count();
-    if action.inputs().len() != expected {
-        return Err(PerformError::InputCount {
-            expected,
-            actual: action.inputs().len(),
-        });
-    }
-    for parameter in schema.inputs() {
-        let slot = parameter.slot() as usize;
-        let value = &action.inputs()[slot];
-        if value.sort() != *parameter.sort() {
-            return Err(PerformError::WrongInputSort {
-                slot,
-                expected: parameter.sort().clone(),
-                actual: value.sort(),
-            });
-        }
-        if matches!(value, Value::Symbol(symbol) if !state.has_symbol(symbol)) {
-            return Err(PerformError::UnknownSymbol { slot });
-        }
-    }
-    Ok(())
 }
 
 fn validate_results(

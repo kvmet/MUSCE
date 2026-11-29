@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use musce_action::schema::{
     ActionOutcome, AffordanceId, AffordanceSchema, Condition, Effect, Formula, GroundAction,
-    ParameterId, Resolution, Term, Value, ValueSort,
+    ParameterId, ParameterMode, Resolution, Term, Value, ValueSort,
 };
 use musce_action::state::{
     ComponentKind, EvaluationError, Node, StateRegistry, SuccessorError, WitnessDomain,
@@ -14,7 +14,7 @@ use musce_action::state::{
 use musce_action::{Abort, AffordanceRegistry, Meter, Verdict};
 use musce_core::{EntityId, World};
 
-use crate::goal::goal_holds;
+use crate::goal::{goal_holds, goal_schema};
 
 #[cfg(test)]
 mod tests;
@@ -114,6 +114,21 @@ pub enum PlanError {
     Successor(SuccessorError),
     /// A route's cost does not fit in `u64`.
     CostOverflow,
+    /// The goal fails the guard vocabulary check or reads outside Layer 0.
+    InvalidGoal(String),
+    /// A Known set's key names no Entity input of a registered affordance.
+    InvalidKnown {
+        affordance: AffordanceId,
+        input: ParameterId,
+    },
+    /// An exclusion is not a well-typed action of a registered affordance.
+    InvalidExclusion {
+        action: GroundAction,
+        reason: String,
+    },
+    /// The query names an identity at or above the world's frontier (C-T3.6
+    /// premise 1), which no allocated entity has.
+    NamedAboveFrontier(EntityId),
 }
 
 /// One action of a route and the result binding its successor took.
@@ -277,11 +292,107 @@ impl Query<'_> {
         Ok(labels)
     }
 
-    /// D4.8 over this query, which must pass D4.1's validation and name only
-    /// identities below its frontier (C-T3.6 premise 1): a cheapest route of
-    /// at most `horizon` actions to a node where the goal holds, or `None`
-    /// when no route exists. Running out of `meter` discards any route found.
-    pub fn search(&self, meter: &mut Meter) -> Planned<Option<Route>> {
+    /// The planning entry point (D4.9): validate the query (D4.1), require
+    /// every identity it names to lie below the world's frontier (C-T3.6
+    /// premise 1), then search. The answer is a cheapest route of at most
+    /// `horizon` actions to a node where the goal holds, or `None` when no
+    /// route exists. Running out of `meter` discards any route found.
+    pub fn plan(&self, meter: &mut Meter) -> Planned<Option<Route>> {
+        self.validate(meter)?;
+        self.named_below(meter)?;
+        self.search(meter)
+    }
+
+    /// D4.1's validation, before any goal truth is read.
+    fn validate(&self, meter: &mut Meter) -> Planned<()> {
+        meter.charge()?;
+        self.registry
+            .state()
+            .validate_formula(self.goal, &goal_schema())
+            .map_err(|reason| Abort::Error(PlanError::InvalidGoal(reason)))?;
+        if !layer0(self.goal) {
+            return Err(Abort::Error(PlanError::InvalidGoal(
+                "the goal reads a gauge or a non-Entity value".into(),
+            )));
+        }
+        for (affordance, input) in self.known.keys() {
+            meter.charge()?;
+            let entity_input = self
+                .registry
+                .schema(affordance)
+                .and_then(|schema| schema.parameter(input))
+                .is_some_and(|parameter| {
+                    parameter.mode() == ParameterMode::Input
+                        && *parameter.sort() == ValueSort::Entity
+                });
+            if !entity_input {
+                return Err(Abort::Error(PlanError::InvalidKnown {
+                    affordance: affordance.clone(),
+                    input: input.clone(),
+                }));
+            }
+        }
+        for action in &self.excluded {
+            meter.charge()?;
+            let invalid = |reason: String| {
+                Abort::Error(PlanError::InvalidExclusion {
+                    action: action.clone(),
+                    reason,
+                })
+            };
+            let schema = self
+                .registry
+                .schema(action.affordance())
+                .ok_or_else(|| invalid("unknown affordance".into()))?;
+            self.registry
+                .validate_grounding(schema, action)
+                .map_err(|error| invalid(error.to_string()))?;
+        }
+        Ok(())
+    }
+
+    /// C-T3.6 premise 1 for D4.9: the actor, every Entity constant in the goal
+    /// and in each admitted schema, every Known value, every member of a
+    /// knowledge-scoped witness domain, and every Entity in an exclusion lie
+    /// below the world's frontier. Weights read only the snapshot, whose
+    /// entities all lie below it.
+    fn named_below(&self, meter: &mut Meter) -> Planned<()> {
+        let mut named = vec![self.actor];
+        named.extend(constants(self.goal));
+        for schema in self.registry.schemas() {
+            if admitted(self.registry.state(), schema, self.policy) {
+                for guard in schema.guards() {
+                    named.extend(constants(guard.formula()));
+                }
+                named.extend(
+                    schema
+                        .effects()
+                        .iter()
+                        .flat_map(Effect::terms)
+                        .filter_map(entity_constant),
+                );
+            }
+        }
+        named.extend(self.known.values().flatten());
+        if let WitnessDomain::LiveKnown(known) = self.witness {
+            named.extend(known);
+        }
+        for action in &self.excluded {
+            named.push(action.actor());
+            named.extend(action.inputs().iter().filter_map(Value::as_entity));
+        }
+        let frontier = self.world.next_id();
+        for entity in named {
+            meter.charge()?;
+            if entity.0 >= frontier {
+                return Err(Abort::Error(PlanError::NamedAboveFrontier(entity)));
+            }
+        }
+        Ok(())
+    }
+
+    /// D4.8's traversal from the world's root node.
+    fn search(&self, meter: &mut Meter) -> Planned<Option<Route>> {
         let mut best = None;
         self.visit(
             &Node::new(self.world),
@@ -391,6 +502,22 @@ impl Query<'_> {
         self.registry
             .schema(id)
             .ok_or_else(|| Abort::Error(PlanError::UnknownAffordance(id.clone())))
+    }
+}
+
+/// Every Entity constant `formula` names.
+fn constants(formula: &Formula) -> impl Iterator<Item = EntityId> + '_ {
+    formula
+        .conditions()
+        .iter()
+        .flat_map(Condition::terms)
+        .filter_map(entity_constant)
+}
+
+fn entity_constant(term: &Term) -> Option<EntityId> {
+    match term {
+        Term::Constant(value) => value.as_entity(),
+        _ => None,
     }
 }
 

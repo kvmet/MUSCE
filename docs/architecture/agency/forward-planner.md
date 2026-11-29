@@ -1,0 +1,54 @@
+# Forward Reference Planner
+
+> Status: built through the D4.9 entry point (`Query::plan`). Not yet wired
+> in: the driver and its callers still use the regression planner in
+> [planner.md](planner.md), which this planner replaces.
+
+The forward planner implements D4.8 and D4.9 of the
+[planning proofs](../../proofs/affordance-planning/README.md). `musce_agency::plan`
+holds its occurrences (`StepId`), planned inputs (`PlanArgument::Known` or
+`ResultRef`), and the result store (`Bindings`, filled from each successor's
+outcome). `admitted` applies the planning admission rule: a mode in the query's
+`Policy`, Entity parameters only, no gauge condition, gauge effect,
+non-Entity local, or non-Entity `Distinct` constant, and a `SetRelation` on the
+same source term for each relation-presence constraint, whose target would
+otherwise branch over every live entity. `Query::labels` builds the
+applicable labels at a modeled node: each admitted schema with each tuple of the
+input's Known values and a `ResultRef` to every earlier declared result, each
+resolved through the store, then checked by `AffordanceRegistry::blocked` at the
+node over the query's witness domain, then against the exclusions. A reference
+and an equal Known value stay two labels. A prefix result missing from the store
+is `PlanError::MissingBinding`.
+
+`Query::plan` is the D4.9 entry point. It validates the query first (D4.1),
+before any goal truth is read: the goal must be a well-formed goal formula in
+the Layer 0 vocabulary (`PlanError::InvalidGoal`), each Known key must name an
+Entity input of a registered affordance (`InvalidKnown`), and each exclusion
+must be a well-typed grounding of a registered affordance, checked by
+`AffordanceRegistry::validate_grounding` (`InvalidExclusion`). A dead entity in
+an exclusion is valid. Then every identity the query names must lie below the
+world's frontier (C-T3.6 premise 1), or the answer is `NamedAboveFrontier`: the
+actor, the Entity constants of the goal and of each admitted schema's guards and
+effects, the Known values, the members of a `LiveKnown` witness domain, and the
+actor and Entity inputs of each exclusion. An unadmitted schema names nothing.
+Each check charges the query's meter, so validation spends the same budget as
+the search.
+
+The search is D4.8's depth-first traversal from the world's root node. It
+reads the goal at each node over the query's witness domain and keeps a route
+when the goal holds and the route is cheaper than the best so far. At the
+horizon it stops. Otherwise each label gets its weight from the app's `Weights`
+(the snapshot, the planned prefix, and the planned action, never the modeled
+state) and its canonical successors, each recorded in the result store before
+the search descends. The answer is `Ok(Some(Route))`, `Ok(None)` for no route,
+or `Abort`: `Exhausted` discards any route found, and a successor error or a
+cost past `u64` is an error.
+
+## Relation to the other docs
+
+- [planner.md](planner.md): the regression planner this one replaces.
+- [execution.md](execution.md): result-aware execution and contested replanning.
+- [../affordance-contracts.md](../affordance-contracts.md): applicability, the
+  shared `blocked` check, and modeled state.
+- [../../proofs/affordance-planning/implementation-correspondence.md](../../proofs/affordance-planning/implementation-correspondence.md):
+  which proof rows the Rust code meets.

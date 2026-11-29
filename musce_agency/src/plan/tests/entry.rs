@@ -1,0 +1,213 @@
+//! D4.9's entry point: D4.1 validation and the named-below check run before
+//! any goal truth is read.
+
+use super::*;
+
+fn plan(query: &Query<'_>) -> Planned<Option<Route>> {
+    query.plan(&mut Meter::new(u64::MAX))
+}
+
+fn error(query: &Query<'_>) -> PlanError {
+    match plan(query) {
+        Err(Abort::Error(error)) => error,
+        other => panic!("expected an error, got {other:?}"),
+    }
+}
+
+fn above(fx: &Fixture) -> EntityId {
+    EntityId(fx.world.next_id())
+}
+
+#[test]
+fn a_valid_query_plans_as_its_search() {
+    let fx = fixture();
+    let guest = Verdict::guest();
+    let query = query(&fx, &guest);
+    let route = plan(&query);
+    assert_eq!(route, query.search(&mut Meter::new(u64::MAX)));
+    assert!(route.unwrap().is_some());
+}
+
+#[test]
+fn an_invalid_goal_is_an_error_even_when_the_goal_holds() {
+    let fx = fixture();
+    let guest = Verdict::guest();
+    let unknown = Formula::all(vec![Condition::ComponentPresent {
+        entity: Term::Actor,
+        component: ComponentId::new("missing").unwrap(),
+        present: true,
+    }]);
+    let mut query = query(&fx, &guest);
+    query.goal = &unknown;
+    assert!(matches!(error(&query), PlanError::InvalidGoal(_)));
+}
+
+#[test]
+fn a_gauge_goal_is_an_error() {
+    let fx = fixture();
+    let guest = Verdict::guest();
+    let healthy = Formula::all(vec![Condition::GaugeAtLeast {
+        entity: Term::Actor,
+        gauge: GaugeId::new("health"),
+        region: musce_action::schema::GaugeRegionId::new("any").unwrap(),
+    }]);
+    let mut query = query(&fx, &guest);
+    query.goal = &healthy;
+    assert!(matches!(error(&query), PlanError::InvalidGoal(_)));
+}
+
+#[test]
+fn a_known_key_must_name_an_entity_input() {
+    let say = schema(
+        "say",
+        vec![parameter("words", ValueSort::Text, ParameterMode::Input)],
+        Vec::new(),
+        Vec::new(),
+        Gate::Open,
+        Resolution::Deterministic,
+    );
+    let fx = fixture_with(vec![say]);
+    let guest = Verdict::guest();
+    for (affordance, input) in [
+        ("take", "nope"),
+        ("make", "made"),
+        ("say", "words"),
+        ("missing", "item"),
+    ] {
+        let mut query = query(&fx, &guest);
+        query
+            .known
+            .insert((id(affordance), param(input)), vec![fx.first]);
+        assert_eq!(
+            error(&query),
+            PlanError::InvalidKnown {
+                affordance: id(affordance),
+                input: param(input),
+            }
+        );
+    }
+}
+
+#[test]
+fn an_exclusion_must_be_a_well_typed_action() {
+    let fx = fixture();
+    let guest = Verdict::guest();
+    let mut query = query(&fx, &guest);
+    query.excluded = vec![ground("take", fx.actor, &[fx.dead])];
+    assert!(plan(&query).is_ok(), "a dead input is a valid exclusion");
+    for action in [
+        ground("take", fx.actor, &[]),
+        ground("missing", fx.actor, &[fx.first]),
+    ] {
+        query.excluded = vec![action.clone()];
+        assert!(matches!(
+            error(&query),
+            PlanError::InvalidExclusion { action: excluded, .. } if excluded == action
+        ));
+    }
+}
+
+#[test]
+fn every_named_identity_must_lie_below_the_frontier() {
+    let fx = fixture();
+    let guest = Verdict::guest();
+    let named = above(&fx);
+    let expected = PlanError::NamedAboveFrontier(named);
+
+    let mut query = query(&fx, &guest);
+    query.actor = named;
+    assert_eq!(error(&query), expected, "actor");
+
+    let mut query = self::query(&fx, &guest);
+    query.known.insert((id("take"), param("item")), vec![named]);
+    assert_eq!(error(&query), expected, "Known value");
+
+    let witnesses = [named];
+    let mut query = self::query(&fx, &guest);
+    query.witness = WitnessDomain::LiveKnown(&witnesses);
+    assert_eq!(error(&query), expected, "witness set");
+
+    let mut query = self::query(&fx, &guest);
+    query.excluded = vec![ground("take", fx.actor, &[named])];
+    assert_eq!(error(&query), expected, "exclusion input");
+
+    let mut query = self::query(&fx, &guest);
+    query.excluded = vec![ground("take", named, &[fx.first])];
+    assert_eq!(error(&query), expected, "exclusion actor");
+
+    let goal = Formula::all(vec![Condition::Exists {
+        entity: Term::Constant(Value::Entity(named)),
+        exists: false,
+    }]);
+    let mut query = self::query(&fx, &guest);
+    query.goal = &goal;
+    assert_eq!(error(&query), expected, "goal constant");
+}
+
+/// A schema with no inputs whose guard names `named`.
+fn naming(named: EntityId, resolution: Resolution) -> AffordanceSchema {
+    schema(
+        "name",
+        Vec::new(),
+        vec![Guard::new(
+            Formula::all(vec![Condition::Exists {
+                entity: Term::Constant(Value::Entity(named)),
+                exists: false,
+            }]),
+            "named",
+        )],
+        Vec::new(),
+        Gate::Open,
+        resolution,
+    )
+}
+
+#[test]
+fn only_an_admitted_schema_names_identities() {
+    let probe = fixture();
+    let named = above(&probe);
+    let guest = Verdict::guest();
+    let fx = fixture_with(vec![naming(named, Resolution::Deterministic)]);
+    assert_eq!(
+        error(&query(&fx, &guest)),
+        PlanError::NamedAboveFrontier(named)
+    );
+    let fx = fixture_with(vec![naming(named, Resolution::Opaque)]);
+    assert!(plan(&query(&fx, &guest)).is_ok());
+}
+
+#[test]
+fn an_effect_constant_is_named() {
+    let probe = fixture();
+    let named = above(&probe);
+    let guest = Verdict::guest();
+    let destroy = schema(
+        "name",
+        Vec::new(),
+        Vec::new(),
+        vec![Effect::Destroy {
+            entity: Term::Constant(Value::Entity(named)),
+        }],
+        Gate::Open,
+        Resolution::Deterministic,
+    );
+    let fx = fixture_with(vec![destroy]);
+    assert_eq!(
+        error(&query(&fx, &guest)),
+        PlanError::NamedAboveFrontier(named)
+    );
+}
+
+#[test]
+fn validation_spends_the_shared_budget() {
+    let fx = fixture();
+    let guest = Verdict::guest();
+    let unknown = Formula::all(vec![Condition::ComponentPresent {
+        entity: Term::Actor,
+        component: ComponentId::new("missing").unwrap(),
+        present: true,
+    }]);
+    let mut query = query(&fx, &guest);
+    query.goal = &unknown;
+    assert_eq!(query.plan(&mut Meter::new(0)), Err(Abort::Exhausted));
+}

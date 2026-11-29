@@ -9,6 +9,7 @@ use musce_core::{Containment, EntityBuilder, Locus, RelTarget, Relation, World};
 
 use super::*;
 
+mod entry;
 mod search;
 
 const BOTH: Policy = Policy {
@@ -162,6 +163,16 @@ fn fixture_with(extra: Vec<AffordanceSchema>) -> Fixture {
     state.register_component::<Locus>().unwrap();
     state
         .register_component::<RelTarget<Containment>>()
+        .unwrap();
+    state
+        .register_gauge(
+            GaugeId::new("health"),
+            vec![musce_action::state::GaugeRegion::new(
+                musce_action::schema::GaugeRegionId::new("any").unwrap(),
+                musce_action::GaugeTarget::at_least(musce_action::GaugeLevel::new(0)),
+            )],
+            |_, _| Some(musce_action::GaugeLevel::new(1)),
+        )
         .unwrap();
     let mut builder = AffordanceRegistryBuilder::new(state);
     for schema in schemas {

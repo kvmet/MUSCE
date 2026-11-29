@@ -250,38 +250,6 @@ Planner tests then run generated plans through those same handlers and assert th
 goal condition in the resulting world. Comparing against a hand-written plan is
 insufficient because several correct plans may exist.
 
-## Forward reference planner
-
-> Status: labels and the D4.8 search built; query validation and the D4.9
-> entry point not built. The regression planner above stays the production planner until the
-> forward planner replaces it.
-
-The forward planner implements D4.8 and D4.9 of the
-[planning proofs](../../proofs/affordance-planning/README.md). `musce_agency::plan`
-holds its occurrences (`StepId`), planned inputs (`PlanArgument::Known` or
-`ResultRef`), and the result store (`Bindings`, filled from each successor's
-outcome). `admitted` applies the planning admission rule: a mode in the query's
-`Policy`, Entity parameters only, no gauge condition, gauge effect,
-non-Entity local, or non-Entity `Distinct` constant, and a `SetRelation` on the
-same source term for each relation-presence constraint, whose target would
-otherwise branch over every live entity. `Query::labels` builds the
-applicable labels at a modeled node: each admitted schema with each tuple of the
-input's Known values and a `ResultRef` to every earlier declared result, each
-resolved through the store, then checked by `AffordanceRegistry::blocked` at the
-node over the query's witness domain, then against the exclusions. A reference
-and an equal Known value stay two labels. A prefix result missing from the store
-is `PlanError::MissingBinding`.
-
-`Query::search` is D4.8's depth-first traversal from the world's root node. It
-reads the goal at each node over the query's witness domain and keeps a route
-when the goal holds and the route is cheaper than the best so far. At the
-horizon it stops. Otherwise each label gets its weight from the app's `Weights`
-(the snapshot, the planned prefix, and the planned action, never the modeled
-state) and its canonical successors, each recorded in the result store before
-the search descends. The answer is `Ok(Some(Route))`, `Ok(None)` for no route,
-or `Abort`: `Exhausted` discards any route found, and a successor error or a
-cost past `u64` is an error.
-
 ## Relation to the other docs
 
 - [preconditions.md](preconditions.md): the condition algebra, term scopes, and
@@ -289,5 +257,7 @@ cost past `u64` is an error.
 - [regression.md](regression.md): assignment, gauge, and derived-locus regression.
 - [affordances.md](affordances.md): concrete schemas and grounded execution.
 - [execution.md](execution.md): result-aware execution and contested replanning.
+- [forward-planner.md](forward-planner.md): the D4 forward planner that will
+  replace this one.
 - [../gauges.md](../gauges.md): QSIM readings, targets, and directions.
 - [../actions.md](../actions.md): the structural executor below successful acts.

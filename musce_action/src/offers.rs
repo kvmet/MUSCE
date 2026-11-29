@@ -12,8 +12,8 @@ use musce_core::{EntityId, World};
 use crate::caps::Verdict;
 use crate::perform::AffordanceRegistry;
 use crate::schema::{
-    AffordanceId, AffordanceSchema, Condition, Formula, GroundAction, OptionalEntity, ParameterId,
-    ParameterMode, PartialGrounding, Term, Value, ValueSort,
+    AffordanceId, AffordanceSchema, Condition, Formula, GroundAction, ParameterId, ParameterMode,
+    PartialGrounding, Term, Value, ValueSort,
 };
 use crate::state::EvaluationError;
 
@@ -387,32 +387,8 @@ fn formula_is_ground(formula: &Formula, bound: &HashSet<ParameterId>) -> bool {
     formula
         .conditions()
         .iter()
-        .flat_map(condition_terms)
+        .flat_map(Condition::terms)
         .all(|term| !matches!(term, Term::Input(id) if !bound.contains(id)))
-}
-
-fn condition_terms(condition: &Condition) -> Vec<&Term> {
-    match condition {
-        Condition::RelationTarget { source, target, .. } => {
-            let mut terms = vec![source];
-            if let OptionalEntity::Is(term) | OptionalEntity::IsNot(term) = target {
-                terms.push(term);
-            }
-            terms
-        }
-        Condition::ComponentPresent { entity, .. }
-        | Condition::GaugeAtLeast { entity, .. }
-        | Condition::GaugeAtMost { entity, .. }
-        | Condition::Exists { entity, .. } => vec![entity],
-        Condition::LocusOf { entity, locus } => {
-            let mut terms = vec![entity];
-            if let OptionalEntity::Is(term) | OptionalEntity::IsNot(term) = locus {
-                terms.push(term);
-            }
-            terms
-        }
-        Condition::Distinct { left, right } => vec![left, right],
-    }
 }
 
 #[cfg(test)]

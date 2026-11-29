@@ -75,7 +75,7 @@ pub(crate) fn goal_holds<S: StateReads + ?Sized>(
 }
 
 /// The empty signature a goal is checked and evaluated against.
-fn goal_schema() -> AffordanceSchema {
+pub(crate) fn goal_schema() -> AffordanceSchema {
     AffordanceSchema::new(
         AffordanceId::new("agency:goal").expect("static id"),
         "agency goal",
