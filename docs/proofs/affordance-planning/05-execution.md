@@ -185,19 +185,25 @@ sequence, and no claim about unobserved intermediate slots or future behavior.
 [perform.rs](../../../musce_action/src/perform.rs) `perform` is the single
 dispatch path. `validate_grounding` rejects a malformed grounding (arity, sort,
 registered symbol domain) as an error; then actor and Entity-input liveness, the
-gate, and guards run per attempt, matching D5.1 items 2 to 4 in order; item 1
-has no counterpart because production inputs are concrete (no store). There is no
-exclusion re-check (item 5), and the symbol-input check admits no planner
-grounding under the Section 1 preamble. `validate_results` checks arity and sort
+gate, and guards run per attempt, matching D5.1 items 2 to 4 in order, and the
+symbol-input check admits no planner grounding under the Section 1 preamble. `validate_results` checks arity and sort
 only; the C-D3.5 Create freshness certificate is not enforced at commit, and
 [contract.rs](../../../musce_action/src/contract.rs) `EffectOracle` verifies
 post-commit state but runs only in tests, so D5.3's support test never executes.
 
 The [planner](../../../musce_agency/src/plan.rs) returns routes of `PlannedAction`s
 whose inputs may be `ResultRef`s, bound during search by a modeled result store.
-The [driver](../../../musce_agency/src/driver.rs) keeps no store at execution: it
-runs only routes whose inputs are all Known values and stops on any other as
-`Progress::UnresolvedResult`, so execution has no D5.2 binding extension yet.
+The [driver](../../../musce_agency/src/driver.rs) keeps the route's
+`PlannedAction`s and an execution store (`Bindings`) that starts empty for each
+route. Before dispatch it resolves every input through the store (item 1); a
+reference with no binding stops the pursuit as
+`Progress::PlanError(MissingBinding)`. It then checks the resolved action against
+the exclusions (item 5): an excluded action is not performed, and the driver
+drops the tail and replans. Because items 2 to 4 run later in `perform`, an
+action failing both item 5 and an earlier item is reported as excluded; either
+way the driver replans. `record` of a commit binds each declared result from the
+actual tuple (D5.2); a tuple whose length or sorts do not fit the schema binds
+nothing and stops the pursuit as `Failed`.
 
 [driver.rs](../../../musce_agency/src/driver.rs) runs a stored plan until empty,
 then re-derives; `record` of a refusal excludes the refused grounding and drops

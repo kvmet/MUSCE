@@ -100,8 +100,7 @@ loop {                                   // once per scheduled agent turn
         | Progress::Abandoned
         | Progress::Failed
         | Progress::GoalError(_)
-        | Progress::PlanError(_)
-        | Progress::UnresolvedResult(_) => arbiter.release(),
+        | Progress::PlanError(_) => arbiter.release(),
     }
 }
 ```

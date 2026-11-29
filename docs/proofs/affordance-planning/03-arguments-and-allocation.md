@@ -146,7 +146,9 @@ exists.
 ParameterId, concrete GroundAction, and concrete ActionOutcome.
 [perform.rs](../../../musce_action/src/perform.rs), `validate_grounding` and
 `validate_results`, distinguishes live Entity inputs from ordinary typed results.
-The production Step is still a GroundAction; it has no ResultRef store.
+The [driver](../../../musce_agency/src/driver.rs) keeps a route's
+`PlannedAction`s and an occurrence-keyed `Bindings` store, and resolves each
+`ResultRef` to a GroundAction before dispatch.
 
 [World](../../../musce_core/src/world.rs), `alloc_id`, supplies C-D3.4's checked
 increment. [Snapshot loading](../../../musce_core/src/snapshot.rs), `load`,

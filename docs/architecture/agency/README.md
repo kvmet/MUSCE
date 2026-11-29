@@ -4,9 +4,9 @@
 > forward from the world over relation, component, locus, and existence state
 > for a cheapest bounded route to the goal. It binds Entity inputs from
 > app-supplied Known values and earlier created results, validates each query
-> before reading the goal, and excludes refused groundings during pursuit. Gauge
-> vocabulary does not plan, and the driver does not run a route through a
-> created result.
+> before reading the goal, and excludes refused groundings during pursuit. The
+> driver binds each committed result for the later steps that use it. Gauge
+> vocabulary does not plan.
 
 Agency lets an entity pursue a world-state goal through the same gameplay acts a
 player uses. It adds selection and planning, not a second mutation or rule path.
@@ -70,8 +70,8 @@ no gauge row (Extension 1).
 
 Creation writes a fresh result parameter. The planner models `Create` by
 allocating at the world's frontier, and a later step may take that result as an
-input (`ResultRef`). The driver stops on such a route until execution keeps a
-result store.
+input (`ResultRef`). The driver binds each committed result and resolves the
+reference to the live entity before the later step runs.
 
 Categorical facts use functional relations or component presence. Spatial scope
 uses the derived `LocusOf` slot. Ordered values use registered gauge regions and
@@ -204,8 +204,6 @@ not a second semantic model.
 
 ## Deferred
 
-- Running a route through a created result: a result store and an exclusion
-  re-check in execution (E1).
 - Gauge planning (Extension 1).
 - Unbound finite-symbol input enumeration with the first planned affordance that
   requires it.

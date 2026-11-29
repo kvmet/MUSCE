@@ -1,13 +1,12 @@
 # Execution and Replanning
 
 > Status: **canonical pursuit state machine built.** It owns no world or registry
-> borrow, yields one grounded canonical action at a time, detects a goal reached
-> ahead of a conservative plan tail, classifies each perform result, excludes
-> refused groundings, replans from live state, and stops on a perform error or
-> a goal it cannot decide. Each replan is one bounded
-> [planner](planner.md) query.
-> Result references and cross-tick scheduling remain deferred until a consumer
-> needs them.
+> borrow, yields one grounded canonical action at a time, binds each committed
+> result for the later steps that use it, detects a goal reached ahead of a
+> conservative plan tail, classifies each perform result, excludes refused
+> groundings, replans from live state, and stops on a perform error or a goal it
+> cannot decide. Each replan is one bounded [planner](planner.md) query.
+> Cross-tick scheduling and the post-commit support test remain unbuilt.
 
 The driver is the executing half of agency. Given a committed goal, it asks the
 planner for a transient plan, runs its steps through the app's shared affordance
@@ -27,39 +26,48 @@ performs with, excludes every grounding refused so far, and spends at most the
 
 | Plan result | Driver |
 |---|---|
-| a route | its steps' `GroundAction`s become the plan tail |
+| a route | its steps' `PlannedAction`s become the plan tail, with an empty result store |
 | no route, or the budget runs out | `Progress::Abandoned` |
 | `PlanError` | `Progress::PlanError`; the next `next` returns `Progress::Failed` |
-| a route whose step reads a created result | `Progress::UnresolvedResult(step)`; the next `next` returns `Progress::Failed` |
 
 The planner admits no gauge vocabulary, so a gauge goal is
 `PlanError::InvalidGoal`.
 
 ## Grounded beats
 
-Each beat is a canonical `GroundAction` with supplied values. The intended
-result-aware extension can additionally reference earlier results:
+The plan tail holds the route's `PlannedAction`s. Each input is a Known entity or
+a reference to a result an earlier step of the same route declares:
 
 ```rust
-struct Step {
-    affordance: AffordanceId,
-    actor: EntityId,
-    inputs: Box<[ValueOrResultRef]>,
+enum PlanArgument {
+    Known(EntityId),
+    ResultRef { step: StepId, result: ParameterId },
 }
 ```
 
-Each input is validated against the affordance signature, and every entity input
-must still be live. A result reference is resolved before its dependent step
-executes. A missing or destroyed entity blocks the proposed beat before gate
-or guard evaluation; execution performs no grammar interpretation or entity name
-resolution.
+When a step commits, the driver binds each of its declared results from the
+actual outcome into the route's store (`Bindings`). Before a step runs, the
+driver resolves each reference through the store, so a later step takes the
+entity the earlier step actually created, which need not be the one the planner
+modeled. The resolved `GroundAction` is the beat:
+
+| Resolution | Driver |
+|---|---|
+| every input resolves, action not excluded | yields `Next::Action` |
+| a reference has no binding | `Progress::PlanError(MissingBinding)`; the next `next` returns `Progress::Failed` |
+| the resolved action is excluded | not performed; drops the tail and replans |
+
+`perform` then validates the inputs against the signature, and a missing or
+destroyed entity blocks the beat before gate or guard evaluation; execution
+performs no grammar interpretation or entity name resolution.
 
 The caller passes the perform result to `Driver::record` unchanged, so the
 classification lives in one place:
 
 | Perform result | Driver |
 |---|---|
-| `Ok(Committed(_))` | keeps the plan tail |
+| `Ok(Committed(_))` | binds the step's results and keeps the plan tail |
+| `Ok(Committed(_))` whose results do not fit the schema | binds nothing; the next `next` returns `Progress::Failed` |
 | `Ok(Refused(_))`: dead actor or input, gate, guard, contested resolution | excludes the exact grounding, drops the tail, replans |
 | `Err(PerformError)` | drops the tail without exclusion; the next `next` returns `Progress::Failed` |
 
@@ -110,7 +118,7 @@ The driver therefore reports:
 
 ```text
 Progress = Achieved | Abandoned | Failed | GoalError(GoalError)
-         | PlanError(PlanError) | UnresolvedResult(StepId)
+         | PlanError(PlanError)
 ```
 
 Before each beat the driver checks the goal with `evaluate_goal`: it validates the
@@ -197,6 +205,9 @@ Tests must prove:
 - a perform error stops the pursuit as `Failed` without excluding the grounding
   or attempting another;
 - deterministic applicable steps commit and bind well-typed results;
+- a later step takes the live created result, even when it differs from the
+  modeled one;
+- a result that resolves to an excluded action is never performed;
 - gauge effects cross a qualitative region strictly in their advertised direction.
 
 ## Relation to the other docs

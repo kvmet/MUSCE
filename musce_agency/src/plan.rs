@@ -49,6 +49,10 @@ impl Bindings {
         self.0.get(&(step, result.clone())).copied()
     }
 
+    pub(crate) fn bind(&mut self, step: StepId, result: ParameterId, entity: EntityId) {
+        self.0.insert((step, result), entity);
+    }
+
     /// Add every declared result of `step`. An admitted schema declares only
     /// Entity results, and `successors` binds every one of them.
     pub fn record(&mut self, step: StepId, schema: &AffordanceSchema, outcome: &ActionOutcome) {
