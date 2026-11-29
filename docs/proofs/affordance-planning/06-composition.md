@@ -86,7 +86,7 @@ equations and does not prove these finite transitions.
 C1's premises are the audit's spine: premise 2 against
 [plan.rs](../../../musce_agency/src/plan.rs) (D4.8's traversal behind D4.9's
 entry, which specifies D4.11: see Section 4's
-[correspondence](04-bounded-planning.md)); premises 4 and 5 against
+[correspondence](04-reduced-planning.md)); premises 4 and 5 against
 [perform.rs](../../../musce_action/src/perform.rs) and
 [driver.rs](../../../musce_agency/src/driver.rs) (no support test, no binding
 store, no exclusion re-check: see Section 5's

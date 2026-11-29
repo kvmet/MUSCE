@@ -6,7 +6,7 @@
 > correspondence and execution guarantees remain open.
 
 These results use [D4.1 through D4.6](04-bounded-planning.md); T4.6 also uses
-D4.8. The query scope
+[D4.8](04-reduced-planning.md). The query scope
 includes its horizon, input and witness domains, exclusions, authority, and
 resolution policy. Every route below is in that scope.
 
@@ -194,5 +194,5 @@ and discarding repeated states despite different prefixes.
 These are finite graph checks. Query validation is represented by a validity flag
 and a horizon check; they do not execute the full typed validator, C-D3.9's native
 successor construction, or the production Rust planner. Sections 1 through 3
-supply those model dependencies. The [specification](04-bounded-planning.md)
+supply those model dependencies. The [specification](04-reduced-planning.md)
 records production correspondence gaps separately.

@@ -214,11 +214,13 @@ item keeps the exact behavior as the test oracle for its faster form.
   ([measured growth](../benchmarks.md#what-the-set-already-shows)). The
   specified entry point now runs a greedy best-first search over a delete
   relaxation, with lazy estimates, a relaxed filter on groundings, and
-  helpful labels expanded first ([D4.10 and D4.11](../../proofs/affordance-planning/04-guided-search.md)).
-  It returns a successful route at its exact cost, not the cheapest one, and
-  is sound and complete against the exhaustive search (T4.7, T4.8). The Lean
-  proof comes next, then the planner in `musce_agency` with a differential test
-  against the exhaustive search.
+  helpful labels expanded first
+  ([D4.10](../../proofs/affordance-planning/04-estimators.md),
+  [D4.11](../../proofs/affordance-planning/04-guided-search.md)). It returns a
+  successful route at its exact cost, not the cheapest one, and is sound and
+  complete against the exhaustive search (T4.7, T4.8). Both proofs are on paper,
+  outside the Lean target. The planner in `musce_agency` comes next, with a
+  differential test against the exhaustive search.
 - **Support-check journal.** The [commit check](execution.md#checking-a-commit)
   observes the whole world at dispatch and again after the commit. A
   `musce_core` journal of each changed slot and its old value replaces both

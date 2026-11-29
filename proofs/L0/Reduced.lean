@@ -1,6 +1,6 @@
 /-
   Layer 0 reduced planning: D4.8, D4.9, and T4.6 of
-  `docs/proofs/affordance-planning/04-bounded-planning.md` and
+  `docs/proofs/affordance-planning/04-reduced-planning.md` and
   `04-planning-proof.md`. Under C-T3.6's premises the search may enumerate
   only canonical successors: one frontier `F + |B|`, each Create parameter at
   its canonical slot, every other result value over the result domain. The
