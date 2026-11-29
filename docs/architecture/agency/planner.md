@@ -250,6 +250,26 @@ Planner tests then run generated plans through those same handlers and assert th
 goal condition in the resulting world. Comparing against a hand-written plan is
 insufficient because several correct plans may exist.
 
+## Forward reference planner
+
+> Status: labels built; search, weights, results, and the entry point not
+> built. The regression planner above stays the production planner until the
+> forward planner replaces it.
+
+The forward planner implements D4.8 and D4.9 of the
+[planning proofs](../../proofs/affordance-planning/README.md). `musce_agency::plan`
+holds its occurrences (`StepId`), planned inputs (`PlanArgument::Known` or
+`ResultRef`), and the result store (`Bindings`, filled from each successor's
+outcome). `admitted` applies the planning admission rule: a mode in the query's
+`Policy`, Entity parameters only, and no gauge condition, gauge effect,
+non-Entity local, or non-Entity `Distinct` constant. `Query::labels` builds the
+applicable labels at a modeled node: each admitted schema with each tuple of the
+input's Known values and a `ResultRef` to every earlier declared result, each
+resolved through the store, then checked by `AffordanceRegistry::blocked` at the
+node over the query's witness domain, then against the exclusions. A reference
+and an equal Known value stay two labels. A prefix result missing from the store
+is `PlanError::MissingBinding`.
+
 ## Relation to the other docs
 
 - [preconditions.md](preconditions.md): the condition algebra, term scopes, and

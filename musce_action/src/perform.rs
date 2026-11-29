@@ -15,11 +15,15 @@ use crate::GaugeId;
 use crate::audience::Outbound;
 use crate::caps::Verdict;
 use crate::event::Event;
+use crate::meter::{Abort, Meter};
 use crate::schema::{
     ActionOutcome, AffordanceId, AffordanceSchema, ComponentId, GroundAction, RelationId,
     Resolution, Value,
 };
-use crate::state::{EvaluationError, StateActivationError, StateRegistrationError, StateRegistry};
+use crate::state::{
+    EvaluationError, StateActivationError, StateReads, StateRegistrationError, StateRegistry,
+    WitnessDomain,
+};
 
 mod validation;
 
@@ -459,6 +463,57 @@ impl AffordanceRegistry {
         self.effects.get(kind).map(Box::as_ref).unwrap_or(&[])
     }
 
+    /// The first pre-handler block of `action` at `reads`, in `Refusal`'s
+    /// declaration order, or `None` when it applies. Execution checks the live
+    /// world and planning checks a modeled node through this one function, so
+    /// the two cannot disagree on applicability. Guards range over `domain`.
+    pub fn blocked<S: StateReads + ?Sized>(
+        &self,
+        schema: &AffordanceSchema,
+        action: &GroundAction,
+        verdict: &Verdict,
+        reads: &S,
+        domain: WitnessDomain<'_>,
+        meter: &mut Meter,
+    ) -> Result<Option<Refusal>, Abort<EvaluationError>> {
+        meter.charge()?;
+        if !reads.contains(action.actor()) {
+            return Ok(Some(Refusal::DeadActor(action.actor())));
+        }
+        for (slot, value) in action.inputs().iter().enumerate() {
+            meter.charge()?;
+            if let Value::Entity(entity) = value
+                && !reads.contains(*entity)
+            {
+                return Ok(Some(Refusal::DeadInput {
+                    slot,
+                    entity: *entity,
+                }));
+            }
+        }
+        meter.charge()?;
+        if !schema.gate().permits(verdict) {
+            return Ok(Some(Refusal::Gate));
+        }
+        for (index, guard) in schema.guards().iter().enumerate() {
+            if !self.state.evaluate_metered(
+                guard.formula(),
+                schema,
+                action,
+                None,
+                reads,
+                domain,
+                meter,
+            )? {
+                return Ok(Some(Refusal::Guard {
+                    index,
+                    reason: guard.reason().into(),
+                }));
+            }
+        }
+        Ok(None)
+    }
+
     /// Execute through the one gate/grounding/guard/handler contract. Kept inside
     /// the crate so app entry points must borrow it through `Ctx` or `SystemCtx`.
     pub(crate) fn perform(
@@ -474,24 +529,19 @@ impl AffordanceRegistry {
             .ok_or_else(|| PerformError::UnknownAffordance(action.affordance().clone()))?;
 
         validate_grounding(&entry.schema, &self.state, action)?;
-        if let Some(refusal) = dead_grounding(world, action) {
-            return Ok(PerformOutcome::Refused(refusal));
-        }
-
-        if !entry.schema.gate().permits(verdict) {
-            return Ok(PerformOutcome::Refused(Refusal::Gate));
-        }
-
-        for (index, guard) in entry.schema.guards().iter().enumerate() {
-            if !self
-                .state
-                .evaluate(guard.formula(), &entry.schema, action, None, world)?
-            {
-                return Ok(PerformOutcome::Refused(Refusal::Guard {
-                    index,
-                    reason: guard.reason().into(),
-                }));
-            }
+        let mut unlimited = Meter::new(u64::MAX);
+        match self.blocked(
+            &entry.schema,
+            action,
+            verdict,
+            &*world,
+            WitnessDomain::Live,
+            &mut unlimited,
+        ) {
+            Ok(None) => {}
+            Ok(Some(refusal)) => return Ok(PerformOutcome::Refused(refusal)),
+            Err(Abort::Error(error)) => return Err(error.into()),
+            Err(Abort::Exhausted) => unreachable!("one check cannot charge u64::MAX units"),
         }
 
         let mut invocation = entry
@@ -791,23 +841,6 @@ fn validate_grounding(
         }
     }
     Ok(())
-}
-
-fn dead_grounding(world: &World, action: &GroundAction) -> Option<Refusal> {
-    if !world.contains(action.actor()) {
-        return Some(Refusal::DeadActor(action.actor()));
-    }
-    action
-        .inputs()
-        .iter()
-        .enumerate()
-        .find_map(|(slot, value)| match value {
-            Value::Entity(entity) if !world.contains(*entity) => Some(Refusal::DeadInput {
-                slot,
-                entity: *entity,
-            }),
-            _ => None,
-        })
 }
 
 fn validate_results(

@@ -6,6 +6,7 @@ use musce_core::{EntityId, World};
 mod arbiter;
 mod driver;
 mod goal;
+pub mod plan;
 mod planner;
 
 pub use arbiter::{Arbiter, Goal, Urgency};

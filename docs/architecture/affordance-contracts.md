@@ -63,6 +63,12 @@ a supplied set), the two Entity local domains of C-D1.5. `evaluate`, which
 dispatch, offers, and the effect oracle call, is the same evaluator under a budget
 no call can spend, so every guard check runs one function.
 
+`AffordanceRegistry::blocked` is the performer's pre-handler check: actor and
+Entity-input liveness, then the gate, then the guards in order, returning the
+first `Refusal` or none. It reads any `StateReads` under a witness domain and a
+meter. Execution runs it on the world over `Live`, and the planner's labels run
+it at a modeled node, so the two cannot disagree on applicability.
+
 ## Modeled state
 
 `evaluate_metered` reads through the sealed `StateReads` trait, implemented by
