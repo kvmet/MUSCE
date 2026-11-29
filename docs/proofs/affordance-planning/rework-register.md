@@ -136,7 +136,8 @@ D6.1 premise 2 accept either result.
 - checks/guided_search.py: 1,114,112 contract runs over a two-state and a
   three-state domain; 6 broken variants detected; a budget sweep.
 - checks/relaxation.py: Lemma B over typed effects and the native construction,
-  sampled E1 routes, and 3 broken variants detected.
+  exhaustive on a core domain and sampled over `*` terms, Create, locals, and
+  Locus; Lemma A; sampled E1 routes; 25 broken variants detected.
 - Lean: outside the target by the gate (P6); `c1_route` takes T4.7(1)'s route
   premises, and `c1` derives them from T4.4.
 - Open: the production search

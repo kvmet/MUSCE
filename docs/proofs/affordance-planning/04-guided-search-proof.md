@@ -183,16 +183,24 @@ accepted successor", and an applicable action can have none (D4.2).
 | Broken procedure | A remainder that expands nothing; a goal tested only at remainder pops; a child's dead test one step short; a refiled entry dropped | Each produces a wrong answer |
 | Metering | One query of two steps | Budgets 0 through 65 exhausted; 66 completed with the same route |
 
-The [relaxation checker](checks/relaxation.py) runs D4.10.2's achiever table
-and costs over typed effects, against a successor construction that follows
-C-D2.6 through C-D2.9: patch, death closure, repair under each cascade policy,
-Controls acyclicity, Focus cleanup, and C-D2.3's final clauses.
+The [relaxation checker](checks/relaxation.py) runs D4.10.2's grounding,
+achiever table, and costs over typed effects, against a successor construction
+that follows C-D2.6 through C-D2.9: patch, Create allocation, death closure,
+repair under each cascade policy, Controls and containment acyclicity, Focus
+cleanup, and C-D2.3's final clauses, including the locus clauses over `Area`.
+The extended domain adds an unnamed identity at or above `initF`, containment,
+and the locus marker; each label resolves every `*` slot to every existing
+identity.
 
 | Check | Domain | Result |
 | --- | --- | --- |
-| Lemma B | Every coherent state of three live named identities over Controls, Focus, and one more relation (3,712 states), under the nine Controls and relation cascade policies; all 66 single effects and 40 sampled effect pairs per state | Every gained atom is in `gives` |
-| E1 | 20,000 sampled queries of six guarded single-effect schemas; every route of at most two steps | Every atom true after `n` steps has `max <= n` |
-| Broken variants | The table without the Focus rule; the destruction row limited to its own source; the cost computation one round short | Each is detected |
+| Lemma B, core | Every coherent state of three live named identities over Controls, Focus, and one more relation (3,712 states), under the nine Controls and relation cascade policies; all 66 single effects and 40 sampled effect pairs per state | Every gained atom is in `gives` |
+| E1, core | 20,000 sampled queries of six guarded single-effect schemas; every route of at most two steps | Every atom true after `n` steps has `max <= n` |
+| Lemma B, extended | 10,000 sampled coherent states (named identities live or dead) and schemas of one to three effects over named, `*`, and Create result terms, including `SetComponent(Id)` and the Locus effects, under the 27 cascade policies | Every gained atom is in `gives`; the successors include Create, Locus effects, destruction, `*` terms that gain an atom, and Focus cleanup |
+| Lemma A and E2, extended | 10,000 sampled guards of one to three conditions over named, `*`, and local terms, including `Exists`, `Distinct`, and `LocusOf` | Wherever a guard holds, its grounding is not excluded and its needs hold |
+| E1, extended | 10,000 sampled queries of six schemas with such guards and effects; every route of at most two steps | Every atom true after `n` steps has `max <= n` |
+| Broken variants | Each atom form dropped from each table row (20); the table without the Focus rule; the destruction row limited to its own source; a `*` term that gives nothing; a local grounded as a named identity; the cost computation one round short | Each is detected (25) |
 
-These are finite checks. They do not run unnamed terms, Create, locals,
-Locus, or production code. T4.7 and T4.8 are paper proofs outside the Lean target (P6).
+These are finite checks over three named identities and one unnamed one. The
+row that gives no atoms (`SetComponent(Id)`, Locus, Create) has no mutant: an
+added atom only over-approximates. They do not run production code. T4.7 and T4.8 are paper proofs outside the Lean target (P6).
