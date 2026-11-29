@@ -4,7 +4,8 @@
 > partially implements, diverges from, or lacks, relative to the approved
 > Layer 0 specification and proofs. It maps; it certifies nothing. A spec
 > lemma's approval says nothing about these rows, and closing a row needs its
-> own conformance work and check.
+> own conformance work and check. The D4.9, D4.10, and D4.11 rows map guided
+> search, which is written, pending review.
 
 Statuses: `implemented` (the surface behaves as specified), `partial` (some
 specified checks or clauses exist, others do not), `divergent` (production
@@ -32,7 +33,7 @@ before closing a row.
 | D5.4 sufficiency, reduced validators | absent | No validator, so nothing to reduce; invariance proofs owed by any future one |
 | D5.5 mismatch and replanning | partial | `Driver::record` classifies the perform result ([driver.rs](../../../musce_agency/src/driver.rs)): `Refused` discards the tail, excludes the grounding, and replans; `Err` discards the tail without exclusion and stops the pursuit as `Progress::Failed` (`an_error_stops_the_pursuit_without_excluding_the_grounding`; `a_perform_error_stops_the_pursuit_instead_of_replanning`, [hoard.rs](../../../musce_ref/src/hoard.rs)). A commit no successor supports stops the pursuit as `Progress::Mismatch(step)` without replanning, a termination policy D5.5 leaves to the app: within the uninterrupted interval, a mismatch means the handler broke its effect contract, and replanning would run it again; the goal is re-checked before every beat through `evaluate_goal`, and a goal that fails validation or evaluation stops the pursuit as `Progress::GoalError` (`a_goal_naming_an_unregistered_component_fails_the_pursuit`, [goal.rs](../../../musce_agency/src/goal.rs)); a planning error stops it as `Progress::PlanError` (`a_plan_error_stops_the_pursuit`, [driver.rs](../../../musce_agency/src/driver.rs)), and `NoRoute` and `Exhausted` both end it as `Progress::Abandoned`; `MAX_REPLANS` is policy as allowed |
 | D5.6 result taxonomy | partial | `PerformOutcome`, `Refusal`, `PerformError` keep `Blocked`, `Refused`, and `Error` distinct: `Refused(DeadActor \| DeadInput \| Gate \| Guard)` is D5.1 `Blocked`, `Refused(Resolution)` is a Contested or Opaque D5.2 `Refused`, and `PerformError` (including `DeterministicRefusal` and `HandlerFailed`) is `Error`. No production caller converts an `Error` into a refusal: the driver takes the perform result unchanged and both reference pursuit callers pass it through ([hoard.rs](../../../musce_ref/src/hoard.rs), [consume.rs](../../../musce_ref/src/consume.rs)). Post-commit `Mismatch` is `Progress::Mismatch` (D5.3 row), and the driver's `Abandoned` merges `NoRoute` and cutoff; a goal error is its own `Progress::GoalError` (D5.5 row) |
-| D6.1 composition premises | partial | Premise 2: production runs D4.8 behind the D4.9 entry, which T4.6 (written, pending review) ties to T4.4's answer; D4.9 now specifies D4.11 (D4.9 row, divergent), and premise 2 admits either result; premise 3 unchecked, premise 4 unaudited, premise 5 divergent: the support test runs against a rebased witness (D5.3 row), so T6.1's production claim stays open |
+| D6.1 composition premises | partial | Premise 2: production runs D4.8's traversal behind the D4.9 entry, and T4.6 (written, pending review) ties that traversal to T4.4's answer; D4.9 now specifies D4.11 (D4.9 row, divergent), and premise 2 admits either result; premise 3 unchecked, premise 4 unaudited, premise 5 divergent: the support test runs against a rebased witness (D5.3 row), so T6.1's production claim stays open |
 
 ## Open obligations this map closes against
 
@@ -42,7 +43,8 @@ before closing a row.
 | E1 dispatch | Closed: the driver's occurrence-keyed store, item-1 resolution, and item-5 exclusion re-check make the D5.1 row `implemented` |
 | E2 mismatch detection | Closed in production with the rebased witness of the D5.3 row; conformance to D5.3 as written waits on the spec revision recorded there |
 | D5.2 commit boundary (E1/E2 adjacent) | Built: a handler failure outcome, so commit failure is an `Error`, never a refusal or a panic, in every reference handler. Open: handler discipline (mutate only on commit, refuse without world change) holds in every reference handler by inspection, but nothing detects a violation. A primitive create is already atomic (allocation exhaustion precedes any mutation); what remains is a compound handler leaving an earlier step's mutation behind. Post-mutation errors need no rollback, only stopping and withholding bindings |
-| P1 to P3, P4 | P1 to P3: the D4 rows are implemented. P4: no production reduction runs, so none awaits D4.7's proofs |
+| P1 to P3, P4 | P1 to P3: the D4.1 to D4.8 rows are implemented. P4: no production reduction runs, so none awaits D4.7's proofs |
+| P6 guided search | Open: the D4.9 row is divergent and the D4.10 and D4.11 row absent. Closing both needs D4.10 and D4.11 in production and a differential test against the exhaustive search |
 | C1 | Conformance to D6.1 premises 2 to 5, each tracked in the map above |
 | C2 | Not on this map: owed by Extension 1 per D6.2, outside Layer 0 |
 

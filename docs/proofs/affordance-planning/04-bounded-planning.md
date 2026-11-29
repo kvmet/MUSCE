@@ -1,10 +1,9 @@
 # 4. Bounded planning
 
 > Status: rewritten over the approved Entity-only core; reviewed and approved,
-> except the D4.7 update for C-T3.6 and D4.8, which are written, pending
-> review, and D4.4's Route result and D4.9, revised for
-> [guided search](04-guided-search.md), pending review. Production diverges at
-> D4.9 ([correspondence map](implementation-correspondence.md)).
+> except the D4.7 update for C-T3.6 and D4.8 (written, pending review) and
+> D4.4's Route result and D4.9 (revised for [guided search](04-guided-search.md),
+> pending review). Production diverges at D4.9 ([map](implementation-correspondence.md)).
 
 This section searches the nominal model from Sections 1 through 3 over the exact
 unreduced representation of C-D3.6. Its objective
@@ -107,7 +106,7 @@ claim that the cost is minimal; D4.11 returns it. NoRoute means no successful
 nominal route in this query's domains and horizon. It makes no claim about a
 larger horizon.
 
-Exhausted means the allowed work ended before this procedure established either
+Exhausted means the allowed work ended before this procedure established a
 complete result. The procedure discards any internal best route on exhaustion;
 it does not label a partial search optimum as Optimal. Error reports an encountered
 validation, read, callback, arithmetic, or construction failure. Neither outcome
@@ -212,20 +211,18 @@ hold over the exact unreduced representation of C-D3.6 and C-T3.5.
 Until an obligation is discharged, its reduction stays out of the search.
 Merging stays open: Section 3 showed conditions 1 and 3 alone admit
 truth-flipping merges. D4.6 is unchanged and still enumerates every frontier
-and Create value. D4.8 is the reduced procedure that uses C-T3.6, D4.9 is the
-entry point that runs D4.8 or rejects the query, and T4.6 gives D4.8's
-correspondence to D4.6.
+and Create value. D4.8 is the reduced procedure that uses C-T3.6, and T4.6
+gives its correspondence to D4.6. D4.9 is the entry point: it runs D4.11 over
+D4.8's successors or rejects the query, and T4.7 licenses D4.11's cut and filter.
 
 ## D4.8 Canonical successor procedure
 
 > Status: written, pending review.
 
 D4.8 is D4.6 with each call `nominal_successors(Q, x, a, meter)` replaced by
-`canonical_successors(Q, x, a, meter)`. Its validation is D4.1's. It is used
-only on a query that meets C-T3.6's two premises, and D4.9 is the entry point
-that selects it.
-
-Premise 1 (named below the frontier) is decided by D4.9 before D4.8 runs.
+`canonical_successors(Q, x, a, meter)`. Its validation is D4.1's. D4.11 runs
+over its successors only on a query that meets C-T3.6's two premises: D4.9
+decides premise 1 (named below the frontier) before D4.11 runs.
 
 Premise 2 (gate blind) is a declared property of the registry's gates, taken as
 given. A gate is an app callback (C-D1.7), so no finite test decides it. Owner:
@@ -266,16 +263,19 @@ other query:
 plan(Q, meter):
     validate_entire_query(Q, meter)
     if not decide_named_below(Q, meter): return Error(named above frontier)
-    run D4.11 from its root, with D4.10.2's estimator
+    table = build_table(Q, meter)
+    run D4.11 from its root, with D4.10.2's estimator over table
 ```
 
-`validate_entire_query` is D4.1's validation, shared by D4.6, D4.8, and D4.11. `decide_named_below` is the first step after it: it
-decides, one charged step each (D4.5), that each member of `N`, each member of
-`E`, and the fixed binding of each goal term lies below `initF`. A failed step
-returns Error before any goal truth is read, as a D4.1 validation failure
-does. D4.6 stays the reference procedure (T4.1 through T4.5) and D4.8 its
-canonical form with the same minimum (T4.6). The entry returns Route: it gives
-up the minimum and keeps soundness and completeness (T4.7).
+`validate_entire_query` is D4.1's validation, shared by D4.6, D4.8, and D4.11.
+`decide_named_below` is the first step after it: it decides, one charged step
+each (D4.5), that each member of `N`, each member of `E`, and the fixed binding
+of each goal term lies below `initF`. A failed step returns Error before any
+goal truth is read, as a D4.1 validation failure does. `build_table` builds
+D4.10.2's table once, with D4.10.2's charges. D4.6 stays the reference procedure (T4.1
+through T4.5) and D4.8 its canonical form with the same minimum (T4.6). The
+entry returns Route: it gives up the minimum and keeps soundness and
+completeness (T4.7).
 
 Rationale: by C-D3.4 every allocated identity lies below `initF`, so premise 1
 fails only when the query names an identity that does not exist yet. D4.6

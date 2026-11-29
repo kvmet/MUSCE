@@ -6,8 +6,10 @@
 > form, and the implementation correspondence map) as approved new construction
 > (register steps 6 and 7). Track
 > progress in the [rework register](rework-register.md). The
-> Layer 0 rework is fully approved; production implementation correspondence is
-> mapped, not met.
+> Layer 0 rework (register steps 1 through 7) is approved. The guided search
+> entry (D4.4's `Route`, D4.9, D4.10, D4.11, T4.7, T4.8) and T6.1's `Route` case
+> are written, pending review, with the Lean proof open (P6). Production
+> implementation correspondence is mapped, not met.
 
 This package defines the intended predicate, planning, and execution contract for
 `musce_action` and `musce_agency`. It is the implementation target. Architecture
@@ -110,9 +112,9 @@ specifies algorithms independently of their eventual Rust implementation.
 | 1 | [Language and domains](01-language-and-domains.md), with [evaluation proof](01-evaluation-proof.md) | Entity-only core; approved (register step 1) |
 | 2 | [Transitions](02-transitions.md), [native construction](02-native-closure.md), and [proof](02-transition-proof.md) | Entity-only core; approved (register step 2) |
 | 3 | [Arguments and allocation](03-arguments-and-allocation.md), [finite representation](03-finite-representation.md), and [proof](03-representation-proof.md) | Entity-only core; C-T3.4 relabeling lemma (over completed traces; pins `N union B union E`, exclusions, weights, frontier; prefix canonicalization and merge both open for Section 4), C-T3.5 on the exact unreduced representation, Text/Symbol equality retired; checks passed; four review rounds applied; approved (register step 3) |
-| 4 | [Bounded planning](04-bounded-planning.md) and [proof](04-planning-proof.md): soundness, completeness, costs, termination, and budgets; [guided search](04-guided-search.md) and [proof](04-guided-search-proof.md) at the entry point | Entity-only core; search over the exact unreduced representation; D4.7 records the open prefix-canonicalization and merge obligations; pre-rewrite review re-anchored; finite checks passed; reviewed and approved (register step 4) |
+| 4 | [Bounded planning](04-bounded-planning.md) and [proof](04-planning-proof.md): soundness, completeness, costs, termination, and budgets; [guided search](04-guided-search.md) and [proof](04-guided-search-proof.md) at the entry point | Entity-only core; search over the exact unreduced representation; D4.7 records the open prefix-canonicalization and merge obligations; pre-rewrite review re-anchored; finite checks passed; reviewed and approved (register step 4); guided search written, pending review, Lean open (P6) |
 | 5 | [Execution](05-execution.md) and [proof](05-execution-proof.md): dispatch, commit boundary, actual result binding, continuation, observation sufficiency, replanning, and error boundaries | New construction over the core; D5.1 to D5.6, T5.1 to T5.4; O2 spec-level discharge; checks passed; reviewed and approved (register step 6) |
-| 6 | [Composition](06-composition.md), [proof](06-composition-proof.md), and [implementation correspondence](implementation-correspondence.md): named composition premises, the combined theorem, the deferred C2 form, and the coverage map | New construction; D6.1, D6.2 (Extension 1 form), T6.1 (C1), and the criterion-6 map; checks passed; reviewed and approved (register step 7) |
+| 6 | [Composition](06-composition.md), [proof](06-composition-proof.md), and [implementation correspondence](implementation-correspondence.md): named composition premises, the combined theorem, the deferred C2 form, and the coverage map | New construction; D6.1, D6.2 (Extension 1 form), T6.1 (C1), and the criterion-6 map; checks passed; reviewed and approved (register step 7); premise 2's entry case and T6.1's `Route` case pending review |
 
 Maintain the [obligation register](obligations.md). An open obligation stays an
 explicit premise. Record the next section here so work can resume across sessions.
@@ -190,8 +192,8 @@ production conformance.
 
 The Layer 0 rework is complete: Sections 1 through 6 are approved. Section 6
 (register step 7) added D6.1's five named premises (Sections 1 through 5
-applied; D4.6 complete traversal; O1; the D5.2 commit interval; the reference
-validator), D6.2's C2 pursuit form deferred to Extension 1, T6.1 (C1:
+applied; the search, D4.6 complete traversal or D4.9's entry under T4.7, the
+second pending review; O1; the D5.2 commit interval; the reference validator), D6.2's C2 pursuit form deferred to Extension 1, T6.1 (C1:
 ObservedSuccess implies goal truth in the terminal observation and a
 re-anchored modeled route at the returned cost, with the anti-strengthening
 limits as part of the claim), and the
@@ -213,7 +215,8 @@ point: it rejects a query that fails premise 1 and otherwise runs D4.11, a
 guided search over D4.8's successors with D4.10's estimator, which T4.7 and
 T4.8 prove sound and complete against D4.6 without the minimum (written,
 pending review).
-The Layer 0 rework is fully approved; T6.1 stands on it.
+T6.1 stands on the approved rework for `Optimal`; its `Route` case rests on
+T4.7 and T4.8.
 
 Section 4 proves bounded nominal route completeness and minimum supplied cost
 for the reference search, and soundness and completeness without the minimum

@@ -23,9 +23,11 @@ No claim relates `c` to the minimum cost. With `B` work units, D4.11 performs at
 most `B` charged operations; it either completes with the answer above, reports
 an encountered error, or reports exhaustion without asserting route absence.
 
-Over a valid query whose gates meet premise 2, D4.9 returns Error exactly when
-premise 1 fails. When premise 1 holds, D4.9 has D4.11's answer and metering,
-with the delete relaxation as its estimator (T4.8).
+D4.9 is one metered procedure: D4.1's validation, the premise-1 check, the
+table, then D4.11. Over a valid query whose gates meet premise 2, a run that
+completes the premise-1 check returns Error from it exactly when premise 1
+fails. When premise 1 holds, D4.9 has D4.11's answer, with the delete
+relaxation as its estimator (T4.8), and T4.5's metering over the whole run.
 
 **Assumptions.** T4.1 through T4.6 apply. Premise 1 holds, as D4.9 decided;
 premise 2 holds as declared (D4.8). The estimator's functions terminate.
@@ -57,18 +59,19 @@ suppose D4.11 returns NoRoute. We show by induction that each `xi` is filed.
 frontier is empty, so `xi`'s entry is popped. If it was filed with an inherited
 estimate, `dead(xi, H - i)` is false by E1, because the route's suffix from
 `xi` has `n - i <= H - i` steps; the entry is either refiled, and popped again
-with its own estimate, or kept. At its first pop with its own estimate,
-`evaluate_goal` is false, or D4.11 would return a route. Then `i < n <= H`, so
+with its own estimate, or kept. At its first pop that passes the dead and key
+tests (a kept pop, or the pop after the refile), `evaluate_goal` is false, or
+D4.11 would return a route. Then `i < n <= H`, so
 `xi` is expanded. `ai` is applicable at `xi`, so it is not rejected by E2. If the
 first expansion takes the helpful labels and `ai` is not among them, the node
 is filed as a remainder and popped again, because the frontier empties, and
 that expansion takes every applicable unrejected label it has not expanded,
 `ai` among them.
 So `ai` is expanded, and `x(i+1)` is one of its canonical successors, so it is
-filed. Thus `xn` is filed and popped at least once with its own estimate.
-`dead(xn, H - n)` is false by E1, since `xn` with zero steps is a successful
-route, and `evaluate_goal(xn)` is true, so D4.11 returns a route: a
-contradiction. That is (2).
+filed. Thus `xn` is filed and popped. `dead(xn, H - n)` is false by E1, since
+`xn` with zero steps is a successful route, so `xn` reaches a pop that passes
+the dead and key tests (a kept pop, or the pop after the refile). There
+`evaluate_goal(xn)` is true, so D4.11 returns a route: a contradiction. That is (2).
 
 *Metering.* T4.5's argument applies unchanged: each operation charges before
 it runs, a failed charge aborts as Exhausted, an error aborts as Error, and
@@ -77,8 +80,9 @@ route is held when an abort occurs. With no abort, metering changes no
 operation, so the completed run has the answer above.
 
 For D4.9, D4.1's validation passes on a valid query and D4.9 then decides
-premise 1, returning Error when it fails. When it holds, D4.9's result is
-D4.11's, under the relaxation, which meets D4.10.1 by T4.8. ∎
+premise 1, returning Error when it fails. When it holds, D4.9 builds the table
+and its result is D4.11's, under the relaxation, which meets D4.10.1 by T4.8.
+Every step charges before it runs, so T4.5's argument covers the whole run. ∎
 
 ## T4.8 The delete relaxation meets the contract
 

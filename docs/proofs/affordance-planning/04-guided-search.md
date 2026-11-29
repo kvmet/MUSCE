@@ -64,12 +64,12 @@ replacing each named term with its identity:
 
 | Condition | Grounded as |
 | --- | --- |
-| `ComponentPresent`, `RelationTarget`, or `Exists(e, false)`, every term named | an atom: it holds at `x` when the grounded condition is true in `x.O` |
+| `ComponentPresent` of a component other than `Id`, `RelationTarget`, or `Exists(e, false)`, every term named | an atom: it holds at `x` when the grounded condition is true in `x.O` |
 | `Distinct(e, f)`, both named, one identity | an atom that never holds |
 | any other condition | free |
 
 Free conditions are those with an unnamed term, `LocusOf`, `Exists(e, true)`,
-`ComponentPresent(e, Id, true)`, and `Distinct` of two distinct named
+`ComponentPresent(e, Id, ...)`, and `Distinct` of two distinct named
 identities. `needs(g)` is the atoms of `g`'s guards. A grounding with a never
 atom in `needs(g)` is excluded. The goal atoms are the goal's atoms.
 
@@ -80,12 +80,12 @@ over that source and relation of the listed target form.
 
 | Effect | Atoms it gives |
 | --- | --- |
-| `SetComponent(s, c)`, `c` stored | `ComponentPresent(s, c, true)` |
-| `RemoveComponent(s, c)`, `c` stored | `ComponentPresent(s, c, false)` |
+| `SetComponent(s, c)`, `c` ordinary | `ComponentPresent(s, c, true)` |
+| `RemoveComponent(s, c)`, `c` ordinary | `ComponentPresent(s, c, false)` |
 | `SetRelation(s, r, t)` | `Rel(s, r, Is(t))`, `Rel(s, r, IsNot(...))`, the forward component of `r` on `s` present |
 | `SetComponent(s, c)`, `c` the forward component of `r` | `Rel(s, r, Is(...))`, `Rel(s, r, IsNot(...))`, `c` on `s` present |
 | `ClearRelation(s, r)`, or `RemoveComponent(s, c)` with `c` the forward component of `r` | `Rel(s, r, IsUnset)`, `Rel(s, r, IsNot(...))`, the forward component absent |
-| `Destroy(s)`, `RemoveComponent(s, Id)` | every atom except `ComponentPresent(..., c, true)` with `c` stored |
+| `Destroy(s)`, `RemoveComponent(s, Id)` | every atom except `ComponentPresent(..., c, true)` with `c` ordinary |
 | `SetComponent(s, Id)`, `SetLocus`, `ClearLocus`, `Create` | none |
 | A relation or forward-component row above with `r` = Controls | also, for every named `u`: `Rel(u, Focus, IsUnset)`, `Rel(u, Focus, IsNot(...))`, the forward component of Focus on `u` absent |
 
@@ -156,7 +156,7 @@ guided(Q, est, meter):
                      not reject
             if labels is empty: labels = every applicable unrejected label
             else: file e as a remainder after its children,
-                  at (est.key(e.x), 1, e.c, n),
+                  at (est.key(e.x), 1, e.c, n), own,
                   recording labels as expanded
         for a in labels, in C-D3.9's enumeration order:
             w = validated_weight(Q, e.x.p, a, meter)
@@ -164,6 +164,11 @@ guided(Q, est, meter):
                 file(x', (k', f', exact_add(e.c, w, meter), n), not own)
     return NoRoute
 ```
+
+An expansion computes its labels in one order: `rejects` on every label
+candidate D4.2 would test, then D4.2's applicability test on each unrejected
+candidate, then the helpful or expanded filter. The order fixes the charges;
+any order gives the same label set.
 
 A child is filed under its parent's estimate less one step, `k' = key(e.x) - 1`
 (with `0 - 1 = 0` and `inf - 1 = inf`), and computes its own estimate only when

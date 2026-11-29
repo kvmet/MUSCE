@@ -29,8 +29,10 @@ conformance evidence bounds what C1 can claim.
    encountered error, exact arithmetic, and terminating readers, membership
    tests, evaluators, and weight callbacks. It returned
    `Optimal(route, exact_cost)` or `Route(route, exact_cost)` for a validated
-   query (D4.1). Owner: the reference procedure or the entry; production
-   conformance is open.
+   query (D4.1). The entry case adds C-T3.6's premise 2 (gate blind), owned by
+   the app that supplies the gates (D4.8), and an estimator that meets D4.10.1
+   with terminating functions, which T4.8 gives for D4.10.2's. Owner: the
+   reference procedure or the entry; production conformance is open.
 3. O1: reads are coherent and stable during evaluation. Owner: the world and
    app reader contracts (Section 1); correspondence open.
 4. D5.2's commit interval: dispatch, handler run, and the post-commit read

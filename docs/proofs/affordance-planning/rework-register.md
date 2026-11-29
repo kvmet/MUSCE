@@ -127,8 +127,9 @@ D6.1 premise 2 accept either result.
 - Cost: the entry no longer returns the minimum. A cheaper route can exist. A
   goal that the relaxation reaches but the horizon does not still costs about
   the full search.
-- Unchanged: D4.6, D4.8, T4.1 through T4.6, and every Section 5 result. No node
-  merge enters the search; D4.7's merge obligation stays open.
+- Unchanged: D4.6, D4.8, T4.1 through T4.5, and every Section 5 result. T4.6
+  narrows to D4.8's correspondence; its D4.9 clause moves to T4.7. D4.4 gains
+  `Route`. No node merge enters the search; D4.7's merge obligation stays open.
 - Review: Lemma B first omitted C-D2.9's Focus cleanup, so a Controls write
   that cleared another identity's Focus had no achiever and E1 failed. The
   Controls rule in D4.10.2 and Lemma B's per-slot cases over C-D2.10 close it.
@@ -141,8 +142,9 @@ D6.1 premise 2 accept either result.
 
 ### Entry point rejects queries named above the frontier (specification correction)
 
-D4.9 runs D4.8 when C-T3.6's premise 1 holds and returns Error when it fails.
-It no longer falls back to D4.6. T4.6 states the Error case.
+D4.9 runs its search over D4.8's successors when C-T3.6's premise 1 holds and
+returns Error when it fails. It does not fall back to D4.6. T4.7 states the
+Error case.
 
 - Rationale: by C-D3.4 every allocated identity lies below `initF`, so premise
   1 fails only when a query names an identity that does not exist yet. D4.6
