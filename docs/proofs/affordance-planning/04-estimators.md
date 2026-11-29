@@ -106,6 +106,6 @@ are no goal atoms.
   all hold at `x`. A label candidate is helpful when its grounding is.
 
 **Charges.** Building the table charges one unit per grounding, per condition
-grounded, and per effect scanned. At each node, every atom read charges as a
+grounded, per effect scanned, and per atom an effect gives. At each node, every atom read charges as a
 goal or guard read does (D4.5), and each round charges one unit per grounding
 visited and one per atom lowered. Each `rejects` test charges one unit.

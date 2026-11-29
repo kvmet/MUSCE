@@ -157,6 +157,111 @@ fn clears_focus(form: &Form, focus: &RelationId) -> bool {
     matches!(form, Form::Relation { relation, read: Read::Unset | Read::IsNot, .. } if relation == focus)
 }
 
+/// The atoms by the slot they read: an effect examines only the atoms of the
+/// slots its row writes, so the table's work follows the atoms it gives.
+struct Slots {
+    component: HashMap<(EntityId, ComponentId, bool), Vec<usize>>,
+    any_component: HashMap<(ComponentId, bool), Vec<usize>>,
+    relation: HashMap<(EntityId, RelationId), Vec<usize>>,
+    any_relation: HashMap<RelationId, Vec<usize>>,
+    destruction: Vec<usize>,
+}
+
+impl Slots {
+    fn new(atoms: &[Atom]) -> Self {
+        let mut slots = Slots {
+            component: HashMap::new(),
+            any_component: HashMap::new(),
+            relation: HashMap::new(),
+            any_relation: HashMap::new(),
+            destruction: Vec::new(),
+        };
+        for (at, atom) in atoms.iter().enumerate() {
+            let Some(form) = &atom.form else { continue };
+            match form {
+                Form::Component {
+                    entity,
+                    component,
+                    present,
+                } => {
+                    let key = (component.clone(), *present);
+                    slots
+                        .component
+                        .entry((*entity, key.0.clone(), key.1))
+                        .or_default()
+                        .push(at);
+                    slots.any_component.entry(key).or_default().push(at);
+                    if !present {
+                        slots.destruction.push(at);
+                    }
+                }
+                Form::Gone(_) => slots.destruction.push(at),
+                Form::Relation {
+                    source, relation, ..
+                } => {
+                    slots
+                        .relation
+                        .entry((*source, relation.clone()))
+                        .or_default()
+                        .push(at);
+                    slots
+                        .any_relation
+                        .entry(relation.clone())
+                        .or_default()
+                        .push(at);
+                    slots.destruction.push(at);
+                }
+            }
+        }
+        slots
+    }
+
+    /// Every atom `row` can give, and possibly others of the same slots.
+    fn candidates<'s>(
+        &'s self,
+        row: &Row,
+        controls: &RelationId,
+        focus: &RelationId,
+    ) -> impl Iterator<Item = &'s usize> {
+        const NONE: &[usize] = &[];
+        let found = |list: Option<&'s Vec<usize>>| list.map_or(NONE, Vec::as_slice);
+        let (first, focus_atoms): (&[usize], &[usize]) = match row {
+            Row::None => (NONE, NONE),
+            Row::Destruction => (&self.destruction, NONE),
+            Row::Component {
+                subject,
+                component,
+                present,
+            } => (
+                match subject {
+                    Ground::Named(entity) => {
+                        found(self.component.get(&(*entity, component.clone(), *present)))
+                    }
+                    Ground::Unnamed => {
+                        found(self.any_component.get(&(component.clone(), *present)))
+                    }
+                },
+                NONE,
+            ),
+            Row::Set {
+                subject, relation, ..
+            }
+            | Row::Clear { subject, relation } => (
+                match subject {
+                    Ground::Named(entity) => found(self.relation.get(&(*entity, relation.clone()))),
+                    Ground::Unnamed => found(self.any_relation.get(relation)),
+                },
+                if relation == controls {
+                    found(self.any_relation.get(focus))
+                } else {
+                    NONE
+                },
+            ),
+        };
+        first.iter().chain(focus_atoms)
+    }
+}
+
 struct Grounding {
     needs: Vec<usize>,
     gives: Vec<usize>,
@@ -407,7 +512,8 @@ impl Query<'_> {
     }
 
     /// D4.10.2's table. Charges one unit per schema walked, per grounding,
-    /// per condition grounded, and per effect scanned.
+    /// per condition grounded, per effect scanned, and per atom an effect
+    /// examines.
     pub(super) fn table(&self, meter: &mut Meter) -> Planned<Table> {
         let state = self.registry.state();
         let unnamed = self
@@ -480,6 +586,7 @@ impl Query<'_> {
 
         let focus = link_relation(Focus::TARGET_TAG);
         let controls = link_relation(Controls::TARGET_TAG);
+        let slots_index = Slots::new(&builder.atoms);
         let mut groundings = Vec::with_capacity(grounded.len());
         let mut index = HashMap::new();
         for (schema, slots, needs) in grounded {
@@ -495,10 +602,16 @@ impl Query<'_> {
             for effect in schema.effects() {
                 meter.charge()?;
                 let row = self.row(effect, &name)?;
-                gives.extend(builder.atoms.iter().enumerate().filter_map(|(at, atom)| {
-                    let form = atom.form.as_ref()?;
-                    row.gives(form, &focus, &controls).then_some(at)
-                }));
+                for &at in slots_index.candidates(&row, &controls, &focus) {
+                    meter.charge()?;
+                    let form = builder.atoms[at]
+                        .form
+                        .as_ref()
+                        .expect("indexed atoms have a form");
+                    if row.gives(form, &focus, &controls) {
+                        gives.push(at);
+                    }
+                }
             }
             gives.sort_unstable();
             gives.dedup();

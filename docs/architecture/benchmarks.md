@@ -102,16 +102,18 @@ work is (re-check them, don't trust the prose blindly):
   dominates.** `plan_search` reports meter units, which count search work exactly.
   Units grow about 2x per doubling of Known values for unary schemas and 3x for
   binary ones (the table grounds every pair), about linearly in schemas the goal
-  cannot use (361 to 9,897 units from 0 to 64 at K=8), and about 1.5x per
+  cannot use (377 to 9,913 units from 0 to 64 at K=8), and about 1.5x per
   independent subgoal. An unreachable goal costs the table and one estimate, flat in
   the horizon, because the root is a dead end. Over the reference vocabulary
-  (`pursuit` `replan`), the mouse's replan costs 2,693, 8,023, 27,233, and 99,853
-  units at 5, 10, 20, and 40 items: the game's `BUDGET` of 100,000 holds at 40
-  items with no margin. At 40 items the table takes 44,206 units and the label
-  tests 28,331. The exhaustive search, kept as the test reference, grows as the
-  branching factor to the horizon (about 4x per doubling of K at H=2, 8x per
-  horizon step, 12x per subgoal), a reachable goal saves it nothing, and the
-  `BUDGET` abandons the mouse's replan at 20 items.
+  (`pursuit` `replan`), the mouse's replan costs 2,813, 8,408, 28,598, and 104,978
+  units (0.29, 0.82, 2.6, and 9.3 ms) at 5, 10, 20, and 40 items, so the game's
+  `BUDGET` of 100,000 abandons it at 40 items. At 40 items the table takes 49,331
+  units in 5.5 ms and the search 55,135 units in 3.4 ms: a table unit costs about
+  110 ns and a search unit about 60 ns, so units track time within 2x. The
+  exhaustive search, kept as the test reference, grows as the branching factor to
+  the horizon (about 4x per doubling of K at H=2, 8x per horizon step, 12x per
+  subgoal), a reachable goal saves it nothing, and the `BUDGET` abandons the mouse's
+  replan at 20 items.
 - **The commit check is linear in the world.** `support` and `pursuit` grow linearly
   in entities outside the room: at 10k entities the two full-world observations of
   one beat cost more than the replan. The change journal on the performance track
