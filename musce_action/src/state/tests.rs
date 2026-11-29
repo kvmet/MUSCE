@@ -95,11 +95,13 @@ fn evaluates_relations_components_locus_and_existence() {
 #[test]
 fn gauge_thresholds_use_registered_region_order() {
     let mut world = World::new();
-    let actor = {
+    let mut described = |text: &str| {
         let mut builder = EntityBuilder::new();
-        builder.add(Description("1234567890".into()));
+        builder.add(Description(text.into()));
         world.spawn(builder).unwrap()
     };
+    let long_actor = described("1234567890");
+    let short_actor = described("1");
     let gauge = GaugeId::new("description_length");
     let short = GaugeRegionId::new("short").unwrap();
     let long = GaugeRegionId::new("long").unwrap();
@@ -119,37 +121,38 @@ fn gauge_thresholds_use_registered_region_order() {
         )
         .unwrap();
     let schema = schema(Vec::new());
-    let action = GroundAction::new(AffordanceId::new("test").unwrap(), actor, Vec::new());
+    let evaluate = |actor, condition| {
+        let action = GroundAction::new(AffordanceId::new("test").unwrap(), actor, Vec::new());
+        state.evaluate(
+            &Formula::all(vec![condition]),
+            &schema,
+            &action,
+            None,
+            &world,
+        )
+    };
+    let at_least = |region: &GaugeRegionId| Condition::GaugeAtLeast {
+        entity: Term::Actor,
+        gauge: gauge.clone(),
+        region: region.clone(),
+    };
+    let at_most = |region: &GaugeRegionId| Condition::GaugeAtMost {
+        entity: Term::Actor,
+        gauge: gauge.clone(),
+        region: region.clone(),
+    };
 
-    assert!(
-        state
-            .evaluate(
-                &Formula::all(vec![Condition::GaugeAtLeast {
-                    entity: Term::Actor,
-                    gauge: gauge.clone(),
-                    region: long.clone(),
-                }]),
-                &schema,
-                &action,
-                None,
-                &world,
-            )
-            .unwrap()
-    );
-    assert!(
-        !state
-            .evaluate(
-                &Formula::all(vec![Condition::GaugeAtMost {
-                    entity: Term::Actor,
-                    gauge,
-                    region: short,
-                }]),
-                &schema,
-                &action,
-                None,
-                &world,
-            )
-            .unwrap()
+    assert!(evaluate(long_actor, at_least(&long)).unwrap());
+    assert!(!evaluate(long_actor, at_most(&short)).unwrap());
+    assert!(!evaluate(short_actor, at_least(&long)).unwrap());
+    assert!(evaluate(short_actor, at_most(&short)).unwrap());
+    let missing = GaugeRegionId::new("missing").unwrap();
+    assert_eq!(
+        evaluate(long_actor, at_least(&missing)),
+        Err(EvaluationError::UnknownGaugeRegion {
+            gauge: gauge.clone(),
+            region: missing,
+        })
     );
 }
 

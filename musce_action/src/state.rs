@@ -543,19 +543,6 @@ impl StateRegistry {
             })
     }
 
-    /// The qualitative region at `ordinal`, if the registered gauge has one.
-    pub fn gauge_region_at(
-        &self,
-        gauge: &GaugeId,
-        ordinal: usize,
-    ) -> Result<Option<&GaugeRegion>, EvaluationError> {
-        let entry = self
-            .gauges
-            .get(gauge)
-            .ok_or_else(|| EvaluationError::UnknownGauge(gauge.clone()))?;
-        Ok(entry.regions.get(ordinal))
-    }
-
     pub fn has_symbol_domain(&self, id: &SymbolDomainId) -> bool {
         self.symbols.contains_key(id)
     }
@@ -866,16 +853,7 @@ impl StateRegistry {
         locals: &HashMap<LocalId, Value>,
     ) -> Result<bool, EvaluationError> {
         let entity = self.entity(entity, schema, action, outcome, locals)?;
-        let entry = self
-            .gauges
-            .get(gauge)
-            .ok_or_else(|| EvaluationError::UnknownGauge(gauge.clone()))?;
-        let target = entry.by_id.get(region).copied().ok_or_else(|| {
-            EvaluationError::UnknownGaugeRegion {
-                gauge: gauge.clone(),
-                region: region.clone(),
-            }
-        })?;
+        let target = self.gauge_region_ordinal(gauge, region)?;
         let Some(reading) = reads.gauge(self, gauge, entity)? else {
             return Ok(false);
         };
