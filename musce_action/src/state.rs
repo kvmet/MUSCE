@@ -19,9 +19,11 @@ use crate::schema::{
 };
 use crate::{GaugeId, GaugeLevel, GaugeTarget};
 
+mod observation;
 mod reads;
 mod successor;
 mod validation;
+pub use observation::{Expected, Observation, Reading, Slot};
 pub use reads::{Node, StateReads};
 pub use successor::{Successor, SuccessorError};
 use validation::{validate_gauge_name, validate_regions};
@@ -467,6 +469,13 @@ impl StateRegistry {
 
     pub fn has_component(&self, id: &ComponentId) -> bool {
         self.components.contains_key(id)
+    }
+
+    /// Every registered relation id, sorted.
+    pub fn relation_ids(&self) -> Vec<&RelationId> {
+        let mut ids: Vec<_> = self.relations.keys().collect();
+        ids.sort();
+        ids
     }
 
     /// Every registered component id, sorted.

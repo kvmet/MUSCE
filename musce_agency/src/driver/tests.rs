@@ -23,11 +23,19 @@ fn action(name: &str, input: EntityId) -> GroundAction {
     )
 }
 
-fn pending(action: GroundAction, results: Vec<(ParameterId, usize)>) -> Pending {
+/// A beat dispatched at `world` whose one modeled successor writes nothing
+/// and returns `results`.
+fn pending(world: &World, action: GroundAction, results: Vec<Value>) -> Pending {
+    let state = StateRegistry::new();
     Pending {
         step: StepId(0),
         action,
-        results,
+        results: Vec::new(),
+        baseline: state.observe(world).unwrap(),
+        successors: vec![(
+            ActionOutcome::new(results),
+            Node::new(world).expected(&state).unwrap(),
+        )],
     }
 }
 
@@ -41,14 +49,20 @@ fn planned(name: &str, step: usize, input: PlanArgument) -> PlannedAction {
 
 #[test]
 fn refusal_excludes_the_exact_pending_grounding_and_discards_the_stale_tail() {
+    let world = World::new();
+    let registry = AffordanceRegistry::empty(&world).unwrap();
     let refused = action("try", EntityId(2));
     let mut pursuit = Driver::new(EntityId(1), Formula::default(), 0, u64::MAX);
-    pursuit.pending = Some(pending(refused.clone(), Vec::new()));
+    pursuit.pending = Some(pending(&world, refused.clone(), Vec::new()));
     pursuit
         .remaining
         .push(planned("finish", 1, PlanArgument::Known(EntityId(3))));
 
-    pursuit.record(&Ok(PerformOutcome::Refused(Refusal::Gate)));
+    pursuit.record(
+        &registry,
+        &world,
+        &Ok(PerformOutcome::Refused(Refusal::Gate)),
+    );
 
     assert_eq!(pursuit.excluded, vec![refused]);
     assert!(pursuit.remaining.is_empty());
@@ -57,12 +71,18 @@ fn refusal_excludes_the_exact_pending_grounding_and_discards_the_stale_tail() {
 
 #[test]
 fn commitment_preserves_the_remaining_plan() {
+    let world = World::new();
+    let registry = AffordanceRegistry::empty(&world).unwrap();
     let next = planned("finish", 1, PlanArgument::Known(EntityId(3)));
     let mut pursuit = Driver::new(EntityId(1), Formula::default(), 0, u64::MAX);
-    pursuit.pending = Some(pending(action("start", EntityId(2)), Vec::new()));
+    pursuit.pending = Some(pending(&world, action("start", EntityId(2)), Vec::new()));
     pursuit.remaining.push(next.clone());
 
-    pursuit.record(&Ok(PerformOutcome::Committed(ActionOutcome::empty())));
+    pursuit.record(
+        &registry,
+        &world,
+        &Ok(PerformOutcome::Committed(ActionOutcome::empty())),
+    );
 
     assert!(pursuit.excluded.is_empty());
     assert_eq!(pursuit.remaining, vec![next]);
@@ -74,15 +94,19 @@ fn an_error_stops_the_pursuit_without_excluding_the_grounding() {
     let registry = AffordanceRegistry::empty(&world).unwrap();
     let failing = action("try", EntityId(2));
     let mut pursuit = Driver::new(EntityId(1), Formula::default(), 0, u64::MAX);
-    pursuit.pending = Some(pending(failing.clone(), Vec::new()));
+    pursuit.pending = Some(pending(&world, failing.clone(), Vec::new()));
     pursuit
         .remaining
         .push(planned("finish", 1, PlanArgument::Known(EntityId(3))));
 
-    pursuit.record(&Err(PerformError::DeterministicRefusal {
-        affordance: failing.affordance().clone(),
-        reason: "late veto".into(),
-    }));
+    pursuit.record(
+        &registry,
+        &world,
+        &Err(PerformError::DeterministicRefusal {
+            affordance: failing.affordance().clone(),
+            reason: "late veto".into(),
+        }),
+    );
 
     assert!(pursuit.excluded.is_empty());
     assert!(pursuit.remaining.is_empty());
@@ -264,7 +288,7 @@ fn real_refusal_replans_from_committed_partial_progress() {
     assert_eq!(take.affordance().as_str(), "take");
     let result = perform(&mut fixture.world, &fixture.registry, &take);
     assert!(matches!(result, Ok(PerformOutcome::Committed(_))));
-    driver.record(&result);
+    driver.record(&fixture.registry, &fixture.world, &result);
 
     let Next::Action(refused) = driver.next(
         &fixture.registry,
@@ -278,7 +302,7 @@ fn real_refusal_replans_from_committed_partial_progress() {
     assert_eq!(refused.inputs(), [Value::Entity(fixture.bad)]);
     let result = perform(&mut fixture.world, &fixture.registry, &refused);
     assert!(matches!(result, Ok(PerformOutcome::Refused(_))));
-    driver.record(&result);
+    driver.record(&fixture.registry, &fixture.world, &result);
 
     let Next::Action(replacement) = driver.next(
         &fixture.registry,
@@ -297,7 +321,7 @@ fn real_refusal_replans_from_committed_partial_progress() {
     );
     let result = perform(&mut fixture.world, &fixture.registry, &replacement);
     assert!(matches!(result, Ok(PerformOutcome::Committed(_))));
-    driver.record(&result);
+    driver.record(&fixture.registry, &fixture.world, &result);
     assert_eq!(
         driver.next(
             &fixture.registry,
@@ -332,7 +356,7 @@ fn stale_grounding_is_refused_then_replanned_to_a_live_entity() {
         result,
         Ok(PerformOutcome::Refused(Refusal::DeadInput { slot: 0, entity })) if entity == fixture.bad
     ));
-    driver.record(&result);
+    driver.record(&fixture.registry, &fixture.world, &result);
 
     let Next::Action(replacement) = driver.next(
         &fixture.registry,
@@ -346,7 +370,7 @@ fn stale_grounding_is_refused_then_replanned_to_a_live_entity() {
     assert_eq!(replacement.inputs(), [Value::Entity(fixture.good)]);
     let result = perform(&mut fixture.world, &fixture.registry, &replacement);
     assert!(matches!(result, Ok(PerformOutcome::Committed(_))));
-    driver.record(&result);
+    driver.record(&fixture.registry, &fixture.world, &result);
     assert_eq!(
         driver.next(
             &fixture.registry,
@@ -562,3 +586,5 @@ fn a_text_input_takes_no_known_values() {
 }
 
 mod results;
+
+mod support;

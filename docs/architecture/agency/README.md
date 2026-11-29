@@ -204,6 +204,28 @@ not a second semantic model.
 
 ## Deferred
 
+### Performance track
+
+This track is scheduled next, before Extension 1, because both costs below grow with the world. Each
+item keeps the exact behavior as the test oracle for its faster form.
+
+- **Search reduction.** The exhaustive search grows with Known values, schemas,
+  and horizon: each schema has |known|^arity groundings per step. A criterion
+  bench comes first and varies each of those to find the axis that dominates.
+  The reduction it points to is proved under D4.7 before it runs. The
+  candidates are schema relevance, commutation pruning, and grounding relevance.
+  It lives in `musce_agency`, reads `AffordanceSchema::effects`, and has a
+  differential test against the exhaustive search.
+- **Support-check journal.** The [commit check](execution.md#checking-a-commit)
+  observes the whole world at dispatch and again after the commit. A
+  `musce_core` journal of each changed slot and its old value replaces both
+  scans: `StateRegistry::supporting` then compares only the journaled slots and
+  the successor's `Expected` writes, with the same signature and the same
+  `Expected`. A differential test against the full scan shows the journal is
+  exact. It needs a `musce_core` edit.
+
+### Other
+
 - Gauge planning (Extension 1).
 - Unbound finite-symbol input enumeration with the first planned affordance that
   requires it.

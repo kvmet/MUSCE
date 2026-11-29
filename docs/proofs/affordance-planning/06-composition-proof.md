@@ -98,9 +98,10 @@ opposite mutant boundaries; they do not replace T6.1.
 ## Production correspondence
 
 Every C1 premise is open in production: the planner is not D4.6's traversal,
-no check verifies O1's read coherence end to end, no support test or reference
-validator runs outside tests, and the driver's commit interval discipline is
-unaudited. T6.1 therefore certifies the specification's composition, and
+no check verifies O1's read coherence end to end, the driver's support test
+rebases its witness node on the live world at each dispatch where the
+reference validator carries the previous successor, and the driver's commit
+interval discipline is unaudited. T6.1 therefore certifies the specification's composition, and
 [implementation correspondence](implementation-correspondence.md) is the audit
 of what production would need to conform. This satisfies completion criterion
 6 of the [README](README.md) as a coverage map, not as a conformance result.

@@ -124,7 +124,8 @@ fn pursue_goal(ctx: &mut SystemCtx<'_>, eater: EntityId, goal: &Formula) {
                 if let Err(error) = &result {
                     tracing::error!(error = %error, "consume pursuit action failed");
                 }
-                pursuit.record(&result);
+                let (world, registry) = ctx.planning();
+                pursuit.record(registry, world, &result);
             }
             Next::Complete(_) => return,
         }

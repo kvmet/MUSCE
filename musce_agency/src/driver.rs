@@ -2,8 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use musce_action::schema::{AffordanceId, Formula, GroundAction, ParameterId, Value, ValueSort};
-use musce_action::state::WitnessDomain;
+use musce_action::schema::{
+    ActionOutcome, AffordanceId, Formula, GroundAction, ParameterId, Value, ValueSort,
+};
+use musce_action::state::{Expected, Node, Observation, WitnessDomain};
 use musce_action::{Abort, AffordanceRegistry, Meter, PerformError, PerformOutcome, Verdict};
 use musce_core::{EntityId, World};
 
@@ -15,8 +17,8 @@ use crate::{GoalError, evaluate_goal};
 /// `Abandoned` covers no route within the horizon and a search that ran out
 /// of budget. `Failed` follows a perform error: the pursuit stopped without
 /// excluding the grounding, because an error says nothing about whether it
-/// applies. `GoalError` and `PlanError` stop the pursuit; a later beat request
-/// reports `Failed`.
+/// applies. `GoalError`, `PlanError`, and `Mismatch` stop the pursuit; a
+/// later beat request reports `Failed`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Progress {
     Achieved,
@@ -24,6 +26,9 @@ pub enum Progress {
     Failed,
     GoalError(GoalError),
     PlanError(PlanError),
+    /// The committed `step` matches none of its modeled successors from the
+    /// world it started in, so its handler broke the effect contract (D5.3).
+    Mismatch(StepId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +54,8 @@ pub struct Driver {
     pending: Option<Pending>,
     replans: usize,
     failed: bool,
+    /// What the next beat request reports once the pursuit stops in `record`.
+    stopped: Option<Progress>,
 }
 
 impl Driver {
@@ -66,6 +73,7 @@ impl Driver {
             pending: None,
             replans: 0,
             failed: false,
+            stopped: None,
         }
     }
 
@@ -85,7 +93,7 @@ impl Driver {
             "record the pending beat before requesting another"
         );
         if self.failed {
-            return Next::Complete(Progress::Failed);
+            return Next::Complete(self.stopped.take().unwrap_or(Progress::Failed));
         }
         let mut unlimited = Meter::new(u64::MAX);
         match evaluate_goal(
@@ -110,20 +118,18 @@ impl Driver {
         }
         if !self.remaining.is_empty() {
             let planned = self.remaining.remove(0);
-            let pending = match self.resolve(registry, &planned) {
-                Ok(pending) => pending,
+            match self.dispatch(registry, &planned, world) {
+                Ok(Some(pending)) => {
+                    let action = pending.action.clone();
+                    self.pending = Some(pending);
+                    return Next::Action(action);
+                }
+                Ok(None) => self.remaining.clear(),
                 Err(error) => {
                     self.remaining.clear();
                     self.failed = true;
                     return Next::Complete(Progress::PlanError(error));
                 }
-            };
-            if self.excluded.contains(&pending.action) {
-                self.remaining.clear();
-            } else {
-                let action = pending.action.clone();
-                self.pending = Some(pending);
-                return Next::Action(action);
             }
         }
         if self.replans >= MAX_REPLANS {
@@ -164,12 +170,15 @@ impl Driver {
     }
 
     /// `planned` as a ground action, each result reference replaced by the
-    /// entity its step committed.
-    fn resolve(
+    /// entity its step committed, with the successors its commit is checked
+    /// against. `None` when the action is excluded or has no successor at
+    /// `world`.
+    fn dispatch(
         &self,
         registry: &AffordanceRegistry,
         planned: &PlannedAction,
-    ) -> Result<Pending, PlanError> {
+        world: &World,
+    ) -> Result<Option<Pending>, PlanError> {
         let schema = registry
             .schema(&planned.affordance)
             .ok_or_else(|| PlanError::UnknownAffordance(planned.affordance.clone()))?;
@@ -188,44 +197,75 @@ impl Driver {
                     }),
             })
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Pending {
+        let action = GroundAction::new(planned.affordance.clone(), self.actor, inputs);
+        if self.excluded.contains(&action) {
+            return Ok(None);
+        }
+        let state = registry.state();
+        let successors = state
+            .successors(
+                &Node::new(world),
+                schema,
+                &action,
+                &mut Meter::new(u64::MAX),
+            )
+            .map_err(|abort| match abort {
+                Abort::Error(error) => PlanError::Successor(error),
+                Abort::Exhausted => unreachable!("one step's successors cannot charge u64::MAX"),
+            })?
+            .into_iter()
+            .map(|successor| Ok((successor.outcome, successor.node.expected(state)?)))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(PlanError::Evaluation)?;
+        if successors.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(Pending {
             step: planned.step,
-            action: GroundAction::new(planned.affordance.clone(), self.actor, inputs),
+            action,
             results: schema
                 .results()
                 .map(|result| (result.id().clone(), usize::from(result.slot())))
                 .collect(),
-        })
+            baseline: state.observe(world).map_err(PlanError::Evaluation)?,
+            successors,
+        }))
     }
 
-    /// Classify the pending beat's perform result. A commit binds the step's
-    /// results; a refusal excludes the grounding and replans; an error, or a
-    /// committed tuple that does not fit the schema's results, stops the
-    /// pursuit as `Failed` and binds nothing.
-    pub fn record(&mut self, result: &Result<PerformOutcome, PerformError>) {
+    /// Classify the pending beat's perform result against `world`, the world
+    /// right after the commit. A commit supported by a modeled successor binds
+    /// the step's results; any other commit stops the pursuit as `Mismatch`. A
+    /// refusal excludes the grounding and replans; an error stops the pursuit
+    /// as `Failed`.
+    pub fn record(
+        &mut self,
+        registry: &AffordanceRegistry,
+        world: &World,
+        result: &Result<PerformOutcome, PerformError>,
+    ) {
         let pending = self.pending.take().expect("no pursuit beat is pending");
         match result {
             Ok(PerformOutcome::Committed(outcome)) => {
-                let values = outcome.results();
-                let bound: Option<Vec<_>> = (values.len() == pending.results.len())
-                    .then(|| {
-                        pending
-                            .results
-                            .into_iter()
-                            .map(|(id, slot)| Some((id, values.get(slot)?.as_entity()?)))
-                            .collect()
-                    })
-                    .flatten();
-                match bound {
-                    Some(bound) => {
-                        for (result, entity) in bound {
+                let candidates: Vec<&Expected> = pending
+                    .successors
+                    .iter()
+                    .filter(|(modeled, _)| modeled.results() == outcome.results())
+                    .map(|(_, expected)| expected)
+                    .collect();
+                match registry
+                    .state()
+                    .supporting(&pending.baseline, &candidates, world)
+                {
+                    Ok(Some(_)) => {
+                        for (result, slot) in pending.results {
+                            let entity = outcome.results()[slot]
+                                .as_entity()
+                                .expect("a supported tuple equals a modeled Entity tuple");
                             self.bindings.bind(pending.step, result, entity);
                         }
                     }
-                    None => {
-                        self.remaining.clear();
-                        self.failed = true;
-                    }
+                    Ok(None) => self.stop(Progress::Mismatch(pending.step)),
+                    Err(error) => self.stop(Progress::PlanError(PlanError::Evaluation(error))),
                 }
             }
             Ok(PerformOutcome::Refused(_)) => {
@@ -238,14 +278,23 @@ impl Driver {
             }
         }
     }
+
+    fn stop(&mut self, progress: Progress) {
+        self.remaining.clear();
+        self.failed = true;
+        self.stopped = Some(progress);
+    }
 }
 
-/// A dispatched beat: its route step, its resolved action, and the slot of
-/// each result its commit binds.
+/// A dispatched beat: its route step, its resolved action, the slot of each
+/// result its commit binds, the observation of the world it starts in, and
+/// each modeled successor's results and writes.
 struct Pending {
     step: StepId,
     action: GroundAction,
     results: Vec<(ParameterId, usize)>,
+    baseline: Observation,
+    successors: Vec<(ActionOutcome, Expected)>,
 }
 
 /// `known` as the Known values of every Entity input of every schema.

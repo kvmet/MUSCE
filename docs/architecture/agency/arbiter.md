@@ -91,7 +91,10 @@ loop {                                   // once per scheduled agent turn
     let mut driver = Driver::new(actor, goal.condition().clone(), horizon, budget);
     let progress = loop {
         match driver.next(registry, &verdict, &weights, &known, world) {
-            Next::Action(action) => driver.record(&perform(action)),
+            Next::Action(action) => {
+                let result = perform(action);
+                driver.record(registry, world, &result);
+            }
             Next::Complete(progress) => break progress,
         }
     };
@@ -100,7 +103,8 @@ loop {                                   // once per scheduled agent turn
         | Progress::Abandoned
         | Progress::Failed
         | Progress::GoalError(_)
-        | Progress::PlanError(_) => arbiter.release(),
+        | Progress::PlanError(_)
+        | Progress::Mismatch(_) => arbiter.release(),
     }
 }
 ```

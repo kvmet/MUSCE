@@ -186,10 +186,11 @@ sequence, and no claim about unobserved intermediate slots or future behavior.
 dispatch path. `validate_grounding` rejects a malformed grounding (arity, sort,
 registered symbol domain) as an error; then actor and Entity-input liveness, the
 gate, and guards run per attempt, matching D5.1 items 2 to 4 in order, and the
-symbol-input check admits no planner grounding under the Section 1 preamble. `validate_results` checks arity and sort
-only; the C-D3.5 Create freshness certificate is not enforced at commit, and
-[contract.rs](../../../musce_action/src/contract.rs) `EffectOracle` verifies
-post-commit state but runs only in tests, so D5.3's support test never executes.
+symbol-input check admits no planner grounding under the Section 1 preamble.
+`validate_results` checks arity and sort only; the C-D3.5 Create freshness
+certificate is not enforced at commit by `perform`, but the driver's support
+test rejects a non-fresh result, because condition 1 compares it with the
+successor's frontier allocation.
 
 The [planner](../../../musce_agency/src/plan.rs) returns routes of `PlannedAction`s
 whose inputs may be `ResultRef`s, bound during search by a modeled result store.
@@ -208,8 +209,15 @@ nothing and stops the pursuit as `Failed`.
 [driver.rs](../../../musce_agency/src/driver.rs) runs a stored plan until empty,
 then re-derives; `record` of a refusal excludes the refused grounding and drops
 the tail, and `record` of an error drops the tail and stops the pursuit as
-`Failed` without exclusion, matching D5.5. There is no post-commit support test (D5.3 unimplemented);
-the retry cap (`MAX_REPLANS`) is app policy as D5.5 allows.
+`Failed` without exclusion, matching D5.5. `record` runs the D5.3 support test
+against successors computed at dispatch (`StateRegistry::successors`,
+`Node::expected`) over an `Observation` of the dispatch world
+([state/observation.rs](../../../musce_action/src/state/observation.rs)); an
+unsupported commit stops the pursuit as `Progress::Mismatch`. The witness node
+is the live world at dispatch, not the carried successor: the two coincide when
+no commit lands between beats, and the
+[map](implementation-correspondence.md) records the divergence otherwise. The
+retry cap (`MAX_REPLANS`) is app policy as D5.5 allows.
 
 The mutate phase is infallible once run
 ([actions.md](../../architecture/actions.md)), but the handler mutates before

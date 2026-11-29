@@ -109,10 +109,10 @@ pub struct Node<'w> {
     world: &'w World,
     /// The next identity this node allocates (C-D3.4).
     pub(super) frontier: u64,
-    born: BTreeSet<EntityId>,
-    died: HashSet<EntityId>,
-    relations: HashMap<(EntityId, RelationId), Option<EntityId>>,
-    components: HashMap<(EntityId, ComponentId), bool>,
+    pub(super) born: BTreeSet<EntityId>,
+    pub(super) died: HashSet<EntityId>,
+    pub(super) relations: HashMap<(EntityId, RelationId), Option<EntityId>>,
+    pub(super) components: HashMap<(EntityId, ComponentId), bool>,
 }
 
 impl<'w> Node<'w> {

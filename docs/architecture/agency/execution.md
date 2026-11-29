@@ -1,12 +1,14 @@
 # Execution and Replanning
 
 > Status: **canonical pursuit state machine built.** It owns no world or registry
-> borrow, yields one grounded canonical action at a time, binds each committed
-> result for the later steps that use it, detects a goal reached ahead of a
-> conservative plan tail, classifies each perform result, excludes refused
-> groundings, replans from live state, and stops on a perform error or a goal it
-> cannot decide. Each replan is one bounded [planner](planner.md) query.
-> Cross-tick scheduling and the post-commit support test remain unbuilt.
+> borrow, yields one grounded canonical action at a time, checks each commit
+> against the step's modeled successors, binds each committed result for the
+> later steps that use it, detects a goal reached ahead of a conservative plan
+> tail, classifies each perform result, excludes refused groundings, replans
+> from live state, and stops on a perform error, a mismatch, or a goal it cannot
+> decide. Each replan is one bounded [planner](planner.md) query. Cross-tick
+> scheduling remains unbuilt, and the support check scans the whole world (see
+> [Checking a commit](#checking-a-commit)).
 
 The driver is the executing half of agency. Given a committed goal, it asks the
 planner for a transient plan, runs its steps through the app's shared affordance
@@ -56,18 +58,19 @@ modeled. The resolved `GroundAction` is the beat:
 | every input resolves, action not excluded | yields `Next::Action` |
 | a reference has no binding | `Progress::PlanError(MissingBinding)`; the next `next` returns `Progress::Failed` |
 | the resolved action is excluded | not performed; drops the tail and replans |
+| the action has no modeled successor at the live world | not performed; drops the tail and replans |
 
 `perform` then validates the inputs against the signature, and a missing or
 destroyed entity blocks the beat before gate or guard evaluation; execution
 performs no grammar interpretation or entity name resolution.
 
-The caller passes the perform result to `Driver::record` unchanged, so the
-classification lives in one place:
+The caller passes the perform result to `Driver::record` unchanged, with the
+world right after the commit, so the classification lives in one place:
 
 | Perform result | Driver |
 |---|---|
-| `Ok(Committed(_))` | binds the step's results and keeps the plan tail |
-| `Ok(Committed(_))` whose results do not fit the schema | binds nothing; the next `next` returns `Progress::Failed` |
+| `Ok(Committed(_))` matching a modeled successor | binds the step's results and keeps the plan tail |
+| `Ok(Committed(_))` matching none | binds nothing; `Progress::Mismatch(step)`, then `Progress::Failed` |
 | `Ok(Refused(_))`: dead actor or input, gate, guard, contested resolution | excludes the exact grounding, drops the tail, replans |
 | `Err(PerformError)` | drops the tail without exclusion; the next `next` returns `Progress::Failed` |
 
@@ -75,6 +78,37 @@ A deterministic refusal or a handler's reported commit failure after live
 inputs, an admitting gate, and true guards is a `PerformError`, never a refusal.
 An error says nothing about whether the grounding applies, so it excludes
 nothing.
+
+## Checking a commit
+
+At dispatch, the driver computes the step's successors from the live world, the
+same successors the planner expands, and keeps an `Observation` of that world
+plus each successor's results and `Expected` writes. `record` then requires the
+committed world to agree with one successor:
+
+1. the actual results equal the successor's modeled results;
+2. every registered relation target, stored component, and liveness read equals
+   the observation with the successor's writes applied;
+3. the frontier equals the successor's frontier.
+
+Locus and the identity and relation-link components are functions of those
+reads, so they agree whenever the primitive reads do. A step with several
+successors (an unpinned relation target) is supported by any one of them.
+
+The witness node of each step is the live world at its dispatch. When no other
+commit lands between a route's beats, that is the previous step's supported
+successor, and the check is exactly D5.3. When another actor commits between
+beats, the check still asks whether this step's commit is a modeled transition
+from the world it started in, so other actors' work never invalidates a
+pursuit. The commit interval (dispatch, handler, `record`) admits no other
+commit, so a mismatch always means the handler committed something its
+declared effects do not describe. The driver therefore stops instead of
+replanning, which would run the broken handler again.
+
+The check observes the whole world twice per beat, so it costs time
+proportional to the world. A change journal can replace the dispatch-time
+observation without changing `Expected`, the driver, or
+`StateRegistry::supporting`; see the [agency README](README.md#deferred).
 
 ## Replan on a refusal
 
@@ -118,7 +152,7 @@ The driver therefore reports:
 
 ```text
 Progress = Achieved | Abandoned | Failed | GoalError(GoalError)
-         | PlanError(PlanError)
+         | PlanError(PlanError) | Mismatch(StepId)
 ```
 
 Before each beat the driver checks the goal with `evaluate_goal`: it validates the
@@ -177,7 +211,7 @@ loop {
     match pursuit.next(registry, &verdict, &weights, &known, world) {
         Next::Action(action) => {
             let result = perform_through_context(action);
-            pursuit.record(&result);
+            pursuit.record(registry, world, &result);
         }
         Next::Complete(progress) => break progress,
     }
@@ -208,6 +242,8 @@ Tests must prove:
 - a later step takes the live created result, even when it differs from the
   modeled one;
 - a result that resolves to an excluded action is never performed;
+- a commit outside the step's modeled successors stops the pursuit as a
+  mismatch, and a commit matching any one successor is supported;
 - gauge effects cross a qualitative region strictly in their advertised direction.
 
 ## Relation to the other docs

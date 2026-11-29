@@ -289,7 +289,8 @@ fn pursue_goal(ctx: &mut SystemCtx<'_>, bird: EntityId, goal: &Formula) -> Progr
                 if let Err(error) = &result {
                     tracing::error!(error = %error, "hoard pursuit action failed");
                 }
-                pursuit.record(&result);
+                let (world, registry) = ctx.planning();
+                pursuit.record(registry, world, &result);
             }
             Next::Complete(progress) => return progress,
         }
