@@ -246,3 +246,65 @@ fn the_goal_reads_the_query_witness_domain() {
         ground("take", fx.actor, &[fx.second])
     );
 }
+
+/// The goal that some witness does not exist.
+fn a_missing_witness() -> Formula {
+    let witness = LocalId::new("witness").unwrap();
+    Formula::new(
+        vec![Local::new(witness.clone(), ValueSort::Entity)],
+        vec![Condition::Exists {
+            entity: Term::Local(witness),
+            exists: false,
+        }],
+    )
+}
+
+#[test]
+fn a_dead_or_destroyed_entity_never_witnesses_the_goal() {
+    let probe = fixture();
+    let destroy = schema(
+        "destroy",
+        Vec::new(),
+        Vec::new(),
+        vec![Effect::Destroy {
+            entity: Term::Constant(Value::Entity(probe.first)),
+        }],
+        Gate::Open,
+        Resolution::Deterministic,
+    );
+    let fx = fixture_with(vec![destroy]);
+    let guest = Verdict::guest();
+    let goal = a_missing_witness();
+    let witnesses = [fx.actor, fx.first, fx.dead];
+    let mut query = query(&fx, &guest);
+    query.goal = &goal;
+    query.horizon = 1;
+    query.witness = WitnessDomain::LiveKnown(&witnesses);
+    assert_eq!(query.search(&mut Meter::new(u64::MAX)), Ok(None));
+}
+
+#[test]
+fn an_unused_goal_local_still_needs_a_live_known_witness() {
+    let fx = fixture();
+    let guest = Verdict::guest();
+    let goal = Formula::new(
+        vec![Local::new(
+            LocalId::new("witness").unwrap(),
+            ValueSort::Entity,
+        )],
+        Vec::new(),
+    );
+    let none = [];
+    let dead = [fx.dead];
+    let alive = [fx.dead, fx.actor];
+    for (witnesses, holds) in [(&none[..], false), (&dead[..], false), (&alive[..], true)] {
+        let mut query = query(&fx, &guest);
+        query.goal = &goal;
+        query.witness = WitnessDomain::LiveKnown(witnesses);
+        assert_eq!(
+            query.search(&mut Meter::new(u64::MAX)).unwrap().is_some(),
+            holds,
+            "witnesses {witnesses:?}"
+        );
+    }
+}

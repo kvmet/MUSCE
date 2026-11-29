@@ -193,11 +193,11 @@ only; the C-D3.5 Create freshness certificate is not enforced at commit, and
 [contract.rs](../../../musce_action/src/contract.rs) `EffectOracle` verifies
 post-commit state but runs only in tests, so D5.3's support test never executes.
 
-[planner.rs](../../../musce_agency/src/planner.rs) defines `Step` as a
-`GroundAction` and a plan as `Vec<Step>` with inputs grounded at plan time; there
-is no `ResultRef` or binding store, so a newly created identity becomes usable
-only by re-planning against an expanded `known` list: today every result handoff
-is a fresh query rather than D5.2 binding extension.
+The [planner](../../../musce_agency/src/plan.rs) returns routes of `PlannedAction`s
+whose inputs may be `ResultRef`s, bound during search by a modeled result store.
+The [driver](../../../musce_agency/src/driver.rs) keeps no store at execution: it
+runs only routes whose inputs are all Known values and stops on any other as
+`Progress::UnresolvedResult`, so execution has no D5.2 binding extension yet.
 
 [driver.rs](../../../musce_agency/src/driver.rs) runs a stored plan until empty,
 then re-derives; `record` of a refusal excludes the refused grounding and drops

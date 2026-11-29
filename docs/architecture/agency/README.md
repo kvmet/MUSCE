@@ -1,13 +1,12 @@
 # Agency
 
-> Status: **canonical planner, arbiter, and pursuit driver built.** The planner
-> regresses typed relation, component, locus, existence, and qualitative gauge
-> state, including functional inequalities, side-effect interference, and
-> boundary-aware locus proofs. It grounds multiple entity inputs from
-> app-supplied knowledge, emits canonical `GroundAction`s, and excludes refused
-> groundings during pursuit. The driver plans through the
-> [forward planner](forward-planner.md); the regression planner has no caller.
-> Gauge goals do not plan, and fresh-result dependencies remain deferred.
+> Status: **planner, arbiter, and pursuit driver built.** The planner searches
+> forward from the world over relation, component, locus, and existence state
+> for a cheapest bounded route to the goal. It binds Entity inputs from
+> app-supplied Known values and earlier created results, validates each query
+> before reading the goal, and excludes refused groundings during pursuit. Gauge
+> vocabulary does not plan, and the driver does not run a route through a
+> created result.
 
 Agency lets an entity pursue a world-state goal through the same gameplay acts a
 player uses. It adds selection and planning, not a second mutation or rule path.
@@ -16,7 +15,8 @@ player uses. It adds selection and planning, not a second mutation or rule path.
 
 1. **Drives** read an actor's internal state and propose goals with urgency.
 2. **The arbiter** chooses among goals and maintains commitment with hysteresis.
-3. **The planner** regresses a chosen goal through registered affordance effects.
+3. **The planner** searches forward from the world through registered
+   affordance effects to a state where the chosen goal holds.
 4. **The execution driver** runs steps and replans around contested outcomes.
 5. **Affordance implementations** honor their resolution contract and commit through the
    structural action executor.
@@ -39,10 +39,10 @@ The non-optional engine layer owns:
 
 The optional `musce_agency` crate owns:
 
-- effect-goal unification and backward regression;
-- candidate binding against actor knowledge;
-- the cost model;
-- plan search and exclusion;
+- the planning admission rule and query validation;
+- label construction from actor knowledge and earlier results;
+- step weights (`Weights`);
+- bounded forward search and exclusion;
 - the arbiter and execution driver.
 
 App content owns concrete relation/component/gauge ids, affordance schemas,
@@ -50,8 +50,9 @@ handlers, costs, drives, goals, and knowledge/perception policy.
 
 ## Why the vocabulary is closed
 
-Planning requires static comparison between a desired state and an action's
-advertised transition. The state algebra is:
+Planning applies each action's advertised transition to modeled state and reads
+the goal there, so every transition must be a closed, declared effect. The state
+algebra is:
 
 ```text
 RelationTarget    ↔ SetRelation / ClearRelation
@@ -62,16 +63,15 @@ Exists            ↔ Create / Destroy
 ```
 
 Relation kinds, component ids, gauge ids, and qualitative-region ids are open app
-vocabulary. Arbitrary semantic predicate callbacks are excluded because
-queryability does not make a condition regressible. Relation and locus slots are
-functional, so assignment and interference are explicit.
+vocabulary. Arbitrary semantic predicate callbacks are excluded because no
+declared effect says how an action changes their answer. Relation and locus slots
+are functional, so assignment and interference are explicit. The planner admits
+no gauge row (Extension 1).
 
-Creation writes a fresh result parameter. The schema and runtime reserve result
-bindings now. Until fresh-result regression is implemented, every effect
-containing a result term is excluded as a reverse-index achiever, and a schema
-with an ungroundable result-bearing effect is conservatively unavailable as a
-planner predecessor. Execution and effect-contract verification still understand
-result terms after a successful outcome supplies them.
+Creation writes a fresh result parameter. The planner models `Create` by
+allocating at the world's frontier, and a later step may take that result as an
+input (`ResultRef`). The driver stops on such a route until execution keeps a
+result store.
 
 Categorical facts use functional relations or component presence. Spatial scope
 uses the derived `LocusOf` slot. Ordered values use registered gauge regions and
@@ -106,11 +106,11 @@ substitutions and converge on this one ground form.
 
 ## Knowledge and binding
 
-The planner binds open entity parameters only from candidates the actor knows.
-Knowledge is gameplay: the planner never scans a global index to discover an
-unknown object.
+The planner binds entity inputs only from the Known values the caller supplies
+and from results earlier steps create. Knowledge is gameplay: the planner never
+scans a global index to discover an unknown object.
 
-The current truth about a known candidate is read when planning and again when
+The current truth about a known entity is read when planning and again when
 executing. A later belief model may allow remembered state to diverge from truth,
 but that changes the knowledge source rather than the condition/effect algebra.
 
@@ -119,15 +119,13 @@ non-enumerable text must be supplied and is never invented by the planner.
 
 ## Planning and execution
 
-Backward regression unifies a goal condition with an affordance effect. The
-substitution is applied to the affordance's requirements, preserving identity:
-deleting a specific picture requires control of that picture.
-
-Remaining entity inputs are solved from their conditions. Every input in the
-current planner is ground before its step executes. Cross-step references to a
-fresh result remain the deferred extension described below. Locus proofs include
-containment edges and marker states that earlier steps must preserve. Destruction
-steps with structural requirements are declined until cascade regression exists.
+The planner searches forward from the world. At each modeled node it forms every
+applicable label: each admitted affordance with each tuple of Known values and
+earlier results, checked by the same liveness, gate, and guard function the
+performer runs. Each label's canonical successors apply its declared effects to
+modeled state. The search keeps the cheapest route, under the app's `Weights`,
+of at most the query's horizon, to a node where the goal holds. See
+[planner.md](planner.md).
 
 Execution calls the same app implementation as a player command or pointing
 action. It first revalidates that every entity input is live, then rechecks the
@@ -148,9 +146,10 @@ choice. This keeps authority and causal responsibility explicit.
 
 Gauges expose ordered derived readings without leaking backing component
 representations. Apps register qualitative regions over the raw finite reading.
-Planner goals use one-sided named thresholds; effects promise strict `Up` or
+Goals and guards use one-sided named thresholds; effects promise strict `Up` or
 `Down` progress. Exact raw points and interior bands remain handler-query values
-outside planner goals and affordance guards.
+outside goals and affordance guards. The planner admits no gauge condition or
+effect, so a gauge goal is a planning error until Extension 1.
 
 State about a relationship is represented on a reified relationship entity. For
 example, an attitude entity relates an owner to a subject and carries an
@@ -189,14 +188,10 @@ not a second semantic model.
 
 - [affordances.md](affordances.md): concrete signatures, effects, and grounded
   execution.
-- [preconditions.md](preconditions.md): terms, condition algebra, substitution,
-  and candidate binding.
-- [planner.md](planner.md): backward search, reverse indexing, binding, and
-  termination.
-- [forward-planner.md](forward-planner.md): the D4 forward planner, its query
-  validation, and its search.
-- [regression.md](regression.md): assignment interference, QSIM handling, and
-  boundary-aware locus regression.
+- [preconditions.md](preconditions.md): terms, the condition algebra, and input
+  binding.
+- [planner.md](planner.md): admission, query validation, labels, and the
+  bounded forward search.
 - [arbiter.md](arbiter.md): goal selection and commitment.
 - [execution.md](execution.md): result-aware execution and contested replanning.
 - [drives.md](drives.md): urgency-producing app policy.
@@ -209,15 +204,14 @@ not a second semantic model.
 
 ## Deferred
 
-- Fresh-result regression, interference checks, and result references with the
-  first producer/consumer plan that uses a created result.
-- Destruction-cascade regression when a planning consumer combines destruction
-  with locus or containment/marker requirements.
+- Running a route through a created result: a result store and an exclusion
+  re-check in execution (E1).
+- Gauge planning (Extension 1).
 - Unbound finite-symbol input enumeration with the first planned affordance that
   requires it.
 - Multi-room knowledge with content that needs it; belief separate from truth with
   a consumer that can act on mistaken information.
 - One-beat-per-tick or round-robin interleaving with a concrete multi-actor consumer.
   Runtime retention and persisted pursuit continuity are separate decisions.
-- Per-actor cost learning with an actual learning policy.
+- Per-actor weight learning with an actual learning policy.
 - Non-Rust authoring with a content author or hot-reload requirement.

@@ -79,8 +79,8 @@ equations and does not prove these finite transitions.
 ## Source correspondence
 
 C1's premises are the audit's spine: premise 2 against
-[planner.rs](../../../musce_agency/src/planner.rs) (regression, incumbent after
-cutoff, logging cutoffs: see Section 4's
+[plan.rs](../../../musce_agency/src/plan.rs) (D4.8 through D4.9's entry, tied to
+T4.4 by T4.6: see Section 4's
 [correspondence](04-bounded-planning.md)); premises 4 and 5 against
 [perform.rs](../../../musce_action/src/perform.rs) and
 [driver.rs](../../../musce_agency/src/driver.rs) (no support test, no binding

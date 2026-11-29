@@ -2,8 +2,8 @@
 
 > Status: **categorical reference drives built.** Drives remain app policy over
 > need state and emit canonical condition formulas. The reference hunger and
-> hoard drives use components and relations. Qualitative gauge planning is built,
-> though the reference app does not yet define a gauge-driven need policy.
+> hoard drives use components and relations. Gauge goals do not plan until
+> Extension 1.
 
 A drive turns an actor's internal need into a goal and an urgency. It does not
 choose actions. The arbiter chooses among goals, the planner finds grounded
@@ -25,32 +25,35 @@ Drives do not query the world for candidate objects. A hunger drive knows that t
 actor wants a lower hunger reading; the planner decides which known food and which
 affordances can move it there.
 
-## Gauge goals
+## Goals over categorical state
 
-Ordered needs are registered qualitative gauge thresholds:
+The reference hunger drive reads an exact need level for urgency and emits a
+categorical goal:
 
 ```text
 hunger drive:
-    goal = GaugeAtMost(Actor, Hunger, Sated)
+    goal = HasComponent(Actor, Fed)
     urgency = app_curve(current_hunger)
 ```
 
 An `eat(food)` affordance advertises:
 
 ```text
-ShiftGauge(Actor, Hunger, Down)
-Destroy(food)
+RemoveComponent(food, Edible)
+SetComponent(Actor, Fed)
 ```
 
-The goal identifies no food. During regression, `eat` is selected by the matching
-hunger direction, then its `food` parameter is bound from its conditions:
+The goal identifies no food. The planner tries `eat` with each known `food`; its
+guards hold only for food the actor holds:
 
 ```text
 HasComponent(food, Edible)
 RelationTargetIs(food, ContainedBy, Actor)
 ```
 
-This is the ordinary free-parameter binding path, not a special consume mechanism.
+so the route takes a known food first. This is the ordinary input binding path,
+not a special consume mechanism. A gauge goal such as
+`GaugeAtMost(Actor, Hunger, Sated)` is a planning error until Extension 1.
 
 Categorical drives remain ordinary formulas. A hoarding goal can be:
 

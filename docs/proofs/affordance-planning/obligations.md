@@ -172,13 +172,11 @@ step changed an approved theorem.
 Repository anchors are [schema.rs](../../../musce_action/src/schema.rs),
 [state.rs](../../../musce_action/src/state.rs),
 [schema validation](../../../musce_action/src/perform/validation.rs), and
-[planner.rs](../../../musce_agency/src/planner.rs). The runtime evaluator already
+[plan.rs](../../../musce_agency/src/plan.rs). The runtime evaluator already
 uses live Entity locals, registered Symbol locals, tagged values, and optional
-entity comparisons. It rejects Text locals. The current planner additionally
-omits Symbol-local grounding and lacks whole-goal validation. Its concrete Step
-type does not yet implement PlanArgument. Planner evaluation errors also collapse
-to false, a production correctness defect: reader errors can be treated as an
-unsatisfied goal or an inapplicable branch instead of an explicit failure.
+entity comparisons. It rejects Text locals. The planner admits no non-Entity
+local (Section 1 preamble), validates the whole goal, implements PlanArgument,
+and reports every evaluation error as an error.
 Raw evaluation does not validate Symbol membership in every supplied
 binding; performer input/result validation supplies that check on its path.
 These are correspondence gaps, not premises that remove cases from the model.

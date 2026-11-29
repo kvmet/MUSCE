@@ -211,3 +211,26 @@ fn validation_spends_the_shared_budget() {
     query.goal = &unknown;
     assert_eq!(query.plan(&mut Meter::new(0)), Err(Abort::Exhausted));
 }
+
+#[test]
+fn every_schema_walked_costs_budget() {
+    let guest = Verdict::guest();
+    let spent = |fx: &Fixture| {
+        let mut meter = Meter::new(u64::MAX);
+        query(fx, &guest).plan(&mut meter).unwrap();
+        u64::MAX - meter.remaining()
+    };
+    let opaque = (0..4)
+        .map(|at| {
+            schema(
+                &format!("opaque{at}"),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Gate::Open,
+                Resolution::Opaque,
+            )
+        })
+        .collect();
+    assert!(spent(&fixture_with(opaque)) >= spent(&fixture()) + 4);
+}

@@ -23,7 +23,7 @@ use musce_action::schema::Formula;
 pub type Urgency = u32;
 
 /// A want handed to the arbiter: the predicate to make true and how urgently. The
-/// predicate is a goal clause, ground or existential, the planner regresses toward.
+/// predicate is a goal clause, ground or existential, the planner searches toward.
 /// Goal *identity* is its predicate, not its urgency: the same want re-offered with
 /// a shifted urgency is the same commitment, refreshed, not a new goal.
 #[derive(Debug, Clone, PartialEq, Eq)]

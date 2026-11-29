@@ -90,7 +90,7 @@ pub(crate) fn goal_schema() -> AffordanceSchema {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use musce_action::schema::{ComponentId, Condition, Term};
+    use musce_action::schema::{ComponentId, Condition, Local, LocalId, Term, Value, ValueSort};
     use musce_core::EntityBuilder;
 
     use crate::plan::Unit;
@@ -151,5 +151,40 @@ mod tests {
             ),
             Err(Abort::Error(GoalError::Invalid(_)))
         ));
+    }
+
+    #[test]
+    fn an_entity_local_needs_a_live_known_witness() {
+        let mut world = World::new();
+        let actor = world.spawn(EntityBuilder::new()).unwrap();
+        let dead = world.spawn(EntityBuilder::new()).unwrap();
+        world.despawn(dead);
+        let registry = AffordanceRegistry::empty(&world).unwrap();
+        let holds = |goal: &Formula, known: &[EntityId]| {
+            evaluate_goal(
+                &registry,
+                actor,
+                goal,
+                known,
+                &world,
+                &mut Meter::new(u64::MAX),
+            )
+            .unwrap()
+        };
+        let unused = Formula::new(
+            vec![Local::new(
+                LocalId::new("witness").unwrap(),
+                ValueSort::Entity,
+            )],
+            Vec::new(),
+        );
+        assert!(!holds(&unused, &[]));
+        assert!(!holds(&unused, &[dead]));
+        assert!(holds(&unused, &[dead, actor]));
+        let dead_constant = Formula::all(vec![Condition::Exists {
+            entity: Term::Constant(Value::Entity(dead)),
+            exists: false,
+        }]);
+        assert!(holds(&dead_constant, &[]));
     }
 }

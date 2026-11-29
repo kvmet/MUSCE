@@ -88,7 +88,7 @@ These hold across every subsystem:
   input/result declarations, formulas/effects, partial bindings, grounded actions,
   outcomes, typed state-reader registration, closed-condition evaluation, finite
   symbol domains, qualitative gauge regions, immutable schema/handler
-  registration, structural schema validation, reverse effect indexing, the shared
+  registration, structural schema validation, a reverse effect index (unread), the shared
   performer, its typed execution/observation/narration boundary, and one boot-time
   registry injected into command and system contexts, and the Rust `affordance!`
   authoring macro and reusable `EffectOracle`. Reference text, pointing, systems,
@@ -105,17 +105,17 @@ These hold across every subsystem:
   by every reference affordance.)*
 - [gauges.md](gauges.md): the split between stored components and derived gauges,
   raw normalized readings, registered qualitative regions, strict directional
-  effects, and bounded QSIM regression. *(Built through evaluation, planner
-  regression, strict directional effect verification, and the reference health /
-  attack vertical.)*
+  effects, and the gauge planning design. *(Built through evaluation, strict
+  directional effect verification, and the reference health / attack vertical;
+  gauge planning waits on Extension 1.)*
 - [offers.md](offers.md): parameter-aware affordance enumeration for pointing
   clients, partial typed input substitutions, result declarations,
   missing-input picks, and the generic perform wire shape. *(Built.)*
 - [agency/](agency/README.md): autonomous behavior on the shared affordance layer:
-  drives, goal arbitration, backward planning over comparable effects, knowledge-
-  scoped parameter binding, QSIM gauges, and grounded execution with replanning.
-  *(Canonical categorical and qualitative planner, arbiter, and pursuit driver
-  built; fresh-result dependencies deferred.)*
+  drives, goal arbitration, bounded forward planning over declared effects,
+  knowledge-scoped input binding, and grounded execution with replanning.
+  *(Categorical planner, arbiter, and pursuit driver built; gauge planning and
+  running routes through created results deferred.)*
 - [networking-and-sessions.md](networking-and-sessions.md): transports behind one
   `Connection`, input modes, and the session/control model (embodiment vs modal
   overlay, the account floor, staff multi-puppet). *(Built: bounded raw TCP and

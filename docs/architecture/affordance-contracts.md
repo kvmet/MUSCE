@@ -3,7 +3,8 @@
 > Status: **registration, shared execution, and reusable effect verification
 > built.**
 > The immutable registry validates the structural and assembled-vocabulary rules,
-> builds the initial reverse effect index, and runs grounding, liveness, authority,
+> builds a reverse effect index that no planner reads, and runs grounding,
+> liveness, authority,
 > ordered guards, handlers, and result validation through one performer. The typed
 > adapter boundary enforces mutation-only execution followed by read-only
 > post-commit narration. `EffectOracle` captures the pre-execution identity
@@ -34,8 +35,8 @@ formula and ignores the prose.
 
 Input grounding and entity-liveness validation precede guard evaluation. A text
 handler resolves noun phrases into a partial input substitution; a pointing
-client supplies typed values; a planner unifies an effect with a goal and solves
-the remaining inputs. Once all inputs are ground and live, the shared performer
+client supplies typed values; a planner draws each input from known entities and
+earlier results. Once all inputs are ground and live, the shared performer
 evaluates the gate and guards immediately before resolution. A stale or destroyed
 input blocks the proposed action before the deterministic contract's antecedent
 is established; it is a refusal that triggers replanning, not contract drift.
@@ -123,7 +124,7 @@ Every affordance declares one mode:
   may fail without committing. The planner may attempt it and replan from live
   state.
 - **Opaque:** execution depends on unmodeled rules. The act remains available to
-  commands or scripts but is excluded from the planner's effect index.
+  commands or scripts but never plans.
 
 A deterministic, planner-relevant refusal must therefore be a guard. A
 deterministic handler contains calculations, structural commits, and result
@@ -132,7 +133,7 @@ explicit exception to guaranteed commitment, not a general handler-veto hatch.
 
 `Committed` means the act completed successfully; it need not imply a persistent
 world mutation. Speech can commit with empty effects and shared narration while
-remaining absent from the planner's reverse effect index.
+never helping the planner reach a world-state goal.
 
 ## Perform outcomes
 
@@ -220,12 +221,9 @@ Non-enumerable inputs are valid. A text command or script may supply them; a
 planner simply cannot form a grounding while one remains unbound. Registration
 rejects incompatible assignments; an effect already implied by a guard is allowed.
 
-Reverse-index construction omits every effect containing a `Result` term until
-fresh-result regression is enabled. This is an indexing rule, not a schema error:
-the effect remains part of the execution contract. The current planner also
-rejects a predecessor whose complete effect set cannot be grounded without fresh
-results, so result-aware assignment interference is deferred with result-aware
-regression.
+Reverse-index construction omits every effect containing a `Result` term and
+every `Opaque` schema. This is an indexing rule, not a schema error: the effect
+remains part of the execution contract. No planner reads the index.
 
 Validation happens once at registration. Grounding then uses compact ids and typed
 values without repeating schema checks. The authoring macro catches structural
@@ -278,6 +276,6 @@ retain their existing capture cost.
   slots.
 - [affordance-authoring.md](affordance-authoring.md): macro declarations for
   guards, resolution, handlers, and narrators.
-- [agency/planner.md](agency/planner.md): regression that relies on these
+- [agency/planner.md](agency/planner.md): the forward search that relies on these
   contracts.
 - [actions.md](actions.md): atomic structural commit below the handler.

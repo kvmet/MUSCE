@@ -85,11 +85,9 @@ leave holes in `GroundAction.inputs`.
 
 An input may also be affected; no separate `InOut` mode is needed. A result is
 absent from a perform request and from `Needs`, cannot appear in a requirement,
-and must be produced on every successful execution. A future result-aware plan may
-carry a symbolic reference to a prior step's result until that step executes.
-Regression through effects containing a fresh result, including `Create`, is
-deferred, but these shapes avoid an input-only wire migration when it is
-implemented.
+and must be produced on every successful execution. A planned step carries a
+symbolic reference (`ResultRef`) to a prior step's result until that step
+executes.
 
 The normal authoring surface is the Rust-embedded `affordance!` description
 language specified below. It assigns the compact ids and lowers its typed names
@@ -137,8 +135,7 @@ effects:
     Destroy(target)
 ```
 
-When `Destroy(target)` unifies with the goal `Destroy(Photo42)`, the requirements
-become `HasComponent(Photo42, Picture)` and
+When `target` is grounded as `Photo42`, the requirements become `HasComponent(Photo42, Picture)` and
 `RelationTargetIs(Photo42, ControlledBy, Actor)`. Control of another picture does not
 satisfy them.
 
@@ -197,11 +194,8 @@ change. Effects describe final state, not intermediate mutation order. Reference
 `SetLocus(Actor, destination)`. A locus guarantee does not identify an immediate
 parent: an ordinary container inside the destination also satisfies it.
 
-Regression proves resulting locus conditions through explicit containment paths,
-marker presence at the first boundary, and marker absence before it. Every
-retained locus goal and advertised root guarantee must survive the complete step's
-structural assignments. Earlier steps must establish or preserve the remaining
-proof conditions. `StateRegistry::new` and `Default` include the engine-owned
+A successor derives each locus from its modeled containment paths: the first
+ancestor bearing the `Locus` marker. `StateRegistry::new` and `Default` include the engine-owned
 containment and locus-marker readers; app readers remain explicit registrations.
 Outside a formula, `component_ids` lists the registered components in sorted
 order, `read_component` reads one component's presence (the same read guard
@@ -211,22 +205,20 @@ component is a primitive read; the other two always equal liveness and relation
 presence. The classification is the component type's `musce_core` `ROLE` const,
 fixed at registration.
 
-`Create` binds a fresh entity result and establishes its existence. Result-aware
-regression and cross-step result substitution are deferred, but the canonical
-schema distinguishes results now. Until that regression exists, every effect
-containing a result term is excluded as a reverse-index achiever, and the planner
-conservatively declines a predecessor whose complete effect set cannot be grounded
-without its results. A positive `Exists(input)` requirement is rejected because an
+`Create` binds a fresh entity result and establishes its existence. The planner
+allocates a modeled result at the world's frontier, and a later step may take it
+as an input; execution of such a route is deferred until it keeps a result store.
+A positive `Exists(input)` requirement is rejected because an
 entity input must already be live; positive existence remains meaningful for
 goals, results, and plan validity.
 
 The slot kinds are closed; relation, component, gauge, and qualitative-region ids
-are open app vocabulary. Static comparison first identifies a state slot, then
-unifies its terms and checks assignment compatibility.
+are open app vocabulary. A successor applies each effect to its state slot, and a
+condition reads that slot at the modeled node.
 
-This constraint is what makes backward planning possible. A callback named
-`feels_really_fondly_about(a, b)` could answer a query but could not be regressed
-unless some effect repeated that exact opaque name. Instead, ordered sentiment is
+This constraint is what makes planning possible. A callback named
+`feels_really_fondly_about(a, b)` could answer a query about the live world but
+not about a modeled node, since no effect declares how an action changes it. Instead, ordered sentiment is
 a registered qualitative gauge threshold and actions advertise a direction on the
 same gauge. See [gauges.md](gauges.md).
 
@@ -260,7 +252,7 @@ reaction rule, and executable-oracle obligations are specified in
 
 An affordance carries an authority `Gate` alongside its world-state guards.
 Authority is resolved from a principal's `Verdict`; it is not a world condition
-and the planner does not regress through it.
+and no effect changes it. The planner checks it against the query's verdict.
 
 | | Guard | Gate |
 |---|---|---|
@@ -287,9 +279,9 @@ in [affordance-contracts.md](affordance-contracts.md#schema-registration).
   modes, unconditional effects, and behavioral oracles.
 - [agency/affordances.md](agency/affordances.md): how app verbs instantiate this
   representation and lower grounded actions to handlers.
-- [agency/preconditions.md](agency/preconditions.md): formula evaluation,
-  substitution, unification, and candidate binding.
-- [agency/planner.md](agency/planner.md): backward regression over the comparable
+- [agency/preconditions.md](agency/preconditions.md): formula evaluation and input
+  binding.
+- [agency/planner.md](agency/planner.md): the forward search over the
   condition/effect pairs.
 - [actions.md](actions.md): the structural mutations a successful grounded action
   ultimately commits.

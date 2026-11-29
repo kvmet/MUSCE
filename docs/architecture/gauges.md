@@ -1,12 +1,13 @@
 # Gauges
 
-> Status: **built through planning and executable contracts.** `GaugeId`,
-> `GaugeLevel`, `GaugeDirection`, and `GaugeTarget` are built; `StateRegistry`
-> registers point evaluators and total ordered `GaugeRegion`s, maps readings into
-> regions, and evaluates canonical one-sided thresholds. The planner performs
-> bounded QSIM regression, and `EffectOracle` verifies strict post-commit region
-> movement. The reference app exercises the whole vertical with its app-owned
-> health gauge and `attack` affordance.
+> Status: **built through evaluation and executable contracts; planning not
+> built.** `GaugeId`, `GaugeLevel`, `GaugeDirection`, and `GaugeTarget` are
+> built; `StateRegistry` registers point evaluators and total ordered
+> `GaugeRegion`s, maps readings into regions, and evaluates canonical one-sided
+> thresholds, and `EffectOracle` verifies strict post-commit region movement. The
+> reference app exercises evaluation, guards, and execution with its app-owned
+> health gauge and `attack` affordance. The planner admits no gauge condition or
+> effect until Extension 1; the planning rules below are that extension's design.
 
 Component presence and relations describe categorical facts. They do not describe
 an ordered quantity such as health, hunger, temperature, or affinity without
@@ -103,12 +104,12 @@ worsen. A healer may drive health up; a poisoner may drive it down. App goals
 choose desirable targets.
 
 Raw targets are not canonical planner conditions. They cannot appear in
-affordance `requires` or `effects`, planner goals, or the reverse index. A
+affordance `requires` or `effects`, or planner goals. A
 deterministic handler may query one while calculating its guaranteed transition,
 but cannot use it as an undeclared refusal rule; a commitment decision that cannot
 be expressed through registered qualitative guards makes the affordance opaque.
 
-Planner-regressible targets are one-sided qualitative thresholds:
+Goal and guard targets are one-sided qualitative thresholds:
 
 ```text
 GaugeAtLeast(entity, gauge, region)
@@ -143,7 +144,7 @@ describes a transition and is not itself a predicate.
 
 Static comparison requires:
 
-1. unifiable entity terms;
+1. matching entity terms;
 2. the same `GaugeId`;
 3. an effect direction equal to the threshold's required change.
 
@@ -154,7 +155,7 @@ inside one region is not a planner-visible `ShiftGauge` effect.
 
 The finite registered order provides the bound: each successful shift crosses at
 least one region boundary, so no more than the number of intervening regions is
-needed to reach a one-sided target. The planner may conservatively regress one
+needed to reach a one-sided target. A planner may conservatively count one
 region per application; an action that jumps farther only reaches the target
 earlier. Raw numeric distance is never interpreted as effort, utility, or plan
 length.
@@ -219,8 +220,8 @@ Normalization uses floor scaling, clamps positive health to at least level 1, an
 reserves level 255 for full health. Only zero health maps to `depleted`.
 Its canonical `attack(target)` affordance advertises
 `ShiftGauge(target, health, Down)` and guarantees that every successful strike
-crosses at least one region boundary. A planner can therefore repeat attacks to
-reach `GaugeAtMost(target, health, depleted)` without knowing hit points or damage
+crosses at least one region boundary. A gauge planner could therefore repeat
+attacks to reach `GaugeAtMost(target, health, depleted)` without knowing hit points or damage
 arithmetic.
 
 Reaching `depleted` sets hit points to zero as part of the strike. A separate app
@@ -235,7 +236,7 @@ The planner does not expose arbitrary component fields or raw comparisons:
 - categorical state is a component-presence or relation condition;
 - ordered planner state is a registered qualitative gauge threshold;
 - a hard rule outside this algebra makes an affordance opaque and non-plannable;
-- a soft preference is a cost input.
+- a soft preference is a weight input.
 
 Named regions are registered data over `GaugeLevel`, not new engine condition
 variants. Raw singleton and band targets remain outside the canonical `Formula`
@@ -262,7 +263,10 @@ apply to that entity; an unknown gauge or region is an evaluation error.
 
 ## Planner and execution obligations
 
-- Regression compares only matching gauge ids and terms.
+The planning obligations are Extension 1 design; the execution obligations are
+built.
+
+- Planning compares only matching gauge ids and terms.
 - The current region and threshold select the required direction.
 - A committed directional effect moves to a strictly different qualitative region
   in that direction.
@@ -287,8 +291,9 @@ existing cost and the optional point-reader API is unchanged.
 
 - [affordances.md](affordances.md): the complete condition/effect algebra and
   typed term representation.
-- [agency/preconditions.md](agency/preconditions.md): static matching and
-  substitution.
-- [agency/planner.md](agency/planner.md): bounded QSIM regression.
+- [agency/preconditions.md](agency/preconditions.md): the condition algebra and
+  input binding.
+- [agency/planner.md](agency/planner.md): the planner, which admits no gauge
+  vocabulary.
 - [ecs-and-relations.md](ecs-and-relations.md): stored truth and reified
   relationships.

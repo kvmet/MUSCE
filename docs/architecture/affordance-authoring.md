@@ -59,7 +59,7 @@ Each `requires` entry is an ordered guard written as
 `condition => refusal_reason`. Together the conditions form the affordance's
 conjunctive precondition. Execution reports the first failed guard in declaration
 order; the planner reads only the conditions, and the refusal prose never
-participates in unification.
+affects planning.
 
 `effects` contains unconditional planner-visible promises of every successful
 commit. Planner-eligible handlers declare every resulting containment and `Locus`
@@ -93,7 +93,7 @@ refusal after the antecedent holds is contract drift and fails executable-oracle
 tests. A handler whose commit hits a structural error returns
 `TypedHandlerOutcome::failed(diagnostic)`; the performer reports it as an error,
 never as a refusal. `Contested` explicitly permits a valid attempt to fail without committing;
-`Opaque` is executable but absent from the planner's effect index.
+`Opaque` is executable but never plans.
 
 ## Generated Rust interface
 
@@ -174,10 +174,9 @@ affordance! {
 
 Inputs must be bound before execution. Results cannot appear in `requires`, are
 absent from perform requests and `Needs`, and must be returned on every successful
-path. Effects and narration may reference them. Every effect in this example
-contains `product`, so none enters the reverse index until fresh-result regression
-is implemented; the schema, generated types, execution contract, and wire still
-distinguish and verify the result now.
+path. Effects and narration may reference them. The planner models `product` as
+a fresh entity at the frontier, and the schema, generated types, execution
+contract, and wire distinguish and verify the result.
 
 Non-entity sorts use the same signature form:
 
@@ -203,10 +202,10 @@ The generated `SayInputs::text` is a typed text value. Its canonical input is
 still subject to the grounding rule that non-enumerable text must be supplied
 rather than invented by the planner.
 
-Input sorts also control candidate generation: entities use knowledge-scoped
-candidates, finite symbols require an explicit registered domain, and text is
-never invented. An executable act with no persistent effect contributes no
-backward-planning edge regardless of its input sorts.
+Input sorts also control planner binding: entities use knowledge-scoped Known
+values, finite symbols require an explicit registered domain, and text is never
+invented. The planner admits only Entity parameters. An executable act with no
+persistent effect never moves the planner toward a world-state goal.
 
 ## Closed logical vocabulary
 

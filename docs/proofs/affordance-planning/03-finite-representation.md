@@ -215,11 +215,11 @@ reduction must preserve such observations as well as labels and costs.
 
 ## Correspondence obligations
 
-The current [CostModel](../../../musce_agency/src/lib.rs) accepts a concrete
-GroundAction. C-D3.8 needs a planned-argument interface before that callback can
-price unresolved results. The current [planner](../../../musce_agency/src/planner.rs)
-also lacks this successor enumeration and reports bounds through logging rather
-than an explicit exhaustion result. These are production gaps, not removed cases.
+The [planner](../../../musce_agency/src/plan.rs)'s `Weights` takes C-D3.8's
+planned-argument interface: the fixed snapshot, the planned prefix, and the
+planned action with its `ResultRef`s unresolved. Its successors enumerate only
+D4.8's canonical Create binding; other frontier choices and ordinary result slots
+are not enumerated. That is a production gap, not a removed case.
 
 The representation proves the closed declarative model only. Additional state
 atoms, value-sensitive future costs, or new knowledge policies must preserve its

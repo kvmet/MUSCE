@@ -1,13 +1,13 @@
 # Conditions, Terms, and Binding
 
-> Status: **canonical vocabulary and categorical/qualitative planning built.**
-> Conditions constrain functional relation and locus slots, component presence,
-> existence, and registered qualitative gauge regions. Gauge regression is built;
-> result-dependent planning remains deferred.
+> Status: **canonical vocabulary and categorical planning built.** Conditions
+> constrain functional relation and locus slots, component presence, existence,
+> and registered qualitative gauge regions. The planner admits every member but
+> gauges (Extension 1).
 
-The planner must compare goals, preconditions, and effects statically. A predicate
-is therefore not an arbitrary app callback. It is a condition in a closed state
-algebra with a known matching effect.
+The planner applies declared effects to modeled state and reads conditions there.
+A predicate is therefore not an arbitrary app callback. It is a condition in a
+closed state algebra with a known matching effect.
 
 ## Terms
 
@@ -26,8 +26,8 @@ Term = Actor
 - A `Local` is existentially quantified within a formula.
 - A `Constant` pins a specific typed value.
 
-Parameter ids are action-local. Their authoring names improve readability but do
-not participate in unification; renaming `item` to `picture` changes no semantics.
+Parameter ids are action-local. Their authoring names improve readability but carry
+no semantics; renaming `item` to `picture` changes nothing.
 
 ## Conditions
 
@@ -72,23 +72,18 @@ GaugeRegion    ↔ ShiftGauge
 Exists         ↔ Create / Destroy
 ```
 
-The planner first compares slot identity, then unifies corresponding terms and
-checks whether the assignment satisfies the constraint. Assignments to the same
-relation source and kind interfere when their targets differ; clearing the slot
-interferes with every target equality. It never matches prose names or invokes an
-opaque predicate implementation.
+A successor applies each effect to its slot. An assignment to a relation source
+and kind displaces the previous target; clearing the slot leaves none. The planner
+never matches prose names or invokes an opaque predicate implementation.
 
 `SetLocus(root, locus)` and `ClearLocus(root)` assign the derived locus slots of
-the root and all of its post-transition containment descendants. Regression
-expands that closure through finite chains of ordinary `ContainedBy` slot
-constraints. A live chain may satisfy those constraints, and earlier plan steps
-may establish one; the current containment tree is not assumed to remain fixed.
+the root and all of its post-transition containment descendants.
 
-For gauges, only registered qualitative one-sided targets participate in
-regression. A directional effect promises strict progress in the required
-orientation, not a magnitude or exact landing.
+For gauges, a directional effect promises strict progress in the required
+orientation, not a magnitude or exact landing. The planner admits no gauge
+condition or effect.
 
-## Identity through substitution
+## Identity through repeated terms
 
 Repeated use of a term enforces identity:
 
@@ -101,12 +96,11 @@ effects:
     Destroy(target)
 ```
 
-Regressing `¬Exists(Photo42)` through `Destroy(target)` yields the substitution
-`target = Photo42`. Applying it to the requirements asks about `Photo42`
-everywhere. A fact about another picture cannot satisfy the branch.
+Grounding `target` as `Photo42` asks about `Photo42` in every requirement and
+effect. A fact about another picture cannot satisfy the requirement.
 
-Substitutions are sort-checked. An `Entity` parameter cannot unify with `Text`,
-and a relation position accepts only entity-valued terms.
+Grounding is sort-checked. An `Entity` parameter cannot take a `Text` value, and
+a relation position accepts only entity-valued terms.
 
 Different variables may denote the same value unless the formula explicitly
 requires distinctness. `Distinct` is a built logical primitive, used by reference
@@ -134,19 +128,15 @@ goals, result freshness, negative conditions, and plan revalidation.
 Effects may refer to the actor, inputs, results, and constants. A local needed by
 an effect is promoted to an input unless successful execution produces a fresh
 value, in which case it is a result. `Create(result)` introduces a fresh entity
-and binds that result. Result-aware regression is deferred, so no effect
-containing a result term is currently eligible as a reverse-index achiever. Those
-effects remain execution contracts, but a predecessor whose complete effect set
-cannot be grounded is conservatively unavailable to the planner. Results remain
-distinct from grounded inputs in schemas, outcomes, and wire projections.
+and binds that result. The planner allocates a modeled result at the frontier,
+and a later step may take it as an input. Results remain distinct from grounded
+inputs in schemas, outcomes, and wire projections.
 
-## Candidate binding
+## Binding inputs
 
-Effect-goal unification usually grounds the parameters that matter to the desired
-state. Remaining entity parameters are solved from the affordance's positive
-conditions against the actor's known candidate set.
-
-For:
+The planner grounds each Entity input from the query's Known values for that
+input and from the results of earlier steps, then keeps a grounding only where
+its guards hold at the modeled node. For:
 
 ```text
 eat(food: Entity)
@@ -156,15 +146,14 @@ requires:
     HasComponent(food, Edible)
 
 effects:
-    ShiftGauge(Actor, Hunger, Down)
-    Destroy(food)
+    RemoveComponent(food, Edible)
+    SetComponent(Actor, Fed)
 ```
 
-a hunger goal binds only `Actor` and the gauge. Candidate solving enumerates known
-entities for `food`, filters them through `Edible`, and leaves the containment
-condition available for regression through `take`.
+a `Fed` goal names no food. The search tries `eat` with each known `food`, and
+the containment guard holds only after an earlier `take` of that food.
 
-Candidate domains are sort-specific:
+Input domains are sort-specific:
 
 - entities come from the actor's knowledge/perception model;
 - symbols may be supplied, but enumeration of unbound symbol inputs is deferred
@@ -172,7 +161,7 @@ Candidate domains are sort-specific:
   implement planner enumeration;
 - text and other non-enumerable values must be supplied as constants.
 
-An empty candidate set means no known grounding exists. The planner does not scan
+An empty Known set means no known grounding exists. The planner does not scan
 the whole world and does not invent non-enumerable values.
 
 ## Structural facts, not semantic callbacks
@@ -194,10 +183,11 @@ A convenience such as `available(actor, thing)` or
 - lower to a formula over registered relations, components, existence, and
   gauges or the engine-owned locus projection;
 - become categorical or ordered world state in that algebra; or
-- make the act opaque and non-plannable, or remain a cost input when it is soft.
+- make the act opaque and non-plannable, or remain a weight input when it is
+  soft.
 
-This boundary keeps every planner condition regressible. Queryability alone is
-not enough.
+This boundary keeps every planner condition readable at a modeled node.
+Queryability of the live world alone is not enough.
 
 ## Component values
 
@@ -209,20 +199,21 @@ not exposed as a generic field/operator/value predicate:
 - An ordered quantity becomes a gauge.
 - A hard calculation outside the algebra makes the affordance `Opaque` and
   therefore unavailable as a planner edge.
-- A soft choice between valid groundings belongs in `CostModel`.
+- A soft choice between valid groundings belongs in the app's `Weights`.
 
 This prevents the planner from accumulating bespoke comparisons that no effect can
 produce.
 
 ## Knowledge
 
-Binding is constrained by what the actor knows. Knowledge is a boundary on
-candidate enumeration rather than permission to query arbitrary world entities.
+Binding is constrained by what the actor knows. Knowledge bounds the Known values
+and the witness domain of every Entity local, rather than granting permission to
+query arbitrary world entities.
 If observations are world entities, their owner and subject are separate
 source-functional relation slots; a single generic many-to-many `Known` edge is
 not assumed.
 
-The planner reads current truth about known candidates. A richer belief model may
+The planner reads current truth about known entities. A richer belief model may
 later store observations that diverge from truth, without changing the
 condition/effect algebra.
 
@@ -231,5 +222,5 @@ condition/effect algebra.
 - [../affordances.md](../affordances.md): typed signatures, grounding, guards,
   and the complete engine representation.
 - [affordances.md](affordances.md): concrete action schemas and execution.
-- [planner.md](planner.md): regression and search over these forms.
+- [planner.md](planner.md): the search over these forms.
 - [../gauges.md](../gauges.md): the quantitative state member of the algebra.

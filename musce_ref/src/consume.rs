@@ -3,8 +3,8 @@
 //! content slice that exercises the planner's *mid-search binding*: unlike the
 //! magpie's place-drives (`take`/`put`, whose goal names the thing to move), a
 //! consume goal is `fed(actor)`, about the eater, so the food it must find never
-//! appears in the goal at all. The planner surfaces the food only while regressing
-//! `eat`'s guard and binds it there against what the creature knows. See
+//! appears in the goal at all. The planner tries `eat` with each food the
+//! creature knows, and `eat`'s guard holds only after a `take` of it. See
 //! `docs/architecture/agency/drives.md` and `planner.md`.
 //!
 //! The loop, once per scheduled tick per uncontrolled hungry creature: a

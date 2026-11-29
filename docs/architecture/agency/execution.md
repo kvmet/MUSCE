@@ -5,7 +5,7 @@
 > ahead of a conservative plan tail, classifies each perform result, excludes
 > refused groundings, replans from live state, and stops on a perform error or
 > a goal it cannot decide. Each replan is one bounded
-> [forward planner](forward-planner.md) query.
+> [planner](planner.md) query.
 > Result references and cross-tick scheduling remain deferred until a consumer
 > needs them.
 
@@ -32,7 +32,7 @@ performs with, excludes every grounding refused so far, and spends at most the
 | `PlanError` | `Progress::PlanError`; the next `next` returns `Progress::Failed` |
 | a route whose step reads a created result | `Progress::UnresolvedResult(step)`; the next `next` returns `Progress::Failed` |
 
-The forward planner admits no gauge vocabulary, so a gauge goal is
+The planner admits no gauge vocabulary, so a gauge goal is
 `PlanError::InvalidGoal`.
 
 ## Grounded beats
@@ -78,8 +78,8 @@ The planner is a proposer. A symbolic plan may be invalidated by:
 - stale or incomplete beliefs.
 
 The planner and structural executor share relation invariants such as acyclicity.
-An opaque execution-only rule is permitted only on an affordance excluded from the
-planner's effect index.
+An opaque execution-only rule is permitted only on an `Opaque` affordance, which
+never plans.
 
 On a refusal, the driver:
 
@@ -103,13 +103,14 @@ world truth, so the replacement plan begins from the partial result.
 ## Termination
 
 Each refusal adds a distinct resolved input grounding to the exclusion
-set. Candidate domains are finite and knowledge-scoped, and the planner has its
-own node/depth bounds. `MAX_REPLANS` provides an outer bound.
+set. Known values are finite and knowledge-scoped, and each replan is bounded by
+its horizon and budget. `MAX_REPLANS` provides an outer bound.
 
 The driver therefore reports:
 
 ```text
 Progress = Achieved | Abandoned | Failed | GoalError(GoalError)
+         | PlanError(PlanError) | UnresolvedResult(StepId)
 ```
 
 Before each beat the driver checks the goal with `evaluate_goal`: it validates the
@@ -200,7 +201,7 @@ Tests must prove:
 
 ## Relation to the other docs
 
-- [planner.md](planner.md): the proposer and exclusion-aware search.
+- [planner.md](planner.md): the proposer and its exclusion-aware search.
 - [affordances.md](affordances.md): concrete grounded implementations.
 - [../affordance-contracts.md](../affordance-contracts.md): deterministic and
   contested execution guarantees.

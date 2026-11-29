@@ -20,9 +20,9 @@ A concrete affordance carries:
 - a typed narrator;
 - an app implementation that commits the act and returns results.
 
-Cost is not intrinsic to the affordance. `CostModel` reads
-`(actor, affordance, grounding, world)` so costs may vary by actor and selected
-inputs.
+Cost is not intrinsic to the affordance. The app's `Weights` reads the query's
+snapshot, the planned prefix, and the planned action, so a weight may vary by
+actor and selected inputs.
 
 The declared effects are unconditional promises of every successful act. Execution
 does not interpret them as structural commands. The shared performer checks the
@@ -74,9 +74,9 @@ effects:
     Destroy(target)
 ```
 
-Effect-goal unification binds `target` before the requirements are considered.
-The actor must therefore control the exact entity being destroyed, not merely
-some entity bearing `Picture`.
+`target` names one entity in every requirement and effect. The actor must
+therefore control the exact entity being destroyed, not merely some entity
+bearing `Picture`.
 
 ### Hang with an inferred fastener
 
@@ -93,7 +93,7 @@ effects:
     SetRelation(item, MountedOn, support)
 ```
 
-A parser may bind `item` and `support` while candidate solving supplies
+A parser may bind `item` and `support` while the actor's knowledge supplies
 `fastener`. The grounded action contains all three inputs before execution. If
 the fastener is consumed, the same parameter appears in `Destroy(fastener)`.
 
@@ -111,7 +111,8 @@ effects:
 ```
 
 The handler emits `Speech { speaker: Actor, text }`. Because there is no persistent
-effect, backward planning does not select `say` to satisfy a world-state goal.
+effect, and its `Text` input takes no Known values, the planner never selects
+`say` to satisfy a world-state goal.
 
 ## Grounding paths
 
@@ -120,7 +121,7 @@ Each front end produces a partial input substitution:
 - A text parser binds the parameters named by its grammar.
 - A pointing client binds the selected entity to the parameter declared by the
   offer and supplies further picks as needed.
-- A planner binds parameters by effect-goal unification and condition solving.
+- A planner binds each Entity input from known entities and earlier results.
 - A script may provide every input directly.
 
 Entity parameters left open may be solved against entities known to the actor.
@@ -157,15 +158,16 @@ This prevents metadata from drifting from gameplay truth.
 
 ## Guards and resolution
 
-Possession, control, locus, categorical component presence, and qualitative gauge
-thresholds are planner conditions. A condition whose state slot no action changes
-is still declared as a guard and filters candidates.
+Possession, control, locus, and categorical component presence are planner
+conditions; qualitative gauge thresholds join them with Extension 1. A condition
+whose state slot no action changes is still declared as a guard and filters
+groundings.
 
 For a deterministic affordance, ground inputs whose entity values are live plus
 an admitting gate plus true guards require commitment. A normal refusal or
 structural failure is contract drift. A contested affordance may fail a valid
 attempt and trigger replanning. An opaque affordance may apply richer unmodeled
-rules, but it is deliberately absent from the planner's effect index. A
+rules, but it never plans. A
 containment-cycle check belongs to the declared acyclic relation transition
 semantics, which both planner and executor enforce.
 
@@ -175,15 +177,10 @@ change, not a conditional affordance effect.
 
 ## Indexes over affordances
 
-The registered set is indexed in two ways:
-
-- **By name/id** for commands, pointing, scripts, and grounded dispatch.
-- **By effect shape** for regression. The key is the closed state-slot variant plus
-  its relation/component/gauge id; term unification happens after lookup. Opaque
-  affordances are excluded.
-
-The planner uses the effect index to select candidate schemas. For each schema
-and seed, `ground_inputs` materializes compatible input combinations.
+The registry indexes affordances by id for commands, pointing, scripts, and
+grounded dispatch. The planner walks every registered schema in id order and
+skips the schemas the admission rule rejects. The registry also builds an index
+by effect shape, which no planner reads.
 
 ## Authoring surface
 
@@ -242,5 +239,5 @@ a parallel condition/effect model.
 - [../affordance-contracts.md](../affordance-contracts.md): applicability,
   resolution modes, and executable oracles.
 - [preconditions.md](preconditions.md): the logical algebra and binding rules.
-- [planner.md](planner.md): effect-goal unification and regression.
+- [planner.md](planner.md): admission, labels, and the forward search.
 - [../actions.md](../actions.md): structural commit path and atomicity.

@@ -2,7 +2,8 @@
 
 > Status: rewritten over the approved Entity-only core; reviewed and approved,
 > except the D4.7 update for C-T3.6, D4.8, and D4.9, which are written,
-> pending review. Production correspondence remains open.
+> pending review. Production implements every D4 row of the
+> [correspondence map](implementation-correspondence.md).
 
 This section searches the nominal model from Sections 1 through 3 over the exact
 unreduced representation of C-D3.6. Its objective
@@ -283,14 +284,11 @@ returns T4.4's answer for D4.2's model (T4.6).
 
 ## Source correspondence
 
-The current [planner](../../../musce_agency/src/planner.rs) uses backward regression,
-an effect index, concrete Step values, and condition-vector dominance. It does
-not enumerate D4.2's edges. It lacks whole-query validation and authority context,
-converts some evaluation errors to false, and reports depth/work cutoffs through
-logging while returning `Option<Plan>`. It can return an incumbent after a cutoff.
-
-[CostModel](../../../musce_agency/src/lib.rs) accepts a concrete GroundAction;
-the planner accumulates its `u32` weights with saturation. Production must supply
-C-D3.8's planned-argument interface and D4.5's exact arithmetic. The shared
+The [planner](../../../musce_agency/src/plan.rs) implements D4.9's entry
+(`Query::plan`): D4.1's validation and the premise-1 frontier check, then D4.8's
+traversal over D4.2's labels and canonical successors, with no reduction. Its
+results are `Ok(Some(route))`, `Ok(None)`, and `Abort` for Exhausted and Error,
+with no route kept after exhaustion. `Weights` takes C-D3.8's arguments, and
+costs are `u64` sums with `checked_add`, so an overflow is an error. The shared
 [performer](../../../musce_action/src/perform.rs) checks liveness, gates, and guards
 at execution; those checks do not establish planning applicability in advance.

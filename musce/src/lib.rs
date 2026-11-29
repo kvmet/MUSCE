@@ -100,13 +100,11 @@ pub mod index {
     pub use musce_index::*;
 }
 
-/// The optional planner side of the agency subsystem (the `CostModel` seam and
-/// the `bind_var` binding primitive now; the planner and arbiter later), behind
-/// the `musce_agency` feature. The affordance vocabulary it plans over is
-/// non-optional engine surface under [`action`]; this module re-exports it too,
-/// so a planner-facing consumer reaches everything from one path. An app enables
-/// `features = ["musce_agency"]` and reaches it here. See
-/// `docs/architecture/agency/` and `docs/architecture/affordances.md`.
+/// The optional planner side of the agency subsystem (the planner, its `Weights`
+/// seam, the arbiter, and the pursuit driver), behind the `musce_agency` feature.
+/// The affordance vocabulary it plans over is non-optional engine surface under
+/// [`action`]. An app enables `features = ["musce_agency"]` and reaches it here.
+/// See `docs/architecture/agency/` and `docs/architecture/affordances.md`.
 #[cfg(feature = "musce_agency")]
 pub mod agency {
     pub use musce_agency::*;

@@ -369,6 +369,7 @@ impl Query<'_> {
         let mut named = vec![self.actor];
         named.extend(constants(self.goal));
         for schema in self.registry.schemas() {
+            meter.charge()?;
             if admitted(self.registry.state(), schema, self.policy) {
                 for guard in schema.guards() {
                     named.extend(constants(guard.formula()));
