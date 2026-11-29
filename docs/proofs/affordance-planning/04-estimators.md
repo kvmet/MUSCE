@@ -1,7 +1,7 @@
 # 4. Estimators
 
 > Status: written, pending review (rework register, "Guided search at the
-> entry point"). Production does not implement D4.10
+> entry point"). Production implements D4.10.2
 > ([correspondence map](implementation-correspondence.md)).
 
 [Guided search](04-guided-search.md) (D4.11) depends on two properties of its

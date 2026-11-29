@@ -19,13 +19,13 @@ fn above(fx: &Fixture) -> EntityId {
 }
 
 #[test]
-fn a_valid_query_plans_as_its_search() {
+fn a_valid_query_finds_a_route_where_its_search_does() {
     let fx = fixture();
     let guest = Verdict::guest();
     let query = query(&fx, &guest);
-    let route = plan(&query);
-    assert_eq!(route, query.search(&mut Meter::new(u64::MAX)));
-    assert!(route.unwrap().is_some());
+    let reference = query.search(&mut Meter::new(u64::MAX)).unwrap();
+    assert!(reference.is_some());
+    assert!(plan(&query).unwrap().is_some());
 }
 
 #[test]

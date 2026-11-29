@@ -10,6 +10,7 @@ use musce_core::{Containment, EntityBuilder, Locus, RelTarget, Relation, World};
 use super::*;
 
 mod entry;
+mod guided;
 mod search;
 
 const BOTH: Policy = Policy {

@@ -1,10 +1,11 @@
 # The Planner
 
-> Status: **built** through the D4.9 entry point (`Query::plan`), and the
-> [driver](execution.md) plans every replan through it. Gauge vocabulary does
-> not plan (Extension 1), and no reduction such as dominance pruning runs.
+> Status: **built** through the D4.9 entry point (`Query::plan`), which runs
+> the guided search (D4.11), and the [driver](execution.md) plans every replan
+> through it. Gauge vocabulary does not plan (Extension 1), and no node merging
+> runs (D4.7).
 
-The planner implements D4.8 and D4.9 of the
+The planner implements D4.8 through D4.11 of the
 [planning proofs](../../proofs/affordance-planning/README.md). `musce_agency::plan`
 holds its occurrences (`StepId`), planned inputs (`PlanArgument::Known` or
 `ResultRef`), and the result store (`Bindings`, filled from each successor's
@@ -34,15 +35,28 @@ actor and Entity inputs of each exclusion. An unadmitted schema names nothing.
 Each check charges the query's meter, so validation spends the same budget as
 the search.
 
-The search is D4.8's depth-first traversal from the world's root node. It
-reads the goal at each node over the query's witness domain and keeps a route
-when the goal holds and the route is cheaper than the best so far. At the
-horizon it stops. Otherwise each label gets its weight from the app's `Weights`
-(the snapshot, the planned prefix, and the planned action, never the modeled
-state) and its canonical successors, each recorded in the result store before
-the search descends. The answer is `Ok(Some(Route))`, `Ok(None)` for no route,
-or `Abort`: `Exhausted` discards any route found, and a successor error or a
-cost past `u64` is an error.
+The search is D4.11's best-first search from the world's root node
+(`plan/guided.rs`), ordered by D4.10.2's delete relaxation (`plan/estimate.rs`).
+The relaxation's table is built once per query: each admitted schema grounded
+over its Known values and `*`, which stands for any earlier result; the guard
+and goal conditions over named identities, as atoms; and the atoms each
+grounding's effects can make true. From the atoms that hold at a node, the
+costs over the remaining horizon give four answers: a dead end (no route in
+time) is cut, a label whose grounding needs a false atom is not tested, the
+frontier key is `h_add`, and the helpful labels expand first. A node with
+helpful labels is filed again behind its children, and its other labels expand
+only if it pops again. A child is filed under its parent's key less one and
+computes its own when it pops. Each label gets its weight from the app's
+`Weights` (the snapshot, the planned prefix, and the planned action, never the
+modeled state) and its canonical successors, each recorded in the result store.
+
+The search returns at the first goal node it pops: a route at its exact cost,
+not necessarily the cheapest (T4.7). The answer is `Ok(Some(Route))`,
+`Ok(None)` for no route, or `Abort`: `Exhausted` returns no route, and a
+successor error or a cost past `u64` is an error. D4.8's depth-first traversal,
+which keeps the cheapest route, stays in the test build as the reference: the
+tests require the guided search to find a route exactly when it does, and each
+route found to replay at its cost.
 
 ## Relation to the other docs
 

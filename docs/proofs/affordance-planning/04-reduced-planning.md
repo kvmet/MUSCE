@@ -2,7 +2,7 @@
 
 > Status: D4.7 reviewed and approved, except its update for C-T3.6; that
 > update and D4.8 written, pending review; D4.9 revised for
-> [guided search](04-guided-search.md), pending review. Production diverges at
+> [guided search](04-guided-search.md), pending review. Production implements
 > D4.9 ([map](implementation-correspondence.md)).
 
 These definitions restrict the search of [bounded planning](04-bounded-planning.md)
@@ -112,11 +112,11 @@ states. D4.9 does not test it.
 ## Source correspondence
 
 The [planner](../../../musce_agency/src/plan.rs) implements D4.9's entry
-(`Query::plan`) up to its last step: D4.1's validation and the premise-1
-frontier check, then D4.8's traversal over D4.2's labels and canonical
-successors, with no reduction, where D4.9 specifies D4.11. Its results are
-`Ok(Some(route))`, `Ok(None)`, and `Abort` for Exhausted and Error, with no
-route kept after exhaustion. `Weights` takes C-D3.8's arguments, and
+(`Query::plan`): D4.1's validation, the premise-1 frontier check, D4.10.2's
+table, then D4.11 over D4.2's labels and D4.8's canonical successors. Its
+results are `Ok(Some(route))`, `Ok(None)`, and `Abort` for Exhausted and Error,
+with no route held at an abort. D4.8's traversal runs only in the test build,
+as the reference the guided search is tested against. `Weights` takes C-D3.8's arguments, and
 costs are `u64` sums with `checked_add`, so an overflow is an error. The shared
 [performer](../../../musce_action/src/perform.rs) checks liveness, gates, and guards
 at execution; those checks do not establish planning applicability in advance.

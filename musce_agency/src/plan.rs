@@ -1,6 +1,6 @@
 //! Planned actions, their result bindings, the labels that may extend a route
-//! at a modeled node (C-D3.1 to C-D3.3, D4.2), and the bounded search over
-//! canonical successors (D4.8).
+//! at a modeled node (C-D3.1 to C-D3.3, D4.2), and the planning entry point
+//! (D4.9), which runs the guided search (D4.11) over canonical successors.
 
 use std::collections::BTreeMap;
 
@@ -14,8 +14,12 @@ use musce_action::state::{
 use musce_action::{Abort, AffordanceRegistry, Meter, Verdict};
 use musce_core::{EntityId, World};
 
-use crate::goal::{goal_holds, goal_schema};
+#[cfg(test)]
+use crate::goal::goal_holds;
+use crate::goal::goal_schema;
 
+mod estimate;
+mod guided;
 #[cfg(test)]
 mod tests;
 
@@ -234,6 +238,19 @@ impl Query<'_> {
         bindings: &Bindings,
         meter: &mut Meter,
     ) -> Planned<Vec<Label>> {
+        self.labels_where(node, prefix, bindings, |_, _| Ok(true), meter)
+    }
+
+    /// `labels`, with `keep` deciding each candidate before its resolution
+    /// and applicability check run.
+    fn labels_where(
+        &self,
+        node: &Node<'_>,
+        prefix: &[PlannedAction],
+        bindings: &Bindings,
+        mut keep: impl FnMut(&PlannedAction, &mut Meter) -> Planned<bool>,
+        meter: &mut Meter,
+    ) -> Planned<Vec<Label>> {
         let mut references = Vec::new();
         for occurrence in prefix {
             let schema = self.schema(&occurrence.affordance)?;
@@ -277,25 +294,25 @@ impl Query<'_> {
             let mut choice = vec![0usize; candidates.len()];
             loop {
                 meter.charge()?;
-                let arguments: Box<[PlanArgument]> = choice
-                    .iter()
-                    .zip(&candidates)
-                    .map(|(&at, options)| options[at].clone())
-                    .collect();
-                let values = arguments
-                    .iter()
-                    .map(|argument| resolve(argument, bindings).map(Value::Entity))
-                    .collect::<Planned<Vec<_>>>()?;
-                let action = GroundAction::new(schema.id().clone(), self.actor, values);
-                if self.applies(schema, &action, node, meter)? {
-                    labels.push(Label {
-                        planned: PlannedAction {
-                            step,
-                            affordance: schema.id().clone(),
-                            inputs: arguments,
-                        },
-                        action,
-                    });
+                let planned = PlannedAction {
+                    step,
+                    affordance: schema.id().clone(),
+                    inputs: choice
+                        .iter()
+                        .zip(&candidates)
+                        .map(|(&at, options)| options[at].clone())
+                        .collect(),
+                };
+                if keep(&planned, meter)? {
+                    let values = planned
+                        .inputs
+                        .iter()
+                        .map(|argument| resolve(argument, bindings).map(Value::Entity))
+                        .collect::<Planned<Vec<_>>>()?;
+                    let action = GroundAction::new(schema.id().clone(), self.actor, values);
+                    if self.applies(schema, &action, node, meter)? {
+                        labels.push(Label { planned, action });
+                    }
                 }
                 if !advance(&mut choice, &candidates) {
                     break;
@@ -307,13 +324,15 @@ impl Query<'_> {
 
     /// The planning entry point (D4.9): validate the query (D4.1), require
     /// every identity it names to lie below the world's frontier (C-T3.6
-    /// premise 1), then search. The answer is a cheapest route of at most
-    /// `horizon` actions to a node where the goal holds, or `None` when no
-    /// route exists. Running out of `meter` discards any route found.
+    /// premise 1), build the relaxation's table, then run the guided search.
+    /// The answer is a route of at most `horizon` actions to a node where the
+    /// goal holds, at its exact cost but not necessarily the cheapest (T4.7),
+    /// or `None` when no route exists. Running out of `meter` returns no route.
     pub fn plan(&self, meter: &mut Meter) -> Planned<Option<Route>> {
         self.validate(meter)?;
         self.named_below(meter)?;
-        self.search(meter)
+        let table = self.table(meter)?;
+        self.guided(&table, meter)
     }
 
     /// D4.1's validation, before any goal truth is read.
@@ -405,7 +424,9 @@ impl Query<'_> {
         Ok(())
     }
 
-    /// D4.8's traversal from the world's root node.
+    /// D4.8's traversal from the world's root node: the cheapest route, the
+    /// reference the guided search is tested against.
+    #[cfg(test)]
     fn search(&self, meter: &mut Meter) -> Planned<Option<Route>> {
         let mut best = None;
         self.visit(
@@ -421,6 +442,7 @@ impl Query<'_> {
     }
 
     /// D4.6's `visit` from `node`, reached by `steps` at `cost`.
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     fn visit(
         &self,
@@ -555,7 +577,7 @@ fn resolve(argument: &PlanArgument, bindings: &Bindings) -> Planned<EntityId> {
 }
 
 /// Step `choice` to the next tuple, each position ranging over its candidates.
-fn advance(choice: &mut [usize], candidates: &[Vec<PlanArgument>]) -> bool {
+fn advance<T>(choice: &mut [usize], candidates: &[Vec<T>]) -> bool {
     for (digit, options) in choice.iter_mut().zip(candidates).rev() {
         *digit += 1;
         if *digit < options.len() {

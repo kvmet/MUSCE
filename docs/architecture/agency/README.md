@@ -2,11 +2,11 @@
 
 > Status: **planner, arbiter, and pursuit driver built.** The planner searches
 > forward from the world over relation, component, locus, and existence state
-> for a cheapest bounded route to the goal. It binds Entity inputs from
-> app-supplied Known values and earlier created results, validates each query
-> before reading the goal, and excludes refused groundings during pursuit. The
-> driver binds each committed result for the later steps that use it. Gauge
-> vocabulary does not plan.
+> for a bounded route to the goal, guided by a delete relaxation. It binds
+> Entity inputs from app-supplied Known values and earlier created results,
+> validates each query before reading the goal, and excludes refused groundings
+> during pursuit. The driver binds each committed result for the later steps
+> that use it. Gauge vocabulary does not plan.
 
 Agency lets an entity pursue a world-state goal through the same gameplay acts a
 player uses. It adds selection and planning, not a second mutation or rule path.
@@ -123,8 +123,10 @@ The planner searches forward from the world. At each modeled node it forms every
 applicable label: each admitted affordance with each tuple of Known values and
 earlier results, checked by the same liveness, gate, and guard function the
 performer runs. Each label's canonical successors apply its declared effects to
-modeled state. The search keeps the cheapest route, under the app's `Weights`,
-of at most the query's horizon, to a node where the goal holds. See
+modeled state. A delete relaxation of the goal orders the search and cuts
+nodes that cannot reach the goal in time. The search returns the first route it
+reaches, of at most the query's horizon, to a node where the goal holds, at its
+exact cost under the app's `Weights`; a cheaper route can exist. See
 [planner.md](planner.md).
 
 Execution calls the same app implementation as a player command or pointing
@@ -206,21 +208,10 @@ not a second semantic model.
 
 ### Performance track
 
-This track is scheduled next, before Extension 1, because both costs below grow with the world. Each
-item keeps the exact behavior as the test oracle for its faster form.
+This track is scheduled next, before Extension 1, because the cost below grows
+with the world. The exact behavior stays the test oracle for its faster form, as
+the exhaustive search does for the [planner](planner.md)'s guided search.
 
-- **Guided search.** The exhaustive search grows as the branching factor to the
-  horizon, and a reachable goal saves nothing
-  ([measured growth](../benchmarks.md#what-the-set-already-shows)). The
-  specified entry point now runs a greedy best-first search over a delete
-  relaxation, with lazy estimates, a relaxed filter on groundings, and
-  helpful labels expanded first
-  ([D4.10](../../proofs/affordance-planning/04-estimators.md),
-  [D4.11](../../proofs/affordance-planning/04-guided-search.md)). It returns a
-  successful route at its exact cost, not the cheapest one, and is sound and
-  complete against the exhaustive search (T4.7, T4.8). Both proofs are on paper,
-  outside the Lean target. The planner in `musce_agency` comes next, with a
-  differential test against the exhaustive search.
 - **Support-check journal.** The [commit check](execution.md#checking-a-commit)
   observes the whole world at dispatch and again after the commit. A
   `musce_core` journal of each changed slot and its old value replaces both

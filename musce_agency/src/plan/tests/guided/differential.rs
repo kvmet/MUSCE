@@ -1,0 +1,336 @@
+//! Drawn scenes: small registries over marks, containment, Controls, Focus,
+//! `Bound`, created results, and destruction, each planned by
+//! both searches.
+
+use super::*;
+
+/// xorshift64*, seeded, so every run draws the same scenes.
+struct Draw(u64);
+
+impl Draw {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+
+    fn one_in(&mut self, n: usize) -> bool {
+        self.below(n) == 0
+    }
+
+    fn pick<T: Clone>(&mut self, items: &[T]) -> T {
+        items[self.below(items.len())].clone()
+    }
+}
+
+fn effect(draw: &mut Draw, terms: &[Term]) -> Effect {
+    let subject = draw.pick(terms);
+    let other = draw.pick(terms);
+    match draw.below(11) {
+        0 => Effect::SetComponent {
+            entity: subject,
+            component: component_id::<Mark>(),
+        },
+        1 => Effect::RemoveComponent {
+            entity: subject,
+            component: component_id::<Mark>(),
+        },
+        2 => Effect::SetRelation {
+            source: subject,
+            relation: containment(),
+            target: other,
+        },
+        3 => Effect::ClearRelation {
+            source: subject,
+            relation: containment(),
+        },
+        4 => Effect::SetRelation {
+            source: subject,
+            relation: relation::<Controls>(),
+            target: other,
+        },
+        5 => Effect::ClearRelation {
+            source: subject,
+            relation: relation::<Controls>(),
+        },
+        6 => Effect::ClearRelation {
+            source: subject,
+            relation: relation::<Focus>(),
+        },
+        7 => Effect::SetRelation {
+            source: subject,
+            relation: relation::<Bound>(),
+            target: other,
+        },
+        8 => Effect::Destroy { entity: subject },
+        9 => Effect::RemoveComponent {
+            entity: subject,
+            component: component_id::<Id>(),
+        },
+        _ => Effect::RemoveComponent {
+            entity: subject,
+            component: component_id::<RelTarget<Containment>>(),
+        },
+    }
+}
+
+/// One condition over `terms`, for a guard or a goal.
+fn condition(draw: &mut Draw, terms: &[Term]) -> Condition {
+    let subject = draw.pick(terms);
+    let other = draw.pick(terms);
+    let target = match draw.below(3) {
+        0 => OptionalEntity::Is(other.clone()),
+        1 => OptionalEntity::IsNot(other.clone()),
+        _ => OptionalEntity::IsUnset,
+    };
+    match draw.below(7) {
+        0 => Condition::ComponentPresent {
+            entity: subject,
+            component: component_id::<Mark>(),
+            present: draw.one_in(2),
+        },
+        1 => Condition::Exists {
+            entity: subject,
+            exists: false,
+        },
+        2 => Condition::RelationTarget {
+            source: subject,
+            relation: containment(),
+            target,
+        },
+        3 => Condition::RelationTarget {
+            source: subject,
+            relation: relation::<Controls>(),
+            target,
+        },
+        4 => Condition::RelationTarget {
+            source: subject,
+            relation: relation::<Focus>(),
+            target,
+        },
+        5 => Condition::RelationTarget {
+            source: subject,
+            relation: relation::<Bound>(),
+            target,
+        },
+        _ => Condition::Distinct {
+            left: subject,
+            right: other,
+        },
+    }
+}
+
+/// A formula of one or two conditions, some reading a local.
+fn formula(draw: &mut Draw, terms: &[Term]) -> Formula {
+    let local = LocalId::new("some").unwrap();
+    let mut terms = terms.to_vec();
+    let with_local = draw.one_in(3);
+    if with_local {
+        terms.push(Term::Local(local.clone()));
+    }
+    let conditions: Vec<Condition> = (0..1 + draw.below(3))
+        .map(|_| condition(draw, &terms))
+        .collect();
+    let locals = if with_local {
+        vec![Local::new(local, ValueSort::Entity)]
+    } else {
+        Vec::new()
+    };
+    Formula::new(locals, conditions)
+}
+
+fn drawn_schema(draw: &mut Draw, name: &str) -> AffordanceSchema {
+    let mut parameters = Vec::new();
+    let mut terms = vec![Term::Actor];
+    for (slot, input) in ["x", "y"].into_iter().enumerate().take(draw.below(3)) {
+        parameters.push(
+            Parameter::new(
+                param(input),
+                input,
+                ValueSort::Entity,
+                ParameterMode::Input,
+                slot as u16,
+            )
+            .unwrap(),
+        );
+        terms.push(Term::Input(param(input)));
+    }
+    let guard_terms = terms.clone();
+    let mut effects = Vec::new();
+    if draw.one_in(3) {
+        parameters.push(
+            Parameter::new(param("r"), "r", ValueSort::Entity, ParameterMode::Result, 0).unwrap(),
+        );
+        effects.push(Effect::Create { result: param("r") });
+        terms.push(Term::Result(param("r")));
+    }
+    for _ in 0..1 + draw.below(2) {
+        effects.push(effect(draw, &terms));
+    }
+    let guards = if draw.one_in(2) {
+        vec![Guard::new(formula(draw, &guard_terms), "no")]
+    } else {
+        Vec::new()
+    };
+    schema(
+        name,
+        parameters,
+        guards,
+        effects,
+        Gate::Open,
+        Resolution::Deterministic,
+    )
+}
+
+fn drawn_world(draw: &mut Draw, world: &mut World, [actor, first, second]: [EntityId; 3]) {
+    for entity in [first, second] {
+        if draw.one_in(2) {
+            world.insert(entity, Mark).unwrap();
+        }
+    }
+    if draw.one_in(2) {
+        world.relate::<Containment>(first, actor).unwrap();
+    }
+    if draw.one_in(3) {
+        world.relate::<Containment>(second, first).unwrap();
+    }
+    if draw.one_in(2) {
+        world.relate::<Controls>(first, actor).unwrap();
+        if draw.one_in(2) {
+            world.relate::<Focus>(actor, first).unwrap();
+        }
+    }
+    if draw.one_in(3) {
+        world.relate::<Bound>(second, first).unwrap();
+    }
+}
+
+/// Conditions over `terms` that hold at the end of a random walk of `steps`
+/// labels, one for each walk step at which a condition first holds from then
+/// on, so the walk reaches the goal and no proper prefix of it does.
+fn walked_goal(
+    draw: &mut Draw,
+    query: &Query<'_>,
+    terms: &[Term],
+    steps: usize,
+) -> Option<Formula> {
+    let mut meter = Meter::new(u64::MAX);
+    let holds = |condition: &Condition, node: &Node<'_>, meter: &mut Meter| {
+        let formula = Formula::all(vec![condition.clone()]);
+        goal_holds(
+            query.registry,
+            query.actor,
+            &formula,
+            node,
+            query.witness,
+            meter,
+        )
+        .unwrap()
+    };
+    let mut node = Node::new(query.world);
+    let mut earlier = Vec::new();
+    let mut prefix = Vec::new();
+    let mut bindings = Bindings::default();
+    for _ in 0..steps {
+        let labels = query.labels(&node, &prefix, &bindings, &mut meter).unwrap();
+        if labels.is_empty() {
+            break;
+        }
+        let label = draw.pick(&labels);
+        let schema = query.registry.schema(&label.planned.affordance).unwrap();
+        let successors = query
+            .registry
+            .state()
+            .successors(&node, schema, &label.action, &mut meter)
+            .unwrap();
+        if successors.is_empty() {
+            break;
+        }
+        let at = draw.below(successors.len());
+        let successor = successors.into_iter().nth(at).unwrap();
+        bindings.record(label.planned.step, schema, &successor.outcome);
+        prefix.push(label.planned);
+        earlier.push(std::mem::replace(&mut node, successor.node));
+    }
+    let mut by_step: Vec<Option<Condition>> = vec![None; earlier.len()];
+    for _ in 0..60 {
+        let condition = condition(draw, terms);
+        if !holds(&condition, &node, &mut meter) {
+            continue;
+        }
+        let since = earlier
+            .iter()
+            .rposition(|before| !holds(&condition, before, &mut meter));
+        if let Some(step) = since {
+            by_step[step].get_or_insert(condition);
+        }
+    }
+    let conditions: Vec<Condition> = by_step.into_iter().flatten().collect();
+    (!conditions.is_empty()).then(|| Formula::all(conditions))
+}
+
+#[test]
+fn drawn_scenes_agree_with_the_reference_search() {
+    let mut draw = Draw(0x9E37_79B9_7F4A_7C15);
+    let (mut scenes, mut none) = (0, 0);
+    let mut lengths = [0; 4];
+    for _ in 0..1000 {
+        let schemas: Vec<AffordanceSchema> = (0..1 + draw.below(3))
+            .map(|n| drawn_schema(&mut draw, &format!("s{n}")))
+            .collect();
+        let horizon = if schemas.len() < 3 { 3 } else { 2 };
+        let mut world = World::new();
+        world.register_relation::<Bound>();
+        world.register_component::<Mark>();
+        let ids = std::array::from_fn(|_| world.spawn(EntityBuilder::new()).unwrap());
+        drawn_world(&mut draw, &mut world, ids);
+        let goal_terms: Vec<Term> = [Term::Actor]
+            .into_iter()
+            .chain(ids.iter().map(|&entity| constant(entity)))
+            .collect();
+        let mut goal = formula(&mut draw, &goal_terms);
+        let Some(registry) = registry(&world, schemas) else {
+            continue;
+        };
+        let [actor, first, second] = ids;
+        let scene = Scene {
+            world,
+            registry,
+            actor,
+            first,
+            second,
+        };
+        let guest = Verdict::guest();
+        if !draw.one_in(4) {
+            let walk = guided_query(&scene, &goal, horizon, &guest);
+            if let Some(walked) = walked_goal(&mut draw, &walk, &goal_terms, horizon) {
+                goal = walked;
+            }
+        }
+        let query = guided_query(&scene, &goal, horizon, &guest);
+        if query
+            .registry
+            .state()
+            .validate_formula(&goal, &crate::goal::goal_schema())
+            .is_err()
+        {
+            continue;
+        }
+        scenes += 1;
+        match agrees(&query) {
+            Some(route) => lengths[route.steps.len()] += 1,
+            None => none += 1,
+        }
+    }
+    let shown = format!("{scenes} scenes, {none} without a route, routes by length {lengths:?}");
+    assert!(scenes >= 900 && none >= 100, "{shown}");
+    assert!(
+        lengths[1] >= 100 && lengths[2] >= 20 && lengths[3] >= 1,
+        "{shown}"
+    );
+}

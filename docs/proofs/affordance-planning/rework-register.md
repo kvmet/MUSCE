@@ -140,7 +140,8 @@ D6.1 premise 2 accept either result.
   Locus; Lemma A; sampled E1 routes; 25 broken variants detected.
 - Lean: outside the target by the gate (P6); `c1_route` takes T4.7(1)'s route
   premises, and `c1` derives them from T4.4.
-- Open: the production search
+- Production: `Query::plan` runs D4.11 with D4.10.2's estimator, tested
+  against D4.8's traversal over drawn scenes
   ([correspondence map](implementation-correspondence.md)).
 
 ### Entry point rejects queries named above the frontier (specification correction)

@@ -1,7 +1,7 @@
 # 4. Guided search
 
 > Status: written, pending review (rework register, "Guided search at the
-> entry point"). Production does not implement D4.10 or D4.11
+> entry point"). Production implements D4.10 and D4.11
 > ([correspondence map](implementation-correspondence.md)).
 
 D4.6 is the reference procedure: on complete traversal it returns a route of
@@ -93,7 +93,10 @@ cut and the label filter, which E1 and E2 license (T4.7).
 
 ## Source correspondence
 
-No production code implements D4.10 or D4.11. The planner runs D4.8's
-traversal behind the entry ([plan.rs](../../../musce_agency/src/plan.rs)), so
-production returns D4.8's minimum where D4.9 now specifies D4.11's route. The
-[correspondence map](implementation-correspondence.md) records the divergence.
+The planner's entry runs D4.11
+([guided.rs](../../../musce_agency/src/plan/guided.rs)) with D4.10.2's estimator
+([estimate.rs](../../../musce_agency/src/plan/estimate.rs)). A
+[differential test](../../../musce_agency/src/plan/tests/guided/differential.rs) requires it to find a route exactly when D4.8's traversal does, over
+drawn registries and worlds, and each route it returns to replay at its cost.
+The [correspondence map](implementation-correspondence.md) records the
+differences that do not change an answer.

@@ -98,19 +98,20 @@ work is (re-check them, don't trust the prose blindly):
   crossover by ~70x. Cell size trades region precision against the number of bucket
   lookups; it is a granularity knob, not a performance lever (see indexes.md).
 
-- **The planner's cost is its branching factor to the horizon, and a reachable
-  goal saves nothing.** `plan_search` reports meter units, which count search work
-  exactly. Units grow as K^H in Known values and horizon (about 4x per doubling of K
-  at H=2, 8x per horizon step at K=8), as D^H in schemas the goal cannot use (14x per
-  4x of D at H=2; 64 such schemas cost about 2,300x the clean vocabulary), and about
-  12x per independent subgoal. A reachable goal costs the same units as an
-  unreachable one, because the search visits every label to the horizon and never
-  prunes against the best route found. Over the reference vocabulary (`pursuit`
-  `replan`), units grow about 6x to 7x per doubling of a room's items, and the game's
-  `BUDGET` abandons the mouse's replan at 20 items. Wall time tracks units. A guided
-  search measured on the same points cuts this by 100x to 2,700x (one replan of
-  the mouse at 40 items: about 41,000 units), and is the specified replacement
-  (see the agency [performance track](agency/README.md#performance-track)).
+- **The guided planner's cost grows about linearly on each axis, and its table
+  dominates.** `plan_search` reports meter units, which count search work exactly.
+  Units grow about 2x per doubling of Known values for unary schemas and 3x for
+  binary ones (the table grounds every pair), about linearly in schemas the goal
+  cannot use (361 to 9,897 units from 0 to 64 at K=8), and about 1.5x per
+  independent subgoal. An unreachable goal costs the table and one estimate, flat in
+  the horizon, because the root is a dead end. Over the reference vocabulary
+  (`pursuit` `replan`), the mouse's replan costs 2,693, 8,023, 27,233, and 99,853
+  units at 5, 10, 20, and 40 items: the game's `BUDGET` of 100,000 holds at 40
+  items with no margin. At 40 items the table takes 44,206 units and the label
+  tests 28,331. The exhaustive search, kept as the test reference, grows as the
+  branching factor to the horizon (about 4x per doubling of K at H=2, 8x per
+  horizon step, 12x per subgoal), a reachable goal saves it nothing, and the
+  `BUDGET` abandons the mouse's replan at 20 items.
 - **The commit check is linear in the world.** `support` and `pursuit` grow linearly
   in entities outside the room: at 10k entities the two full-world observations of
   one beat cost more than the replan. The change journal on the performance track
