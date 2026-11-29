@@ -129,8 +129,13 @@ D6.1 premise 2 accept either result.
   the full search.
 - Unchanged: D4.6, D4.8, T4.1 through T4.6, and every Section 5 result. No node
   merge enters the search; D4.7's merge obligation stays open.
-- checks/guided_search.py: 589,824 contract runs over the planning
-  differential's domain; 4 broken variants detected; a budget sweep.
+- Review: Lemma B first omitted C-D2.9's Focus cleanup, so a Controls write
+  that cleared another identity's Focus had no achiever and E1 failed. The
+  Controls rule in D4.10.2 and Lemma B's per-slot cases over C-D2.10 close it.
+- checks/guided_search.py: 1,114,112 contract runs over a two-state and a
+  three-state domain; 6 broken variants detected; a budget sweep.
+- checks/relaxation.py: Lemma B over typed effects and the native construction,
+  sampled E1 routes, and 3 broken variants detected.
 - Open: the Lean proof (P6) and the production search
   ([correspondence map](implementation-correspondence.md)).
 

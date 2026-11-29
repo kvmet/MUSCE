@@ -99,32 +99,41 @@ Otherwise some atom of `needs(g(a))` does not hold at `x`, so by Lemma A some
 guard of `a` is false at `x`. Either way `a` is not applicable (D4.2).
 
 **Lemma B (achievers cover changes).** Let `a` be applicable at `x`, `x'` a
-canonical successor of `a` at `x`, and `alpha` an atom that does not hold at
-`x` and holds at `x'`. Then `alpha` is in `gives(g(a))`.
+member of `Post_Q(x, a)` (D4.2), and `alpha` an atom that does not hold at `x`
+and holds at `x'`. Then `alpha` is in `gives(g(a))`.
 
-*Proof.* `alpha`'s truth reads one primitive slot: a component slot, a relation
-target, or liveness; a forward-component atom reads its relation's target
-(C-D2.2). The slot names an identity below `initF`, since every named identity
-does. By the frame (C-D2.1) and the native construction (C-D2.4), a slot of an
-identity below `initF` changes from `x` to `x'` only through one of these:
+*Proof.* `alpha` reads one slot of a named identity: liveness, a component, or
+a relation target, which a forward-component atom also reads (C-D2.2). Every
+named identity lies below `initF`. C-D2.10 lists each permitted cause of a
+change to such a slot; take its rows in turn. Where the cause is an effect of
+`a`'s schema, the effect's term resolves to the slot's identity: a term named
+under `g(a)` gives the row for that identity, and an unnamed term gives the row
+for every named identity.
 
-1. An effect of `a`'s schema that names the slot. The effect's term resolves to
-   the slot's identity. If the term is named under `g(a)`, the table entry for
-   that identity lists `alpha`; if it is unnamed, the entry lists `alpha` for
-   every named identity. Each row lists every atom of its slot that the effect's
-   final clause (C-D2.3) can make true.
-2. A relation-presence choice made by `SetComponent` on a forward component,
-   which the forward-component row covers for every target.
-3. A destruction root's closure and repairs, from `Destroy` or
-   `RemoveComponent(Id)`. Closure only removes identities, and a removed
-   identity reads absent on every component; repairs only set or clear relation
-   targets. Neither makes a stored component present, and the destruction row
-   gives every other atom.
+1. *Liveness.* `alpha` is `Exists(e, false)`, so `e` joined the death closure.
+   The closure has a root only through `Destroy` or `RemoveComponent(Id)`
+   (C-D2.7), and the destruction row gives `alpha`.
+2. *Ordinary component presence.* An explicit assignment is an effect on the
+   slot, and its row lists the atom that its final clause (C-D2.3) makes true.
+   Subject death only makes components absent, which the destruction row gives.
+3. *Relation target.* An explicit assignment is a relation or forward-component
+   effect on the slot; its row lists every atom of the slot for every target
+   the effect can choose (C-D2.4). Subject death and target cascade repair
+   occur only under a destruction root, and the destruction row gives every
+   relation atom. Invalid Focus cleanup (C-D2.9) only clears Focus targets, and
+   only where the repaired Controls graph differs from `x`'s. That graph
+   changes only through a Controls target change: a Controls effect, whose row
+   gives every Focus clearing atom on every named source, or destruction.
+4. *Id or relation-component presence* changes only with liveness or a relation
+   target, which cases 1 and 3 cover.
+5. *Locus* has no atom (D4.10.2), and Locus effects grant no containment write
+   (C-D2.4).
 
-`Create` binds identities at or above `initF` (C-D3.4), and a new subject's
-state names no identity below `initF`, so it changes no atom's slot. Locus
-effects grant no containment write (C-D2.4) and change no primitive slot.
-`SetComponent(s, Id)` creates nothing (C-D2.4). ∎
+`Create` binds identities at or above `initF` (C-D3.4), so every slot of a new
+subject belongs to an identity that no atom reads. A new identity lies on a
+Controls path from an old identity only if an old identity's Controls target
+is set to it, which is a Controls effect. `SetComponent(s, Id)` creates nothing
+(C-D2.4). ∎
 
 **Lemma C (levels bound route length).** Let `x0, a0, ..., a(n-1), xn` be a
 route with `x0 = x` and `n <= r`. After round `i` of the cost computation at `x`,
@@ -150,22 +159,35 @@ them, including D4.10.2's.
 
 ## Evidence
 
-Run `python3 docs/proofs/affordance-planning/checks/guided_search.py` from the
-repository root. The [checker](checks/guided_search.py) runs D4.11's frontier,
-lazy estimates, helpful-first remainders, and label filter over the domain of
-the [planning checker](checks/planning.py)'s exhaustive comparison, against its
-independent enumeration by length. It checks T4.7's two clauses: a route is
-returned exactly when the enumeration finds one, and every returned route
-replays to a goal at its reported cost. A label in this abstract model is an
-action, and E2 reads "a rejected action has no accepted successor".
+Run `python3 docs/proofs/affordance-planning/checks/guided_search.py` and
+`python3 docs/proofs/affordance-planning/checks/relaxation.py` from the
+repository root.
+
+The [guided search checker](checks/guided_search.py) runs D4.11's frontier,
+lazy estimates, remainders, and label filter against the
+[planning checker](checks/planning.py)'s independent enumeration by length. It
+checks T4.7's two clauses: a route is returned exactly when the enumeration
+finds one, and every returned route replays to a goal at its reported cost. A
+label in this abstract model is an action. E2 reads "a rejected action has no
+accepted successor", and an applicable action can have none (D4.2).
 
 | Check | Domain | Result |
 | --- | --- | --- |
-| Contract estimators | All 73,728 queries of the planning differential; four estimators that meet D4.10.1 (exact distance, all zero, an adversarial key and helpful set, and an exact filter); with and without helpful-first | 589,824 runs |
+| Contract estimators | The planning differential's 73,728 two-state queries (shortest routes of at most one step) and 65,536 three-state queries with at most one accepted successor (shortest routes of two steps); four estimators that meet D4.10.1 (exact distance; all zero; a key that grows toward the goal with a helpful set off the shortest routes; an exact filter); with and without helpful-first; every key checked to lie in `N union {inf}` | 1,114,112 runs |
 | Broken contract | An estimator that cuts a node with a route, and one that rejects an action with an accepted successor | Each produces a wrong NoRoute |
-| Broken procedure | A remainder that expands nothing, and a goal test skipped at the first pop | Each produces a wrong answer |
+| Broken procedure | A remainder that expands nothing; a goal tested only at remainder pops; a child's dead test one step short; a refiled entry dropped | Each produces a wrong answer |
 | Metering | One query of two steps | Budgets 0 through 65 exhausted; 66 completed with the same route |
 
-These are finite graph checks. They do not run D4.10.2's relaxation over typed
-conditions and effects, C-D3.9's successor construction, or production code.
-T4.8 is a paper proof; the Lean obligation is P6.
+The [relaxation checker](checks/relaxation.py) runs D4.10.2's achiever table
+and costs over typed effects, against a successor construction that follows
+C-D2.6 through C-D2.9: patch, death closure, repair under each cascade policy,
+Controls acyclicity, Focus cleanup, and C-D2.3's final clauses.
+
+| Check | Domain | Result |
+| --- | --- | --- |
+| Lemma B | Every coherent state of three live named identities over Controls, Focus, and one more relation (3,712 states), under the nine Controls and relation cascade policies; all 66 single effects and 40 sampled effect pairs per state | Every gained atom is in `gives` |
+| E1 | 20,000 sampled queries of six guarded single-effect schemas; every route of at most two steps | Every atom true after `n` steps has `max <= n` |
+| Broken variants | The table without the Focus rule; the destruction row limited to its own source; the cost computation one round short | Each is detected |
+
+These are finite checks. They do not run unnamed terms, Create, locals,
+Locus, or production code. T4.8 is a paper proof; the Lean obligation is P6.

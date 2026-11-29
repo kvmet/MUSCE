@@ -3,6 +3,7 @@
 
 from dataclasses import dataclass
 import heapq
+from inspect import getsource
 from itertools import product
 from typing import Callable, Optional
 
@@ -84,8 +85,8 @@ def estimators(query: Query) -> dict[str, Estimator]:
         "adversarial": Estimator(
             lambda s, r: not reachable(s, r),
             lambda _s, _a: False,
-            lambda s, r: -steps_to_goal(query, s, r) if reachable(s, r) else 0,
-            lambda s, _r: frozenset(a for a in query.actions if no_edge(s, a)),
+            lambda s, r: r + 1 - steps_to_goal(query, s, r) if reachable(s, r) else 0,
+            lambda s, r: frozenset(query.actions) - closer(s, r),
         ),
         "filter": Estimator(
             lambda _s, _r: False,
@@ -102,21 +103,15 @@ class Route:
     route: Prefix
 
 
-def guided(
-    query: Query,
-    est: Estimator,
-    helpful_first: bool,
-    limit: Optional[int] = None,
-    rest_expands: bool = True,
-    goal_at_first_pop: bool = True,
-):
-    """D4.11. The two flags exist only to build the procedure mutants."""
+def guided(query: Query, est: Estimator, helpful_first: bool, limit: Optional[int] = None):
+    """D4.11."""
     meter = Meter(limit)
     frontier: list = []
     filed = 0
 
     def file(key: float, flag: int, cost: int, entry: dict) -> None:
         nonlocal filed
+        assert key == INF or (isinstance(key, int) and key >= 0), key  # D4.10.1's N union {inf}
         meter.spend()  # filing
         heapq.heappush(frontier, (key, flag, cost, filed, entry))
         filed += 1
@@ -147,7 +142,7 @@ def guided(
                     file(own, flag, cost, e)
                     continue
             remainder = e["expanded"] is not None
-            if remainder != goal_at_first_pop:
+            if not remainder:
                 meter.spend()  # goal observation
                 if query.goal(e["state"]):
                     return Route(cost, e["prefix"]), meter.used
@@ -159,7 +154,7 @@ def guided(
                 if not est.rejects(e["state"], action):
                     candidates.append(action)
             if remainder:
-                labels = [a for a in candidates if a not in e["expanded"]] if rest_expands else []
+                labels = [a for a in candidates if a not in e["expanded"]]
                 preferred = False
             else:
                 meter.spend()  # helpful set
@@ -198,7 +193,8 @@ def verify_route(query: Query, result) -> None:
         assert route_cost(query, result.route) == result.cost
 
 
-def queries():
+def shallow_queries():
+    """Two states, branching successors: every shortest route has at most one step."""
     for table in product(range(4), repeat=4):
         successors = graph_successors(table)
         for goals in range(4):
@@ -206,6 +202,29 @@ def queries():
             for start, horizon, costs in product(range(2), range(4), product((0, 1, 3), repeat=2)):
                 weight = lambda _prefix, action, costs=costs: costs[action]
                 yield Query(start, horizon, (0, 1), successors, goal, weight)
+
+
+def deterministic_successors(table: tuple):
+    def successors(state, action):
+        target = table[state * 2 + action]
+        for successor in range(3):
+            yield successor, successor == target
+
+    return successors
+
+
+def deep_queries():
+    """Three states, at most one accepted successor: shortest routes reach two steps."""
+    for table in product((None, 0, 1, 2), repeat=6):
+        successors = deterministic_successors(table)
+        for goals, horizon in product(range(8), (2, 3)):
+            goal = lambda state, goals=goals: bool(goals & (1 << state))
+            yield Query(0, horizon, (0, 1), successors, goal, lambda _p, a: (1, 3)[a])
+
+
+def queries():
+    yield from shallow_queries()
+    yield from deep_queries()
 
 
 def found(result) -> bool:
@@ -231,16 +250,49 @@ def detected(make: Callable[[Query], Optional[tuple]]) -> bool:
         variant = make(query)
         if variant is None:
             continue
-        est, helpful_first, kwargs = variant
-        result, _ = guided(query, est, helpful_first, **kwargs)
+        est, helpful_first = variant
+        result, _ = guided(query, est, helpful_first)
         if found(result) != found(brute_force(query)):
             return True
     return False
 
 
-def broken() -> int:
-    caught = 0
+def mutated(function, old: str, new: str):
+    source = getsource(function)
+    assert source.count(old) == 1, (function.__name__, old)
+    namespace = dict(globals())
+    exec(compile(source.replace(old, new), f"<mutant:{function.__name__}>", "exec"), namespace)
+    return namespace[function.__name__]
 
+
+PROCEDURE_MUTANTS = {
+    "a remainder that expands nothing": (
+        'labels = [a for a in candidates if a not in e["expanded"]]',
+        "labels = []",
+    ),
+    "the goal tested only at remainder pops": ("if not remainder:", "if remainder:"),
+    "a child's dead test one step short": (
+        'if est.dead(e["state"], remaining):',
+        'if est.dead(e["state"], max(remaining - 1, 0)):',
+    ),
+    "a refiled entry dropped": (
+        "file(own, flag, cost, e)\n                    continue",
+        "continue",
+    ),
+}
+
+
+def procedure_detected(search) -> bool:
+    for query in queries():
+        expected = found(brute_force(query))
+        for est in estimators(query).values():
+            for helpful_first in (False, True):
+                if found(search(query, est, helpful_first)[0]) != expected:
+                    return True
+    return False
+
+
+def broken() -> int:
     def short_cut(query: Query):
         exact = estimators(query)["exact"]
         cut = Estimator(
@@ -249,22 +301,17 @@ def broken() -> int:
             exact.key,
             exact.helpful,
         )
-        return cut, False, {}
+        return cut, False
 
     def over_filter(query: Query):
         exact = estimators(query)["exact"]
-        return Estimator(exact.dead, lambda _s, a: a == 0, exact.key, exact.helpful), False, {}
+        return Estimator(exact.dead, lambda _s, a: a == 0, exact.key, exact.helpful), False
 
-    def idle_rest(query: Query):
-        return estimators(query)["adversarial"], True, {"rest_expands": False}
-
-    def skipped_goal(query: Query):
-        return estimators(query)["exact"], False, {"goal_at_first_pop": False}
-
-    for variant in (short_cut, over_filter, idle_rest, skipped_goal):
+    for variant in (short_cut, over_filter):
         assert detected(variant), variant.__name__
-        caught += 1
-    return caught
+    for name, (old, new) in PROCEDURE_MUTANTS.items():
+        assert procedure_detected(mutated(guided, old, new)), name
+    return 2 + len(PROCEDURE_MUTANTS)
 
 
 def metering() -> int:
@@ -285,10 +332,20 @@ def metering() -> int:
     return needed
 
 
+def longest_shortest_route(domain) -> int:
+    return max(
+        d for q in domain() if (d := steps_to_goal(q, q.start, q.horizon)) != INF
+    )
+
+
 def main() -> None:
     runs = contract_runs()
     caught = broken()
     needed = metering()
+    for name, domain in (("shallow", shallow_queries), ("deep", deep_queries)):
+        count = sum(1 for _ in domain())
+        print(f"guided search: {name} domain, {count} queries, "
+              f"shortest routes up to {longest_shortest_route(domain)} steps")
     print(f"guided search: {runs} contract runs passed")
     print(f"guided search: {caught} broken variants detected")
     print(f"guided search budget: 0..{needed - 1} exhausted; {needed} completed")

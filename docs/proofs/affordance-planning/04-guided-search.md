@@ -87,10 +87,14 @@ over that source and relation of the listed target form.
 | `ClearRelation(s, r)`, or `RemoveComponent(s, c)` with `c` the forward component of `r` | `Rel(s, r, IsUnset)`, `Rel(s, r, IsNot(...))`, the forward component absent |
 | `Destroy(s)`, `RemoveComponent(s, Id)` | every atom except `ComponentPresent(..., c, true)` with `c` stored |
 | `SetComponent(s, Id)`, `SetLocus`, `ClearLocus`, `Create` | none |
+| A relation or forward-component row above with `r` = Controls | also, for every named `u`: `Rel(u, Focus, IsUnset)`, `Rel(u, Focus, IsNot(...))`, the forward component of Focus on `u` absent |
 
 The destruction row covers the native construction (C-D2.4): a destruction root
 closes under cascades and repairs, which can remove any identity and its
-components and can set or clear any relation target.
+components and can set or clear any relation target. The Controls row covers
+Focus cleanup (C-D2.9): after the repairs, the construction clears every Focus
+edge that the final Controls graph no longer supports, on any source. Cleanup
+never sets a Focus target.
 
 **Costs.** At `x`, give each atom `max = add = 0` when it holds and `inf` when it
 does not. Then run at most `r` rounds, stopping early after a round that
