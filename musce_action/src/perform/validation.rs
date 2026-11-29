@@ -2,12 +2,12 @@ use std::collections::{HashMap, HashSet};
 
 use crate::GaugeDirection;
 use crate::schema::{
-    AffordanceId, AffordanceSchema, Condition, Effect, Formula, OptionalEntity, ParameterMode,
-    Resolution, Term, Value, ValueSort,
+    AffordanceSchema, Condition, Effect, Formula, OptionalEntity, ParameterMode, Term, Value,
+    ValueSort,
 };
 use crate::state::StateRegistry;
 
-use super::{EffectKind, SchemaError};
+use super::SchemaError;
 
 pub(super) fn validate_schema(
     schema: &AffordanceSchema,
@@ -378,63 +378,4 @@ fn validate_sort(sort: &ValueSort, state: &StateRegistry) -> Result<(), String> 
         return Err(format!("unknown symbol domain {domain}"));
     }
     Ok(())
-}
-
-pub(super) fn effect_index<'a>(
-    schemas: impl Iterator<Item = &'a AffordanceSchema>,
-) -> HashMap<EffectKind, Box<[AffordanceId]>> {
-    let mut index: HashMap<EffectKind, Vec<AffordanceId>> = HashMap::new();
-    for schema in schemas {
-        if schema.resolution() == Resolution::Opaque {
-            continue;
-        }
-        let mut seen = HashSet::new();
-        for effect in schema.effects() {
-            if effect_contains_result(effect) {
-                continue;
-            }
-            let kind = match effect {
-                Effect::SetRelation { relation, .. } | Effect::ClearRelation { relation, .. } => {
-                    EffectKind::Relation(relation.clone())
-                }
-                Effect::SetComponent { component, .. }
-                | Effect::RemoveComponent { component, .. } => {
-                    EffectKind::Component(component.clone())
-                }
-                Effect::SetLocus { .. } | Effect::ClearLocus { .. } => EffectKind::Locus,
-                Effect::ShiftGauge { gauge, .. } => EffectKind::Gauge(gauge.clone()),
-                Effect::Create { .. } | Effect::Destroy { .. } => EffectKind::Existence,
-            };
-            if seen.insert(kind.clone()) {
-                index.entry(kind).or_default().push(schema.id().clone());
-            }
-        }
-    }
-    index
-        .into_iter()
-        .map(|(kind, mut ids)| {
-            ids.sort();
-            (kind, ids.into_boxed_slice())
-        })
-        .collect()
-}
-
-fn effect_contains_result(effect: &Effect) -> bool {
-    match effect {
-        Effect::SetRelation { source, target, .. } => {
-            term_is_result(source) || term_is_result(target)
-        }
-        Effect::ClearRelation { source, .. }
-        | Effect::SetComponent { entity: source, .. }
-        | Effect::RemoveComponent { entity: source, .. }
-        | Effect::ClearLocus { entity: source }
-        | Effect::ShiftGauge { entity: source, .. }
-        | Effect::Destroy { entity: source } => term_is_result(source),
-        Effect::SetLocus { entity, locus } => term_is_result(entity) || term_is_result(locus),
-        Effect::Create { .. } => true,
-    }
-}
-
-fn term_is_result(term: &Term) -> bool {
-    matches!(term, Term::Result(_))
 }

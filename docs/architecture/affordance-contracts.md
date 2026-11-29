@@ -2,12 +2,10 @@
 
 > Status: **registration, shared execution, and reusable effect verification
 > built.**
-> The immutable registry validates the structural and assembled-vocabulary rules,
-> builds a reverse effect index that no planner reads, and runs grounding,
-> liveness, authority,
-> ordered guards, handlers, and result validation through one performer. The typed
-> adapter boundary enforces mutation-only execution followed by read-only
-> post-commit narration. `EffectOracle` captures the pre-execution identity
+> The immutable registry validates the structural and assembled-vocabulary rules
+> and runs grounding, liveness, authority, ordered guards, handlers, and result
+> validation through one performer. The typed adapter boundary enforces
+> mutation-only execution followed by read-only post-commit narration. `EffectOracle` captures the pre-execution identity
 > allocation frontier and gauge state. After a commit, it requires every `Create`
 > result to be a fresh, live identity distinct from the other created results and
 > verifies every advertised categorical, existence, boundary-aware locus, and
@@ -220,10 +218,6 @@ using either stable id is a collision. App vocabulary still needs registration.
 Non-enumerable inputs are valid. A text command or script may supply them; a
 planner simply cannot form a grounding while one remains unbound. Registration
 rejects incompatible assignments; an effect already implied by a guard is allowed.
-
-Reverse-index construction omits every effect containing a `Result` term and
-every `Opaque` schema. This is an indexing rule, not a schema error: the effect
-remains part of the execution contract. No planner reads the index.
 
 Validation happens once at registration. Grounding then uses compact ids and typed
 values without repeating schema checks. The authoring macro catches structural

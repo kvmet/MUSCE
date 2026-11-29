@@ -88,7 +88,7 @@ These hold across every subsystem:
   input/result declarations, formulas/effects, partial bindings, grounded actions,
   outcomes, typed state-reader registration, closed-condition evaluation, finite
   symbol domains, qualitative gauge regions, immutable schema/handler
-  registration, structural schema validation, a reverse effect index (unread), the shared
+  registration, structural schema validation, the shared
   performer, its typed execution/observation/narration boundary, and one boot-time
   registry injected into command and system contexts, and the Rust `affordance!`
   authoring macro and reusable `EffectOracle`. Reference text, pointing, systems,

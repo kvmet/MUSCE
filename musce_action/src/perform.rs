@@ -5,20 +5,18 @@
 //! only then lends the world to the app handler. It never derives authority from
 //! the actor entity.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::fmt;
 
 use musce_core::{EntityId, World};
 use musce_proto::EventKind;
 
-use crate::GaugeId;
 use crate::audience::Outbound;
 use crate::caps::Verdict;
 use crate::event::Event;
 use crate::meter::{Abort, Meter};
 use crate::schema::{
-    ActionOutcome, AffordanceId, AffordanceSchema, ComponentId, GroundAction, RelationId,
-    Resolution, Value,
+    ActionOutcome, AffordanceId, AffordanceSchema, GroundAction, Resolution, Value,
 };
 use crate::state::{
     EvaluationError, StateActivationError, StateReads, StateRegistrationError, StateRegistry,
@@ -28,20 +26,10 @@ use crate::state::{
 mod validation;
 
 pub(crate) use validation::validate_formula;
-use validation::{effect_index, validate_schema};
+use validation::validate_schema;
 
 #[cfg(test)]
 mod tests;
-
-/// A planner-facing state dimension changed by one or more registered effects.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum EffectKind {
-    Relation(RelationId),
-    Component(ComponentId),
-    Locus,
-    Gauge(GaugeId),
-    Existence,
-}
 
 /// One schema defect found while assembling the immutable registry.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -411,15 +399,13 @@ impl AffordanceRegistryBuilder {
         Ok(())
     }
 
-    /// Prove the typed readers are wired into `world`, construct indexes, and
-    /// consume all mutable registration state.
+    /// Prove the typed readers are wired into `world` and consume all mutable
+    /// registration state.
     pub fn build(self, world: &World) -> Result<AffordanceRegistry, RegistryError> {
         self.state.validate_world(world)?;
-        let effects = effect_index(self.entries.values().map(|entry| &entry.schema));
         Ok(AffordanceRegistry {
             state: self.state,
             entries: self.entries,
-            effects,
         })
     }
 }
@@ -428,7 +414,6 @@ impl AffordanceRegistryBuilder {
 pub struct AffordanceRegistry {
     state: StateRegistry,
     entries: BTreeMap<AffordanceId, Entry>,
-    effects: HashMap<EffectKind, Box<[AffordanceId]>>,
 }
 
 impl AffordanceRegistry {
@@ -457,10 +442,6 @@ impl AffordanceRegistry {
 
     pub fn state(&self) -> &StateRegistry {
         &self.state
-    }
-
-    pub fn affordances_affecting(&self, kind: &EffectKind) -> &[AffordanceId] {
-        self.effects.get(kind).map(Box::as_ref).unwrap_or(&[])
     }
 
     /// Check `action` against `schema`: its input count, each input's sort,

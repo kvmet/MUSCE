@@ -48,7 +48,7 @@ pub use meter::{Abort, Exhausted, Meter};
 pub use offers::{ClassifiedOffer, GroundingError, InputCandidates, OfferProposal, OfferStatus};
 pub use perform::{
     AdapterError, AffordanceDefinition, AffordanceHandler, AffordanceRegistry,
-    AffordanceRegistryBuilder, EffectKind, HandlerOutcome, NarrationCtx, PerformCtx, PerformError,
+    AffordanceRegistryBuilder, HandlerOutcome, NarrationCtx, PerformCtx, PerformError,
     PerformOutcome, Refusal, RegistryError, SchemaError, TypedHandlerOutcome,
 };
 pub use registry::CapRegistry;

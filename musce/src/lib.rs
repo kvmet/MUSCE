@@ -43,7 +43,7 @@ pub mod action {
     pub use musce_action::{Actors, Audience, Event, Outbound, resolve};
     pub use musce_action::{
         AdapterError, AffordanceDefinition, AffordanceHandler, AffordanceRegistry,
-        AffordanceRegistryBuilder, ClassifiedOffer, EffectContractError, EffectKind, EffectOracle,
+        AffordanceRegistryBuilder, ClassifiedOffer, EffectContractError, EffectOracle,
         GroundingError, HandlerOutcome, InputCandidates, NarrationCtx, OfferProposal, OfferStatus,
         PerformCtx, PerformError, PerformOutcome, Refusal, RegistryError, SchemaError,
         TypedHandlerOutcome,
