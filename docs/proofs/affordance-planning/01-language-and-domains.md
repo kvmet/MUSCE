@@ -2,7 +2,8 @@
 
 > Status: written; review and interim-citation status are in the
 > [rework register](rework-register.md). The interim gauge admission rule
-> in the preamble is written, pending review. Production correspondence and the
+> and the presence-constraint admission rule in the preamble are written,
+> pending review. Production correspondence and the
 > complete planning theorem remain open.
 
 Layer 0 is the planning logic with one value sort. It plans over entities,
@@ -29,6 +30,15 @@ gauge guard or a gauge effect executes but does not plan: the reference game's
 is the case. Such a schema does not participate in D4.1, so registering it does
 not make a query invalid. A goal or context that reads a gauge is outside
 Layer 0 and fails D4.1 validation as an error.
+
+Planning also admits an affordance only when each of its relation-presence
+constraints (`SetComponent` of a relation's forward component, C-D2.4) has a
+`SetRelation` effect on the same source term and relation in the same schema.
+An unpinned constraint executes but does not plan: its target ranges over `U`,
+so each such slot multiplies the action's successors by the live count. Like
+the gauge rule, this excludes a schema from participation and does not make a
+query invalid. The check compares source terms as written, so a schema that
+pins the slot only under some groundings is excluded.
 
 ## C-D1.1 Values and vocabulary
 

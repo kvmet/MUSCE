@@ -127,7 +127,18 @@ It no longer falls back to D4.6. T4.6 states the Error case.
 - Unchanged: D4.6 stays the reference procedure. T4.1 through T4.5 are proved
   over it, and T4.6 relates D4.8 to it.
 
-Extension 1 (ordinal state: measure chains with direction effects, state
+### Planning admission excludes unpinned presence constraints (specification correction)
+
+The Section 1 preamble admits an affordance only when each relation-presence
+constraint has a `SetRelation` on the same source term and relation.
+
+- Rationale: an unpinned constraint's target ranges over `U`, so search
+  branches once per live identity for each such slot.
+- Cost: no reference affordance declares one. Such a schema still executes.
+- Unchanged: C-D2.4 still defines the unpinned constraint, so Nominal, the
+  successor construction, and every Section 2 theorem keep it.
+
+ with direction effects, state
 attributes with set-to effects) owes, at minimum: conservativity over core
 truth and core-atom transitions; evaluation, frame, and effect-alignment for
 one-sided thresholds and equality atoms; the mixed case of set-to alongside
