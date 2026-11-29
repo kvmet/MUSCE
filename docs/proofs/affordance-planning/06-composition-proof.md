@@ -1,6 +1,7 @@
 # 6. Composition proof (Layer 0)
 
-> Status: reviewed and approved (register step 7); nothing here is machine
+> Status: reviewed and approved (register step 7), with T6.1's `Route` case
+> written for guided search, pending review; nothing here is machine
 > checked, and no production claim is made: D6.1's premises 2 to 5 are
 > open obligations with named owners, and
 > [implementation correspondence](implementation-correspondence.md) records
@@ -9,7 +10,8 @@
 ## T6.1 Combined correctness of reference plan-and-execute (C1)
 
 **Theorem.** Assume D6.1. Let a validated query `Q` yield
-`Optimal(route, exact_cost)` from D4.6's complete traversal, and let the
+`Optimal(route, exact_cost)` from D4.6's complete traversal, or
+`Route(route, exact_cost)` from D4.9's (T4.7), and let the
 reference validator execute that route. If the execution reports
 `ObservedSuccess`, then:
 
@@ -35,7 +37,7 @@ guarantee.
 `ObservedSuccess` is emitted exactly when the goal evaluation on `O` is true,
 giving (1); the empty label sequence with the root node satisfies the route's
 edge conditions vacuously, its goal clause is the terminal rule just used, and
-its cost is the 0 that `Optimal([], 0)` reports, giving (2);
+its cost is the 0 that the empty result reports, giving (2);
 (3) is vacuous and outcome distinctness is T5.3.
 
 Case of length `n >= 1`: by D5.6 and D5.3, `ObservedSuccess` is emitted only
@@ -46,21 +48,21 @@ support chose a witness `r(i+1)` in `Post_Q(r_i, a_i)` with `r_0` the search
 root, so T5.2(3) applies: the labels with the witness nodes form a modeled
 successful route in scope; its cost uses D4.3's prefix weights, which read the
 fixed query context, the label prefix, and the action, so the re-anchored route
-and the annotated route have equal costs, and T4.4 makes the annotated route's
-cost the reported `exact_cost`. That is (2). (3): T5.3 shows the support verdict
+and the annotated route have equal costs, and T4.4 for `Optimal`, or T4.7(1)
+for `Route`, makes the annotated route's cost the reported `exact_cost`. That is (2). (3): T5.3 shows the support verdict
 requires all three D5.3 conditions and separates the five outcome kinds at
 their emit sites, while D5.6 admits `ObservedSuccess` only through the terminal
 rule used above; no refusal, block, error, or mismatch site emits it.
 
-The limits hold by inspection of what each citation reads: T4.4 quantifies over
-the query scope's modeled routes; T5.2 and T5.3 read only committed
+The limits hold by inspection of what each citation reads: T4.4 and T4.7
+quantify over the query scope's modeled routes; T5.2 and T5.3 read only committed
 observations, stores, witness nodes, and fixed query data; D5.6's payload is
 the terminal observation and the goal evaluation. No premise of D6.1 and no
 step of the chain reads an unobserved slot, and the model has no gauge
 vocabulary, so no conclusion can speak of one. ∎
 
-**Why this is a composition, not a strengthening.** T4.4 ends at "a modeled
-route exists"; T5.2 ends at "this execution witnesses a modeled route"; T6.1
+**Why this is a composition, not a strengthening.** T4.4 and T4.7 end at "a
+modeled route exists"; T5.2 ends at "this execution witnesses a modeled route"; T6.1
 chains them under D6.1 and adds no premise beyond the five listed. Each named
 premise's owner and open status appear in D6.1 and the correspondence map, so
 the theorem's reach is exactly the sections' reach.

@@ -6,14 +6,15 @@
 > state-attribute gauges and their equality atoms; no Symbol or Text state slot
 > exists, and Text is payload-only.
 
-A D4.4 `Optimal` result certifies a nominal route, not its execution. This
+A D4.4 `Optimal` or `Route` result certifies a nominal route, not its
+execution. This
 section runs a route one occurrence at a time against actual committed state:
 dispatch (D5.1), commit boundary and result binding (D5.2), continuation
 (D5.3), sufficiency (D5.4), mismatch and replanning (D5.5), and the taxonomy
 (D5.6); the proofs are in the [execution proof](05-execution-proof.md).
 
 Fix a validated query `Q` and a route `x0, a0, ..., a(n-1), xn` returned as
-`Optimal` (D4.4). Its annotated successors are the search witness; execution
+`Optimal` or `Route` (D4.4). Its annotated successors are the search witness; execution
 validates against `Post_Q` from its own current node (D5.3), so a commit may
 legitimately land on a different successor of the same label. Execution holds a
 binding store `Bnd` (C-D3.2), the committed observation `O`, and frontier `F`;

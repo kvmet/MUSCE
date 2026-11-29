@@ -1,11 +1,12 @@
 # 4. Planning proof
 
 > Status: rewritten over the approved Entity-only core; reviewed and approved,
-> except T4.6, which is written, pending review. Production correspondence and
-> execution guarantees remain open.
+> except T4.6, which is written, pending review, and whose D4.9 part moved to
+> T4.7 ([guided search proof](04-guided-search-proof.md)). Production
+> correspondence and execution guarantees remain open.
 
 These results use [D4.1 through D4.6](04-bounded-planning.md); T4.6 also uses
-D4.8 and D4.9. The query scope
+D4.8. The query scope
 includes its horizon, input and witness domains, exclusions, authority, and
 resolution policy. Every route below is in that scope.
 
@@ -152,15 +153,8 @@ canonical steps, at its exact cost, and that cost is the minimum over all
 successful routes of D4.2's model within `H`. D4.8 has T4.3's complete
 traversal and T4.5's metering.
 
-Over a valid query whose gates meet premise 2, D4.9 returns Error exactly
-when premise 1 fails. When premise 1 holds, D4.9 on complete traversal returns
-NoRoute if and only if no successful nominal route exists in the query scope,
-and its returned Optimal route is a successful route of D4.2's model at its
-exact cost, of minimum cost among all of them within `H`. D4.9 has T4.5's
-metering.
-
-**Assumptions.** T4.1 through T4.5 apply. For D4.8, premise 1 holds, as D4.9
-decided before running it. Premise 2 holds as declared (D4.8).
+**Assumptions.** T4.1 through T4.5 apply. Premise 1 holds, as D4.9 decides
+before any search runs. Premise 2 holds as declared (D4.8).
 
 **Proof.** Restrict D4.2's edges to those whose step is canonical. D4.8's
 successors are exactly the restricted edges: a binding that passes C-D3.9's
@@ -173,12 +167,6 @@ D4.2 route with the same cost. By C-T3.6, every successful D4.2 route has a
 successful route of canonical steps with the same cost, which is a restricted
 route. So the two graphs have successful routes together, with the same
 minimum cost, and T4.4 over the restricted graph gives the statement.
-
-For D4.9, D4.1's validation passes on a valid query, and D4.9 then decides
-premise 1. When premise 1 fails, D4.9 returns Error at that step. When it
-holds, D4.9's result is D4.8's, which completes by T4.3, and the statement
-above gives it. D4.9 is one procedure run under the uncut and the metered
-interpretation, so T4.5's argument gives its metering.
 
 ## Evidence
 

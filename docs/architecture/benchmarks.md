@@ -107,9 +107,10 @@ work is (re-check them, don't trust the prose blindly):
   unreachable one, because the search visits every label to the horizon and never
   prunes against the best route found. Over the reference vocabulary (`pursuit`
   `replan`), units grow about 6x to 7x per doubling of a room's items, and the game's
-  `BUDGET` abandons the mouse's replan at 20 items. Wall time tracks units. Schema
-  relevance removes the distractor axis and is the first reduction to prove (see
-  the agency [performance track](agency/README.md#performance-track)).
+  `BUDGET` abandons the mouse's replan at 20 items. Wall time tracks units. A guided
+  search measured on the same points cuts this by 100x to 2,700x (one replan of
+  the mouse at 40 items: about 41,000 units), and is the specified replacement
+  (see the agency [performance track](agency/README.md#performance-track)).
 - **The commit check is linear in the world.** `support` and `pursuit` grow linearly
   in entities outside the room: at 10k entities the two full-world observations of
   one beat cost more than the replan. The change journal on the performance track

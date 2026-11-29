@@ -112,6 +112,28 @@ it, plus the native consequences (C-D2.2, C-D2.6, C-D2.9, C-D2.10, C-D3.9).
   `Blocked`, 1 lax false success, 1 annotation-chain lost success) and adds an
   undeclared-component commit that the reference reports as `Mismatch`.
 
+### Guided search at the entry point (specification revision)
+
+D4.9 runs D4.11, a best-first search over D4.8's canonical successors guided by
+D4.10's estimator, and returns `Route(route, exact_cost)` (D4.4). D4.6 and
+D4.8 keep their minimum (T4.4, T4.6) as the baseline. T4.7 proves D4.11 sound,
+complete, terminating, and metered against it for any estimator meeting
+D4.10.1, and T4.8 proves the delete relaxation meets that contract. T6.1 and
+D6.1 premise 2 accept either result.
+
+- Rationale: D4.8's work grows as the branching factor to the horizon on every
+  query, and a reachable goal saves nothing. Measured over the reference
+  vocabulary, one replan in a room of 40 items costs about 2 million units.
+- Cost: the entry no longer returns the minimum. A cheaper route can exist. A
+  goal that the relaxation reaches but the horizon does not still costs about
+  the full search.
+- Unchanged: D4.6, D4.8, T4.1 through T4.6, and every Section 5 result. No node
+  merge enters the search; D4.7's merge obligation stays open.
+- checks/guided_search.py: 589,824 contract runs over the planning
+  differential's domain; 4 broken variants detected; a budget sweep.
+- Open: the Lean proof (P6) and the production search
+  ([correspondence map](implementation-correspondence.md)).
+
 ### Entry point rejects queries named above the frontier (specification correction)
 
 D4.9 runs D4.8 when C-T3.6's premise 1 holds and returns Error when it fails.

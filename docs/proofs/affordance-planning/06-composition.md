@@ -1,6 +1,7 @@
 # 6. Composition (Layer 0)
 
-> Status: reviewed and approved (register step 7). This is the Layer 0 combined
+> Status: reviewed and approved (register step 7); premise 2's entry case is
+> revised for guided search, pending review. This is the Layer 0 combined
 > result and the audit anchor, not a production guarantee: the
 > composition premises below are open obligations with named owners, and the
 > [implementation correspondence](implementation-correspondence.md) records
@@ -23,11 +24,13 @@ conformance evidence bounds what C1 can claim.
 
 1. Sections 1 through 5 apply with their stated assumptions, definitions, and
    approved theorems.
-2. The search is D4.6's reference procedure with T4.4's assumptions: complete
-   traversal, no work cutoff, no encountered error, exact arithmetic, and
-   terminating readers, membership tests, evaluators, and weight callbacks. It
-   returned `Optimal(route, exact_cost)` for a validated query (D4.1). Owner:
-   the reference procedure; production conformance is open.
+2. The search is D4.6's reference procedure with T4.4's assumptions, or
+   D4.9's entry with T4.7's: complete traversal, no work cutoff, no
+   encountered error, exact arithmetic, and terminating readers, membership
+   tests, evaluators, and weight callbacks. It returned
+   `Optimal(route, exact_cost)` or `Route(route, exact_cost)` for a validated
+   query (D4.1). Owner: the reference procedure or the entry; production
+   conformance is open.
 3. O1: reads are coherent and stable during evaluation. Owner: the world and
    app reader contracts (Section 1); correspondence open.
 4. D5.2's commit interval: dispatch, handler run, and the post-commit read
@@ -79,8 +82,8 @@ equations and does not prove these finite transitions.
 ## Source correspondence
 
 C1's premises are the audit's spine: premise 2 against
-[plan.rs](../../../musce_agency/src/plan.rs) (D4.8 through D4.9's entry, tied to
-T4.4 by T4.6: see Section 4's
+[plan.rs](../../../musce_agency/src/plan.rs) (D4.8's traversal behind D4.9's
+entry, which specifies D4.11: see Section 4's
 [correspondence](04-bounded-planning.md)); premises 4 and 5 against
 [perform.rs](../../../musce_action/src/perform.rs) and
 [driver.rs](../../../musce_agency/src/driver.rs) (no support test, no binding

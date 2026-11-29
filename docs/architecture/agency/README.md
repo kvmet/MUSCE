@@ -209,15 +209,16 @@ not a second semantic model.
 This track is scheduled next, before Extension 1, because both costs below grow with the world. Each
 item keeps the exact behavior as the test oracle for its faster form.
 
-- **Search reduction.** The exhaustive search grows with Known values, schemas,
-  and horizon: each schema has |known|^arity groundings per step. A criterion
-  bench comes first and varies each of those to find the axis that dominates.
-  The [measured growth](../benchmarks.md#what-the-set-already-shows) puts schema
-  relevance first: schemas the goal cannot use multiply the branching factor.
-  The reduction is proved under D4.7 before it runs. The other candidates are
-  branch and bound, commutation pruning, and grounding relevance.
-  It lives in `musce_agency`, reads `AffordanceSchema::effects`, and has a
-  differential test against the exhaustive search.
+- **Guided search.** The exhaustive search grows as the branching factor to the
+  horizon, and a reachable goal saves nothing
+  ([measured growth](../benchmarks.md#what-the-set-already-shows)). The
+  specified entry point now runs a greedy best-first search over a delete
+  relaxation, with lazy estimates, a relaxed filter on groundings, and
+  helpful labels expanded first ([D4.10 and D4.11](../../proofs/affordance-planning/04-guided-search.md)).
+  It returns a successful route at its exact cost, not the cheapest one, and
+  is sound and complete against the exhaustive search (T4.7, T4.8). The Lean
+  proof comes next, then the planner in `musce_agency` with a differential test
+  against the exhaustive search.
 - **Support-check journal.** The [commit check](execution.md#checking-a-commit)
   observes the whole world at dispatch and again after the commit. A
   `musce_core` journal of each changed slot and its old value replaces both

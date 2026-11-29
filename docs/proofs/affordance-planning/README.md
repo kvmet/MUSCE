@@ -17,7 +17,10 @@ documents describe the shipped system; differences are recorded explicitly here.
 
 For every valid query in the defined API, exhaustive search must find a modeled
 successful route within the query's declared domains and horizon if and only if
-one exists there, and return a route of minimum supplied cost. Execution must resolve actual arguments
+one exists there, and return a route of minimum supplied cost. That search is the
+reference baseline. The planning entry point keeps the same soundness and
+completeness and gives up the minimum for feasibility: it returns a successful
+route at its exact cost, not the cheapest one. Execution must resolve actual arguments
 and check current applicability before each step. Continuation must be justified
 against observed state.
 
@@ -107,7 +110,7 @@ specifies algorithms independently of their eventual Rust implementation.
 | 1 | [Language and domains](01-language-and-domains.md), with [evaluation proof](01-evaluation-proof.md) | Entity-only core; approved (register step 1) |
 | 2 | [Transitions](02-transitions.md), [native construction](02-native-closure.md), and [proof](02-transition-proof.md) | Entity-only core; approved (register step 2) |
 | 3 | [Arguments and allocation](03-arguments-and-allocation.md), [finite representation](03-finite-representation.md), and [proof](03-representation-proof.md) | Entity-only core; C-T3.4 relabeling lemma (over completed traces; pins `N union B union E`, exclusions, weights, frontier; prefix canonicalization and merge both open for Section 4), C-T3.5 on the exact unreduced representation, Text/Symbol equality retired; checks passed; four review rounds applied; approved (register step 3) |
-| 4 | [Bounded planning](04-bounded-planning.md) and [proof](04-planning-proof.md): soundness, completeness, costs, termination, and budgets | Entity-only core; search over the exact unreduced representation; D4.7 records the open prefix-canonicalization and merge obligations; pre-rewrite review re-anchored; finite checks passed; reviewed and approved (register step 4) |
+| 4 | [Bounded planning](04-bounded-planning.md) and [proof](04-planning-proof.md): soundness, completeness, costs, termination, and budgets; [guided search](04-guided-search.md) and [proof](04-guided-search-proof.md) at the entry point | Entity-only core; search over the exact unreduced representation; D4.7 records the open prefix-canonicalization and merge obligations; pre-rewrite review re-anchored; finite checks passed; reviewed and approved (register step 4) |
 | 5 | [Execution](05-execution.md) and [proof](05-execution-proof.md): dispatch, commit boundary, actual result binding, continuation, observation sufficiency, replanning, and error boundaries | New construction over the core; D5.1 to D5.6, T5.1 to T5.4; O2 spec-level discharge; checks passed; reviewed and approved (register step 6) |
 | 6 | [Composition](06-composition.md), [proof](06-composition-proof.md), and [implementation correspondence](implementation-correspondence.md): named composition premises, the combined theorem, the deferred C2 form, and the coverage map | New construction; D6.1, D6.2 (Extension 1 form), T6.1 (C1), and the criterion-6 map; checks passed; reviewed and approved (register step 7) |
 
@@ -204,14 +207,17 @@ with C-D3.7 (identity reduction conditions and the witness floor) and C-T3.4
 (the relabeling lemma) new under those numbers. D4.7 records the prefix-canonicalization continuation proof, discharged in
 C-T3.6's restricted form (written, pending review), and the merge congruence
 criterion, which stays open (register P4); the reference procedure uses neither.
-D4.8 is a reduced procedure that uses C-T3.6 under its premises, and D4.9 is
-the planning entry point that runs D4.8 when premise 1 holds and rejects the
-query when it does not, with their correspondence T4.6 (all written, pending
-review).
+D4.8 is a reduced procedure that uses C-T3.6 under its premises, with its
+correspondence T4.6 (written, pending review). D4.9 is the planning entry
+point: it rejects a query that fails premise 1 and otherwise runs D4.11, a
+guided search over D4.8's successors with D4.10's estimator, which T4.7 and
+T4.8 prove sound and complete against D4.6 without the minimum (written,
+pending review).
 The Layer 0 rework is fully approved; T6.1 stands on it.
 
-Section 4 proves bounded nominal route completeness and minimum supplied cost,
-with explicit exhaustion and errors. Execution must resolve actual Values and justify continuation from
+Section 4 proves bounded nominal route completeness and minimum supplied cost
+for the reference search, and soundness and completeness without the minimum
+for the entry point, with explicit exhaustion and errors. Execution must resolve actual Values and justify continuation from
 observed results and state; a modeled route does not guarantee its chosen outcome.
 
 Production implementation and further minimization follow review of the complete

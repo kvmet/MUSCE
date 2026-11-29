@@ -1,9 +1,10 @@
 # 4. Bounded planning
 
 > Status: rewritten over the approved Entity-only core; reviewed and approved,
-> except the D4.7 update for C-T3.6, D4.8, and D4.9, which are written,
-> pending review. Production implements every D4 row of the
-> [correspondence map](implementation-correspondence.md).
+> except the D4.7 update for C-T3.6 and D4.8, which are written, pending
+> review, and D4.4's Route result and D4.9, revised for
+> [guided search](04-guided-search.md), pending review. Production diverges at
+> D4.9 ([correspondence map](implementation-correspondence.md)).
 
 This section searches the nominal model from Sections 1 through 3 over the exact
 unreduced representation of C-D3.6. Its objective
@@ -93,6 +94,7 @@ that the handler can realize its chosen outcome or will eventually succeed.
 
 ```text
 SearchResult ::= Optimal(route, exact_cost)
+               | Route(route, exact_cost)
                | NoRoute
                | Exhausted
                | Error(diagnostic)
@@ -100,8 +102,10 @@ SearchResult ::= Optimal(route, exact_cost)
 
 Optimal includes the planned labels and a witnessing sequence of modeled results
 and successor states. These annotations justify the route; no identity reduction
-is part of one. NoRoute means no successful nominal route in
-this query's domains and horizon. It makes no claim about a larger horizon.
+is part of one. Route carries the same annotations and an exact cost but no
+claim that the cost is minimal; D4.11 returns it. NoRoute means no successful
+nominal route in this query's domains and horizon. It makes no claim about a
+larger horizon.
 
 Exhausted means the allowed work ended before this procedure established either
 complete result. The procedure discards any internal best route on exhaustion;
@@ -252,25 +256,26 @@ is canonical (C-T3.6).
 
 ## D4.9 Planning entry point
 
-> Status: written, pending review.
+> Status: revised, pending review.
 
-The specified planning procedure is one entry point. It runs D4.8 on a query
-that meets C-T3.6's premise 1 and rejects any other query:
+The specified planning procedure is one entry point. It runs D4.11 with
+D4.10.2's estimator on a query that meets C-T3.6's premise 1 and rejects any
+other query:
 
 ```text
 plan(Q, meter):
     validate_entire_query(Q, meter)
     if not decide_named_below(Q, meter): return Error(named above frontier)
-    run D4.8's visit from its root
+    run D4.11 from its root, with D4.10.2's estimator
 ```
 
-`validate_entire_query` is D4.1's validation, which D4.8 and D4.6 share, so
-neither repeats it. `decide_named_below` is the first step after it: it
+`validate_entire_query` is D4.1's validation, shared by D4.6, D4.8, and D4.11. `decide_named_below` is the first step after it: it
 decides, one charged step each (D4.5), that each member of `N`, each member of
 `E`, and the fixed binding of each goal term lies below `initF`. A failed step
 returns Error before any goal truth is read, as a D4.1 validation failure
-does. D4.6 stays the reference procedure that T4.1 through T4.5 prove; it is
-not a branch of the entry point.
+does. D4.6 stays the reference procedure (T4.1 through T4.5) and D4.8 its
+canonical form with the same minimum (T4.6). The entry returns Route: it gives
+up the minimum and keeps soundness and completeness (T4.7).
 
 Rationale: by C-D3.4 every allocated identity lies below `initF`, so premise 1
 fails only when the query names an identity that does not exist yet. D4.6
@@ -279,16 +284,16 @@ cannot complete when `M` is a machine identity bound. Rejecting the query
 costs only goals stated about a future allocation.
 
 Premise 2 stays a declared property of the registry's gates, owned as D4.8
-states. D4.9 does not test it. On a valid query whose gates meet it, D4.9
-returns T4.4's answer for D4.2's model (T4.6).
+states. D4.9 does not test it.
 
 ## Source correspondence
 
 The [planner](../../../musce_agency/src/plan.rs) implements D4.9's entry
-(`Query::plan`): D4.1's validation and the premise-1 frontier check, then D4.8's
-traversal over D4.2's labels and canonical successors, with no reduction. Its
-results are `Ok(Some(route))`, `Ok(None)`, and `Abort` for Exhausted and Error,
-with no route kept after exhaustion. `Weights` takes C-D3.8's arguments, and
+(`Query::plan`) up to its last step: D4.1's validation and the premise-1
+frontier check, then D4.8's traversal over D4.2's labels and canonical
+successors, with no reduction, where D4.9 specifies D4.11. Its results are
+`Ok(Some(route))`, `Ok(None)`, and `Abort` for Exhausted and Error, with no
+route kept after exhaustion. `Weights` takes C-D3.8's arguments, and
 costs are `u64` sums with `checked_add`, so an overflow is an error. The shared
 [performer](../../../musce_action/src/perform.rs) checks liveness, gates, and guards
 at execution; those checks do not establish planning applicability in advance.
