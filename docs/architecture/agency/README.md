@@ -212,8 +212,10 @@ item keeps the exact behavior as the test oracle for its faster form.
 - **Search reduction.** The exhaustive search grows with Known values, schemas,
   and horizon: each schema has |known|^arity groundings per step. A criterion
   bench comes first and varies each of those to find the axis that dominates.
-  The reduction it points to is proved under D4.7 before it runs. The
-  candidates are schema relevance, commutation pruning, and grounding relevance.
+  The [measured growth](../benchmarks.md#what-the-set-already-shows) puts schema
+  relevance first: schemas the goal cannot use multiply the branching factor.
+  The reduction is proved under D4.7 before it runs. The other candidates are
+  branch and bound, commutation pruning, and grounding relevance.
   It lives in `musce_agency`, reads `AffordanceSchema::effects`, and has a
   differential test against the exhaustive search.
 - **Support-check journal.** The [commit check](execution.md#checking-a-commit)

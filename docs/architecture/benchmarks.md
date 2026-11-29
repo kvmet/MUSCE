@@ -29,6 +29,8 @@ bench in a lower crate can't see the real verbs or systems.
 | `command_latency` | `musce_ref` | What does a full player command cost end-to-end, on the read path (`look`) and the write path (`go`)? |
 | `tick_work` | `musce_ref` | What does one simulation tick cost when no one is typing (the system pipeline running over the seed)? |
 | `index_query` | `musce_ref` | When does a maintained secondary index (the spatial `near`) beat a naive full scan, and at what world size do they cross? |
+| `plan_search` | `musce_agency` | Which axis drives the forward planner's cost (Known values, horizon, schemas the goal cannot use, independent subgoals), and how does the commit check grow with the world? |
+| `pursuit` | `musce_ref` | What does one replan cost over the reference vocabulary as a room fills, and what does a whole executed pursuit cost as the world grows? |
 
 ## Running them
 
@@ -62,7 +64,7 @@ the payload contains every item plus its room. Throughput counts those rows.
 
 ### What the set already shows
 
-Two findings are durable enough to record, because they point at where the next
+These findings are durable enough to record, because they point at where the next
 work is (re-check them, don't trust the prose blindly):
 
 - **The world save is the cost that scales, and it was dominated by SQL
@@ -95,6 +97,23 @@ work is (re-check them, don't trust the prose blindly):
   pure retrieve (union the covered cells' buckets, filter nothing) is what moved the
   crossover by ~70x. Cell size trades region precision against the number of bucket
   lookups; it is a granularity knob, not a performance lever (see indexes.md).
+
+- **The planner's cost is its branching factor to the horizon, and a reachable
+  goal saves nothing.** `plan_search` reports meter units, which count search work
+  exactly. Units grow as K^H in Known values and horizon (about 4x per doubling of K
+  at H=2, 8x per horizon step at K=8), as D^H in schemas the goal cannot use (14x per
+  4x of D at H=2; 64 such schemas cost about 2,300x the clean vocabulary), and about
+  12x per independent subgoal. A reachable goal costs the same units as an
+  unreachable one, because the search visits every label to the horizon and never
+  prunes against the best route found. Over the reference vocabulary (`pursuit`
+  `replan`), units grow about 6x to 7x per doubling of a room's items, and the game's
+  `BUDGET` abandons the mouse's replan at 20 items. Wall time tracks units. Schema
+  relevance removes the distractor axis and is the first reduction to prove (see
+  the agency [performance track](agency/README.md#performance-track)).
+- **The commit check is linear in the world.** `support` and `pursuit` grow linearly
+  in entities outside the room: at 10k entities the two full-world observations of
+  one beat cost more than the replan. The change journal on the performance track
+  makes that cost scale with the changed slots instead.
 
 ## Measuring a change's gain
 

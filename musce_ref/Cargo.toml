@@ -26,3 +26,7 @@ harness = false
 [[bench]]
 name = "index_query"
 harness = false
+
+[[bench]]
+name = "pursuit"
+harness = false

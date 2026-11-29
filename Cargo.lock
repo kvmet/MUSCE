@@ -964,6 +964,7 @@ dependencies = [
 name = "musce_agency"
 version = "0.1.0"
 dependencies = [
+ "criterion",
  "musce_action",
  "musce_core",
  "tracing",

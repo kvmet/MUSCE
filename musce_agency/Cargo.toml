@@ -8,3 +8,10 @@ license.workspace = true
 musce_core = { workspace = true }
 musce_action = { workspace = true }
 tracing = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+
+[[bench]]
+name = "plan_search"
+harness = false

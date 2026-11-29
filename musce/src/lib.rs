@@ -39,6 +39,7 @@ pub mod world {
 /// through.
 pub mod action {
     pub use musce_action::actor_name;
+    pub use musce_action::{Abort, Exhausted, Meter};
     pub use musce_action::{Action, ActionKind, ExecError, execute};
     pub use musce_action::{Actors, Audience, Event, Outbound, resolve};
     pub use musce_action::{
