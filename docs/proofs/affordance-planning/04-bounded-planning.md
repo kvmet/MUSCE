@@ -208,7 +208,7 @@ Until an obligation is discharged, its reduction stays out of the search.
 Merging stays open: Section 3 showed conditions 1 and 3 alone admit
 truth-flipping merges. D4.6 is unchanged and still enumerates every frontier
 and Create value. D4.8 is the reduced procedure that uses C-T3.6, D4.9 is the
-entry point that chooses between D4.8 and D4.6, and T4.6 gives their
+entry point that runs D4.8 or rejects the query, and T4.6 gives D4.8's
 correspondence to D4.6.
 
 ## D4.8 Canonical successor procedure
@@ -254,22 +254,28 @@ is canonical (C-T3.6).
 > Status: written, pending review.
 
 The specified planning procedure is one entry point. It runs D4.8 on a query
-that meets C-T3.6's premise 1 and D4.6 on any other query:
+that meets C-T3.6's premise 1 and rejects any other query:
 
 ```text
 plan(Q, meter):
     validate_entire_query(Q, meter)
-    named = decide_named_below(Q, meter)
-    if named: run D4.8's visit from its root
-    else: run D4.6's visit from its root
+    if not decide_named_below(Q, meter): return Error(named above frontier)
+    run D4.8's visit from its root
 ```
 
 `validate_entire_query` is D4.1's validation, which D4.8 and D4.6 share, so
 neither repeats it. `decide_named_below` is the first step after it: it
 decides, one charged step each (D4.5), that each member of `N`, each member of
-`E`, and the fixed binding of each goal term lies below `initF`. A failed
-step selects D4.6 and is not an error, so a valid query never gets Error from
-this choice.
+`E`, and the fixed binding of each goal term lies below `initF`. A failed step
+returns Error before any goal truth is read, as a D4.1 validation failure
+does. D4.6 stays the reference procedure that T4.1 through T4.5 prove; it is
+not a branch of the entry point.
+
+Rationale: by C-D3.4 every allocated identity lies below `initF`, so premise 1
+fails only when the query names an identity that does not exist yet. D4.6
+answers such a query by enumerating every frontier choice in `[F, M]`, which
+cannot complete when `M` is a machine identity bound. Rejecting the query
+costs only goals stated about a future allocation.
 
 Premise 2 stays a declared property of the registry's gates, owned as D4.8
 states. D4.9 does not test it. On a valid query whose gates meet it, D4.9

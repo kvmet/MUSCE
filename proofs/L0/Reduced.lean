@@ -4,8 +4,8 @@
   `04-planning-proof.md`. Under C-T3.6's premises the search may enumerate
   only canonical successors: one frontier `F + |B|`, each Create parameter at
   its canonical slot, every other result value over the result domain. The
-  planning entry point decides premise 1 and runs the reduced search when it
-  holds and the reference search when it does not.
+  planning entry point decides premise 1, runs the reduced search when it
+  holds, and raises an error when it does not.
 
   A disagreement between these definitions and the specification is a bug in
   this file; the specification is ground truth.
@@ -17,7 +17,7 @@
   - D4.8 search: `PlanQuery.ifaceC`, `PlanQuery.modelC`; T4.6 `t4_6_sound`,
     `t4_6_noErr`, `t4_6_reduced`, `t4_6_complete`, `t4_6_meter`
   - D4.9 entry point: `PlanQuery.plan`, deciding `PlanQuery.namedBelowConds`;
-    T4.6 `t4_6_plan`, `t4_6_plan_complete`, `t4_6_plan_meter`
+    T4.6 `t4_6_plan_error`, `t4_6_plan`, `t4_6_plan_complete`, `t4_6_plan_meter`
 -/
 import L0.Canonical
 
@@ -589,62 +589,70 @@ theorem t4_6_meter (B : Nat) :
 
 variable (Q) in
 /-- D4.9: D4.1's validation (`iface.validate`), then C-T3.6 premise 1 decided
-over its named pieces, one charged step per member of `namedBelowConds`, then
-D4.6's traversal from the root over D4.8's callbacks (`ifaceC`) when it holds
-and over D4.6's (`iface`) when it does not. -/
+over its named pieces, one charged step per member of `namedBelowConds`,
+raising `namedAboveFrontier` when it fails, then D4.6's traversal from the
+root over D4.8's callbacks (`ifaceC`). -/
 noncomputable def PlanQuery.plan {m : Type → Type}
     (o : Ops PlanErr (Trace (PNode R C Prm A) (PlannedAction A Prm)) m) :
     m (Option (Trace (PNode R C Prm A) (PlannedAction A Prm) × Nat)) :=
   o.bind (o.call Q.iface.validate) fun _ =>
-  o.bind (o.call ⟨Multiset.card Q.namedBelowConds, .ok (decide Q.NamedBelow)⟩) fun nb =>
-  visit o (if nb = true then Q.ifaceC else Q.iface) Q.H Q.iface.root 0 [] none
+  o.bind (o.call ⟨Multiset.card Q.namedBelowConds,
+    if Q.NamedBelow then .ok () else .error .namedAboveFrontier⟩) fun _ =>
+  visit o Q.ifaceC Q.H Q.iface.root 0 [] none
 
 /-- On a valid query, D4.9 returns the outcome of D4.8's search when C-T3.6
-premise 1 holds and of D4.6's when it does not. -/
+premise 1 holds and `namedAboveFrontier` when it does not. -/
 theorem PlanQuery.plan_out (hQ : Q.Valid) :
-    (Q.plan runOps).out =
-      (search runOps (if Q.NamedBelow then Q.ifaceC else Q.iface) Q.H).out := by
+    (Q.plan runOps).out = if Q.NamedBelow then (search runOps Q.ifaceC Q.H).out
+      else .error .namedAboveFrontier := by
   have hv := (t4_1_noErr hQ).validate
   unfold PlanQuery.plan
-  rw [search_run, runOps_bind, runOps_call, runBind_of_ok hv, runOps_bind, runOps_call,
-    runBind_of_ok rfl]
+  rw [search_run, runOps_bind, runOps_call, runBind_of_ok hv, runOps_bind, runOps_call]
   by_cases hN : Q.NamedBelow
-  · simp only [decide_eq_true hN, ite_true, ite_eq_left hN]
-    rw [runBind_of_ok (p := ⟨_, [], Q.ifaceC.validate.out⟩) hv]
+  · rw [ite_eq_left hN, ite_eq_left hN, runBind_of_ok (a := ()) rfl,
+      runBind_of_ok (p := ⟨_, [], Q.ifaceC.validate.out⟩) hv]
     rfl
-  · simp only [decide_eq_false hN, Bool.false_eq_true, ite_false, ite_eq_right hN]
-    rw [runBind_of_ok (p := ⟨_, [], Q.iface.validate.out⟩) hv]
+  · rw [ite_eq_right hN, ite_eq_right hN, runBind_of_error (e := .namedAboveFrontier) rfl]
+
+/-- T4.6 for D4.9 (the error case): over a valid query, planning raises an
+error exactly when C-T3.6 premise 1 fails, and that error is
+`namedAboveFrontier`. -/
+theorem t4_6_plan_error (hQ : Q.Valid) (e : PlanErr) :
+    (Q.plan runOps).out = .error e ↔ ¬ Q.NamedBelow ∧ e = .namedAboveFrontier := by
+  rw [PlanQuery.plan_out hQ]
+  by_cases hN : Q.NamedBelow
+  · obtain ⟨r, hr⟩ := t4_6_complete hQ hN
+    rw [ite_eq_left hN, hr]
+    exact ⟨fun h => (nomatch h), fun h => absurd hN h.1⟩
+  · rw [ite_eq_right hN]
+    exact ⟨fun h => ⟨hN, (Except.error.inj h).symm⟩, fun h => h.2 ▸ rfl⟩
 
 /-- T4.6 for D4.9: a completed planning run is correct for the unreduced
 model. Under a valid query whose gates are blind to unnamed identities, it
 returns no route exactly when the model has no successful route within the
 horizon, and a returned route is a successful route at its exact cost, of
-minimum cost among all of them: by `t4_6_reduced` when C-T3.6 premise 1 holds
-and by `t4_4` over `t4_1_sound` when it does not. -/
+minimum cost among all of them. A completed run met C-T3.6 premise 1
+(`t4_6_plan_error`), so `t4_6_reduced` gives the statement. -/
 theorem t4_6_plan (hQ : Q.Valid) (hG : Q.GateBlind)
     {r : Option (Trace (PNode R C Prm A) (PlannedAction A Prm) × Nat)}
     (h : (Q.plan runOps).out = .ok r) :
     (r = none ↔ ¬∃ s, Succ Q.model Q.H [] s) ∧
       ∀ tr c, r = some (tr, c) → Succ Q.model Q.H [] tr ∧ cost Q.model [] tr = c ∧
         ∀ s, Succ Q.model Q.H [] s → c ≤ cost Q.model [] s := by
-  rw [PlanQuery.plan_out hQ] at h
-  by_cases hN : Q.NamedBelow
-  · rw [ite_eq_left hN] at h
-    obtain ⟨hnone, hsome⟩ := t4_6_reduced hQ hN hG h
-    exact ⟨hnone, fun tr c hr => (hsome tr c hr).imp_right fun h => ⟨h.1, h.2.2⟩⟩
-  · rw [ite_eq_right hN] at h
-    exact (t4_4 (t4_1_sound hQ) h).2
+  have hN : Q.NamedBelow := by
+    by_contra hN
+    rw [(t4_6_plan_error hQ _).mpr ⟨hN, rfl⟩] at h
+    cases h
+  rw [PlanQuery.plan_out hQ, ite_eq_left hN] at h
+  obtain ⟨hnone, hsome⟩ := t4_6_reduced hQ hN hG h
+  exact ⟨hnone, fun tr c hr => (hsome tr c hr).imp_right fun h => ⟨h.1, h.2.2⟩⟩
 
 /-- T4.6 for D4.9 (complete traversal): with no work cutoff, planning over a
-valid query returns a semantic result, never an error, whichever procedure
-C-T3.6 premise 1 selects. -/
-theorem t4_6_plan_complete (hQ : Q.Valid) : ∃ r, (Q.plan runOps).out = .ok r := by
-  rw [PlanQuery.plan_out hQ]
-  by_cases hN : Q.NamedBelow
-  · rw [ite_eq_left hN]
-    exact t4_6_complete hQ hN
-  · rw [ite_eq_right hN]
-    exact t4_3_complete (t4_1_sound hQ) (t4_1_noErr hQ) Q.H
+valid query that meets C-T3.6 premise 1 returns a semantic result. -/
+theorem t4_6_plan_complete (hQ : Q.Valid) (hN : Q.NamedBelow) :
+    ∃ r, (Q.plan runOps).out = .ok r := by
+  rw [PlanQuery.plan_out hQ, ite_eq_left hN]
+  exact t4_6_complete hQ hN
 
 theorem meterOf_plan :
     meterOf (Q.plan runOps) = Q.plan meterOps := by

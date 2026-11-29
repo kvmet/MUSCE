@@ -171,13 +171,13 @@ MUTATIONS = [
      "  o.bind (o.call (Call.unit (decide (F + cq.length ≤ sc.M)))) fun ok =>\n",
      "  o.bind (o.call ⟨0, .ok (decide (F + cq.length ≤ sc.M))⟩) fun ok =>\n",
      "regression", "MeterTests"),
-    # `PlanQuery.plan_out` states that D4.9 runs D4.6 when C-T3.6 premise 1
-    # fails, so the model proof rejects this mutation before BoundaryTests
-    # section 22 compiles.
+    # `PlanQuery.plan_out` states that D4.9 raises `namedAboveFrontier` when
+    # C-T3.6 premise 1 fails, so the model proof rejects this mutation before
+    # BoundaryTests section 22 compiles.
     ("M22 entry point runs D4.8 without deciding premise 1", REDUCED,
-     "  o.bind (o.call ⟨Multiset.card Q.namedBelowConds, "
-     ".ok (decide Q.NamedBelow)⟩) fun nb =>\n",
-     "  o.bind (o.call ⟨Multiset.card Q.namedBelowConds, .ok true⟩) fun nb =>\n",
+     "  o.bind (o.call ⟨Multiset.card Q.namedBelowConds,\n"
+     "    if Q.NamedBelow then .ok () else .error .namedAboveFrontier⟩) fun _ =>\n",
+     "  o.bind (o.call ⟨Multiset.card Q.namedBelowConds, .ok ()⟩) fun _ =>\n",
      "model"),
     # `canonBetaM_out` holds at any scan charge, so the model compiles and only
     # MeterTests section 8's budgets reject the mutation.

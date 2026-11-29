@@ -373,11 +373,13 @@ theorem PlanQuery.post_finite (x : PNode R C Prm A) (a : PlannedAction A Prm) :
 /-! ## The search interface (D4.6 callbacks) -/
 
 /-- The operational errors of the instantiation: a query that fails D4.1
-validation, a missing store key at dispatch (D5.1 item 1), an actual result
-tuple of the wrong arity (D5.2), and a Deterministic handler's refusal after
+validation, a query that names an identity at or above the root frontier
+(D4.9), a missing store key at dispatch (D5.1 item 1), an actual result tuple
+of the wrong arity (D5.2), and a Deterministic handler's refusal after
 dispatch (D5.2). -/
 inductive PlanErr where
   | invalid
+  | namedAboveFrontier
   | missing
   | arity
   | deterministicRefusal

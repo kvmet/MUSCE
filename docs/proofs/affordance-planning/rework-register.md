@@ -112,6 +112,21 @@ it, plus the native consequences (C-D2.2, C-D2.6, C-D2.9, C-D2.10, C-D3.9).
   `Blocked`, 1 lax false success, 1 annotation-chain lost success) and adds an
   undeclared-component commit that the reference reports as `Mismatch`.
 
+### Entry point rejects queries named above the frontier (specification correction)
+
+D4.9 runs D4.8 when C-T3.6's premise 1 holds and returns Error when it fails.
+It no longer falls back to D4.6. T4.6 states the Error case.
+
+- Rationale: by C-D3.4 every allocated identity lies below `initF`, so premise
+  1 fails only when a query names an identity that does not exist yet. D4.6
+  answers that query by enumerating every frontier choice and Create value in
+  `[F, M]`. With a machine identity bound for `M`, that enumeration cannot
+  complete, so the fallback could only return Exhausted.
+- Cost: a goal stated about a future allocation is rejected. A goal reaches a
+  new identity through an existential witness instead.
+- Unchanged: D4.6 stays the reference procedure. T4.1 through T4.5 are proved
+  over it, and T4.6 relates D4.8 to it.
+
 Extension 1 (ordinal state: measure chains with direction effects, state
 attributes with set-to effects) owes, at minimum: conservativity over core
 truth and core-atom transitions; evaluation, frame, and effect-alignment for

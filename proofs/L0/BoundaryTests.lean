@@ -2018,21 +2018,13 @@ theorem pos21 : ∃ s s', Succ P21p.model P21p.H [] s ∧ (∃ t ∈ endOf [] s,
 
 D4.9 decides premise 1 after D4.1's validation and runs D4.8 only when it
 holds. Section 21's query with the `Known` input 3 at the root frontier is
-valid and fails premise 1, so D4.9 runs D4.6 and returns a route, not an
-error; the query without that input runs D4.8. -/
+valid and has a route, but fails premise 1, so D4.9 returns an error before
+any goal truth is read; the query without that input runs D4.8. -/
 
-/-- Regression: the query whose named identity 3 is at the root frontier runs
-D4.6's search through the entry point, which returns a route. -/
-theorem reduced22 :
-    (P21k.plan runOps).out = (search runOps P21k.iface P21k.H).out ∧
-      ∃ tr c, (P21k.plan runOps).out = .ok (some (tr, c)) := by
-  refine ⟨by rw [PlanQuery.plan_out valid21K, ite_eq_right known21.2.2], ?_⟩
-  obtain ⟨r, hr⟩ := t4_6_plan_complete valid21K
-  have hnone := (t4_6_plan valid21K (fun _ _ a _ _ => by cases a <;> rfl) hr).1
-  obtain ⟨s, hs, -⟩ := known21.1
-  rcases r with _ | ⟨tr, c⟩
-  · exact absurd ⟨s, hs⟩ (hnone.mp rfl)
-  · exact ⟨tr, c, hr⟩
+/-- Regression: the valid query whose named identity 3 is at the root
+frontier, and which has a successful route, is rejected by the entry point. -/
+theorem reduced22 : (P21k.plan runOps).out = .error .namedAboveFrontier :=
+  (t4_6_plan_error valid21K _).mpr ⟨known21.2.2, rfl⟩
 
 /-- Positive: the query whose named identities lie below the root frontier
 runs D4.8's search through the entry point. -/
