@@ -70,14 +70,21 @@ no call can spend, so every guard check runs one function.
 relation targets keyed by source and tag, and stored-component presence keyed by
 entity and tag. A slot the delta does not name reads from the world, so a planning
 step copies only what it changes. A dead entity reads as absent, with no relation
-targets and no components. Id and relation-link presence derive from liveness and
+targets and no components. A node also carries an allocation frontier, which
+starts at `World::next_id`, and the identities it has allocated, which start
+live and empty. Id and relation-link presence derive from liveness and
 the relation target, and locus walks the node's own containment. A gauge reader
 computes from the live world, so a gauge read at a node is the error
 `GaugeAtModeledState`, never a reading. Outside `musce_action` a node can only
 be built empty or by `StateRegistry::successors`.
 
-`successors(node, schema, action, outcome, meter)` returns every successor of
-one grounded action (C-D2.4 to C-D2.9). Effects are normalized by resolved slot:
+`successors(node, schema, action, meter)` returns every successor of one
+grounded action (C-D2.4 to C-D2.9), each with the result binding that reaches it.
+Create results take canonical identities (D4.8): each Create parameter, in the
+order of its last Create effect, gets the next identity from the frontier, and
+the successor's frontier advances past them. A frontier past `u64::MAX` gives
+no successor. Every Create result must be live at the end. An ordinary result
+is the error `UnmodeledResult`. Effects are normalized by resolved slot:
 a relation-link component write is a relation clause and `SetComponent(Id)`
 requires a live entity. Clauses on one slot must agree, and a positive clause
 needs live endpoints. A slot required set but not pinned yields one successor
@@ -96,8 +103,8 @@ locus effect writes nothing; it is a final clause. `SetLocus(e, t)` holds when
 `e`'s locus is `t`, which is the Area clause of C-D2.3: every Area member
 reaches `e` through unmarked entities, so each has `e`'s locus. A test compares
 this against a literal whole-graph construction, with Area built by traversal,
-on every small world it enumerates. `Create` is not modeled yet and returns
-`SuccessorError::UnmodeledEffect`; a gauge effect always does.
+on every small world it enumerates, with and without Create effects. A gauge
+effect returns `SuccessorError::UnmodeledEffect`.
 
 ## Resolution modes
 

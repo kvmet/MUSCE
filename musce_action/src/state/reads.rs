@@ -2,7 +2,7 @@
 //! node. A node is the world plus a sparse delta, so a planning step copies only
 //! the slots it changes.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use musce_core::{Containment, EntityId, Id, Locus, Relation, RelationError, World};
 
@@ -101,10 +101,15 @@ impl StateReads for World {
 
 /// A modeled state: `world` with a sparse set of changed slots. A slot the
 /// delta does not name reads from `world`. A dead entity reads as absent,
-/// with no relation targets and no components.
+/// with no relation targets and no components. A born entity has an id at or
+/// above the world's frontier, so the world holds no state for it and it
+/// starts empty.
 #[derive(Clone)]
 pub struct Node<'w> {
     world: &'w World,
+    /// The next identity this node allocates (C-D3.4).
+    pub(super) frontier: u64,
+    born: BTreeSet<EntityId>,
     died: HashSet<EntityId>,
     relations: HashMap<(EntityId, RelationId), Option<EntityId>>,
     components: HashMap<(EntityId, ComponentId), bool>,
@@ -131,6 +136,16 @@ impl<'w> Node<'w> {
 
     pub(crate) fn kill(&mut self, entity: EntityId) {
         self.died.insert(entity);
+    }
+
+    /// Allocate `count` live, empty identities from the frontier, or `None`
+    /// when the identity space cannot hold them.
+    pub(crate) fn allocate(&mut self, count: usize) -> Option<Vec<EntityId>> {
+        let end = self.frontier.checked_add(u64::try_from(count).ok()?)?;
+        let ids: Vec<EntityId> = (self.frontier..end).map(EntityId).collect();
+        self.born.extend(&ids);
+        self.frontier = end;
+        Some(ids)
     }
 
     pub(crate) fn world(&self) -> &'w World {
@@ -199,6 +214,8 @@ impl<'w> Node<'w> {
     pub fn new(world: &'w World) -> Self {
         Node {
             world,
+            frontier: world.next_id(),
+            born: BTreeSet::new(),
             died: HashSet::new(),
             relations: HashMap::new(),
             components: HashMap::new(),
@@ -216,11 +233,12 @@ impl<'w> Node<'w> {
 
 impl StateReads for Node<'_> {
     fn contains(&self, entity: EntityId) -> bool {
-        self.world.contains(entity) && !self.died.contains(&entity)
+        (self.world.contains(entity) || self.born.contains(&entity)) && !self.died.contains(&entity)
     }
 
     fn live(&self) -> Vec<EntityId> {
         let mut live = self.world.live();
+        live.extend(&self.born);
         live.retain(|entity| !self.died.contains(entity));
         live
     }

@@ -1,5 +1,7 @@
 //! Successor construction (C-D2.4 to C-D2.9) for relation, component, locus,
-//! and destruction effects. The node is coherent (C-D1.3), so every check
+//! creation, and destruction effects. Create results take canonical identities
+//! (D4.8): the frontier and up, in the order of each parameter's last Create
+//! effect. The node is coherent (C-D1.3), so every check
 //! starts from a changed slot instead of scanning the whole graph: deaths are
 //! found through the sources of dying entities, a new cycle must pass through a
 //! patched or repaired edge, and a Focus edge can break only if it changed or a
@@ -12,7 +14,8 @@ use musce_core::{Cascade, Containment, Controls, EntityId, Focus, Relation, Rela
 use super::{ComponentKind, EvaluationError, Node, StateReads, StateRegistry};
 use crate::meter::{Abort, Meter};
 use crate::schema::{
-    ActionOutcome, AffordanceSchema, ComponentId, Effect, GroundAction, RelationId, Term,
+    ActionOutcome, AffordanceSchema, ComponentId, Effect, GroundAction, ParameterId, RelationId,
+    Term, Value,
 };
 
 #[cfg(test)]
@@ -27,6 +30,15 @@ pub enum SuccessorError {
     UnknownRelationKind(RelationId),
     /// The construction does not model this effect.
     UnmodeledEffect(Effect),
+    /// The construction binds only Create results, and no Create names this
+    /// result.
+    UnmodeledResult(ParameterId),
+}
+
+/// One successor and the result binding that reaches it.
+pub struct Successor<'w> {
+    pub outcome: ActionOutcome,
+    pub node: Node<'w>,
 }
 
 impl From<RelationError> for SuccessorError {
@@ -70,27 +82,35 @@ type Charged<T> = Result<T, Abort<SuccessorError>>;
 impl StateRegistry {
     /// Every successor of `node` under one grounded action: one per choice of
     /// target for each relation slot the effects require set but do not pin.
-    /// An empty list means the effects cannot hold together.
+    /// An empty list means the effects cannot hold together, or the identity
+    /// space cannot hold the Create results.
     pub fn successors<'w>(
         &self,
         node: &Node<'w>,
         schema: &AffordanceSchema,
         action: &GroundAction,
-        outcome: Option<&ActionOutcome>,
         meter: &mut Meter,
-    ) -> Charged<Vec<Node<'w>>> {
-        let patch = self.normalize(schema, action, outcome, meter)?;
-        let Some(slots) = resolve_slots(node, &patch) else {
+    ) -> Charged<Vec<Successor<'w>>> {
+        let created = creation_order(schema, meter)?;
+        meter.charge()?;
+        let mut base = node.clone();
+        let Some(born) = base.allocate(created.len()) else {
             return Ok(Vec::new());
         };
-        let components: Vec<_> = match resolve_components(node, &patch) {
+        let outcome = bind_results(schema, &created, &born)?;
+        let mut patch = self.normalize(schema, action, &outcome, meter)?;
+        patch.must_live.extend(&born);
+        let Some(slots) = resolve_slots(&base, &patch) else {
+            return Ok(Vec::new());
+        };
+        let components: Vec<_> = match resolve_components(&base, &patch) {
             Some(components) => components,
             None => return Ok(Vec::new()),
         };
         let open: Vec<usize> = (0..slots.len())
             .filter(|&i| matches!(slots[i].1, Slot::Choose))
             .collect();
-        let live = node.live();
+        let live = base.live();
         if !open.is_empty() && live.is_empty() {
             return Ok(Vec::new());
         }
@@ -108,8 +128,11 @@ impl StateRegistry {
             for (at, &slot) in open.iter().enumerate() {
                 targets[slot].1 = Some(live[choice[at]]);
             }
-            if let Some(child) = build(node, &slots, &targets, &components, &patch, meter)? {
-                out.push(child);
+            if let Some(node) = build(&base, &slots, &targets, &components, &patch, meter)? {
+                out.push(Successor {
+                    outcome: outcome.clone(),
+                    node,
+                });
             }
             if !advance(&mut choice, live.len()) {
                 return Ok(out);
@@ -121,13 +144,13 @@ impl StateRegistry {
         &self,
         schema: &AffordanceSchema,
         action: &GroundAction,
-        outcome: Option<&ActionOutcome>,
+        outcome: &ActionOutcome,
         meter: &mut Meter,
     ) -> Charged<Patch> {
         let mut patch = Patch::default();
         let entity = |term: &Term| -> Result<EntityId, Abort<SuccessorError>> {
             let value = self
-                .resolve_ground_term(term, schema, action, outcome)
+                .resolve_ground_term(term, schema, action, Some(outcome))
                 .map_err(|error| Abort::Error(SuccessorError::Evaluation(error)))?;
             value.as_entity().ok_or_else(|| {
                 Abort::Error(SuccessorError::Evaluation(EvaluationError::ExpectedEntity(
@@ -193,7 +216,8 @@ impl StateRegistry {
                     patch.loci.push((entity(subject)?, None));
                 }
                 Effect::Destroy { entity: subject } => patch.roots.push(entity(subject)?),
-                Effect::ShiftGauge { .. } | Effect::Create { .. } => {
+                Effect::Create { .. } => {}
+                Effect::ShiftGauge { .. } => {
                     return Err(Abort::Error(SuccessorError::UnmodeledEffect(
                         effect.clone(),
                     )));
@@ -217,6 +241,46 @@ impl Patch {
             .or_default()
             .insert(present);
     }
+}
+
+/// The Create parameters, each once, in the order of its last Create effect.
+fn creation_order<'s>(
+    schema: &'s AffordanceSchema,
+    meter: &mut Meter,
+) -> Charged<Vec<&'s ParameterId>> {
+    let mut order = Vec::new();
+    for effect in schema.effects() {
+        meter.charge()?;
+        if let Effect::Create { result } = effect {
+            order.retain(|&earlier| earlier != result);
+            order.push(result);
+        }
+    }
+    Ok(order)
+}
+
+/// Every result slot's value: the identity `born[i]` for the Create parameter
+/// at position `i` of `created`. Result slots are dense from zero.
+fn bind_results(
+    schema: &AffordanceSchema,
+    created: &[&ParameterId],
+    born: &[EntityId],
+) -> Charged<ActionOutcome> {
+    let mut results: Vec<_> = schema.results().collect();
+    results.sort_by_key(|parameter| parameter.slot());
+    let values = results
+        .into_iter()
+        .map(|parameter| {
+            created
+                .iter()
+                .position(|&id| id == parameter.id())
+                .map(|at| Value::Entity(born[at]))
+                .ok_or_else(|| {
+                    Abort::Error(SuccessorError::UnmodeledResult(parameter.id().clone()))
+                })
+        })
+        .collect::<Charged<Vec<_>>>()?;
+    Ok(ActionOutcome::new(values))
 }
 
 fn link_relation(tag: &str) -> RelationId {

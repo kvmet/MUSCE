@@ -23,7 +23,7 @@ mod reads;
 mod successor;
 mod validation;
 pub use reads::{Node, StateReads};
-pub use successor::SuccessorError;
+pub use successor::{Successor, SuccessorError};
 use validation::{validate_gauge_name, validate_regions};
 
 #[cfg(test)]

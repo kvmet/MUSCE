@@ -6,8 +6,11 @@ use musce_core::{Cascade, Containment, Controls, Description, EntityBuilder, Foc
 use musce_core::{NamedComponent, RelTarget, Relation, World};
 
 use super::*;
-use crate::schema::{AffordanceId, Resolution, Value};
-use crate::{Abort, Gate, Meter};
+use crate::schema::{AffordanceId, Parameter, ParameterMode, Resolution, Value, ValueSort};
+use crate::{Abort, Gate, GaugeDirection, GaugeId, Meter};
+
+mod create;
+mod scenarios;
 
 struct Likes;
 
@@ -64,8 +67,11 @@ const COMPONENTS: [&str; 2] = [Description::TAG, <Locus as NamedComponent>::TAG]
 /// Relations whose link component is registered.
 const LINKED: [usize; 2] = [CONTAINMENT, 3];
 
-/// Entities 0 to 2 are live; entity 3 is dead.
-const N: usize = 4;
+/// Entities 0 to 2 are live and entity 3 is dead. Entities 4 and 5 are the
+/// world's next two identities, unallocated until a Create binds them.
+const N: usize = 6;
+/// The entities the world allocated.
+const WORLD: usize = 4;
 
 #[derive(Clone, Copy, Debug)]
 enum TestEffect {
@@ -80,6 +86,9 @@ enum TestEffect {
     ClearLocus(usize),
     Destroy(usize),
     Kill(usize),
+    /// Create the result parameter at this index. An entity index `WORLD + p`
+    /// in another effect names result parameter `p`.
+    Create(usize),
 }
 
 /// Every read of one state: liveness, each relation target, and each stored
@@ -124,6 +133,9 @@ fn marked_fixture(
     world.register_relation::<Holds>();
     world.register_relation::<Part>();
     let ids: [EntityId; N] = std::array::from_fn(|i| {
+        if i >= WORLD {
+            return EntityId(world.next_id() + (i - WORLD) as u64);
+        }
         let mut builder = EntityBuilder::new();
         if i == 0 {
             builder.add(Description("zero".into()));
@@ -192,8 +204,15 @@ fn read(fx: &Fixture, node: &Node<'_>) -> Full {
     full
 }
 
+fn made(p: usize) -> ParameterId {
+    ParameterId::new(format!("made{p}")).unwrap()
+}
+
 fn schema_effect(fx: &Fixture, effect: TestEffect) -> Effect {
-    let term = |e: usize| Term::Constant(Value::Entity(fx.ids[e]));
+    let term = |e: usize| match e.checked_sub(WORLD) {
+        Some(p) => Term::Result(made(p)),
+        None => Term::Constant(Value::Entity(fx.ids[e])),
+    };
     match effect {
         TestEffect::Set(r, s, t) => Effect::SetRelation {
             source: term(s),
@@ -234,14 +253,53 @@ fn schema_effect(fx: &Fixture, effect: TestEffect) -> Effect {
             entity: term(e),
             component: comp(Id::TAG),
         },
+        TestEffect::Create(p) => Effect::Create { result: made(p) },
     }
 }
 
-fn sparse(fx: &Fixture, effects: &[TestEffect]) -> Vec<Full> {
-    let schema = AffordanceSchema::new(
+/// Each created parameter's entity index: `WORLD` and up, in the order of the
+/// parameter's last Create effect.
+fn binding(effects: &[TestEffect]) -> Vec<(usize, usize)> {
+    let mut order: Vec<usize> = Vec::new();
+    for (at, &effect) in effects.iter().enumerate() {
+        if let TestEffect::Create(p) = effect
+            && !effects[at + 1..]
+                .iter()
+                .any(|&later| matches!(later, TestEffect::Create(q) if q == p))
+        {
+            order.push(p);
+        }
+    }
+    order
+        .into_iter()
+        .enumerate()
+        .map(|(at, p)| (p, WORLD + at))
+        .collect()
+}
+
+/// The schema of `effects`, with one result parameter per created parameter,
+/// in slots by parameter index.
+fn schema_of(fx: &Fixture, effects: &[TestEffect]) -> AffordanceSchema {
+    let mut created: Vec<usize> = binding(effects).iter().map(|&(p, _)| p).collect();
+    created.sort();
+    let results: Vec<Parameter> = created
+        .iter()
+        .enumerate()
+        .map(|(slot, &p)| {
+            Parameter::new(
+                made(p),
+                "made",
+                ValueSort::Entity,
+                ParameterMode::Result,
+                slot as u16,
+            )
+            .unwrap()
+        })
+        .collect();
+    AffordanceSchema::new(
         AffordanceId::new("test").unwrap(),
         "Test",
-        Vec::new(),
+        results,
         Vec::new(),
         effects
             .iter()
@@ -249,15 +307,34 @@ fn sparse(fx: &Fixture, effects: &[TestEffect]) -> Vec<Full> {
             .collect::<Vec<_>>(),
         Gate::Open,
         Resolution::Deterministic,
-    );
+    )
+}
+
+/// The successors the sparse construction builds, after checking that each
+/// binds every created parameter as `binding` does.
+fn sparse(fx: &Fixture, effects: &[TestEffect]) -> Vec<Full> {
+    let schema = schema_of(fx, effects);
     let action = GroundAction::new(schema.id().clone(), fx.ids[0], Vec::new());
+    let mut expected = binding(effects);
+    expected.sort();
+    let expected: Vec<Value> = expected
+        .into_iter()
+        .map(|(_, e)| Value::Entity(fx.ids[e]))
+        .collect();
     let root = Node::new(&fx.world);
     let mut out: Vec<Full> = fx
         .state
-        .successors(&root, &schema, &action, None, &mut Meter::new(u64::MAX))
+        .successors(&root, &schema, &action, &mut Meter::new(u64::MAX))
         .unwrap()
         .iter()
-        .map(|node| read(fx, node))
+        .map(|successor| {
+            assert_eq!(
+                successor.outcome.results(),
+                &expected[..],
+                "effects {effects:?}"
+            );
+            read(fx, &successor.node)
+        })
         .collect();
     out.sort();
     out
@@ -288,6 +365,7 @@ fn clauses_hold(full: &Full, effects: &[TestEffect]) -> bool {
         TestEffect::SetLocus(e, t) => area(full, e).iter().all(|&m| locus(full, m) == Some(t)),
         TestEffect::ClearLocus(e) => area(full, e).iter().all(|&m| locus(full, m).is_none()),
         TestEffect::Destroy(e) | TestEffect::Kill(e) => !full.live[e],
+        TestEffect::Create(_) => unreachable!("`literal` binds each Create to `Live`"),
     })
 }
 
@@ -323,11 +401,40 @@ fn locus(full: &Full, e: usize) -> Option<usize> {
     None
 }
 
-/// C-D2.6 to C-D2.9 read literally: an exact assignment pins its slot, a
-/// presence-only slot ranges over all live targets, then the whole graph is
-/// scanned for deaths and validated, every Focus edge is rechecked, and every
-/// clause is rechecked.
+/// C-D2.6 to C-D2.9 read literally: each created parameter is bound as
+/// `binding` states and its identity starts live and empty, an exact
+/// assignment pins its slot, a presence-only slot ranges over all live
+/// targets, then the whole graph is scanned for deaths and validated, every
+/// Focus edge is rechecked, and every clause is rechecked.
 fn literal(parent: &Full, effects: &[TestEffect]) -> Vec<Full> {
+    let bound = binding(effects);
+    let at = |e: usize| match e.checked_sub(WORLD) {
+        Some(p) => bound.iter().find(|&&(q, _)| q == p).unwrap().1,
+        None => e,
+    };
+    let effects: Vec<TestEffect> = effects
+        .iter()
+        .map(|&effect| match effect {
+            TestEffect::Set(r, s, t) => TestEffect::Set(r, at(s), at(t)),
+            TestEffect::Clear(r, s) => TestEffect::Clear(r, at(s)),
+            TestEffect::Add(c, e) => TestEffect::Add(c, at(e)),
+            TestEffect::Remove(c, e) => TestEffect::Remove(c, at(e)),
+            TestEffect::Present(r, s) => TestEffect::Present(r, at(s)),
+            TestEffect::Absent(r, s) => TestEffect::Absent(r, at(s)),
+            TestEffect::Live(e) => TestEffect::Live(at(e)),
+            TestEffect::SetLocus(e, t) => TestEffect::SetLocus(at(e), at(t)),
+            TestEffect::ClearLocus(e) => TestEffect::ClearLocus(at(e)),
+            TestEffect::Destroy(e) => TestEffect::Destroy(at(e)),
+            TestEffect::Kill(e) => TestEffect::Kill(at(e)),
+            TestEffect::Create(p) => TestEffect::Live(at(WORLD + p)),
+        })
+        .collect();
+    let effects = &effects[..];
+    let mut parent = parent.clone();
+    for &(_, e) in &bound {
+        parent.live[e] = true;
+    }
+    let parent = &parent;
     let mut positive: Vec<(usize, usize)> = Vec::new();
     for &effect in effects {
         if let TestEffect::Present(r, s) = effect
@@ -447,16 +554,21 @@ fn reparent_literal(patched: &Full, r: usize, mut target: usize, dead: &[usize])
 }
 
 fn single_effects() -> Vec<TestEffect> {
+    effects_over(WORLD)
+}
+
+/// Every single effect over entity indices below `entities`.
+fn effects_over(entities: usize) -> Vec<TestEffect> {
     let mut all = Vec::new();
     for r in 0..R {
-        for s in 0..N {
-            for t in 0..N {
+        for s in 0..entities {
+            for t in 0..entities {
                 all.push(TestEffect::Set(r, s, t));
             }
             all.push(TestEffect::Clear(r, s));
         }
     }
-    for e in 0..N {
+    for e in 0..entities {
         for c in 0..2 {
             all.push(TestEffect::Add(c, e));
             all.push(TestEffect::Remove(c, e));
@@ -466,7 +578,7 @@ fn single_effects() -> Vec<TestEffect> {
             all.push(TestEffect::Absent(r, e));
         }
         all.push(TestEffect::Live(e));
-        for t in 0..N {
+        for t in 0..entities {
             all.push(TestEffect::SetLocus(e, t));
         }
         all.push(TestEffect::ClearLocus(e));
@@ -561,8 +673,10 @@ fn a_successor_leaves_its_parent_and_world_unchanged() {
 #[test]
 fn unmodeled_effects_are_errors() {
     let fx = fixture([None; 3], [None; 3], false);
-    let effect = Effect::Create {
-        result: crate::schema::ParameterId::new("made").unwrap(),
+    let effect = Effect::ShiftGauge {
+        entity: Term::Actor,
+        gauge: GaugeId::new("length"),
+        direction: GaugeDirection::Up,
     };
     let schema = AffordanceSchema::new(
         AffordanceId::new("test").unwrap(),
@@ -580,7 +694,6 @@ fn unmodeled_effects_are_errors() {
                 &Node::new(&fx.world),
                 &schema,
                 &action,
-                None,
                 &mut Meter::new(u64::MAX)
             )
             .map(|nodes| nodes.len()),
@@ -605,7 +718,7 @@ fn a_budget_too_small_for_the_construction_is_exhausted() {
     let mut full = Meter::new(u64::MAX);
     let done = fx
         .state
-        .successors(&root, &schema, &action, None, &mut full)
+        .successors(&root, &schema, &action, &mut full)
         .unwrap();
     let spent = u64::MAX - full.remaining();
     assert_eq!(
@@ -615,7 +728,7 @@ fn a_budget_too_small_for_the_construction_is_exhausted() {
     );
     assert_eq!(
         fx.state
-            .successors(&root, &schema, &action, None, &mut Meter::new(spent - 1))
+            .successors(&root, &schema, &action, &mut Meter::new(spent - 1))
             .map(|nodes| nodes.len()),
         Err(Abort::Exhausted)
     );
@@ -660,49 +773,4 @@ fn locus_clauses_agree_with_the_literal_area_under_every_marker_layout() {
             }
         }
     }
-}
-
-/// The one successor of `effects`, after checking it against the literal
-/// construction.
-fn only_successor(fx: &Fixture, effects: &[TestEffect]) -> Full {
-    assert_agrees(fx, effects);
-    let mut out = sparse(fx, effects);
-    assert_eq!(out.len(), 1, "effects {effects:?}");
-    out.pop().unwrap()
-}
-
-#[test]
-fn an_explicit_detach_rescues_a_source_from_the_death_closure() {
-    let fx = fixture([None; 3], [None; 3], false);
-    let destroyed = only_successor(&fx, &[TestEffect::Destroy(0)]);
-    assert_eq!(destroyed.live, [false, true, false, false]);
-    let rescued = only_successor(&fx, &[TestEffect::Destroy(0), TestEffect::Clear(4, 2)]);
-    assert_eq!(rescued.live, [false, true, true, false]);
-}
-
-#[test]
-fn reparent_moves_a_survivor_to_the_first_live_ancestor() {
-    let fx = fixture([None, Some(0), Some(1)], [None; 3], false);
-    let after = only_successor(&fx, &[TestEffect::Kill(1)]);
-    assert_eq!(after.relations[CONTAINMENT][2], Some(0));
-}
-
-#[test]
-fn a_patched_cycle_through_a_dying_entity_is_accepted() {
-    let fx = fixture([None; 3], [None, Some(0), Some(1)], false);
-    let after = only_successor(
-        &fx,
-        &[TestEffect::Set(CONTROLS, 0, 2), TestEffect::Destroy(1)],
-    );
-    assert_eq!(after.relations[CONTROLS][0], Some(2));
-    assert_eq!(after.relations[CONTROLS][2], None);
-}
-
-#[test]
-fn a_death_inside_a_controls_chain_clears_the_focus_above_it() {
-    let mut fx = fixture([None; 3], [None, Some(0), Some(1)], false);
-    fx.world.relate::<Focus>(fx.ids[0], fx.ids[2]).unwrap();
-    let after = only_successor(&fx, &[TestEffect::Destroy(1)]);
-    assert_eq!(after.relations[CONTROLS][2], None);
-    assert_eq!(after.relations[FOCUS][0], None);
 }
