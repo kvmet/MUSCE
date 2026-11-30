@@ -11,6 +11,7 @@ use crate::containment::Containment;
 use crate::control::{Controls, Focus};
 use crate::fact::{DestroyCause, Fact};
 use crate::id::{EntityId, EntityIndex};
+use crate::journal::{Change, Journal, Mark};
 use crate::relation::{
     AcyclicRelation, RelTarget, Relation, RelationError, RelationKind, RelationRole, Walk,
 };
@@ -103,6 +104,9 @@ pub struct World {
     /// the runtime drains via `take_facts` before running systems. Not persisted
     /// (a snapshot serializes only registered components); mirrors `despawned`.
     facts: Vec<Fact>,
+    /// Every slot-level write since the last clear, with its prior value. A
+    /// transient buffer like `facts`; the system loop clears it once per tick.
+    journal: Journal,
     /// Component tags a consumer opted into via `track_component`. A
     /// `ComponentChanged` fact fires only for a tag in this set, keeping the trigger
     /// stream bounded to components someone actually maintains an index over.
@@ -139,6 +143,7 @@ impl World {
             destroying: HashSet::new(),
             dirty: HashSet::new(),
             facts: Vec::new(),
+            journal: Journal::default(),
             tracked: HashSet::new(),
             resources: HashMap::new(),
             reverse: HashMap::new(),
@@ -308,6 +313,7 @@ impl World {
         let e = self.ecs.spawn(components.build());
         self.index.insert(id, e);
         self.mark_dirty(id);
+        self.journal.push(Change::Born(id));
         Ok(id)
     }
 
@@ -330,6 +336,7 @@ impl World {
             .name_of(id)
             .or_else(|| self.get::<Description>(id).map(|d| d.0.clone()));
         // fn pointers are Copy; take a local list so we can call &mut self freely.
+        self.journal.push(Change::Died(id));
         let handlers = self.relations.despawn.clone();
         for h in handlers {
             h(self, id);
@@ -392,10 +399,36 @@ impl World {
         }
     }
 
+    /// Journal a tag-driven presence change. A registered tag always resolves:
+    /// the mutation would have failed first.
+    fn journal_component(&mut self, entity: EntityId, tag: &str, was: bool) {
+        let tag = self
+            .components
+            .static_tag(tag)
+            .expect("a mutated tag is registered");
+        self.journal.push(Change::Component { entity, tag, was });
+    }
+
     /// Drain the structural-fact buffer. The runtime calls this once per tick
     /// before running systems; facts not drained leak into the next tick.
     pub fn take_facts(&mut self) -> Vec<Fact> {
         std::mem::take(&mut self.facts)
+    }
+
+    /// The journal's current position.
+    pub fn journal_mark(&self) -> Mark {
+        self.journal.mark()
+    }
+
+    /// Every write since `mark`, in order. Panics when the journal was cleared
+    /// after `mark` was taken.
+    pub fn changes_since(&self, mark: Mark) -> &[Change] {
+        self.journal.since(mark)
+    }
+
+    /// Forget every journaled write. The system loop calls this once per tick.
+    pub fn clear_journal(&mut self) {
+        self.journal.clear();
     }
 
     /// An entity's name token, if it has one. Reads the general `Name` component;
@@ -495,10 +528,16 @@ impl World {
     ) -> Result<(), MutateError> {
         let e = self.index.get(id).ok_or(MutateError::NoSuchEntity(id))?;
         self.guard_tag(tag)?;
+        let was = self
+            .components
+            .has_component(self.ecs.entity(e).expect("an indexed entity is live"), tag)?;
         self.components
             .insert_component(&mut self.ecs, e, tag, value)?;
         self.mark_dirty(id);
         self.note_component_change(id, tag);
+        if !was {
+            self.journal_component(id, tag, false);
+        }
         Ok(())
     }
 
@@ -513,6 +552,7 @@ impl World {
         }
         self.mark_dirty(id);
         self.note_component_change(id, tag);
+        self.journal_component(id, tag, true);
         Ok(true)
     }
 
@@ -526,12 +566,20 @@ impl World {
         component: C,
     ) -> Result<(), MutateError> {
         let e = self.index.get(id).ok_or(MutateError::NoSuchEntity(id))?;
-        if self.components.tag_of::<C>().is_none() {
+        let Some(tag) = self.components.tag_of::<C>() else {
             return Err(MutateError::UnregisteredComponent(C::TAG));
-        }
+        };
+        let was = self.has::<C>(id);
         let _ = self.ecs.insert_one(e, component);
         self.mark_dirty(id);
         self.note_component_change_typed::<C>(id);
+        if !was {
+            self.journal.push(Change::Component {
+                entity: id,
+                tag,
+                was,
+            });
+        }
         Ok(())
     }
 
@@ -545,6 +593,13 @@ impl World {
         }
         self.mark_dirty(id);
         self.note_component_change_typed::<C>(id);
+        if let Some(tag) = self.components.tag_of::<C>() {
+            self.journal.push(Change::Component {
+                entity: id,
+                tag,
+                was: true,
+            });
+        }
         Ok(true)
     }
 
@@ -648,6 +703,11 @@ impl World {
         }
         let se = self.index.get(source).unwrap();
         let _ = self.ecs.insert_one(se, RelTarget::<R>::new(target));
+        self.journal.push(Change::Relation {
+            source,
+            tag: R::TARGET_TAG,
+            was: from,
+        });
         self.add_source::<R>(target, source);
         // The forward link is a persisted component on the source; the reverse list
         // on the target is derived (rebuilt on load), so only the source is dirtied.
@@ -678,6 +738,11 @@ impl World {
         // forward link; clearing an absent link is a no-op and dirties nothing.
         if from.is_some() {
             self.mark_dirty(source);
+            self.journal.push(Change::Relation {
+                source,
+                tag: R::TARGET_TAG,
+                was: from,
+            });
         }
         self.clear_invalid_focus(&controllers);
         // A cleared containment link is a move to root (no container); nothing

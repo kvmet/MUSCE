@@ -212,9 +212,12 @@ then re-derives; `record` of a refusal excludes the refused grounding and drops
 the tail, and `record` of an error drops the tail and stops the pursuit as
 `Failed` without exclusion, matching D5.5. `record` runs the D5.3 support test
 against successors computed at dispatch (`StateRegistry::successors`,
-`Node::expected`) over an `Observation` of the dispatch world
-([state/observation.rs](../../../musce_action/src/state/observation.rs)); an
-unsupported commit stops the pursuit as `Progress::Mismatch`. The witness node
+`Node::expected`) over the dispatch world, read back through the world's
+write journal from a `Baseline` taken at dispatch
+([state/observation.rs](../../../musce_action/src/state/observation.rs)). The
+journal holds each written slot's prior value, so the test reads only written
+slots; a differential test holds it equal to a full-world scan. An unsupported
+commit stops the pursuit as `Progress::Mismatch`. The witness node
 is the live world at dispatch, not the carried successor: the two coincide when
 no commit lands between beats, and the
 [map](implementation-correspondence.md) records the divergence otherwise. The

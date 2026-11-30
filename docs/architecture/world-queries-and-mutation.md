@@ -87,6 +87,25 @@ fact read-only so assembled derived-state vocabularies can validate their typed
 reader prerequisites before serving queries, rather than interpreting missing
 wiring as absent state.
 
+## The write journal
+
+Every mutator also appends a `Change` to the world's write journal, with the
+value its slot held before the write: `Born` and `Died` for liveness, a
+component's prior presence, and a relation's prior forward target. A write that
+keeps a component present (`modify`, or `insert` over a present component)
+records nothing, because presence is the slot. A despawn records `Died` and
+then each cascade write through the mutator that makes it. Load bypasses the
+journal: a load is a new world, not a change to one.
+
+A reader takes a `Mark` with `journal_mark` and reads `changes_since(mark)`:
+the first change of a slot after the mark holds its value at the mark, and a
+slot with no change still holds it. So a reader compares the world across a
+span by reading only the slots the span touched. `run_systems` clears the
+journal once per tick, before the systems run, so it holds at most one tick of
+writes. A mark from before a clear panics when read.
+
+Its one reader is the agency [commit check](agency/execution.md#checking-a-commit).
+
 ## Bulk mutation boundary
 
 Current write mutators are per-entity: `modify(id, f)` performs an `EntityId` to

@@ -106,12 +106,10 @@ worst case, every actor replanning every 200 ms, would spend 3.3 s every
 second. If measured load gets near that, planning moves to a worker. The queue,
 the budget, and the plan step stay the same.
 
-Each beat also costs a commit check outside the planning budget, and today that
-check observes the whole world twice. At 10,000 entities it costs about 6.9 ms
-per beat over a one-schema registry ([benchmarks.md](../benchmarks.md)), so
-1,000 actors with two-beat routes spend about 1.4 s of compute every second on
-it, about 20 times their planning. The change journal on the
-[performance track](README.md#performance-track) removes that cost.
+Each beat also costs a commit check outside the planning budget. The check
+reads only the slots the commit wrote ([execution.md](execution.md#checking-a-commit)),
+so its cost follows the commit, not the world. A whole beat, check included,
+costs about 0.1 ms at 10,000 entities ([benchmarks.md](../benchmarks.md)).
 
 ## Why a stale route is safe
 
@@ -127,8 +125,9 @@ stale. That costs at most one refused beat, never a wrong commit:
 ## Deferred
 
 - **World changes as requests.** Today only the cases above request a replan.
-  A change journal could name the slots a route reads, so a change to one of
-  them requests a replan; see the [performance track](README.md#deferred).
+  The [write journal](../world-queries-and-mutation.md#the-write-journal) could
+  name the changed slots a route reads, so a change to one of them requests a
+  replan.
 - **Priority order.** A queue ordered by request kind, with aging, if measured
   latency for failed beats calls for it.
 - **A budget that follows the tick's spare time.**

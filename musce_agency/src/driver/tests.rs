@@ -31,7 +31,7 @@ fn pending(world: &World, action: GroundAction, results: Vec<Value>) -> Pending 
         step: StepId(0),
         action,
         results: Vec::new(),
-        baseline: state.observe(world).unwrap(),
+        baseline: state.baseline(world),
         successors: vec![(
             ActionOutcome::new(results),
             Node::new(world).expected(&state).unwrap(),

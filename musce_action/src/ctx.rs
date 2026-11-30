@@ -369,6 +369,7 @@ pub fn run_systems(
     emit: &mut impl FnMut(Delivery),
 ) {
     let facts = world.take_facts();
+    world.clear_journal();
     for system in systems {
         let mut out: Vec<Outbound> = Vec::new();
         {

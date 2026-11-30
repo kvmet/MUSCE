@@ -282,8 +282,8 @@ longer prose an `examine` reveals. Extra match keywords live in an app-side
 
 ## Queries and mutation
 
-The public read boundary, sealed read-only queries, typed mutator contracts, and
-allocation-free traversal live in
+The public read boundary, sealed read-only queries, typed mutator contracts, the
+write journal, and allocation-free traversal live in
 [world-queries-and-mutation.md](world-queries-and-mutation.md). They are split out
 because the boundary applies across identity, persistence, and every relation kind;
 this document remains the source of the relation invariants those APIs preserve.

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use musce_action::schema::{
     ActionOutcome, AffordanceId, Formula, GroundAction, ParameterId, Value, ValueSort,
 };
-use musce_action::state::{Expected, Node, Observation, WitnessDomain};
+use musce_action::state::{Baseline, Expected, Node, WitnessDomain};
 use musce_action::{Abort, AffordanceRegistry, Meter, PerformError, PerformOutcome, Verdict};
 use musce_core::{EntityId, World};
 
@@ -305,7 +305,7 @@ impl Driver {
                 .results()
                 .map(|result| (result.id().clone(), usize::from(result.slot())))
                 .collect(),
-            baseline: state.observe(world).map_err(PlanError::Evaluation)?,
+            baseline: state.baseline(world),
             successors,
         }))
     }
@@ -371,7 +371,7 @@ struct Pending {
     step: StepId,
     action: GroundAction,
     results: Vec<(ParameterId, usize)>,
-    baseline: Observation,
+    baseline: Baseline,
     successors: Vec<(ActionOutcome, Expected)>,
 }
 

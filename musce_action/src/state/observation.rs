@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use musce_core::{EntityId, World};
+use musce_core::{Change, EntityId, Mark, World};
 
 use super::reads::{Node, StateReads};
 use super::{ComponentKind, EvaluationError, StateRegistry};
@@ -29,8 +29,32 @@ pub enum Reading {
     Target(Option<EntityId>),
 }
 
+impl Slot {
+    fn entity(&self) -> EntityId {
+        match self {
+            Slot::Live(entity) | Slot::Relation(entity, _) | Slot::Component(entity, _) => *entity,
+        }
+    }
+
+    /// What the slot reads when its entity is not live.
+    fn absent(&self) -> Reading {
+        match self {
+            Slot::Live(_) | Slot::Component(..) => Reading::Present(false),
+            Slot::Relation(..) => Reading::Target(None),
+        }
+    }
+}
+
+/// Where a commit check starts: the world's journal position before the
+/// commit. It holds no world borrow, and it is valid until the journal is next
+/// cleared, once per tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Baseline(Mark);
+
 /// Every primitive read of a state, and its frontier. A slot with no entry
-/// reads as absent or as no target.
+/// reads as absent or as no target. The full-scan form of the support check,
+/// kept as the reference the journal is tested against.
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Observation {
     frontier: u64,
@@ -39,6 +63,7 @@ pub struct Observation {
     present: BTreeSet<(EntityId, ComponentId)>,
 }
 
+#[cfg(test)]
 impl Observation {
     /// This observation with `expected`'s slots and frontier written over it.
     fn with(&self, expected: &Expected) -> Self {
@@ -120,8 +145,122 @@ impl Node<'_> {
 }
 
 impl StateRegistry {
+    /// The baseline of a commit that starts at `world`.
+    pub fn baseline(&self, world: &World) -> Baseline {
+        Baseline(world.journal_mark())
+    }
+
+    /// The first of `candidates` that `world` agrees with on every primitive
+    /// read and the frontier, each candidate written over the state at
+    /// `baseline` (D5.3 conditions 2 and 3). Reads only the slots the journal
+    /// touched since `baseline`, the slots a candidate writes, and the slots of
+    /// each entity born since; every other slot is unchanged.
+    pub fn supporting(
+        &self,
+        baseline: &Baseline,
+        candidates: &[&Expected],
+        world: &World,
+    ) -> Result<Option<usize>, EvaluationError> {
+        let mut before = BTreeMap::new();
+        let mut born = BTreeSet::new();
+        for change in world.changes_since(baseline.0) {
+            let (slot, reading) = match *change {
+                Change::Born(entity) => {
+                    born.insert(entity);
+                    (Slot::Live(entity), Reading::Present(false))
+                }
+                Change::Died(entity) => (Slot::Live(entity), Reading::Present(true)),
+                Change::Component { entity, tag, was } => match ComponentId::new(tag) {
+                    Ok(id)
+                        if self.has_component(&id)
+                            && self.component_kind(&id)? == ComponentKind::Stored =>
+                    {
+                        (Slot::Component(entity, id), Reading::Present(was))
+                    }
+                    _ => continue,
+                },
+                Change::Relation { source, tag, was } => match RelationId::new(tag) {
+                    Ok(id) if self.has_relation(&id) => {
+                        (Slot::Relation(source, id), Reading::Target(was))
+                    }
+                    _ => continue,
+                },
+            };
+            // A slot of an entity born in the span read absent before it.
+            if !matches!(change, Change::Born(_)) && born.contains(&slot.entity()) {
+                continue;
+            }
+            before.entry(slot).or_insert(reading);
+        }
+        let mut touched: BTreeSet<Slot> = before.keys().cloned().collect();
+        for &entity in &born {
+            for relation in self.relation_ids() {
+                touched.insert(Slot::Relation(entity, relation.clone()));
+            }
+            for component in self.component_ids() {
+                if self.component_kind(component)? == ComponentKind::Stored {
+                    touched.insert(Slot::Component(entity, component.clone()));
+                }
+            }
+        }
+        let mut now = BTreeMap::new();
+        for (index, expected) in candidates.iter().enumerate() {
+            if expected.frontier != world.next_id() {
+                continue;
+            }
+            let mut agrees = true;
+            for slot in touched.iter().chain(expected.slots.keys()) {
+                let after = match now.get(slot) {
+                    Some(&reading) => reading,
+                    None => {
+                        let reading = self.reading(slot, world)?;
+                        now.insert(slot.clone(), reading);
+                        reading
+                    }
+                };
+                let killed = expected.slots.get(&Slot::Live(slot.entity()))
+                    == Some(&Reading::Present(false));
+                let wanted = match expected.slots.get(slot) {
+                    Some(&reading) => reading,
+                    None if killed => slot.absent(),
+                    None => match before.get(slot) {
+                        Some(&reading) => reading,
+                        None if born.contains(&slot.entity()) => slot.absent(),
+                        None => after,
+                    },
+                };
+                if after != wanted {
+                    agrees = false;
+                    break;
+                }
+            }
+            if agrees {
+                return Ok(Some(index));
+            }
+        }
+        Ok(None)
+    }
+
+    /// `slot`'s value in `world`.
+    fn reading(&self, slot: &Slot, world: &World) -> Result<Reading, EvaluationError> {
+        let entity = slot.entity();
+        if !world.contains(entity) {
+            return Ok(slot.absent());
+        }
+        Ok(match slot {
+            Slot::Live(_) => Reading::Present(true),
+            Slot::Relation(_, relation) => {
+                Reading::Target(self.read_relation(relation, world, entity)?)
+            }
+            Slot::Component(_, component) => {
+                Reading::Present(self.read_component(component, world, entity)?)
+            }
+        })
+    }
+
     /// Every primitive read of `world` over the registered vocabulary.
-    pub fn observe(&self, world: &World) -> Result<Observation, EvaluationError> {
+    #[cfg(test)]
+    pub(crate) fn observe(&self, world: &World) -> Result<Observation, EvaluationError> {
         let live: BTreeSet<EntityId> = StateReads::live(world).into_iter().collect();
         let mut targets = BTreeMap::new();
         for relation in self.relation_ids() {
@@ -150,18 +289,19 @@ impl StateRegistry {
         })
     }
 
-    /// The first of `candidates` that `world` agrees with on every primitive
-    /// read and the frontier, each candidate written over `baseline`, the
-    /// observation of the state before the commit (D5.3 conditions 2 and 3).
-    pub fn supporting(
+    /// [`StateRegistry::supporting`] by scanning the whole world: the first of
+    /// `candidates` whose writes over `before`, the observation of the state
+    /// before the commit, equal the observation of `world`.
+    #[cfg(test)]
+    pub(crate) fn supporting_by_scan(
         &self,
-        baseline: &Observation,
+        before: &Observation,
         candidates: &[&Expected],
         world: &World,
     ) -> Result<Option<usize>, EvaluationError> {
         let after = self.observe(world)?;
         Ok(candidates
             .iter()
-            .position(|expected| baseline.with(expected) == after))
+            .position(|expected| before.with(expected) == after))
     }
 }

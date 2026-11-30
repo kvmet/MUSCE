@@ -23,7 +23,7 @@ mod observation;
 mod reads;
 mod successor;
 mod validation;
-pub use observation::{Expected, Observation, Reading, Slot};
+pub use observation::{Baseline, Expected, Reading, Slot};
 pub use reads::{Node, StateReads};
 pub use successor::{Successor, SuccessorError};
 use validation::{validate_gauge_name, validate_regions};

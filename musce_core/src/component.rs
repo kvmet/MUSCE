@@ -225,6 +225,7 @@ type DeserFn = fn(&mut hecs::EntityBuilder, Value) -> Result<(), serde_json::Err
 type InsertFn = fn(&mut hecs::World, hecs::Entity, Value) -> Result<(), serde_json::Error>;
 type RemoveFn = fn(&mut hecs::World, hecs::Entity) -> bool;
 type GetFn = for<'a> fn(hecs::EntityRef<'a>) -> Option<Value>;
+type HasFn = for<'a> fn(hecs::EntityRef<'a>) -> bool;
 
 fn deser_one<C: Component>(b: &mut hecs::EntityBuilder, v: Value) -> Result<(), serde_json::Error> {
     let c: C = serde_json::from_value(v)?;
@@ -248,6 +249,10 @@ fn remove_one<C: Component>(ecs: &mut hecs::World, e: hecs::Entity) -> bool {
     ecs.remove_one::<C>(e).is_ok()
 }
 
+fn has_one<C: Component>(er: hecs::EntityRef) -> bool {
+    er.has::<C>()
+}
+
 /// Serialize one component back to JSON; `None` if absent.
 fn get_one<C: Component>(er: hecs::EntityRef) -> Option<Value> {
     er.get::<&C>()
@@ -264,6 +269,7 @@ pub(crate) struct ComponentRegistry {
     inserts: HashMap<&'static str, InsertFn>,
     removes: HashMap<&'static str, RemoveFn>,
     gets: HashMap<&'static str, GetFn>,
+    has: HashMap<&'static str, HasFn>,
     relation_tags: HashSet<&'static str>,
     /// A registered component's Rust type back to its tag.
     type_tags: HashMap<TypeId, &'static str>,
@@ -283,6 +289,7 @@ impl ComponentRegistry {
         self.inserts.insert(tag, insert_one::<C>);
         self.removes.insert(tag, remove_one::<C>);
         self.gets.insert(tag, get_one::<C>);
+        self.has.insert(tag, has_one::<C>);
         self.type_tags.insert(TypeId::of::<C>(), tag);
     }
 
@@ -344,6 +351,16 @@ impl ComponentRegistry {
             .get(tag)
             .ok_or_else(|| RegistryError::UnknownComponent(tag.to_string()))?;
         Ok(f(ecs, e))
+    }
+
+    /// Whether the component registered under `tag` is on the entity. Errors
+    /// only when the tag is not registered.
+    pub fn has_component(&self, er: hecs::EntityRef, tag: &str) -> Result<bool, RegistryError> {
+        let f = self
+            .has
+            .get(tag)
+            .ok_or_else(|| RegistryError::UnknownComponent(tag.to_string()))?;
+        Ok(f(er))
     }
 
     /// Serialize just one named component back to JSON; `None` if absent on the

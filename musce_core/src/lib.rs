@@ -6,6 +6,7 @@ pub mod containment;
 pub mod control;
 pub mod fact;
 pub mod id;
+pub mod journal;
 pub mod relation;
 pub mod snapshot;
 pub mod world;
@@ -22,6 +23,7 @@ pub use containment::Containment;
 pub use control::{Controls, Focus, FocusError};
 pub use fact::{DestroyCause, Fact};
 pub use id::EntityId;
+pub use journal::{Change, Mark};
 pub use relation::{
     AcyclicRelation, Cascade, RelTarget, Relation, RelationError, RelationKind, RelationRole, Walk,
 };

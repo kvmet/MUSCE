@@ -8,8 +8,8 @@
 > from live state, and stops on a perform error, a mismatch, or a goal it cannot
 > decide. Each replan is one bounded [planner](planner.md) query. The
 > [planning manager](planning-manager.md) holds drivers across ticks and runs
-> one beat per tick. The support check scans the whole world (see
-> [Checking a commit](#checking-a-commit)).
+> one beat per tick. The support check reads only the slots the commit wrote
+> (see [Checking a commit](#checking-a-commit)).
 
 The driver is the executing half of agency. Given a committed goal, it asks the
 planner for a transient plan, runs its steps through the app's shared affordance
@@ -83,13 +83,14 @@ nothing.
 ## Checking a commit
 
 At dispatch, the driver computes the step's successors from the live world, the
-same successors the planner expands, and keeps an `Observation` of that world
+same successors the planner expands, and keeps a `Baseline` (the world's
+[write journal](../world-queries-and-mutation.md#the-write-journal) position)
 plus each successor's results and `Expected` writes. `record` then requires the
 committed world to agree with one successor:
 
 1. the actual results equal the successor's modeled results;
 2. every registered relation target, stored component, and liveness read equals
-   the observation with the successor's writes applied;
+   the dispatch-time world with the successor's writes applied;
 3. the frontier equals the successor's frontier.
 
 Locus and the identity and relation-link components are functions of those
@@ -106,10 +107,18 @@ commit, so a mismatch always means the handler committed something its
 declared effects do not describe. The driver therefore stops instead of
 replanning, which would run the broken handler again.
 
-The check observes the whole world twice per beat, so it costs time
-proportional to the world. A change journal can replace the dispatch-time
-observation without changing `Expected`, the driver, or
-`StateRegistry::supporting`; see the [agency README](README.md#deferred).
+`StateRegistry::supporting` reads condition 2 from the journal. A slot the
+commit did not write, and no successor writes, holds its dispatch-time value on
+both sides, so the check reads only three kinds of slot: those the journal
+touched since the baseline, those a successor writes, and every slot of an
+entity born in the commit. A touched slot's dispatch-time value is its first
+journaled old value; an untouched slot's is its current value. The cost is
+linear in the commit's writes, not in the world. A full-world scan of the same
+condition stays as the test reference, and a differential test over random
+mutation sequences, cascades included, holds the two equal.
+
+The baseline is valid only until the journal's next per-tick clear, so a
+step's dispatch and `record` run in the same tick.
 
 ## Replan on a refusal
 

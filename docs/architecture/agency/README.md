@@ -5,8 +5,9 @@
 > for a bounded route to the goal, guided by a delete relaxation. It binds
 > Entity inputs from app-supplied Known values and earlier created results,
 > validates each query before reading the goal, and excludes refused groundings
-> during pursuit. The driver binds each committed result for the later steps
-> that use it. The planning manager holds each actor's pursuit across ticks,
+> during pursuit. The driver checks each commit against the world's write
+> journal and binds each committed result for the later steps that use it. The
+> planning manager holds each actor's pursuit across ticks,
 > one beat per tick, and plans queued replans within a per-tick budget. Gauge
 > vocabulary does not plan.
 
@@ -212,22 +213,6 @@ not a second semantic model.
 - [../gauges.md](../gauges.md): quantitative state model.
 
 ## Deferred
-
-### Performance track
-
-This track is scheduled next, before Extension 1, because the cost below grows
-with the world. The exact behavior stays the test oracle for its faster form, as
-the exhaustive search does for the [planner](planner.md)'s guided search.
-
-- **Support-check journal.** The [commit check](execution.md#checking-a-commit)
-  observes the whole world at dispatch and again after the commit. A
-  `musce_core` journal of each changed slot and its old value replaces both
-  scans: `StateRegistry::supporting` then compares only the journaled slots and
-  the successor's `Expected` writes, with the same signature and the same
-  `Expected`. A differential test against the full scan shows the journal is
-  exact. It needs a `musce_core` edit.
-
-### Other
 
 - Gauge planning (Extension 1).
 - Unbound finite-symbol input enumeration with the first planned affordance that

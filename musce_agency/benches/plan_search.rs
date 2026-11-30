@@ -431,7 +431,8 @@ fn support(c: &mut Criterion) {
                     )
                     .perform(&verdict, &action);
                     driver.record(&registry, &scene.world, &result);
-                    black_box(driver)
+                    // Returned so criterion drops the world outside the timing.
+                    black_box((driver, scene, registry))
                 },
                 BatchSize::LargeInput,
             );

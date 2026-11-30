@@ -174,7 +174,8 @@ fn pursuit(c: &mut Criterion) {
                         driver.record(&scene.registry, &scene.world, &result);
                     };
                     assert_eq!(progress, Progress::Achieved);
-                    black_box(progress)
+                    // Returned so criterion drops the world outside the timing.
+                    black_box((progress, scene))
                 },
                 BatchSize::LargeInput,
             );
