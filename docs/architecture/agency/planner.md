@@ -37,13 +37,20 @@ the search.
 
 The search is D4.11's best-first search from the world's root node
 (`plan/guided.rs`), ordered by D4.10.2's delete relaxation (`plan/estimate.rs`).
-The relaxation's table is built once per query: each admitted schema grounded
-over its Known values and `*`, which stands for any earlier result; the guard
-and goal conditions over named identities, as atoms; and the atoms each
-grounding's effects can make true. From the atoms that hold at a node, the
-costs over the remaining horizon give four answers: a dead end (no route in
-time) is cut, a label whose grounding needs a false atom is not tested, the
-frontier key is `h_add`, and the helpful labels expand first. A node with
+The relaxation's table is built once per query, backward from the goal
+(`plan/estimate/relevant.rs`): the goal's conditions over named identities are
+atoms, and each atom names the groundings whose effects can make it true, each
+schema grounded over its Known values and `*`, which stands for any earlier
+result. Those groundings' guard conditions join the atoms. A grounding that
+gives no atom the goal can need is never built, so the table grows with the
+goal's reach, not with Known values to each schema's arity. From the atoms that
+hold at a node, the costs over the remaining horizon give four answers: a dead
+end (no route in time) is cut, a label whose grounding needs a false atom is
+not tested, the frontier key is `h_add`, and the helpful labels expand first.
+The search enumerates a schema's labels slot by slot, and a guard condition
+that is false once its slots are fixed rejects every label that extends them
+(`plan/estimate/prefix.rs`). These answers equal those of a table over every
+grounding, so the search returns the same route. A node with
 helpful labels is filed again behind its children, and its other labels expand
 only if it pops again. A child is filed under its parent's key less one and
 computes its own when it pops. Each label gets its weight from the app's

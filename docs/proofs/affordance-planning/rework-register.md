@@ -171,8 +171,8 @@ D4.11 permits an estimator to reject every extension of a prefix at once.
 - checks/relevance.py: Lemmas E, D, and F over 20,000 sampled registries each,
   E1 over the table on 1,500 sampled queries; 9 broken variants detected.
 - Lean: outside the target by the gate (P6).
-- Production: builds the full table and tests `rejects` per candidate, which
-  gives the same answers at other charges
+- Production: `Query::table` builds the relevant table and the guided search
+  rejects by prefix, tested against a test-only full table
   ([correspondence map](implementation-correspondence.md)).
 
 ### Entry point rejects queries named above the frontier (specification correction)

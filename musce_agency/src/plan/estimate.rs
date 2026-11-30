@@ -1,7 +1,9 @@
-//! D4.10.2's delete relaxation: the groundings of the admitted schemas, the
-//! atoms their guards and the goal read, the achiever table, and each node's
-//! costs, from which the estimator answers D4.10.1's four questions.
+//! D4.10.2's delete relaxation: the relevant groundings of the admitted
+//! schemas, the atoms their guards and the goal read, the achiever table, and
+//! each node's costs, from which the estimator answers D4.10.1's four
+//! questions.
 
+use std::borrow::Borrow;
 use std::collections::HashMap;
 
 use musce_action::Abort;
@@ -15,6 +17,11 @@ use musce_core::{Controls, EntityId, Focus, Relation};
 
 use super::{PlanArgument, PlanError, Planned, PlannedAction, Query, admitted, evaluation};
 use crate::goal::goal_schema;
+
+mod prefix;
+mod relevant;
+
+pub(super) use prefix::Filter;
 
 /// The estimate of a node from which no route reaches the goal in time.
 pub(super) const INF: u64 = u64::MAX;
@@ -34,6 +41,15 @@ impl Ground {
             Ground::Unnamed => true,
         }
     }
+}
+
+/// A term of a schema before grounding: an input slot, a term named under
+/// every grounding, or one unnamed under every grounding.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lifted {
+    Slot(usize),
+    Named(EntityId),
+    Unnamed,
 }
 
 /// What an atom reads, in the terms of the achiever table's columns.
@@ -72,21 +88,29 @@ struct Atom {
     form: Option<Form>,
 }
 
-/// One row of the achiever table, resolved for one effect of one grounding.
-enum Row {
+/// A condition under a grounding that is not free.
+enum Grounded {
+    /// A `Distinct` over one identity.
+    Never,
+    Atom(Condition, Form),
+}
+
+/// One row of the achiever table for one effect, over terms of type `T`:
+/// resolved for one grounding, or lifted for the whole schema.
+enum Row<T> {
     None,
     Component {
-        subject: Ground,
+        subject: T,
         component: ComponentId,
         present: bool,
     },
     Set {
-        subject: Ground,
+        subject: T,
         relation: RelationId,
-        target: Ground,
+        target: T,
     },
     Clear {
-        subject: Ground,
+        subject: T,
         relation: RelationId,
     },
     /// `Destroy` and `RemoveComponent(Id)`: a destruction root's closure can
@@ -94,7 +118,7 @@ enum Row {
     Destruction,
 }
 
-impl Row {
+impl Row<Ground> {
     fn gives(&self, form: &Form, focus: &RelationId, controls: &RelationId) -> bool {
         match (self, form) {
             (Row::None, _) => false,
@@ -219,7 +243,7 @@ impl Slots {
     /// Every atom `row` can give, and possibly others of the same slots.
     fn candidates<'s>(
         &'s self,
-        row: &Row,
+        row: &Row<Ground>,
         controls: &RelationId,
         focus: &RelationId,
     ) -> impl Iterator<Item = &'s usize> {
@@ -267,13 +291,25 @@ struct Grounding {
     gives: Vec<usize>,
 }
 
+/// One grounding before its `gives` is computed: its schema, its slot values
+/// (`None` for `*`), and its needs.
+struct Pending<'r> {
+    schema: &'r AffordanceSchema,
+    slots: Vec<Option<EntityId>>,
+    needs: Vec<usize>,
+}
+
 /// The relaxation of one query, built once (D4.9's `build_table`).
 pub(super) struct Table {
     atoms: Vec<Atom>,
+    /// Each atom by its grounded condition.
+    seen: HashMap<Condition, usize>,
     groundings: Vec<Grounding>,
     goal: Vec<usize>,
     /// Each grounding by affordance and slot values, `None` for `*`.
     index: HashMap<(AffordanceId, Vec<Option<EntityId>>), usize>,
+    /// Each admitted schema's guard conditions by the prefix that decides them.
+    prefixes: HashMap<AffordanceId, prefix::Prefixes>,
     reader: AffordanceSchema,
     read: GroundAction,
 }
@@ -284,12 +320,14 @@ pub(super) struct Estimate {
     pub(super) key: u64,
     holds: Vec<bool>,
     helpful: Vec<bool>,
+    /// The truth at this node of each filter atom read so far (`Filter`).
+    tested: Vec<Option<bool>>,
 }
 
 impl Table {
-    /// The grounding `g(a)` of a label candidate: each Known argument kept,
-    /// each result reference mapped to `*`.
-    fn grounding(&self, planned: &PlannedAction) -> usize {
+    /// The grounding `g(a)` of a label candidate, when it is relevant: each
+    /// Known argument kept, each result reference mapped to `*`.
+    fn grounding(&self, planned: &PlannedAction) -> Option<usize> {
         let slots = planned
             .inputs
             .iter()
@@ -298,26 +336,22 @@ impl Table {
                 PlanArgument::ResultRef { .. } => None,
             })
             .collect();
-        *self
-            .index
+        self.index
             .get(&(planned.affordance.clone(), slots))
-            .expect("every label candidate has a grounding (D4.10.2)")
+            .copied()
     }
 }
 
 impl Estimate {
-    /// E2's filter: `g(a)` needs an atom that does not hold at the node. A
-    /// grounding excluded by a never atom needs an atom that holds nowhere.
-    pub(super) fn rejects(&self, table: &Table, planned: &PlannedAction) -> bool {
-        let grounding = &table.groundings[table.grounding(planned)];
-        grounding.needs.iter().any(|&atom| !self.holds[atom])
-    }
-
+    /// Whether `planned`'s grounding is relevant and helpful at this node.
     pub(super) fn helpful(&self, table: &Table, planned: &PlannedAction) -> bool {
-        self.helpful[table.grounding(planned)]
+        table
+            .grounding(planned)
+            .is_some_and(|grounding| self.helpful[grounding])
     }
 }
 
+#[derive(Default)]
 struct Builder {
     atoms: Vec<Atom>,
     seen: HashMap<Condition, usize>,
@@ -325,30 +359,28 @@ struct Builder {
 }
 
 impl Builder {
-    fn never(&mut self) -> usize {
-        if let Some(atom) = self.never {
-            return atom;
+    fn intern(&mut self, grounded: Grounded) -> usize {
+        match grounded {
+            Grounded::Never => *self.never.get_or_insert_with(|| {
+                self.atoms.push(Atom {
+                    formula: Formula::default(),
+                    form: None,
+                });
+                self.atoms.len() - 1
+            }),
+            Grounded::Atom(condition, form) => {
+                if let Some(&atom) = self.seen.get(&condition) {
+                    return atom;
+                }
+                self.atoms.push(Atom {
+                    formula: Formula::all(vec![condition.clone()]),
+                    form: Some(form),
+                });
+                let atom = self.atoms.len() - 1;
+                self.seen.insert(condition, atom);
+                atom
+            }
         }
-        self.atoms.push(Atom {
-            formula: Formula::default(),
-            form: None,
-        });
-        let atom = self.atoms.len() - 1;
-        self.never = Some(atom);
-        atom
-    }
-
-    fn atom(&mut self, condition: Condition, form: Form) -> usize {
-        if let Some(&atom) = self.seen.get(&condition) {
-            return atom;
-        }
-        self.atoms.push(Atom {
-            formula: Formula::all(vec![condition.clone()]),
-            form: Some(form),
-        });
-        let atom = self.atoms.len() - 1;
-        self.seen.insert(condition, atom);
-        atom
     }
 }
 
@@ -360,6 +392,13 @@ fn link_relation(tag: &str) -> RelationId {
     RelationId::new(tag).expect("a registered link tag is a valid id")
 }
 
+/// `schema`'s inputs in slot order.
+fn slot_inputs(schema: &AffordanceSchema) -> Vec<&ParameterId> {
+    let mut inputs: Vec<_> = schema.inputs().collect();
+    inputs.sort_by_key(|parameter| parameter.slot());
+    inputs.into_iter().map(|parameter| parameter.id()).collect()
+}
+
 impl Query<'_> {
     fn kind(&self, component: &ComponentId) -> Planned<ComponentKind> {
         self.registry
@@ -368,14 +407,68 @@ impl Query<'_> {
             .map_err(|error| Abort::Error(PlanError::Evaluation(error)))
     }
 
+    /// Whether any admitted schema declares a result, which gives every slot
+    /// the unnamed value `*`.
+    fn unnamed(&self) -> bool {
+        let state = self.registry.state();
+        self.registry
+            .schemas()
+            .filter(|schema| admitted(state, schema, self.policy))
+            .any(|schema| schema.results().next().is_some())
+    }
+
+    /// Each slot's values: its Known values, then `*` when `unnamed`. `None`
+    /// when a slot has no value, so the schema has no grounding.
+    fn slot_values(
+        &self,
+        schema: &AffordanceSchema,
+        inputs: &[&ParameterId],
+        unnamed: bool,
+    ) -> Option<Vec<Vec<Option<EntityId>>>> {
+        let values: Vec<Vec<Option<EntityId>>> = inputs
+            .iter()
+            .map(|&input| {
+                self.known
+                    .get(&(schema.id().clone(), input.clone()))
+                    .into_iter()
+                    .flatten()
+                    .map(|&entity| Some(entity))
+                    .chain(unnamed.then_some(None))
+                    .collect()
+            })
+            .collect();
+        (!values.iter().any(Vec::is_empty)).then_some(values)
+    }
+
+    /// A schema term before grounding (`inputs` in slot order).
+    fn lift(&self, term: &Term, inputs: &[impl Borrow<ParameterId>]) -> Lifted {
+        match term {
+            Term::Actor => Lifted::Named(self.actor),
+            Term::Constant(Value::Entity(entity)) => Lifted::Named(*entity),
+            Term::Input(id) => inputs
+                .iter()
+                .position(|input| input.borrow() == id)
+                .map_or(Lifted::Unnamed, Lifted::Slot),
+            Term::Constant(_) | Term::Result(_) | Term::Local(_) => Lifted::Unnamed,
+        }
+    }
+
+    /// A term under the grounding that gives each slot `slots`'s value.
+    fn name(&self, term: &Term, inputs: &[&ParameterId], slots: &[Option<EntityId>]) -> Ground {
+        match self.lift(term, inputs) {
+            Lifted::Slot(slot) => slots[slot].map_or(Ground::Unnamed, Ground::Named),
+            Lifted::Named(entity) => Ground::Named(entity),
+            Lifted::Unnamed => Ground::Unnamed,
+        }
+    }
+
     /// The atom `condition` grounds to, or `None` when it is free.
     fn ground_condition(
         &self,
-        builder: &mut Builder,
         condition: &Condition,
         name: &impl Fn(&Term) -> Ground,
-    ) -> Planned<Option<usize>> {
-        let atom = match condition {
+    ) -> Planned<Option<Grounded>> {
+        Ok(Some(match condition {
             Condition::ComponentPresent {
                 entity,
                 component,
@@ -402,7 +495,7 @@ impl Query<'_> {
                     component: component.clone(),
                     present: *present,
                 };
-                builder.atom(ground, form)
+                Grounded::Atom(ground, form)
             }
             Condition::RelationTarget {
                 source,
@@ -436,7 +529,7 @@ impl Query<'_> {
                     relation: relation.clone(),
                     read,
                 };
-                builder.atom(ground, form)
+                Grounded::Atom(ground, form)
             }
             Condition::Exists {
                 entity,
@@ -449,21 +542,25 @@ impl Query<'_> {
                     entity: named(entity),
                     exists: false,
                 };
-                builder.atom(ground, Form::Gone(entity))
+                Grounded::Atom(ground, Form::Gone(entity))
             }
             Condition::Distinct { left, right } => match (name(left), name(right)) {
-                (Ground::Named(left), Ground::Named(right)) if left == right => builder.never(),
+                (Ground::Named(left), Ground::Named(right)) if left == right => Grounded::Never,
                 _ => return Ok(None),
             },
             Condition::Exists { exists: true, .. }
             | Condition::LocusOf { .. }
             | Condition::GaugeAtLeast { .. }
             | Condition::GaugeAtMost { .. } => return Ok(None),
-        };
-        Ok(Some(atom))
+        }))
     }
 
-    fn row(&self, effect: &Effect, name: &impl Fn(&Term) -> Ground) -> Planned<Row> {
+    fn row<T: Copy>(
+        &self,
+        effect: &Effect,
+        name: &impl Fn(&Term) -> T,
+        unnamed: T,
+    ) -> Planned<Row<T>> {
         Ok(match effect {
             Effect::SetComponent { entity, component } => match self.kind(component)? {
                 ComponentKind::Stored => Row::Component {
@@ -474,7 +571,7 @@ impl Query<'_> {
                 ComponentKind::RelationLink(tag) => Row::Set {
                     subject: name(entity),
                     relation: link_relation(tag),
-                    target: Ground::Unnamed,
+                    target: unnamed,
                 },
                 ComponentKind::Identity => Row::None,
             },
@@ -511,97 +608,68 @@ impl Query<'_> {
         })
     }
 
-    /// D4.10.2's table. Charges one unit per schema walked, per grounding,
-    /// per condition grounded, per effect scanned, and per atom an effect
-    /// examines.
-    pub(super) fn table(&self, meter: &mut Meter) -> Planned<Table> {
-        let state = self.registry.state();
-        let unnamed = self
-            .registry
-            .schemas()
-            .filter(|schema| admitted(state, schema, self.policy))
-            .any(|schema| schema.results().next().is_some());
-        let mut builder = Builder {
-            atoms: Vec::new(),
-            seen: HashMap::new(),
-            never: None,
-        };
-        let mut grounded = Vec::new();
-        for schema in self.registry.schemas() {
-            meter.charge()?;
-            if !admitted(state, schema, self.policy) {
-                continue;
-            }
-            let mut inputs: Vec<_> = schema.inputs().collect();
-            inputs.sort_by_key(|parameter| parameter.slot());
-            let candidates: Vec<Vec<Option<EntityId>>> = inputs
-                .iter()
-                .map(|parameter| {
-                    self.known
-                        .get(&(schema.id().clone(), parameter.id().clone()))
-                        .into_iter()
-                        .flatten()
-                        .map(|&entity| Some(entity))
-                        .chain(unnamed.then_some(None))
-                        .collect()
-                })
-                .collect();
-            if candidates.iter().any(Vec::is_empty) {
-                continue;
-            }
-            let mut choice = vec![0usize; candidates.len()];
-            loop {
+    /// The needs of `schema` under `slots`, charging one unit per condition.
+    fn needs(
+        &self,
+        builder: &mut Builder,
+        schema: &AffordanceSchema,
+        inputs: &[&ParameterId],
+        slots: &[Option<EntityId>],
+        meter: &mut Meter,
+    ) -> Planned<Vec<usize>> {
+        let name = |term: &Term| self.name(term, inputs, slots);
+        let mut needs = Vec::new();
+        for guard in schema.guards() {
+            for condition in guard.formula().conditions() {
                 meter.charge()?;
-                let slots: Vec<Option<EntityId>> = choice
-                    .iter()
-                    .zip(&candidates)
-                    .map(|(&at, options)| options[at])
-                    .collect();
-                let bound: HashMap<&ParameterId, Option<EntityId>> = inputs
-                    .iter()
-                    .map(|parameter| parameter.id())
-                    .zip(slots.iter().copied())
-                    .collect();
-                let name = self.namer(&bound);
-                let mut needs = Vec::new();
-                for guard in schema.guards() {
-                    for condition in guard.formula().conditions() {
-                        meter.charge()?;
-                        needs.extend(self.ground_condition(&mut builder, condition, &name)?);
-                    }
-                }
-                grounded.push((schema, slots, needs));
-                if !super::advance(&mut choice, &candidates) {
-                    break;
+                if let Some(grounded) = self.ground_condition(condition, &name)? {
+                    needs.push(builder.intern(grounded));
                 }
             }
         }
-        let no_inputs = HashMap::new();
-        let goal_name = self.namer(&no_inputs);
+        Ok(needs)
+    }
+
+    /// The goal's atoms, charging one unit per condition.
+    fn goal_atoms(&self, builder: &mut Builder, meter: &mut Meter) -> Planned<Vec<usize>> {
+        let name = |term: &Term| self.name(term, &[], &[]);
         let mut goal = Vec::new();
         for condition in self.goal.conditions() {
             meter.charge()?;
-            goal.extend(self.ground_condition(&mut builder, condition, &goal_name)?);
+            if let Some(grounded) = self.ground_condition(condition, &name)? {
+                goal.push(builder.intern(grounded));
+            }
         }
+        Ok(goal)
+    }
 
+    /// The table over `grounded`, in table order, with each grounding's
+    /// `gives` among `builder`'s atoms. Charges one unit per effect scanned
+    /// and per atom an effect examines.
+    fn finish(
+        &self,
+        builder: Builder,
+        grounded: Vec<Pending<'_>>,
+        goal: Vec<usize>,
+        meter: &mut Meter,
+    ) -> Planned<Table> {
         let focus = link_relation(Focus::TARGET_TAG);
         let controls = link_relation(Controls::TARGET_TAG);
         let slots_index = Slots::new(&builder.atoms);
         let mut groundings = Vec::with_capacity(grounded.len());
         let mut index = HashMap::new();
-        for (schema, slots, needs) in grounded {
-            let mut inputs: Vec<_> = schema.inputs().collect();
-            inputs.sort_by_key(|parameter| parameter.slot());
-            let bound: HashMap<&ParameterId, Option<EntityId>> = inputs
-                .iter()
-                .map(|parameter| parameter.id())
-                .zip(slots.iter().copied())
-                .collect();
-            let name = self.namer(&bound);
+        for Pending {
+            schema,
+            slots,
+            needs,
+        } in grounded
+        {
+            let inputs = slot_inputs(schema);
+            let name = |term: &Term| self.name(term, &inputs, &slots);
             let mut gives = Vec::new();
             for effect in schema.effects() {
                 meter.charge()?;
-                let row = self.row(effect, &name)?;
+                let row = self.row(effect, &name, Ground::Unnamed)?;
                 for &at in slots_index.candidates(&row, &controls, &focus) {
                     meter.charge()?;
                     let form = builder.atoms[at]
@@ -622,30 +690,55 @@ impl Query<'_> {
         let read = GroundAction::new(reader.id().clone(), self.actor, Vec::new());
         Ok(Table {
             atoms: builder.atoms,
+            seen: builder.seen,
             groundings,
             goal,
             index,
+            prefixes: self.prefixes(meter)?,
             reader,
             read,
         })
     }
 
-    /// Names a term under one grounding: the actor, an Entity constant, and
-    /// an input bound to a Known value are named.
-    fn namer<'b>(
-        &self,
-        bound: &'b HashMap<&ParameterId, Option<EntityId>>,
-    ) -> impl Fn(&Term) -> Ground + 'b {
-        let actor = self.actor;
-        move |term| match term {
-            Term::Actor => Ground::Named(actor),
-            Term::Constant(Value::Entity(entity)) => Ground::Named(*entity),
-            Term::Input(id) => match bound.get(id).copied().flatten() {
-                Some(entity) => Ground::Named(entity),
-                None => Ground::Unnamed,
-            },
-            Term::Constant(_) | Term::Result(_) | Term::Local(_) => Ground::Unnamed,
+    /// The full computation's table: every grounding of every admitted
+    /// schema, in table order, and every atom their needs and the goal read.
+    /// The relevant table gives the same answers (T4.8, Lemma D).
+    #[cfg(test)]
+    pub(super) fn table_full(&self, meter: &mut Meter) -> Planned<Table> {
+        let state = self.registry.state();
+        let unnamed = self.unnamed();
+        let mut builder = Builder::default();
+        let mut grounded = Vec::new();
+        for schema in self.registry.schemas() {
+            meter.charge()?;
+            if !admitted(state, schema, self.policy) {
+                continue;
+            }
+            let inputs = slot_inputs(schema);
+            let Some(values) = self.slot_values(schema, &inputs, unnamed) else {
+                continue;
+            };
+            let mut choice = vec![0usize; values.len()];
+            loop {
+                meter.charge()?;
+                let slots: Vec<Option<EntityId>> = choice
+                    .iter()
+                    .zip(&values)
+                    .map(|(&at, options)| options[at])
+                    .collect();
+                let needs = self.needs(&mut builder, schema, &inputs, &slots, meter)?;
+                grounded.push(Pending {
+                    schema,
+                    slots,
+                    needs,
+                });
+                if !super::advance(&mut choice, &values) {
+                    break;
+                }
+            }
         }
+        let goal = self.goal_atoms(&mut builder, meter)?;
+        self.finish(builder, grounded, goal, meter)
     }
 
     /// D4.10.2's costs at `node` with `remaining` steps left, and the
@@ -732,6 +825,7 @@ impl Query<'_> {
                 key: INF,
                 holds,
                 helpful,
+                tested: Vec::new(),
             });
         }
         let key = table
@@ -758,6 +852,92 @@ impl Query<'_> {
             key,
             holds,
             helpful,
+            tested: Vec::new(),
         })
+    }
+}
+
+#[cfg(test)]
+pub(super) mod oracle {
+    //! The relevant set by its definition, over the full table, for the
+    //! differential tests.
+
+    use std::collections::HashSet;
+
+    use super::*;
+
+    /// A grounding by affordance and slot values, `None` for `*`.
+    pub(in crate::plan) type Key = (AffordanceId, Vec<Option<EntityId>>);
+
+    impl Estimate {
+        /// `rejects(x, a)` read from a full table, whose groundings include
+        /// every candidate's: `g(a)` needs an atom that does not hold here.
+        pub(in crate::plan) fn rejects_by_table(
+            &self,
+            table: &Table,
+            planned: &PlannedAction,
+        ) -> bool {
+            let at = table
+                .grounding(planned)
+                .expect("a full table grounds every candidate");
+            table.groundings[at]
+                .needs
+                .iter()
+                .any(|&atom| !self.holds[atom])
+        }
+    }
+
+    impl Table {
+        /// D4.10.2's definition, over a full table: the least set holding
+        /// every grounding whose `gives` meets the goal atoms or the needs of
+        /// a member, and the grounded conditions of its atoms.
+        pub(in crate::plan) fn closure(&self) -> (HashSet<Key>, HashSet<Option<Condition>>) {
+            let mut atoms: HashSet<usize> = self.goal.iter().copied().collect();
+            let mut relevant = vec![false; self.groundings.len()];
+            let mut changed = true;
+            while changed {
+                changed = false;
+                for (at, grounding) in self.groundings.iter().enumerate() {
+                    if !relevant[at] && grounding.gives.iter().any(|atom| atoms.contains(atom)) {
+                        relevant[at] = true;
+                        atoms.extend(&grounding.needs);
+                        changed = true;
+                    }
+                }
+            }
+            let keys = self
+                .index
+                .iter()
+                .filter(|&(_, &at)| relevant[at])
+                .map(|(key, _)| key.clone())
+                .collect();
+            (
+                keys,
+                atoms.into_iter().map(|at| self.condition(at)).collect(),
+            )
+        }
+
+        /// This table's groundings and the grounded conditions of its atoms.
+        pub(in crate::plan) fn contents(&self) -> (HashSet<Key>, HashSet<Option<Condition>>) {
+            let keys = self.index.keys().cloned().collect();
+            let atoms = (0..self.atoms.len()).map(|at| self.condition(at)).collect();
+            (keys, atoms)
+        }
+
+        /// The groundings in table order.
+        pub(in crate::plan) fn order(&self) -> Vec<Key> {
+            let mut keys: Vec<(&Key, usize)> =
+                self.index.iter().map(|(key, &at)| (key, at)).collect();
+            keys.sort_by_key(|&(_, at)| at);
+            keys.into_iter().map(|(key, _)| key.clone()).collect()
+        }
+
+        /// `None` for the never atom.
+        fn condition(&self, at: usize) -> Option<Condition> {
+            self.seen
+                .iter()
+                .find(|&(_, &atom)| atom == at)
+                .map(|(condition, _)| condition.clone())
+        }
     }
 }

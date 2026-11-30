@@ -7,7 +7,7 @@ use std::collections::BinaryHeap;
 use musce_action::state::Node;
 use musce_action::{Abort, Meter};
 
-use super::estimate::{Estimate, INF, Table};
+use super::estimate::{Estimate, Filter, INF, Table};
 use super::{
     Bindings, Label, PlanError, Planned, PlannedAction, Query, Route, RouteStep, evaluation,
 };
@@ -57,6 +57,30 @@ const PREFERRED: u8 = 0;
 const PLAIN: u8 = 1;
 
 impl Query<'_> {
+    /// The applicable labels at `node` that `estimate` does not reject,
+    /// rejected by prefix (D4.10.2).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn filtered_labels(
+        &self,
+        table: &Table,
+        filter: &mut Filter,
+        estimate: &mut Estimate,
+        node: &Node<'_>,
+        prefix: &[PlannedAction],
+        bindings: &Bindings,
+        meter: &mut Meter,
+    ) -> Planned<Vec<Label>> {
+        self.labels_where(
+            node,
+            prefix,
+            bindings,
+            |schema, arguments, meter| {
+                self.cut(table, filter, estimate, node, schema, arguments, meter)
+            },
+            meter,
+        )
+    }
+
     /// D4.11 from the world's root node, returning at the first goal popped.
     pub(super) fn guided(&self, table: &Table, meter: &mut Meter) -> Planned<Option<Route>> {
         let root = Node::new(self.world);
@@ -79,9 +103,10 @@ impl Query<'_> {
             expanded: None,
         };
         frontier.file(key, PLAIN, entry, meter)?;
+        let mut filter = Filter::default();
         while let Some((filed, flag, mut entry)) = frontier.pop(meter)? {
             let remaining = self.horizon - entry.prefix.len();
-            let estimate = match entry.own.take() {
+            let mut estimate = match entry.own.take() {
                 Some(estimate) => estimate,
                 None => {
                     let estimate = self.estimate(table, &entry.node, remaining, meter)?;
@@ -118,14 +143,13 @@ impl Query<'_> {
             if remaining == 0 {
                 continue;
             }
-            let candidates = self.labels_where(
+            let candidates = self.filtered_labels(
+                table,
+                &mut filter,
+                &mut estimate,
                 &entry.node,
                 &entry.prefix,
                 &entry.bindings,
-                |planned, meter| {
-                    meter.charge()?;
-                    Ok(!estimate.rejects(table, planned))
-                },
                 meter,
             )?;
             let (labels, preferred): (Vec<Label>, bool) = match &remainder {

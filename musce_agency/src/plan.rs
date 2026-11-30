@@ -238,17 +238,19 @@ impl Query<'_> {
         bindings: &Bindings,
         meter: &mut Meter,
     ) -> Planned<Vec<Label>> {
-        self.labels_where(node, prefix, bindings, |_, _| Ok(true), meter)
+        self.labels_where(node, prefix, bindings, |_, _, _| Ok(false), meter)
     }
 
-    /// `labels`, with `keep` deciding each candidate before its resolution
-    /// and applicability check run.
+    /// `labels`, enumerating each schema's candidates slot by slot. `cut`
+    /// sees each prefix of slot arguments, the empty one included, and
+    /// returning `true` rejects every candidate that extends it before any
+    /// resolution or applicability check runs.
     fn labels_where(
         &self,
         node: &Node<'_>,
         prefix: &[PlannedAction],
         bindings: &Bindings,
-        mut keep: impl FnMut(&PlannedAction, &mut Meter) -> Planned<bool>,
+        mut cut: impl FnMut(&AffordanceSchema, &[PlanArgument], &mut Meter) -> Planned<bool>,
         meter: &mut Meter,
     ) -> Planned<Vec<Label>> {
         let mut references = Vec::new();
@@ -291,33 +293,32 @@ impl Query<'_> {
             if candidates.iter().any(Vec::is_empty) {
                 continue;
             }
-            let mut choice = vec![0usize; candidates.len()];
-            loop {
-                meter.charge()?;
+            let mut found = |inputs: &[PlanArgument], meter: &mut Meter| -> Planned<()> {
                 let planned = PlannedAction {
                     step,
                     affordance: schema.id().clone(),
-                    inputs: choice
-                        .iter()
-                        .zip(&candidates)
-                        .map(|(&at, options)| options[at].clone())
-                        .collect(),
+                    inputs: inputs.into(),
                 };
-                if keep(&planned, meter)? {
-                    let values = planned
-                        .inputs
-                        .iter()
-                        .map(|argument| resolve(argument, bindings).map(Value::Entity))
-                        .collect::<Planned<Vec<_>>>()?;
-                    let action = GroundAction::new(schema.id().clone(), self.actor, values);
-                    if self.applies(schema, &action, node, meter)? {
-                        labels.push(Label { planned, action });
-                    }
+                let values = planned
+                    .inputs
+                    .iter()
+                    .map(|argument| resolve(argument, bindings).map(Value::Entity))
+                    .collect::<Planned<Vec<_>>>()?;
+                let action = GroundAction::new(schema.id().clone(), self.actor, values);
+                if self.applies(schema, &action, node, meter)? {
+                    labels.push(Label { planned, action });
                 }
-                if !advance(&mut choice, &candidates) {
-                    break;
-                }
-            }
+                Ok(())
+            };
+            let mut chosen = Vec::with_capacity(candidates.len());
+            extend(
+                schema,
+                &candidates,
+                &mut chosen,
+                &mut cut,
+                &mut found,
+                meter,
+            )?;
         }
         Ok(labels)
     }
@@ -574,6 +575,31 @@ fn resolve(argument: &PlanArgument, bindings: &Bindings) -> Planned<EntityId> {
             })
         }),
     }
+}
+
+/// Every candidate that extends `chosen` and that `cut` does not reject, in
+/// slot order, each passed to `found`. Charges one unit per prefix extended.
+fn extend(
+    schema: &AffordanceSchema,
+    candidates: &[Vec<PlanArgument>],
+    chosen: &mut Vec<PlanArgument>,
+    cut: &mut impl FnMut(&AffordanceSchema, &[PlanArgument], &mut Meter) -> Planned<bool>,
+    found: &mut impl FnMut(&[PlanArgument], &mut Meter) -> Planned<()>,
+    meter: &mut Meter,
+) -> Planned<()> {
+    if cut(schema, chosen, meter)? {
+        return Ok(());
+    }
+    let Some(options) = candidates.get(chosen.len()) else {
+        return found(chosen, meter);
+    };
+    for option in options {
+        meter.charge()?;
+        chosen.push(option.clone());
+        extend(schema, candidates, chosen, cut, found, meter)?;
+        chosen.pop();
+    }
+    Ok(())
 }
 
 /// Step `choice` to the next tuple, each position ranging over its candidates.

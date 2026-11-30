@@ -14,8 +14,8 @@ Planning never stops. Thousands of actors each replan at least once every 10 s
 and at most once every 200 ms. One room can hold 40 characters before its items
 are counted, and every character an actor perceives is a Known value for every
 input. The guided planner's cost grows with Known values (see
-[benchmarks.md](../benchmarks.md)): about 9 ms per replan at 40 items over the
-reference vocabulary. At 1 ms per replan, 1,000 actors replanning once per 10 s
+[benchmarks.md](../benchmarks.md)): about 0.66 ms per replan at 40 items over
+the reference vocabulary. At 1 ms per replan, 1,000 actors replanning once per 10 s
 already spend 0.1 s of compute every second.
 
 Total work is replans per second times work per replan. The manager owns the
@@ -87,17 +87,18 @@ one refused beat, never a wrong commit:
 
 ## Follow-on: engine-side relevance
 
-> Status: specified and proved on paper, pending review
+> Status: built (`plan/estimate/relevant.rs`, `plan/estimate/prefix.rs`); the
+> specification and proof are written, pending review
 > ([D4.10.2](../../proofs/affordance-planning/04-estimators.md),
-> [T4.8](../../proofs/affordance-planning/04-relevance-proof.md)), not built.
-> Production still builds the full table.
+> [T4.8](../../proofs/affordance-planning/04-relevance-proof.md)).
 
 The second factor of planning load is work per replan. Three parts of a replan
 grow as K to each schema's arity: the [delete relaxation](planner.md)'s table,
 each node's cost rounds, which visit every grounding, and each expansion's
-label enumeration, which tests every tuple. At 40 items they take 49,331,
-11,030, and 28,331 of the replan's 104,978 units, and only 82 of the table's
-6,806 groundings can affect the goal.
+label enumeration, which tests every tuple. Over the full table, at 40 items,
+they take 49,331, 11,030, and 28,331 of the replan's 104,978 units, and only 82
+of the table's 6,806 groundings can affect the goal. With both cuts below, the
+replan costs 6,490 units (0.66 ms).
 
 Two cuts remove that growth, and both are needed:
 
@@ -111,8 +112,7 @@ Two cuts remove that growth, and both are needed:
   without enumerating it.
 
 Neither changes an answer: the estimator's four answers equal those of the full
-table, so the search returns the same route at the same cost, and T4.7 holds
-unchanged. Skipping applicable labels outside the relevant set is not a cut the
+table, so the search returns the same route, and T4.7 holds unchanged. Skipping applicable labels outside the relevant set is not a cut the
 engine makes: locus reads are free in the relaxation, so a move between rooms
 gives no relevant atom and is still the only route to food in another room.
 

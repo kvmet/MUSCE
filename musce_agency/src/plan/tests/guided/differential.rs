@@ -3,6 +3,7 @@
 //! both searches.
 
 use super::*;
+use crate::plan::estimate::Filter;
 
 /// xorshift64*, seeded, so every run draws the same scenes.
 struct Draw(u64);
@@ -279,6 +280,7 @@ fn drawn_scenes_agree_with_the_reference_search() {
     let mut draw = Draw(0x9E37_79B9_7F4A_7C15);
     let (mut scenes, mut none) = (0, 0);
     let mut lengths = [0; 4];
+    let mut relevance = Relevance::default();
     for _ in 0..1000 {
         let schemas: Vec<AffordanceSchema> = (0..1 + draw.below(3))
             .map(|n| drawn_schema(&mut draw, &format!("s{n}")))
@@ -326,11 +328,144 @@ fn drawn_scenes_agree_with_the_reference_search() {
             Some(route) => lengths[route.steps.len()] += 1,
             None => none += 1,
         }
+        relevance.add(relevance_agrees(&query, &mut Draw(scenes as u64)));
     }
-    let shown = format!("{scenes} scenes, {none} without a route, routes by length {lengths:?}");
+    let shown = format!(
+        "{scenes} scenes, {none} without a route, routes by length {lengths:?}, {relevance:?}"
+    );
     assert!(scenes >= 900 && none >= 100, "{shown}");
     assert!(
         lengths[1] >= 100 && lengths[2] >= 20 && lengths[3] >= 1,
         "{shown}"
     );
+    assert!(
+        relevance.smaller >= 300 && relevance.cut >= 300 && relevance.nodes >= 2000,
+        "{shown}"
+    );
+}
+
+/// What the relevance checks covered.
+#[derive(Debug, Default)]
+struct Relevance {
+    /// Scenes whose relevant table is smaller than the full one.
+    smaller: usize,
+    /// Nodes at which rejection by prefix rejected at least one prefix.
+    cut: usize,
+    nodes: usize,
+}
+
+impl Relevance {
+    fn add(&mut self, other: Relevance) {
+        self.smaller += other.smaller;
+        self.cut += other.cut;
+        self.nodes += other.nodes;
+    }
+}
+
+/// T4.8's Lemmas D through F and their corollary against the full table: the
+/// relevant table is the closure of the full one in table order, the guided
+/// search returns the same route over either, and at each node of a drawn
+/// walk the estimates agree and rejection by prefix yields the labels the
+/// full table does not reject, in order.
+fn relevance_agrees(query: &Query<'_>, draw: &mut Draw) -> Relevance {
+    let mut meter = Meter::new(u64::MAX);
+    let full = query.table_full(&mut meter).unwrap();
+    let relevant = query.table(&mut meter).unwrap();
+    assert!(relevant.contents() == full.closure(), "Lemma E");
+    let (kept, _) = relevant.contents();
+    let order: Vec<_> = full
+        .order()
+        .into_iter()
+        .filter(|key| kept.contains(key))
+        .collect();
+    assert_eq!(relevant.order(), order, "table order");
+    assert_eq!(
+        query.guided(&relevant, &mut meter).unwrap(),
+        query.guided(&full, &mut meter).unwrap(),
+        "the table changes no route"
+    );
+    let mut covered = Relevance {
+        smaller: usize::from(kept.len() < full.order().len()),
+        ..Relevance::default()
+    };
+    let mut node = Node::new(query.world);
+    let mut prefix = Vec::new();
+    let mut bindings = Bindings::default();
+    loop {
+        covered.nodes += 1;
+        let remaining = query.horizon - prefix.len();
+        let by_full = query.estimate(&full, &node, remaining, &mut meter).unwrap();
+        let mut by_relevant = query
+            .estimate(&relevant, &node, remaining, &mut meter)
+            .unwrap();
+        assert_eq!(by_relevant.dead, by_full.dead, "Lemma D: dead");
+        assert_eq!(by_relevant.key, by_full.key, "Lemma D: key");
+        let labels = query.labels(&node, &prefix, &bindings, &mut meter).unwrap();
+        for label in &labels {
+            assert_eq!(
+                by_relevant.helpful(&relevant, &label.planned),
+                by_full.helpful(&full, &label.planned),
+                "Lemma D: helpful {label:?}"
+            );
+        }
+        let unrejected: Vec<Label> = labels
+            .iter()
+            .filter(|label| !by_full.rejects_by_table(&full, &label.planned))
+            .cloned()
+            .collect();
+        let filtered = query
+            .filtered_labels(
+                &relevant,
+                &mut Filter::default(),
+                &mut by_relevant,
+                &node,
+                &prefix,
+                &bindings,
+                &mut meter,
+            )
+            .unwrap();
+        assert_eq!(filtered, unrejected, "Lemma F");
+        let mut cuts = 0;
+        let mut filter = Filter::default();
+        query
+            .labels_where(
+                &node,
+                &prefix,
+                &bindings,
+                |schema, arguments, meter| {
+                    let cut = query.cut(
+                        &relevant,
+                        &mut filter,
+                        &mut by_relevant,
+                        &node,
+                        schema,
+                        arguments,
+                        meter,
+                    )?;
+                    cuts += usize::from(cut);
+                    Ok(cut)
+                },
+                &mut meter,
+            )
+            .unwrap();
+        covered.cut += usize::from(cuts > 0);
+        if prefix.len() == query.horizon || labels.is_empty() {
+            return covered;
+        }
+        let label = draw.pick(&labels);
+        let schema = query.registry.schema(&label.planned.affordance).unwrap();
+        let successors = query
+            .registry
+            .state()
+            .successors(&node, schema, &label.action, &mut meter)
+            .unwrap();
+        if successors.is_empty() {
+            return covered;
+        }
+        let at = draw.below(successors.len());
+        let successor = successors.into_iter().nth(at).unwrap();
+        bindings.record(label.planned.step, schema, &successor.outcome);
+        prefix.push(label.planned);
+        node = successor.node;
+    }
 }

@@ -1,10 +1,8 @@
 # 4. Estimators
 
 > Status: written, pending review (rework register, "Guided search at the
-> entry point" and "Relevant groundings"). Production builds every grounding,
-> which gives the same answers as D4.10.2's relevant table at other charges
-> (T4.8, Lemmas D and F); the relevant table and rejection by prefix are not
-> built ([correspondence map](implementation-correspondence.md)).
+> entry point" and "Relevant groundings"). Production implements D4.10.2
+> ([correspondence map](implementation-correspondence.md)).
 
 [Guided search](04-guided-search.md) (D4.11) depends on two properties of its
 estimator and on nothing else the estimator computes (D4.10.1). The delete
