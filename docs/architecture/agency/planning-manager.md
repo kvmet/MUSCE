@@ -1,8 +1,7 @@
 # The Planning Manager
 
-> Status: decided, not built. Today each app system plans and runs a whole
-> pursuit synchronously on the sim thread, inside one call, under a per-replan
-> meter budget.
+> Status: built (`musce_agency::manager`). The reference app's magpie and
+> mouse pursue through it (`musce_ref/src/agency.rs`).
 
 The planning manager decides when an actor replans and where that planning runs.
 Its measure is the total planning work the server does per second, summed over
@@ -29,16 +28,22 @@ changed. Each case below is a request to the manager:
 - **A new commitment.** The [arbiter](arbiter.md) committed to a different goal:
   a challenger cleared the hysteresis band, or the incumbent retired. A goal of
   lower priority than the commitment does not displace it, so it causes no
-  replan. Goal tracking is therefore the main control on planning load.
+  replan. Goal tracking is therefore the main control on planning load. The app
+  commits the arbiter's choice each time its drives run. The same goal changes
+  nothing; a new goal, a goal with no pursuit, or a goal whose pursuit stopped
+  starts a fresh pursuit.
 - **A failed beat.** The [driver](execution.md) already replans on a refusal, on
   a beat with no modeled successor at the live world, and on an excluded result.
   A mismatch stops the pursuit and is not a request.
 - **An app trigger.** The app asks for a replan when its own policy says the
   route is stale, for example when another character interacts with the actor.
   The trigger is a call, so the engine names no trigger kinds.
-- **The staleness interval.** A route older than the interval replans. The
-  interval is app configuration, likely 10 to 60 s. It catches a better route
-  that new knowledge opened, because no failure ever reports one.
+- **The staleness interval.** An actor replans once the interval has passed
+  since its last plan attempt. The interval is app configuration, likely 10 to
+  60 s. It catches a better route that new knowledge opened, because no failure
+  ever reports one, and it retries an actor whose last plan found no route. A
+  staleness replan forgets the groundings refused before, so it may retry one; a
+  replan after a failed beat keeps them.
 
 An already true goal needs no request: the driver completes it before planning.
 
@@ -46,9 +51,11 @@ An already true goal needs no request: the driver completes it before planning.
 
 Requests wait in a queue, served first in, first out. Each tick the manager
 spends a work budget across the queue, counted in meter units, which track time
-within 2x. The budget is a fixed number of units, set in app configuration. The
-per-plan meter stays as the runaway cutoff for one pathological query. Planning
-load is set by the per-tick budget instead.
+within 2x. The budget is a fixed number of units, set in app configuration. A
+plan that overruns the rest of a tick's budget finishes, and the overrun comes
+out of the next ticks' budgets, so the budget is the average planning work per
+tick. The per-plan meter stays as the runaway cutoff for one pathological
+query. Planning load is set by the per-tick budget instead.
 
 An actor holds at most one queued request. A new request for the same actor
 replaces the older one but keeps the older one's place, so a burst of triggers
@@ -63,23 +70,48 @@ What the actor does while its request waits depends on the request:
 - **A new commitment.** The actor idles. Its old route serves the old goal.
 - **A failed beat.** The actor idles. It has no route left to run.
 
+## A tick
+
+`Manager::run` takes the manager out of the world's resource store, runs one
+tick, and puts it back:
+
+1. Drop the pursuit of each destroyed actor.
+2. Request a staleness replan for each actor whose interval has passed.
+3. Run one beat for each actor with a route. A beat's request, perform, and
+   commit check run back to back, because the check reads the world as dispatch
+   saw it.
+4. Plan the queued requests, oldest first, within the tick's budget. A route
+   planned this tick runs from the next.
+
+The app commits, requests, and releases through `Manager::scoped`, which puts
+the manager back when its closure returns. The app passes the verdict, the
+weights, and a knowledge function to each tick, so each plan and beat reads the
+actor's current knowledge. The manager holds each actor's driver, keyed by
+actor, in memory only. After a reboot the app's next drive tick commits each
+persisted goal again, which starts a fresh pursuit.
+
 ## Where planning runs
 
 Planning runs on the sim thread, inside the per-tick budget. The sim thread
 stays the only writer of the [world](../concurrency.md), and the planner reads
 the live world, so no copy is made.
 
-A pursuit splits in two steps. The manager runs the plan step for a request and
-hands the route to the actor's driver. The driver runs the route from the next
-tick, one beat per tick. The app systems call the manager to request a replan,
-not the planner itself.
+The driver's two steps are separate: `Driver::beat` runs the route and never
+plans, and `Driver::plan` replaces the route. The manager calls the plan step
+for each request, and the app systems never call the planner.
 
 At 0.66 ms per replan at 40 items, 1,000 actors replanning once per 10 s spend
 0.07 s of compute every second, which fits in one core's spare tick time. The
 worst case, every actor replanning every 200 ms, would spend 3.3 s every
-second. If measured load gets near that, planning moves to a worker over a copy
-of the room. The queue, the budget, and the plan step stay the same; the worker
-adds the copy and a route handed back across threads.
+second. If measured load gets near that, planning moves to a worker. The queue,
+the budget, and the plan step stay the same.
+
+Each beat also costs a commit check outside the planning budget, and today that
+check observes the whole world twice. At 10,000 entities it costs about 6.9 ms
+per beat over a one-schema registry ([benchmarks.md](../benchmarks.md)), so
+1,000 actors with two-beat routes spend about 1.4 s of compute every second on
+it, about 20 times their planning. The change journal on the
+[performance track](README.md#performance-track) removes that cost.
 
 ## Why a stale route is safe
 
@@ -90,7 +122,7 @@ stale. That costs at most one refused beat, never a wrong commit:
   the guards.
 - The commit check compares each commit with the modeled transition from the
   live world at dispatch.
-- A refusal excludes the grounding and requests a replan, as it does today.
+- A refusal excludes the grounding and requests a replan.
 
 ## Deferred
 
@@ -100,9 +132,12 @@ stale. That costs at most one refused beat, never a wrong commit:
 - **Priority order.** A queue ordered by request kind, with aging, if measured
   latency for failed beats calls for it.
 - **A budget that follows the tick's spare time.**
-- **The worker.** Its copy is either a room-scoped `World` or a read interface
-  the planner takes in place of `&World`; both keep each `EntityId`. A read
-  interface needs the action layer's evaluation to read through it.
+- **The worker.** The world and the registry are `Sync`, so a tick's queued
+  plans can run on scoped threads over the live `&World` while the sim thread
+  waits, with no copy; this needs `Weights: Sync`. Planning that overlaps the
+  sim thread's writes needs a copy instead: a room-scoped `World`, or a read
+  interface the planner takes in place of `&World`, which the action layer's
+  evaluation would read through.
 
 ## Follow-on: engine-side relevance
 

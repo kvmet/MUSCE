@@ -114,8 +114,8 @@ These hold across every subsystem:
 - [agency/](agency/README.md): autonomous behavior on the shared affordance layer:
   drives, goal arbitration, bounded forward planning over declared effects,
   knowledge-scoped input binding, and grounded execution with replanning.
-  *(Categorical planner, arbiter, and pursuit driver built; gauge planning and
-  running routes through created results deferred.)*
+  *(Categorical planner, arbiter, pursuit driver, and planning manager built;
+  gauge planning and running routes through created results deferred.)*
 - [networking-and-sessions.md](networking-and-sessions.md): transports behind one
   `Connection`, input modes, and the session/control model (embodiment vs modal
   overlay, the account floor, staff multi-puppet). *(Built: bounded raw TCP and
@@ -268,8 +268,8 @@ Deferred with consumer or measurement triggers:
 
 - Destruction-cascade planning with a consumer that needs structural requirements.
 - Fresh-result plans with a producer/consumer goal; unbound symbol enumeration with
-  a symbolic planning input. Actor interleaving needs a scheduling consumer;
-  persisted pursuit continuity is a separate decision. See [agency](agency/README.md).
+  a symbolic planning input. Persisted pursuit continuity is a separate
+  decision. See [agency](agency/README.md).
 - Runtime sequence attach/detach with builder authorship; repeat counts with a
   bounded-repeat effect; branching and state waits with a concrete script. Seeded
   world RNG comes with the first stochastic system. See [sequences](sequences.md).

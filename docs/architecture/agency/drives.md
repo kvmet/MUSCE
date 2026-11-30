@@ -107,8 +107,8 @@ index.
 metabolism: update persisted need state
 drives:     produce current goals and urgency
 arbiter:    resume and select one commitment
-planner:    create a plan of affordance steps
-driver:     execute one or more beats, replanning on contested failure
+manager:    commit it, queue a plan, and plan within the tick's budget
+driver:     execute one beat per tick, requesting a plan on contested failure
 narration:  emit the app's account of committed acts
 ```
 

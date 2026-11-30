@@ -9,21 +9,18 @@
 //!
 //! The loop, once per scheduled tick per uncontrolled hungry creature: a
 //! **metabolism** moves the pang (up while unmet, down while fed); the **drive**
-//! reads the pang and, past a threshold, emits the `fed(actor)` goal; the
-//! **driver** plans `take -> eat` and runs it through the same `perform` a player's
-//! verb hits. There is no arbiter here: one drive has nothing to contend with (the
+//! reads the pang and, past a threshold, emits the `fed(actor)` goal; the planning
+//! **manager** plans `take -> eat` and runs it a beat per tick through the same
+//! `perform` a player's verb hits. There is no arbiter here: one drive has nothing to contend with (the
 //! arbiter earns its keep on the magpie's two competing drives). Everything is game
 //! content over `musce_agency`'s generic mechanism; the mid-search binding it leans
 //! on is the one new engine-side capability.
 
+use musce::action::SystemCtx;
 use musce::action::schema::{ComponentId, Condition, Formula, Term};
-use musce::action::{SystemCtx, Verdict};
-use musce::agency::plan::Unit;
-use musce::agency::{Driver, Goal, Next};
+use musce::agency::{Goal, Manager};
 use musce::world::{Controls, EntityId, Id, NamedComponent, World};
 use serde::{Deserialize, Serialize};
-
-use crate::agency::{BUDGET, HORIZON, known_here};
 
 /// A creature that gets hungry, carrying its current pang. Its presence opts a
 /// creature into the [`consume_drive`], exactly as [`Hoarder`](crate::hoard::Hoarder)
@@ -104,34 +101,6 @@ pub fn consume_drive(world: &World, eater: EntityId) -> Option<Goal> {
     })
 }
 
-/// Plan the fed goal and run it beat by beat through the shared narrating perform,
-/// so the room sees the creature take its food and then eat it, the same lines a
-/// player eating would produce (an already-fed creature runs an empty plan and
-/// narrates nothing). The whole plan runs in this one call, as the magpie's does;
-/// interleaving it a beat per tick is the deferred sim refinement.
-fn pursue_goal(ctx: &mut SystemCtx<'_>, eater: EntityId, goal: &Formula) {
-    let mut pursuit = Driver::new(eater, goal.clone(), HORIZON, BUDGET);
-    loop {
-        let next = {
-            let (world, registry) = ctx.planning();
-            let mut known = known_here(world, eater);
-            known.extend_from_slice(world.contents(eater));
-            pursuit.next(registry, &Verdict::guest(), &Unit, &known, world)
-        };
-        match next {
-            Next::Action(action) => {
-                let result = ctx.perform(&Verdict::guest(), &action);
-                if let Err(error) = &result {
-                    tracing::error!(error = %error, "consume pursuit action failed");
-                }
-                let (world, registry) = ctx.planning();
-                pursuit.record(registry, world, &result);
-            }
-            Next::Complete(_) => return,
-        }
-    }
-}
-
 /// Run every uncontrolled hungry creature one turn of the consume loop, on ticks
 /// that are a non-zero multiple of [`CONSUME_EVERY`]. A controlled creature (someone
 /// piloting it) is left alone, mirroring [`wander`](crate::systems::wander) and
@@ -163,11 +132,12 @@ pub fn consume(ctx: &mut SystemCtx) {
         metabolize(ctx.world, eater);
 
         let Some(goal) = consume_drive(ctx.world, eater) else {
+            Manager::scoped(ctx.world, |manager, _| manager.release(eater));
             continue;
         };
-        // The narrated perform emits each beat (the take, then the eat) to the room
-        // itself, so there is no terminal narration to reconstruct here.
-        pursue_goal(ctx, eater, &goal.predicate);
+        Manager::scoped(ctx.world, |manager, _| {
+            manager.commit(eater, goal.predicate)
+        });
     }
 }
 
@@ -253,7 +223,8 @@ mod tests {
         w.spawn(b).unwrap()
     }
 
-    /// Run `consume` at an explicit tick, returning its emitted outbound buffer.
+    /// Run `consume` at `tick`, then the pursuits through the cadence period it
+    /// starts, returning the output.
     fn tick(world: &mut World, tick: u64) -> Vec<Outbound> {
         let affordances =
             crate::affordances::build(world, &musce::action::CapRegistry::new()).unwrap();
@@ -267,6 +238,12 @@ mod tests {
             &mut out,
         );
         consume(&mut ctx);
+        out.extend(crate::agency::pursue_for(
+            world,
+            &affordances,
+            tick,
+            CONSUME_EVERY,
+        ));
         out
     }
 

@@ -116,17 +116,17 @@ fn an_error_stops_the_pursuit_without_excluding_the_grounding() {
     );
 }
 
-struct ExecutionFixture {
-    world: World,
-    registry: AffordanceRegistry,
-    actor: EntityId,
-    item: EntityId,
-    bad: EntityId,
-    good: EntityId,
-    goal: Formula,
+pub(crate) struct ExecutionFixture {
+    pub(crate) world: World,
+    pub(crate) registry: AffordanceRegistry,
+    pub(crate) actor: EntityId,
+    pub(crate) item: EntityId,
+    pub(crate) bad: EntityId,
+    pub(crate) good: EntityId,
+    pub(crate) goal: Formula,
 }
 
-fn execution_fixture(with_take: bool, refuse_bad: bool) -> ExecutionFixture {
+pub(crate) fn execution_fixture(with_take: bool, refuse_bad: bool) -> ExecutionFixture {
     let mut world = World::new();
     let actor = world.spawn(EntityBuilder::new()).unwrap();
     let item = world.spawn(EntityBuilder::new()).unwrap();

@@ -47,6 +47,8 @@ pub fn app() -> App {
             systems::wander,
             hoard::hoard,
             consume::consume,
+            // After the drives, so a commitment made this tick plans this tick.
+            agency::pursue,
             sequences::sequence_sweep,
             systems::reap_depleted,
             systems::death_cry,

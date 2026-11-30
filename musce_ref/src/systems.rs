@@ -40,6 +40,7 @@ pub fn register(world: &mut World) {
     crate::names::register(world);
     crate::sequences::register(world);
     crate::spatial::register(world);
+    crate::agency::register(world);
 }
 
 /// How often, in ticks, a wanderer takes a step. Small, so the runtime demo and

@@ -9,22 +9,21 @@
 //! The loop, once per scheduled tick per uncontrolled magpie: a **metabolism** moves
 //! both needs (each rises while unmet, falls while met); two **drives** read those
 //! needs and, past a threshold, emit a `Goal`; the **arbiter**, resumed from the
-//! bird's persisted commitment, picks one under hysteresis; the **driver** plans and
-//! runs it through the same `perform` a player's verb hits. Nothing here is engine
+//! bird's persisted commitment, picks one under hysteresis; the planning **manager**
+//! plans it and runs it a beat per tick through the same `perform` a player's verb
+//! hits. Nothing here is engine
 //! machinery: the needs, their curves, the drives, and the serializable record of
 //! what the bird is committed to are all game content over `musce_agency`'s generic
 //! mechanism.
 
+use musce::action::SystemCtx;
 use musce::action::schema::{
     ComponentId, Condition, Formula, Local, LocalId, OptionalEntity, RelationId, Term, ValueSort,
 };
-use musce::action::{SystemCtx, Verdict};
-use musce::agency::plan::Unit;
-use musce::agency::{Arbiter, Driver, Goal, Next, Progress};
+use musce::agency::{Arbiter, Goal, Manager};
 use musce::world::{Cascade, Containment, Controls, EntityId, Id, NamedComponent, Relation, World};
 use serde::{Deserialize, Serialize};
 
-use crate::agency::{BUDGET, HORIZON, known_here};
 use crate::kinds::Shiny;
 
 /// A creature that hoards, carrying its current urge to do so. Its presence opts a
@@ -255,48 +254,6 @@ fn commit_and_select(world: &mut World, bird: EntityId, hysteresis: u32) -> Opti
     Some((drive, goal))
 }
 
-/// What a magpie can perceive for planning: its surroundings, its own claws, and its
-/// own nest. [`known_here`] gives the room and its contents; a bird also
-/// knows what it is *holding* and what sits in the cache it owns, because those are
-/// the bird's own state, not the world at large. This is game policy, not an engine
-/// guarantee: a creature is not assumed to see into every container (a locked box it
-/// carries would not qualify), only into its own inventory and nest. General
-/// perception into arbitrary containers stays deferred (see the agency docs).
-fn magpie_known(world: &World, bird: EntityId) -> Vec<EntityId> {
-    let mut known = known_here(world, bird);
-    known.extend_from_slice(world.contents(bird));
-    if let Some(nest) = world.target_of::<Nest>(bird) {
-        known.extend_from_slice(world.contents(nest));
-    }
-    known
-}
-
-/// Plan and run the committed goal through canonical actions. Each beat uses the
-/// affordance's fixed narration regardless of who initiated it. The whole plan
-/// runs in this one call; interleaving it a beat per tick remains an app-level
-/// scheduling choice.
-fn pursue_goal(ctx: &mut SystemCtx<'_>, bird: EntityId, goal: &Formula) -> Progress {
-    let mut pursuit = Driver::new(bird, goal.clone(), HORIZON, BUDGET);
-    loop {
-        let next = {
-            let (world, registry) = ctx.planning();
-            let known = magpie_known(world, bird);
-            pursuit.next(registry, &Verdict::guest(), &Unit, &known, world)
-        };
-        match next {
-            Next::Action(action) => {
-                let result = ctx.perform(&Verdict::guest(), &action);
-                if let Err(error) = &result {
-                    tracing::error!(error = %error, "hoard pursuit action failed");
-                }
-                let (world, registry) = ctx.planning();
-                pursuit.record(registry, world, &result);
-            }
-            Next::Complete(progress) => return progress,
-        }
-    }
-}
-
 /// Run every uncontrolled magpie one turn of the agency loop, on ticks that are a
 /// non-zero multiple of [`HOARD_EVERY`]. A controlled bird (someone piloting it) is
 /// left alone, mirroring [`wander`](crate::systems::wander). The bird is keyed by its
@@ -327,12 +284,13 @@ pub fn hoard(ctx: &mut SystemCtx) {
         // the nest, a shiny in hand), read here, never of the arbiter or the driver.
         metabolize(ctx.world, bird);
 
-        // Drives -> arbiter (resumed from the persisted commitment) -> driver ->
+        // Drives -> arbiter (resumed from the persisted commitment) -> manager ->
         // perform. Commitment is what stops the two drives thrashing the bead.
         let Some((_drive, goal)) = commit_and_select(ctx.world, bird, HYSTERESIS) else {
+            Manager::scoped(ctx.world, |manager, _| manager.release(bird));
             continue;
         };
-        let _progress = pursue_goal(ctx, bird, &goal.predicate);
+        Manager::scoped(ctx.world, |manager, _| manager.commit(bird, goal.predicate));
     }
 }
 
@@ -481,6 +439,12 @@ mod tests {
             &mut out,
         );
         hoard(&mut ctx);
+        out.extend(crate::agency::pursue_for(
+            world,
+            &affordances,
+            tick,
+            HOARD_EVERY,
+        ));
         out
     }
 
@@ -646,7 +610,7 @@ mod tests {
 
     /// A Deterministic handler refusing after its guards passed is a contract error,
     /// not a refusal: the pursuit stops as `Failed` instead of excluding that bead
-    /// and taking the second one in the same call.
+    /// and taking the second one on a later tick.
     #[test]
     fn a_perform_error_stops_the_pursuit_instead_of_replanning() {
         use musce::action::schema::{
@@ -729,18 +693,9 @@ mod tests {
             ],
         );
 
-        let mut out = Vec::new();
-        let mut ctx = SystemCtx::new(
-            &mut f.world,
-            &registry,
-            HOARD_EVERY,
-            SystemTime::UNIX_EPOCH,
-            &[],
-            &mut out,
-        );
-        let progress = pursue_goal(&mut ctx, f.magpie, &goal);
+        Manager::scoped(&mut f.world, |manager, _| manager.commit(f.magpie, goal));
+        crate::agency::pursue_for(&mut f.world, &registry, HOARD_EVERY, 10);
 
-        assert_eq!(progress, Progress::Failed);
         assert_eq!(attempts.load(Ordering::SeqCst), 1);
         assert_eq!(f.world.container_of(f.bead), Some(f.room));
         assert_eq!(f.world.container_of(second), Some(f.room));
@@ -777,18 +732,10 @@ mod tests {
                 .find(|(_, goal)| goal.predicate == chosen.predicate)
                 .map(|(_, goal)| goal)
                 .expect("the chosen goal came from a candidate");
-            let affordances =
-                crate::affordances::build(world, &musce::action::CapRegistry::new()).unwrap();
-            let mut out = Vec::new();
-            let mut ctx = SystemCtx::new(
-                world,
-                &affordances,
-                tick,
-                SystemTime::UNIX_EPOCH,
-                &[],
-                &mut out,
-            );
-            pursue_goal(&mut ctx, bird, &goal.predicate);
+            Manager::scoped(world, |manager, _| manager.commit(bird, goal.predicate));
         }
+        let affordances =
+            crate::affordances::build(world, &musce::action::CapRegistry::new()).unwrap();
+        crate::agency::pursue_for(world, &affordances, tick, HOARD_EVERY);
     }
 }

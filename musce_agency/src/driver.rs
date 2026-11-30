@@ -40,8 +40,9 @@ pub enum Next {
 const MAX_REPLANS: usize = 64;
 
 /// Persistent logical state for one pursuit. It owns no world or registry borrow,
-/// so a scheduler may ask for a beat, execute it through its context, then report
-/// the outcome on the same or a later tick.
+/// so it may live across ticks. A beat's request, perform, and `record` run back
+/// to back: the commit check reads the world as dispatch saw it, so another
+/// commit between them reads as a mismatch.
 pub struct Driver {
     actor: EntityId,
     goal: Formula,
@@ -77,9 +78,11 @@ impl Driver {
         }
     }
 
-    /// The next beat toward the goal. `known` is every entity the actor knows:
-    /// the goal's witness domain and every input's Known values. The planner
-    /// checks gates against `verdict`, which the caller performs with.
+    /// The next beat toward the goal, planning first whenever the pursuit has
+    /// no route: [`Driver::beat`], then [`Driver::plan`] with this driver's
+    /// budget, until one of them decides. `known` is every entity the actor
+    /// knows: the goal's witness domain and every input's Known values. The
+    /// planner checks gates against `verdict`, which the caller performs with.
     pub fn next(
         &mut self,
         registry: &AffordanceRegistry,
@@ -88,33 +91,38 @@ impl Driver {
         known: &[EntityId],
         world: &World,
     ) -> Next {
+        loop {
+            if let Some(next) = self.beat(registry, known, world) {
+                return next;
+            }
+            let mut meter = Meter::new(self.budget);
+            if let Some(progress) = self.plan(registry, verdict, weights, known, world, &mut meter)
+            {
+                return Next::Complete(progress);
+            }
+        }
+    }
+
+    /// The next beat of the current route, or `None` when the pursuit needs a
+    /// plan: it has no route, or the route's next step is excluded or has no
+    /// successor at `world`. Never plans.
+    pub fn beat(
+        &mut self,
+        registry: &AffordanceRegistry,
+        known: &[EntityId],
+        world: &World,
+    ) -> Option<Next> {
         assert!(
             self.pending.is_none(),
             "record the pending beat before requesting another"
         );
         if self.failed {
-            return Next::Complete(self.stopped.take().unwrap_or(Progress::Failed));
+            return Some(Next::Complete(
+                self.stopped.take().unwrap_or(Progress::Failed),
+            ));
         }
-        let mut unlimited = Meter::new(u64::MAX);
-        match evaluate_goal(
-            registry,
-            self.actor,
-            &self.goal,
-            known,
-            world,
-            &mut unlimited,
-        ) {
-            Ok(true) => {
-                self.remaining.clear();
-                return Next::Complete(Progress::Achieved);
-            }
-            Ok(false) => {}
-            Err(Abort::Error(error)) => {
-                self.remaining.clear();
-                self.failed = true;
-                return Next::Complete(Progress::GoalError(error));
-            }
-            Err(Abort::Exhausted) => unreachable!("one goal check cannot charge u64::MAX units"),
+        if let Some(progress) = self.check_goal(registry, known, world) {
+            return Some(Next::Complete(progress));
         }
         if !self.remaining.is_empty() {
             let planned = self.remaining.remove(0);
@@ -122,18 +130,46 @@ impl Driver {
                 Ok(Some(pending)) => {
                     let action = pending.action.clone();
                     self.pending = Some(pending);
-                    return Next::Action(action);
+                    return Some(Next::Action(action));
                 }
                 Ok(None) => self.remaining.clear(),
                 Err(error) => {
                     self.remaining.clear();
                     self.failed = true;
-                    return Next::Complete(Progress::PlanError(error));
+                    return Some(Next::Complete(Progress::PlanError(error)));
                 }
             }
         }
+        None
+    }
+
+    /// Replace the route with a new plan from `world`, charging `meter`.
+    /// `None` when a route is installed or the goal already holds; otherwise
+    /// the progress that ends this attempt: `Abandoned` for no route, an
+    /// exhausted meter, or the replan cap, and an error for the rest.
+    pub fn plan(
+        &mut self,
+        registry: &AffordanceRegistry,
+        verdict: &Verdict,
+        weights: &dyn Weights,
+        known: &[EntityId],
+        world: &World,
+        meter: &mut Meter,
+    ) -> Option<Progress> {
+        assert!(
+            self.pending.is_none(),
+            "record the pending beat before planning"
+        );
+        if self.failed {
+            return Some(Progress::Failed);
+        }
+        match self.check_goal(registry, known, world) {
+            Some(Progress::Achieved) => return None,
+            Some(progress) => return Some(progress),
+            None => {}
+        }
         if self.replans >= MAX_REPLANS {
-            return Next::Complete(Progress::Abandoned);
+            return Some(Progress::Abandoned);
         }
         self.replans += 1;
         let query = Query {
@@ -152,21 +188,63 @@ impl Driver {
             witness: WitnessDomain::LiveKnown(known),
             excluded: self.excluded.clone(),
         };
-        let route = match query.plan(&mut Meter::new(self.budget)) {
+        let route = match query.plan(meter) {
             Ok(Some(route)) => route,
-            Ok(None) | Err(Abort::Exhausted) => return Next::Complete(Progress::Abandoned),
+            Ok(None) | Err(Abort::Exhausted) => return Some(Progress::Abandoned),
             Err(Abort::Error(error)) => {
                 self.failed = true;
-                return Next::Complete(Progress::PlanError(error));
+                return Some(Progress::PlanError(error));
             }
         };
         if route.steps.is_empty() {
             tracing::error!("planner returned an empty route for a false live goal");
-            return Next::Complete(Progress::Abandoned);
+            return Some(Progress::Abandoned);
         }
         self.remaining = route.steps.into_iter().map(|step| step.planned).collect();
         self.bindings = Bindings::default();
-        self.next(registry, verdict, weights, known, world)
+        None
+    }
+
+    /// Forget the refused groundings and the replan count, so the next plan
+    /// may try a grounding refused before.
+    pub fn refresh(&mut self) {
+        self.excluded.clear();
+        self.replans = 0;
+    }
+
+    pub fn goal(&self) -> &Formula {
+        &self.goal
+    }
+
+    /// `Achieved` when the goal holds, `GoalError` when it cannot be read, and
+    /// `None` while it is false.
+    fn check_goal(
+        &mut self,
+        registry: &AffordanceRegistry,
+        known: &[EntityId],
+        world: &World,
+    ) -> Option<Progress> {
+        let mut unlimited = Meter::new(u64::MAX);
+        match evaluate_goal(
+            registry,
+            self.actor,
+            &self.goal,
+            known,
+            world,
+            &mut unlimited,
+        ) {
+            Ok(true) => {
+                self.remaining.clear();
+                Some(Progress::Achieved)
+            }
+            Ok(false) => None,
+            Err(Abort::Error(error)) => {
+                self.remaining.clear();
+                self.failed = true;
+                Some(Progress::GoalError(error))
+            }
+            Err(Abort::Exhausted) => unreachable!("one goal check cannot charge u64::MAX units"),
+        }
     }
 
     /// `planned` as a ground action, each result reference replaced by the
@@ -314,4 +392,4 @@ fn known_inputs(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

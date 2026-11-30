@@ -1,12 +1,14 @@
 # Agency
 
-> Status: **planner, arbiter, and pursuit driver built.** The planner searches
+> Status: **planner, arbiter, pursuit driver, and planning manager built.** The planner searches
 > forward from the world over relation, component, locus, and existence state
 > for a bounded route to the goal, guided by a delete relaxation. It binds
 > Entity inputs from app-supplied Known values and earlier created results,
 > validates each query before reading the goal, and excludes refused groundings
 > during pursuit. The driver binds each committed result for the later steps
-> that use it. Gauge vocabulary does not plan.
+> that use it. The planning manager holds each actor's pursuit across ticks,
+> one beat per tick, and plans queued replans within a per-tick budget. Gauge
+> vocabulary does not plan.
 
 Agency lets an entity pursue a world-state goal through the same gameplay acts a
 player uses. It adds selection and planning, not a second mutation or rule path.
@@ -17,7 +19,8 @@ player uses. It adds selection and planning, not a second mutation or rule path.
 2. **The arbiter** chooses among goals and maintains commitment with hysteresis.
 3. **The planner** searches forward from the world through registered
    affordance effects to a state where the chosen goal holds.
-4. **The execution driver** runs steps and replans around contested outcomes.
+4. **The execution driver** runs steps and replans around contested outcomes,
+   and the planning manager schedules each actor's beats and replans.
 5. **Affordance implementations** honor their resolution contract and commit through the
    structural action executor.
 
@@ -43,7 +46,7 @@ The optional `musce_agency` crate owns:
 - label construction from actor knowledge and earlier results;
 - step weights (`Weights`);
 - bounded forward search and exclusion;
-- the arbiter and execution driver.
+- the arbiter, the execution driver, and the planning manager.
 
 App content owns concrete relation/component/gauge ids, affordance schemas,
 handlers, costs, drives, goals, and knowledge/perception policy.
@@ -198,7 +201,7 @@ not a second semantic model.
 - [execution.md](execution.md): result-aware execution and contested replanning.
 - [drives.md](drives.md): urgency-producing app policy.
 - [planning-manager.md](planning-manager.md): when actors replan and where
-  planning runs (proposed).
+  planning runs.
 - [movement.md](movement.md): walks found by graph search, with a plan per room
   (proposed).
 - [../affordances.md](../affordances.md): engine-owned canonical representation.
@@ -231,9 +234,6 @@ the exhaustive search does for the [planner](planner.md)'s guided search.
   requires it.
 - Multi-room knowledge, and memory planned as belief separate from truth; see
   [movement.md](movement.md).
-- A planning manager that schedules replans against a per-tick work budget;
-  see [planning-manager.md](planning-manager.md).
-- One-beat-per-tick or round-robin interleaving with a concrete multi-actor consumer.
-  Runtime retention and persisted pursuit continuity are separate decisions.
+- Persisted pursuit continuity with a restart-continuity consumer.
 - Per-actor weight learning with an actual learning policy.
 - Non-Rust authoring with a content author or hot-reload requirement.

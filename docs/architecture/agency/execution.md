@@ -6,8 +6,9 @@
 > later steps that use it, detects a goal reached ahead of a conservative plan
 > tail, classifies each perform result, excludes refused groundings, replans
 > from live state, and stops on a perform error, a mismatch, or a goal it cannot
-> decide. Each replan is one bounded [planner](planner.md) query. Cross-tick
-> scheduling remains unbuilt, and the support check scans the whole world (see
+> decide. Each replan is one bounded [planner](planner.md) query. The
+> [planning manager](planning-manager.md) holds drivers across ticks and runs
+> one beat per tick. The support check scans the whole world (see
 > [Checking a commit](#checking-a-commit)).
 
 The driver is the executing half of agency. Given a committed goal, it asks the
@@ -146,7 +147,9 @@ world truth, so the replacement plan begins from the partial result.
 
 Each refusal adds a distinct resolved input grounding to the exclusion
 set. Known values are finite and knowledge-scoped, and each replan is bounded by
-its horizon and budget. `MAX_REPLANS` provides an outer bound.
+its horizon and budget. `MAX_REPLANS` provides an outer bound. `Driver::refresh`
+clears the exclusions and the replan count; the planning manager calls it only
+for a staleness replan, so each refresh starts a new bounded run.
 
 The driver therefore reports:
 
@@ -165,18 +168,19 @@ later beat request returns `Failed`.
 
 ## Tick integration
 
-The logical driver is independent of scheduling. An app may:
+The logical driver is independent of scheduling. `Driver::next` plans whenever
+the pursuit has no route, so a loop over it runs a short pursuit in one call.
+`Driver::beat` and `Driver::plan` are its two halves, for a scheduler that
+plans on its own budget. The [planning manager](planning-manager.md) is that
+scheduler: it holds each actor's driver across ticks, runs one beat per actor
+per tick, and plans queued requests within a per-tick budget.
 
-- run a short plan to completion in one scheduled turn;
-- execute one beat per tick;
-- budget several beats per actor;
-- interleave actors round-robin.
-
-With a concrete interleaved-actor consumer, one-beat-per-tick execution can retain
-the committed goal, remaining plan, and exclusions as app-owned runtime state.
-Persisting that pursuit is a separate decision requiring a restart-continuity
-consumer. Retained pursuit state stays separate from scripted `Steps`. Before
-each beat, the driver revalidates action inputs and guards against the live world.
+A beat's request, perform, and `record` run back to back. The commit check
+reads the world as dispatch saw it, so a commit between them reads as a
+mismatch. Drivers live in memory only; persisting a pursuit is a separate
+decision requiring a restart-continuity consumer. Retained pursuit state stays
+separate from scripted `Steps`. Before each beat, the driver revalidates action
+inputs and guards against the live world.
 
 ## Gauge steps
 
@@ -204,6 +208,8 @@ therefore describes the immediate successful commit.
 
 ## API shape
 
+A short pursuit in one call:
+
 ```rust
 let mut pursuit = Driver::new(actor, goal, horizon, budget);
 loop {
@@ -217,6 +223,9 @@ loop {
     }
 }
 ```
+
+A scheduler splits each `next` into `beat`, which returns `None` when the
+pursuit needs a plan, and `plan`, which charges the meter the scheduler passes.
 
 The caller owns scheduling and execution authority. The generic pursuit sees the
 canonical registry and world only while proposing a beat; it never receives an
