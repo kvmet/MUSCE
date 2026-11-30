@@ -1,8 +1,9 @@
 # 4. Relaxation proof
 
 > Status: written, pending review (rework register, "Guided search at the
-> entry point"). Not machine checked: T4.8 is outside the Lean target
-> ([gate](README.md#lean-completion-gate), obligation P6).
+> entry point" and "Relevant groundings"). Not machine checked: T4.8 is
+> outside the Lean target ([gate](README.md#lean-completion-gate), obligation
+> P6).
 
 This result uses [D4.10.2](04-estimators.md) with D4.1 through D4.9 and the
 native construction (C-D2.*). T4.7 ([guided search proof](04-guided-search-proof.md))
@@ -11,6 +12,13 @@ takes it as the entry point's estimator.
 ## T4.8 The delete relaxation meets the contract
 
 **Statement.** Under C-T3.6's premise 1, D4.10.2's estimator meets E1 and E2.
+
+Lemmas A through C and E1 below are stated for the full computation:
+D4.10.2's costs over every grounding, every atom of their needs, and the goal
+atoms. The [relevance proof](04-relevance-proof.md) carries them to D4.10.2's
+table: Lemma D shows that the table's answers are the full computation's,
+Lemma E that the table's procedure finds the relevant set, and Lemma F that
+rejection by prefix rejects exactly the candidates `rejects` names.
 
 **Lemma A (needs are guard conjuncts).** Let `a` be a label candidate at `x`
 and `alpha` an atom of `needs(g(a))`. `alpha` is a guard condition of `a`
@@ -77,13 +85,16 @@ visits `g(ai)` and lowers `max(alpha)` to at most `i + 1`. A round can stop the
 computation early only when it changes nothing, and then every later round
 would also change nothing, so the bound holds for every `i <= n <= r`. ∎
 
-**E1.** Suppose a successful route of at most `r` steps starts at `x`. Its last
-node satisfies the goal, so no goal atom is a never atom, and every goal atom
-holds there (Lemma A). By Lemma C each goal atom has `max <= n <= r`, so
-`h_max(x, r)` is finite and `dead(x, r)` is false. ∎
+**E1.** Suppose a successful route of at most `r`
+steps starts at `x`. Its last node satisfies the goal, so no goal atom is a
+never atom, and every goal atom holds there (Lemma A). By Lemma C each goal atom
+has `max <= n <= r`, so the full computation's `h_max(x, r)` is finite and its
+`dead(x, r)` is false. ∎
 
-`key` and `helpful` enter neither argument, so T4.7 holds for any choice of
-them, including D4.10.2's.
+E2 is D4.10.2's as stated, because `rejects(x, a)` reads `needs(g(a))` and
+truth at `x`, not the table. E1 holds for D4.10.2's `dead` by Lemma D. `key`
+and `helpful` enter neither E1 nor E2, so T4.7 holds for any choice of them,
+including D4.10.2's.
 
 ## Evidence
 

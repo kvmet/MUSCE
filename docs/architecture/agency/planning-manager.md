@@ -87,24 +87,37 @@ one refused beat, never a wrong commit:
 
 ## Follow-on: engine-side relevance
 
-The second factor of planning load is work per replan, and most of that work is
-the [delete relaxation](planner.md)'s table. The table grounds every admitted
-schema over every tuple of Known values, so its size grows as K to the schema's
-arity, and every replan rebuilds it. At 40 items the table is half of a replan's
-units.
+> Status: specified and proved on paper, pending review
+> ([D4.10.2](../../proofs/affordance-planning/04-estimators.md),
+> [T4.8](../../proofs/affordance-planning/04-relevance-proof.md)), not built.
+> Production still builds the full table.
 
-Relevance cuts the groundings that cannot contribute to the goal:
+The second factor of planning load is work per replan. Three parts of a replan
+grow as K to each schema's arity: the [delete relaxation](planner.md)'s table,
+each node's cost rounds, which visit every grounding, and each expansion's
+label enumeration, which tests every tuple. At 40 items they take 49,331,
+11,030, and 28,331 of the replan's 104,978 units, and only 82 of the table's
+6,806 groundings can affect the goal.
 
-- **Goal-directed grounding.** Ground backward from the goal's atoms: only the
-  tuples whose effects give an atom the goal needs, or an atom such a grounding
-  needs. The table then grows with the goal's reach, not with K to the arity.
-- **Label relevance.** The search skips a label whose grounding is outside the
-  relevant set.
+Two cuts remove that growth, and both are needed:
 
-Each cut needs a proof before it is built: the guided search must still return a
-route whenever D4.6 does (T4.7), and the cut table must still meet E1 and E2
-(T4.8). The cut must also keep every atom an unnamed result term may give,
-because an index that skips those is unsound.
+- **Relevant groundings.** The table grounds backward from the goal: only the
+  groundings whose effects give a goal atom, or a need of such a grounding. An
+  effect's subject and target terms pin the slots they read, and `*` stays in
+  each pinned slot, so every atom a result term may give is kept. The table then
+  grows with the goal's reach, not with K to the arity.
+- **Rejection by prefix.** The search binds a label's slots one at a time, and a
+  guard condition that fails on a partial tuple rejects every completion
+  without enumerating it.
+
+Neither changes an answer: the estimator's four answers equal those of the full
+table, so the search returns the same route at the same cost, and T4.7 holds
+unchanged. Skipping applicable labels outside the relevant set is not a cut the
+engine makes: locus reads are free in the relaxation, so a move between rooms
+gives no relevant atom and is still the only route to food in another room.
+
+A schema whose goal-relevant effect writes the actor or a constant, such as
+`eat`, still grounds every tuple, so a binary one stays K squared.
 
 ## Relation to the other docs
 

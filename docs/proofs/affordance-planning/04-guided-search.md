@@ -1,7 +1,7 @@
 # 4. Guided search
 
 > Status: written, pending review (rework register, "Guided search at the
-> entry point"). Production implements D4.10 and D4.11
+> entry point" and "Relevant groundings"). Production implements D4.11
 > ([correspondence map](implementation-correspondence.md)).
 
 D4.6 is the reference procedure: on complete traversal it returns a route of
@@ -67,8 +67,11 @@ guided(Q, est, meter):
 
 An expansion computes its labels in one order: `rejects` on every label
 candidate D4.2 would test, then D4.2's applicability test on each unrejected
-candidate, then the helpful or expanded filter. The order fixes the charges;
-any order gives the same label set.
+candidate, then the helpful or expanded filter. The estimator may decide
+`rejects` at once for every candidate that extends a prefix of slot values; the
+candidates it rejects that way are not enumerated, and the rest keep C-D3.9's
+enumeration order (D4.10.2 does this). The order fixes the charges; any order
+gives the same label set.
 
 A child is filed under its parent's estimate less one step, `k' = key(e.x) - 1`
 (with `0 - 1 = 0` and `inf - 1 = inf`), and computes its own estimate only when
@@ -82,9 +85,10 @@ as resolved GroundActions: two labels that resolve to the same action can
 differ in provenance (C-D3.3) and weight (C-D3.8), and lead to different nodes.
 
 The applicability test, weights, successors, goal evaluation, and cost
-additions charge as D4.5 and D4.8 specify. Each filing, pop, and key
-comparison charges one unit. Results are D4.4's: `Route(trace, cost)` or
-NoRoute on completion, Exhausted or Error on an abort. D4.11 returns at its
+additions charge as D4.5 and D4.8 specify, and `rejects` as the estimator
+specifies. Each filing, pop, and key comparison charges one unit. Results are
+D4.4's: `Route(trace, cost)` or NoRoute on completion, Exhausted or Error on an
+abort. D4.11 returns at its
 first popped goal, so it holds no route when it aborts.
 
 D4.11 merges no nodes: equal observations with different prefixes stay distinct

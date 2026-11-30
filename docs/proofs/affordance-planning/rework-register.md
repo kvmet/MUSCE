@@ -144,6 +144,37 @@ D6.1 premise 2 accept either result.
   against D4.8's traversal over drawn scenes
   ([correspondence map](implementation-correspondence.md)).
 
+### Relevant groundings (specification revision)
+
+D4.10.2's table holds only the relevant groundings: the least set closed under
+"gives a goal atom or a need of a member". The table finds them backward from
+the goal, each effect pinning the slots its terms read, with `*` kept in every
+pinned slot. `rejects` keeps its definition and is decided by prefix as D4.11
+enumerates candidates, so a grounding outside the table is grounded only there.
+D4.11 permits an estimator to reject every extension of a prefix at once.
+
+- Rationale: the full table grows as K to each schema's arity, and so do each
+  node's rounds and each expansion's candidate enumeration. Measured over the
+  reference vocabulary at 40 items, 82 of 6,806 groundings are relevant, and the
+  table, the candidate enumeration, and the estimates after the root take
+  49,331, 28,331, and 11,030 of the replan's 104,978 units.
+- Cost: none in answers. A schema whose goal-relevant effect writes the actor or
+  a constant still grounds every tuple.
+- Unchanged: D4.10.1, D4.11's answers, T4.7, and every route: T4.8's Lemma D
+  ([relevance proof](04-relevance-proof.md))
+  shows that the estimator's four answers equal the full computation's, Lemma F
+  that rejection by prefix rejects exactly the candidates `rejects` names, and
+  the corollary that the search returns the same route.
+- Rejected: skipping applicable labels outside the relevant set. `LocusOf` is
+  free in the relaxation, so a move between rooms gives no relevant atom and is
+  still the only route to food in another room.
+- checks/relevance.py: Lemmas E, D, and F over 20,000 sampled registries each,
+  E1 over the table on 1,500 sampled queries; 9 broken variants detected.
+- Lean: outside the target by the gate (P6).
+- Production: builds the full table and tests `rejects` per candidate, which
+  gives the same answers at other charges
+  ([correspondence map](implementation-correspondence.md)).
+
 ### Entry point rejects queries named above the frontier (specification correction)
 
 D4.9 runs its search over D4.8's successors when C-T3.6's premise 1 holds and

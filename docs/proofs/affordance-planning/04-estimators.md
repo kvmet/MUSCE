@@ -1,13 +1,16 @@
 # 4. Estimators
 
 > Status: written, pending review (rework register, "Guided search at the
-> entry point"). Production implements D4.10.2
-> ([correspondence map](implementation-correspondence.md)).
+> entry point" and "Relevant groundings"). Production builds every grounding,
+> which gives the same answers as D4.10.2's relevant table at other charges
+> (T4.8, Lemmas D and F); the relevant table and rejection by prefix are not
+> built ([correspondence map](implementation-correspondence.md)).
 
 [Guided search](04-guided-search.md) (D4.11) depends on two properties of its
 estimator and on nothing else the estimator computes (D4.10.1). The delete
 relaxation (D4.10.2) is one estimator that has them
-(T4.8, [relaxation proof](04-relaxation-proof.md)).
+(T4.8, [relaxation proof](04-relaxation-proof.md) and
+[relevance proof](04-relevance-proof.md)).
 
 ## D4.10 Estimators
 
@@ -38,7 +41,8 @@ how much work it charges, never whether it returns one (T4.7).
 inputs in slot order. Each slot ranges over the slot's eligible Known values
 (C-D3.3) in their supplied order, followed by one unnamed value `*` when some
 admitted schema declares a result. `*` stands for every value a result
-reference can resolve to. A label candidate `a` has the grounding `g(a)` that
+reference can resolve to. Table order is registry order, then slot order. The
+table holds only the relevant groundings (below). A label candidate `a` has the grounding `g(a)` that
 keeps each Known argument and maps each ResultRef argument to `*`.
 
 **Named terms.** Under a grounding, a term is named when it is the actor, an
@@ -83,10 +87,47 @@ Focus cleanup (C-D2.9): after the repairs, the construction clears every Focus
 edge that the final Controls graph no longer supports, on any source. Cleanup
 never sets a Focus target.
 
-**Costs.** At `x`, give each atom `max = add = 0` when it holds and `inf` when it
-does not. Then run at most `r` rounds, stopping early after a round that
-changes nothing. A round visits the groundings in table order. For a grounding
-`g` whose needs all have finite `max`, let `m = 1 + max over needs(g)` and
+**Relevant groundings.** The relevant set is the least set of groundings that
+holds every grounding whose `gives` contains a goal atom or an atom of
+`needs(h)` for a relevant `h`. The relevant atoms are the goal atoms and the
+needs of the relevant groundings. The table holds the relevant groundings, in
+table order, and the relevant atoms; `gives(g)` in the table is its relevant
+atoms.
+
+The table finds them backward from the goal. Take an atom `alpha` and an effect
+`e` of an admitted schema whose row gives `alpha`'s form. A term of `e` at
+`alpha`'s subject, or at its target for an `Is` read of a `SetRelation`, pins a
+slot when it is that slot's input: the slot then ranges over `alpha`'s identity
+at that position, when it is one of the slot's values, and `*`, when the slot
+has `*`. A named term that is not an input must be `alpha`'s identity at that
+position, or `e` gives `alpha` under no grounding. An unnamed term pins nothing,
+and neither do the destruction row and the Controls row's Focus atoms. Every
+other slot ranges over all its values. The tuples so formed are exactly the
+groundings of the schema under which `e` gives `alpha`. Keeping `*` in each
+pinned slot keeps every atom a result term may give.
+
+```text
+relevant(Q, meter):
+    R = pending = the goal atoms; G = {}
+    while pending is not empty:
+        alpha = take one atom from pending
+        for each admitted schema, in registry order, and each effect e of it:
+            charge one unit
+            for each tuple t that e pins for alpha, in slot order:
+                charge one unit
+                if (schema, t) is in G: continue
+                add (schema, t) to G and ground its needs
+                add each need not in R to R and to pending
+    order G in table order, then compute gives over R for each member
+```
+
+The order in which `pending` yields its atoms changes no set and no charge.
+
+**Costs.** At `x`, give each relevant atom `max = add = 0` when it holds and
+`inf` when it does not. Then run at most `r` rounds, stopping early after a
+round that changes nothing. A round visits the relevant groundings in table
+order. For a grounding `g` whose needs all have finite `max`, let
+`m = 1 + max over needs(g)` and
 `s = 1 + sum over needs(g)` of `add` (an empty max or sum is 0); for each atom
 `alpha` in `gives(g)`, lower `max(alpha)` to `m` and `add(alpha)` to `s` where
 they are smaller, and record `g` as `alpha`'s achiever when `add(alpha)`
@@ -98,14 +139,31 @@ are no goal atoms.
 
 - `dead(x, r)` holds when a goal atom never holds or `h_max(x, r) = inf`.
 - `rejects(x, a)` holds when `g(a)` is excluded or some atom of `needs(g(a))`
-  does not hold at `x`.
+  does not hold at `x`. `g(a)` need not be relevant; it is decided slot by
+  slot, below.
 - `key(x) = h_add(x, r)`.
 - `helpful(x)`: start from the goal atoms with `add > 0`; for each such atom,
   take its achiever and continue from that grounding's needs with `add > 0`,
   each atom once. The helpful groundings are the reached achievers whose needs
   all hold at `x`. A label candidate is helpful when its grounding is.
 
-**Charges.** Building the table charges one unit per grounding, per condition
-grounded, per effect scanned, and per atom an effect gives. At each node, every atom read charges as a
-goal or guard read does (D4.5), and each round charges one unit per grounding
-visited and one per atom lowered. Each `rejects` test charges one unit.
+**Rejection by prefix.** At an expansion of `x`, `rejects` is decided as
+D4.11 enumerates each admitted schema's candidates slot by slot, in C-D3.9's
+enumeration order. When a prefix fixes a slot, each guard condition whose input
+terms the prefix now all fixes, and which grounds to an atom under the prefix,
+is tested at `x`; a condition that reads no input is tested at the empty
+prefix. A slot that holds a result reference grounds to `*`, so a condition
+that reads it is free. If a tested atom does not hold at `x`, or is a never
+atom, every candidate that extends the prefix is rejected and none is
+enumerated. A complete candidate that no test cut is not rejected. The
+candidates rejected are exactly those for which `rejects(x, a)` holds, and the
+rest keep their order (T4.8, Lemma F,
+[relevance proof](04-relevance-proof.md)).
+
+**Charges.** Building the table charges as `relevant` shows, then, for each
+relevant grounding, one unit per condition grounded, per effect scanned, and per
+atom an effect gives. At each node, every relevant atom read charges as a goal
+or guard read does (D4.5), and each round charges one unit per grounding
+visited and one per atom lowered. Rejection by prefix charges one unit per
+schema walked, per prefix extended, and per condition tested, and each atom it
+reads charges as a guard read, at most once per node.
