@@ -336,7 +336,7 @@ fn binary() -> Vocab {
 fn known(c: &mut Criterion) {
     let mut group = c.benchmark_group("known");
     group.sample_size(10);
-    for things in [4, 8, 16, 32, 64] {
+    for things in [4, 8, 16, 32, 64, 128, 256] {
         for (label, key) in [("unary_reach", true), ("unary_none", false)] {
             bench_point(
                 &mut group,
@@ -347,7 +347,7 @@ fn known(c: &mut Criterion) {
             );
         }
     }
-    for things in [4, 8, 16] {
+    for things in [4, 8, 16, 32, 64] {
         for (label, key) in [("binary_reach", true), ("binary_none", false)] {
             bench_point(
                 &mut group,

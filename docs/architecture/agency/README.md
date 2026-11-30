@@ -197,6 +197,8 @@ not a second semantic model.
 - [arbiter.md](arbiter.md): goal selection and commitment.
 - [execution.md](execution.md): result-aware execution and contested replanning.
 - [drives.md](drives.md): urgency-producing app policy.
+- [planning-manager.md](planning-manager.md): when actors replan and where
+  planning runs (proposed).
 - [../affordances.md](../affordances.md): engine-owned canonical representation.
 - [../affordance-authoring.md](../affordance-authoring.md): Rust macro syntax and
   generated typed handler interface.
@@ -227,6 +229,8 @@ the exhaustive search does for the [planner](planner.md)'s guided search.
   requires it.
 - Multi-room knowledge with content that needs it; belief separate from truth with
   a consumer that can act on mistaken information.
+- A planning manager that schedules replans against a per-tick work budget;
+  see [planning-manager.md](planning-manager.md).
 - One-beat-per-tick or round-robin interleaving with a concrete multi-actor consumer.
   Runtime retention and persisted pursuit continuity are separate decisions.
 - Per-actor weight learning with an actual learning policy.

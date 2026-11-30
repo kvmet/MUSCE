@@ -100,10 +100,12 @@ work is (re-check them, don't trust the prose blindly):
 
 - **The guided planner's cost grows about linearly on each axis, and its table
   dominates.** `plan_search` reports meter units, which count search work exactly.
-  Units grow about 2x per doubling of Known values for unary schemas and 3x for
-  binary ones (the table grounds every pair), about linearly in schemas the goal
-  cannot use (377 to 9,913 units from 0 to 64 at K=8), and about 1.5x per
-  independent subgoal. An unreachable goal costs the table and one estimate, flat in
+  Units double per doubling of Known values for unary schemas, out to 256 values
+  (10,545 units in 0.92 ms). For binary schemas they grow toward 4x per doubling
+  as the table's pairs dominate: 12,887 units (1.1 ms) at 32 values and 48,247
+  (4.2 ms) at 64. A unit costs 85 to 115 ns across the sweep. Units grow about
+  linearly in schemas the goal cannot use (377 to 9,913 units from 0 to 64 at
+  K=8), and about 1.5x per independent subgoal. An unreachable goal costs the table and one estimate, flat in
   the horizon, because the root is a dead end. Over the reference vocabulary
   (`pursuit` `replan`), the mouse's replan costs 2,813, 8,408, 28,598, and 104,978
   units (0.29, 0.82, 2.6, and 9.3 ms) at 5, 10, 20, and 40 items, so the game's

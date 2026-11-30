@@ -1,0 +1,115 @@
+# The Planning Manager
+
+> Status: proposed, not built. Today each app system plans and runs a whole
+> pursuit synchronously on the sim thread, inside one call, under a per-replan
+> meter budget.
+
+The planning manager decides when an actor replans and where that planning runs.
+Its measure is the total planning work the server does per second, summed over
+every actor. The cost of one replan matters only through that sum.
+
+## The load is continuous
+
+Planning never stops. Thousands of actors each replan at least once every 10 s
+and at most once every 200 ms. One room can hold 40 characters before its items
+are counted, and every character an actor perceives is a Known value for every
+input. The guided planner's cost grows with Known values (see
+[benchmarks.md](../benchmarks.md)): about 9 ms per replan at 40 items over the
+reference vocabulary. At 1 ms per replan, 1,000 actors replanning once per 10 s
+already spend 0.1 s of compute every second.
+
+Total work is replans per second times work per replan. The manager owns the
+first factor. [Relevance](#follow-on-engine-side-relevance) owns the second.
+
+## When an actor replans
+
+An actor replans only when its route can no longer be trusted or its goal
+changed. Each case below is a request to the manager:
+
+- **A new commitment.** The [arbiter](arbiter.md) committed to a different goal:
+  a challenger cleared the hysteresis band, or the incumbent retired. A goal of
+  lower priority than the commitment does not displace it, so it causes no
+  replan. Goal tracking is therefore the main control on planning load.
+- **A failed beat.** The [driver](execution.md) already replans on a refusal, on
+  a beat with no modeled successor at the live world, and on an excluded result.
+  A mismatch stops the pursuit and is not a request.
+- **An app trigger.** The app asks for a replan when its own policy says the
+  route is stale, for example when another character interacts with the actor.
+  The trigger is a call, so the engine names no trigger kinds.
+- **The staleness interval.** A route older than the interval replans. The
+  interval is app configuration, likely 10 to 60 s. It catches a better route
+  that new knowledge opened, because no failure ever reports one.
+
+An already true goal needs no request: the driver completes it before planning.
+
+## Scheduling
+
+Requests wait in a queue. Each tick the manager spends a work budget across the
+queue, counted in meter units, which track time within 2x. The per-plan meter
+stays as the runaway cutoff for one pathological query. Planning load is set by
+the per-tick budget instead.
+
+An actor holds at most one queued request. A new request for the same actor
+replaces the older one, so a burst of triggers costs one replan.
+
+## Where planning runs
+
+Planning runs on a worker, not on the sim thread. The sim thread stays the only
+writer of the [world](../concurrency.md). The worker plans over a copy of the
+state its queries read: the room around the requesting actors. All queued
+requests in one room in one tick share one copy, so a copy costs time
+proportional to the room, not the world.
+
+The worker hands each finished route back to the sim thread, and the actor's
+driver runs it from the next tick.
+
+## Why a stale route is safe
+
+A route planned over a copy may be stale by the time it runs. That costs at most
+one refused beat, never a wrong commit:
+
+- Dispatch rechecks each beat at the live world: input liveness, the gate, and
+  the guards.
+- The commit check compares each commit with the modeled transition from the
+  live world at dispatch, not from the copy.
+- A refusal excludes the grounding and requests a replan, as it does today.
+
+## Open decisions
+
+- The copy's shape: a room-scoped `World`, or a read interface the planner takes
+  in place of `&World`. Both keep each `EntityId`.
+- Whether world changes request replans, and which ones. A change journal could
+  name the slots a route reads; see the [performance track](README.md#deferred).
+- The queue's priority order, and how a low-urgency actor avoids starving.
+- Whether an actor keeps running its old route while its replan waits.
+- The per-tick budget's size, and whether it follows the tick's spare time.
+- How the driver accepts a route it did not plan itself.
+
+## Follow-on: engine-side relevance
+
+The second factor of planning load is work per replan, and most of that work is
+the [delete relaxation](planner.md)'s table. The table grounds every admitted
+schema over every tuple of Known values, so its size grows as K to the schema's
+arity, and every replan rebuilds it. At 40 items the table is half of a replan's
+units.
+
+Relevance cuts the groundings that cannot contribute to the goal:
+
+- **Goal-directed grounding.** Ground backward from the goal's atoms: only the
+  tuples whose effects give an atom the goal needs, or an atom such a grounding
+  needs. The table then grows with the goal's reach, not with K to the arity.
+- **Label relevance.** The search skips a label whose grounding is outside the
+  relevant set.
+
+Each cut needs a proof before it is built: the guided search must still return a
+route whenever D4.6 does (T4.7), and the cut table must still meet E1 and E2
+(T4.8). The cut must also keep every atom an unnamed result term may give,
+because an index that skips those is unsound.
+
+## Relation to the other docs
+
+- [arbiter.md](arbiter.md): the commitment whose changes are the main request.
+- [execution.md](execution.md): the driver, its replans, and the commit check.
+- [planner.md](planner.md): the query each request runs.
+- [../concurrency.md](../concurrency.md): the single sim thread.
+- [../benchmarks.md](../benchmarks.md): the measured cost per replan.
