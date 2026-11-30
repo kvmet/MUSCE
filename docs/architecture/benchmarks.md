@@ -116,13 +116,12 @@ work is (re-check them, don't trust the prose blindly):
   branching factor to the horizon (about 4x per doubling of K at H=2, 8x per
   horizon step, 12x per subgoal), a reachable goal saves it nothing, and the
   `BUDGET` abandons the mouse's replan at 20 items.
-- **The commit check reads only the slots a commit wrote.** It reads the world's
-  write journal, not the whole world. One `support` beat (dispatch, perform,
-  check) costs 20 us at 100 entities outside the room and 0.73 ms at 100k, where
-  two full-world scans cost 74 ms. A whole `pursuit` (plan, take, eat) costs
-  0.20 ms at 100 entities and 0.35 ms at 10k, where the scans cost 23 ms. The
-  growth left is in dispatch: computing a step's successors lists every live
-  entity. Both benches return the world from the timed
+- **A beat costs about the same in any size of world.** The commit check reads
+  the world's write journal, so it reads only the slots the commit wrote. One
+  `support` beat (dispatch, perform, check) costs 19 us at 100 entities outside
+  the room and 63 us at 100k, where two full-world scans cost 74 ms. A whole
+  `pursuit` (plan, take, eat) costs 0.20 ms at 100 entities and 0.26 ms at 10k,
+  where the scans cost 23 ms. Both benches return the world from the timed
   routine, so its drop is not timed.
 
 ## Measuring a change's gain

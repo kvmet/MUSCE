@@ -110,7 +110,12 @@ impl StateRegistry {
         let open: Vec<usize> = (0..slots.len())
             .filter(|&i| matches!(slots[i].1, Slot::Choose))
             .collect();
-        let live = base.live();
+        // A whole-world read: only an open slot needs the candidate targets.
+        let live = if open.is_empty() {
+            Vec::new()
+        } else {
+            base.live()
+        };
         if !open.is_empty() && live.is_empty() {
             return Ok(Vec::new());
         }

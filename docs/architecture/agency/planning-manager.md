@@ -109,7 +109,7 @@ the budget, and the plan step stay the same.
 Each beat also costs a commit check outside the planning budget. The check
 reads only the slots the commit wrote ([execution.md](execution.md#checking-a-commit)),
 so its cost follows the commit, not the world. A whole beat, check included,
-costs about 0.1 ms at 10,000 entities ([benchmarks.md](../benchmarks.md)).
+costs about 35 us at 10,000 entities ([benchmarks.md](../benchmarks.md)).
 
 ## Why a stale route is safe
 
