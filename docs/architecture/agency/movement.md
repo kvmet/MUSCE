@@ -1,12 +1,14 @@
 # Movement
 
-> Status: proposed, not built. Today `go` is an ordinary planner schema, and the
-> reference app's knowledge holds only the actor's room, so no route leaves the
-> room.
+> Status: proposed, not built. Today `go` is an ordinary planner schema, the
+> reference app's knowledge holds only the actor's room, and the planner reads
+> the truth about every entity it knows, so no route leaves the room.
 
 A walk is found by graph search, not by planning. The planner plans what to do
 in one room. A pathfinder finds the walk to that room, and the route the driver
-runs is the walk followed by the plan.
+runs is the walk followed by the plan. The rooms tried come from what the actor
+knows, in rungs: its own memory first, then wider knowledge when the goal allows
+it.
 
 ## Why a walk is not planning
 
@@ -32,20 +34,60 @@ Each walk the pathfinder finds is a sequence of applicable labels, so it is a
 route prefix (D4.3). Its end node is the modeled world with the actor in the
 target room.
 
+## Knowledge rungs
+
+A request carries an ordered list of knowledge rungs. Each rung names a set of
+rooms and the Known values in each, and the request climbs to the next rung only
+when the current one finds no route. The app supplies the rungs; the engine
+sees only the list. For the reference app:
+
+1. **Memory.** The rooms where the actor saw an entity that could serve the
+   goal, and what it saw there. The plan starts from that memory as belief
+   (below).
+2. **Common knowledge.** Places any actor would know, such as stores and
+   landmarks, held once per zone and shared.
+3. **Truth.** The rooms that hold the goal's kind now, found through an
+   app-registered index in [`musce_index`](../indexes.md). The index names the
+   rooms, so the Known values stay one room's contents, not the world's.
+
+The drive sets which rungs a goal may climb. A goal for a cucumber may climb to
+truth: an actor that crosses districts to find one in stock is plausible.
+A goal to find a player stops at memory, so an actor that never saw the player
+has to go and look.
+
+A memory rung selects rooms by relevance: a room is tried only when it holds a
+remembered entity that some relevant grounding (D4.10.2) can bind. A room with
+nothing relevant in memory is not tried.
+
+Schemas are what every actor knows about how the world works, so they cost no
+per-actor state: `buy`'s guards say what a seller must be. A fungible item the
+actor never saw enters the route as the result of the step that produces it
+(a `ResultRef`), not as a Known value.
+
+## Memory as belief
+
+The plan on a memory rung starts from the actor's belief, not from the truth. A
+remembered slot, such as "cucumber X is contained in room N", replaces the
+live value for that entity at the plan's root. The root is then a modeled node
+over the live world, as every later node of the search already is. The planner
+never needs to know whether a memory is still true, because dispatch reads the
+truth: a wrong memory costs one refused beat. The actor perceives its own room,
+so belief applies only to the rooms it remembers.
+
 ## Planning across rooms
 
-One request plans room by room, nearest first:
+One request plans room by room, starting at the lowest rung:
 
-1. Take the next room in order of walk cost. The actor's own room comes first,
-   with an empty walk.
-2. Plan from the walk's end node, with the actor's knowledge at that room as the
-   Known values.
+1. Take the next room the rung names, in order of walk cost. The actor's own
+   room comes first, with an empty walk.
+2. Plan from the walk's end node, with the rung's Known values for that room.
 3. If the plan finds a route, return the walk followed by that route. Otherwise
-   take the next room.
+   take the next room, and after the rung's last room, the next rung.
 
-The search stops at the first room with a route. The result is the nearest room
-where the goal can be met, not the cheapest route overall; this matches the
-guided search, which returns its first route.
+The pathfinder walks over the exits the rung knows. The search stops at the
+first room with a route: the nearest room on the lowest rung where the goal can
+be met, not the cheapest route overall. This matches the guided search, which
+returns its first route.
 
 The horizon counts only the plan after the walk, so a walk of any length counts
 as one level. Every room's plan charges the request's one meter, and the
@@ -61,6 +103,11 @@ new rules:
 - Dispatch rechecks each `go` beat at the live world.
 - A refused beat excludes its grounding and requests a replan, and the next walk
   avoids it. A door locked after planning costs one refusal.
+- Exclusions hold across rungs. A remembered store found out of stock refuses
+  `buy`, the replan on memory finds no other route, and the request climbs a
+  rung; the empty store is not tried again.
+- On arrival the actor perceives the room's truth. If the remembered cucumber is
+  gone, the replan after the refusal takes any cucumber that is there.
 - The commit check compares each beat with its modeled transition, as it does
   for any beat.
 
@@ -71,28 +118,25 @@ labels, and the plan after it is a route from the prefix's end node. C1 and T6.1
 are stated over any returned route, so soundness needs no new proof. Two
 obligations remain:
 
-- D4.9 states the walk prefix and the room order as its entry point.
+- D4.9 states the rungs, the room order, and the walk prefix as its entry
+  point.
 - T4.7 is stated for a search from the live world. It must be checked, or
-  restated, for a search from a modeled node.
+  restated, for a search from a modeled node: the walk's end, or a belief root.
+- A belief root must be coherent, as the live world is (C-D1.3). Remembered
+  slots replace live ones one functional slot at a time, and a remembered
+  containment must not close a cycle with the live ones.
 
 Completeness across rooms is not claimed: a route that needs a step between two
 rooms, such as fetching a key before a door, is out of reach (below).
 
 ## Open decisions
 
-- **What the actor knows about other rooms.** The pathfinder needs the exits and
-  rooms; each room's plan needs that room's contents. Knowledge stays app
-  policy, supplied per room (see [drives.md](drives.md#knowledge)). The choices
-  for the reference app:
-  - **The truth for every room.** Nothing to store, but an actor finds food it
-    has never seen, which goes against ignorance as gameplay.
-  - **Remembered rooms and entities.** An actor knows what it has perceived and
-    the planner reads those entities' current truth, as it does in the actor's
-    own room ([preconditions.md](preconditions.md#knowledge)). It is per-actor
-    state that persists, so its shape is a persistence decision: a
-    many-to-many known set across thousands of actors.
-  - **The room graph as truth, contents remembered.** The actor can always walk;
-    it can plan only for what it has seen.
+- **The shape of memory.** Each actor stores its sightings: a remembered value
+  per slot it saw, and persists them. The open choices are which slots it keeps,
+  how much an actor keeps before it forgets, and how a sighting persists across
+  thousands of actors.
+- **Who keeps common knowledge.** Authored content, a slot the zone derives from
+  components such as a store's kind, or both.
 - **How far the search goes.** A bound on walk cost set in app configuration,
   the request's meter, or both.
 - **Where the walk's weights come from.** The app's `Weights`, the same source

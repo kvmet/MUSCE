@@ -229,9 +229,8 @@ the exhaustive search does for the [planner](planner.md)'s guided search.
 - Gauge planning (Extension 1).
 - Unbound finite-symbol input enumeration with the first planned affordance that
   requires it.
-- Multi-room knowledge with content that needs it; see
-  [movement.md](movement.md). Belief separate from truth with a consumer that
-  can act on mistaken information.
+- Multi-room knowledge, and memory planned as belief separate from truth; see
+  [movement.md](movement.md).
 - A planning manager that schedules replans against a per-tick work budget;
   see [planning-manager.md](planning-manager.md).
 - One-beat-per-tick or round-robin interleaving with a concrete multi-actor consumer.
