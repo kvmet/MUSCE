@@ -1,7 +1,7 @@
 # 4. Relevance proof
 
-> Status: written, pending review (rework register, "Relevant groundings").
-> Not machine checked: T4.8 is outside the Lean target
+> Status: written, pending review (planning rework register, "Relevant
+> groundings"). Not machine checked: T4.8 is outside the Lean target
 > ([gate](README.md#lean-completion-gate), obligation P6).
 
 These lemmas complete T4.8 ([relaxation proof](04-relaxation-proof.md)) for

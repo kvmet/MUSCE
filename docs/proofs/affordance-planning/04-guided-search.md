@@ -1,7 +1,7 @@
 # 4. Guided search
 
-> Status: written, pending review (rework register, "Guided search at the
-> entry point" and "Relevant groundings"). Production implements D4.11
+> Status: written, pending review (planning rework register, "Guided search at
+> the entry point" and "Relevant groundings"). Production implements D4.11
 > ([correspondence map](implementation-correspondence.md)).
 
 D4.6 is the reference procedure: on complete traversal it returns a route of

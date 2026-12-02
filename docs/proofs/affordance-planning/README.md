@@ -79,7 +79,8 @@ code exists. Decision 3's
 discharge policy and decision 4 are recorded at and approved with step 5: the core adds no category constructor and the no-disjunction
 grammar is already approved (C-D1.4, step 1), but the reviews never weighed these
 policies. The [rework register](rework-register.md) and the section
-theorems carry the detail.
+theorems carry the detail; Section 4's later revisions are in the
+[planning rework register](rework-register-planning.md).
 
 1. One value sort: Entity. Terms, atoms, and effects are Entity-only
    (C-D1.1, C-D1.4, C-D1.7). Text and Symbol stay execution-layer wire and handler

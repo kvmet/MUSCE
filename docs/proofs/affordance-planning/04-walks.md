@@ -1,7 +1,8 @@
 # 4. Walks and knowledge rungs
 
-> Status: written, pending review (rework register, "Walk prefix and knowledge
-> rungs"). Implemented ([correspondence map](implementation-correspondence.md)).
+> Status: written, pending review (planning rework register, "Walk prefix and
+> knowledge rungs"). Implemented ([correspondence
+> map](implementation-correspondence.md)).
 
 A request plans one actor's goal over several rooms. A search over movement
 labels finds a walk to each room (D4.12), and each room's plan is D4.9 run from

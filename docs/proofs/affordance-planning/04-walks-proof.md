@@ -1,9 +1,10 @@
 # 4. Walks proof
 
-> Status: written, pending review (rework register, "Walk prefix and knowledge
-> rungs"). Not machine checked: T4.9 and T4.10 are outside the Lean target
-> ([gate](README.md#lean-completion-gate), obligation P6), as T4.7 is, and a
-> request's route enters C1 as `c1_route`'s route premises for its room query.
+> Status: written, pending review (planning rework register, "Walk prefix and
+> knowledge rungs"). Not machine checked: T4.9 and T4.10 are outside the Lean
+> target ([gate](README.md#lean-completion-gate), obligation P6), as T4.7 is,
+> and a request's route enters C1 as `c1_route`'s route premises for its room
+> query.
 
 These results use [D4.12 and D4.13](04-walks.md) with D4.1 through D4.11,
 C-T3.6, and T4.7 ([guided search proof](04-guided-search-proof.md)).
