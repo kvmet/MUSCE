@@ -103,8 +103,15 @@ class Route:
     route: Prefix
 
 
-def guided(query: Query, est: Estimator, helpful_first: bool, limit: Optional[int] = None):
-    """D4.11."""
+def guided(
+    query: Query,
+    est: Estimator,
+    helpful_first: bool,
+    limit: Optional[int] = None,
+    walk: tuple = (),
+):
+    """D4.11, or with a `walk` of (action, state) steps, D4.12's rooted run from
+    the walk's end over `query`, whose horizon counts the walk."""
     meter = Meter(limit)
     frontier: list = []
     filed = 0
@@ -120,12 +127,15 @@ def guided(query: Query, est: Estimator, helpful_first: bool, limit: Optional[in
         meter.spend()  # validation
         if not query.valid or query.horizon < 0:
             raise ValueError("invalid query")
+        start = walk[-1][1] if walk else query.start
+        prefix = tuple(action for action, _ in walk)
+        rest = query.horizon - len(prefix)
         meter.spend()  # dead test
-        if est.dead(query.start, query.horizon):
+        if est.dead(start, rest):
             return NoRoute(), meter.used
         meter.spend()  # key
-        root = dict(state=query.start, prefix=(), own=True, expanded=None)
-        file(est.key(query.start, query.horizon), 1, 0, root)
+        root = dict(state=start, prefix=prefix, own=True, expanded=None)
+        file(est.key(start, rest), 1, route_cost(query, prefix), root)
         while frontier:
             meter.spend()  # pop
             k, flag, cost, _, e = heapq.heappop(frontier)

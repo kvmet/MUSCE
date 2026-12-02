@@ -1,8 +1,10 @@
 # Movement
 
-> Status: proposed, not built. Today `go` is an ordinary planner schema, the
-> reference app's knowledge holds only the actor's room, and the planner reads
-> the truth about every entity it knows, so no route leaves the room.
+> Status: proposed, not built. The walk, the rooted plan, and the request are
+> specified (D4.12, D4.13, T4.9, T4.10), pending review; memory as belief is
+> not. Today `go` is an ordinary planner schema, the reference app's knowledge
+> holds only the actor's room, and the planner reads the truth about every
+> entity it knows, so no route leaves the room.
 
 A walk is found by graph search, not by planning. The planner plans what to do
 in one room. A pathfinder finds the walk to that room, and the route the driver
@@ -28,7 +30,8 @@ the movement labels over the actor's knowledge at that room and tests each at
 the modeled node, as [`Query::labels`](planner.md) does: input liveness, the
 guards, and the exclusions. A locked exit fails its guard, so it is not an
 edge. Each edge costs its label's weight from the app's `Weights`, and rooms are
-visited in order of walk cost.
+visited in order of walk cost. The request's meter is the only bound on the
+search; a bound on walk cost is an addition if a game needs one.
 
 Each walk the pathfinder finds is a sequence of applicable labels, so it is a
 route prefix (D4.3). Its end node is the modeled world with the actor in the
@@ -113,18 +116,20 @@ new rules:
 
 ## Specification
 
-The route a request returns is a D4.3 route: the walk is a prefix of applicable
-labels, and the plan after it is a route from the prefix's end node. C1 and T6.1
-are stated over any returned route, so soundness needs no new proof. Two
-obligations remain:
+[Walks](../../proofs/affordance-planning/04-walks.md) states this design
+formally. D4.12 defines movement labels, walks, and the rooted plan from a
+walk's end. D4.13 defines rungs and the request. Each room's query holds the
+rung's walk knowledge and the room's Known values. Applicability only grows
+with knowledge, because a guard's locals are existential, so the walk is a
+route prefix of that query too. The returned route is a route of one query, so
+C1 and T6.1 apply to it unchanged.
 
-- D4.9 states the rungs, the room order, and the walk prefix as its entry
-  point.
-- T4.7 is stated for a search from the live world. It must be checked, or
-  restated, for a search from a modeled node: the walk's end, or a belief root.
-- A belief root must be coherent, as the live world is (C-D1.3). Remembered
-  slots replace live ones one functional slot at a time, and a remembered
-  containment must not close a cycle with the live ones.
+The [walks proof](../../proofs/affordance-planning/04-walks-proof.md) gives the
+rooted plan T4.7's answer (T4.9) and the request's route its soundness (T4.10).
+One obligation remains, with memory: a belief root must be coherent, as the
+live world is (C-D1.3). Remembered slots replace live ones one functional slot
+at a time, and a remembered containment must not close a cycle with the live
+ones.
 
 Completeness across rooms is not claimed: a route that needs a step between two
 rooms, such as fetching a key before a door, is out of reach (below).
@@ -137,10 +142,6 @@ rooms, such as fetching a key before a door, is out of reach (below).
   thousands of actors.
 - **Who keeps common knowledge.** Authored content, a slot the zone derives from
   components such as a store's kind, or both.
-- **How far the search goes.** A bound on walk cost set in app configuration,
-  the request's meter, or both.
-- **Where the walk's weights come from.** The app's `Weights`, the same source
-  every other label's weight comes from, or unit weight per exit.
 
 ## Deferred
 

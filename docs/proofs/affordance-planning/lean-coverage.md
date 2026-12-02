@@ -136,6 +136,8 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 | D4.11 guided search | none | Out of target (P6) |
 | T4.7 | none | Out of target (P6); clause (1) is the route premise of `c1_route`: soundness, completeness, termination, and metering over an abstract estimator meeting E1 and E2 |
 | T4.8 | none | Out of target (P6): would need the condition and effect semantics of `Transitions.lean` and the native construction |
+| D4.12, D4.13 walks and the request | none | Out of target (P6) |
+| T4.9, T4.10 | none | Out of target (P6); a request's route is the route premise of `c1_route` for its room query |
 
 ## Section 5
 

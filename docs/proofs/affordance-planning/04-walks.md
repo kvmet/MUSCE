@@ -1,0 +1,103 @@
+# 4. Walks and knowledge rungs
+
+> Status: written, pending review (rework register, "Walk prefix and knowledge
+> rungs"). Not implemented ([correspondence map](implementation-correspondence.md)).
+
+A request plans one actor's goal over several rooms. A search over movement
+labels finds a walk to each room (D4.12), and each room's plan is D4.9 run from
+the walk's end over that room's knowledge (D4.13). The answer is one route of
+one query: the walk, then the plan. T4.9
+([walks proof](04-walks-proof.md)) gives a run from a walk's end T4.7's answer,
+and T4.10 makes the request's route a route of its room's query, so C1 applies
+to it unchanged. Completeness across rooms is not claimed.
+
+The [movement design](../../architecture/agency/movement.md) gives the
+rationale: a walk found by planning costs a horizon step per room and branches
+on every exit without guidance, and a graph search finds it in time linear in
+rooms and exits.
+
+## D4.12 Walks and rooted runs
+
+A *movement schema* is a planner-admitted schema with an effect
+`SetLocus(Actor, t)` for an input term `t`. A *movement label* is a label of a
+movement schema. The engine finds movement schemas by their effects and names
+no exit kind.
+
+A *walk* of a query `Q` is a sequence `w = x0, a0, x1, ..., a(m-1), xm` from
+`Q`'s root `x0` in which each `ai` is a label applicable at `xi` in `Q` (D4.2)
+and `x(i+1)` is one of its canonical successors (D4.8). A walk is a route
+prefix of canonical steps (D4.3 without the goal test). Its *end* is `xm`, its
+*length* is `m`, and its cost is D4.3's sum of its weights.
+
+For a walk `w` of length `m` and a suffix horizon `H`, `Q^w` is `Q` with horizon
+`m + H`. The *rooted run* from `w` is D4.11 over `Q^w` with `initial_node`
+replaced by `xm`, filed with the trace `w` at `w`'s cost. Every other line of
+D4.11 is unchanged, so each node's remaining horizon is `m + H - |x.p|`, the
+root's is `H`, and each weight reads the whole prefix, the walk's labels
+included. D4.9 *from* `w` is D4.9 with its last line replaced by the rooted run.
+
+## D4.13 Knowledge rungs and the request
+
+A *request* fixes everything of a D4.1 query but its Known sets and witness
+domains, a suffix horizon `H`, the actor's perception `K0`, a finite set of
+identities, and an ordered list of *rungs*. A rung is
+`(X, rooms)`: a finite set `X` of identities, the exits and rooms the walk may
+use, and a finite map from each of its rooms `r` to a finite set `K_r`, the
+Known values in `r`. The app supplies the rungs.
+
+For a set `S`, `Q[S]` is the request's query whose Known set for every Entity
+input role is `S` and whose formulas use the knowledge mask `S` (C-D3.3). A
+rung's *walk query* is `Q[X]`, and its *room query* for room `r` is
+`Q[X union K_r]`.
+
+```text
+request(R, meter):
+    answer = D4.9 over Q[K0]
+    if answer is Route: return answer
+    for each rung (X, rooms) in order:
+        for each (r, w) in walks(Q[X], rooms, meter):
+            answer = D4.9 over Q[X union K_r] from w
+            if answer is Route: return answer
+    return NoRoute
+
+walks(QX, rooms, meter):
+    file (root of QX, empty walk, cost 0)
+    while the frontier is not empty:
+        pop the least (cost, filing number)
+        r = the actor's locus at the walk's end
+        if r was reached before: continue
+        mark r reached
+        if r is a room of rooms: yield (r, the walk)
+        for each movement label a applicable at the end in QX, in C-D3.9 order:
+            wt = validated_weight(QX, the walk's prefix, a, meter)
+            for each canonical successor x' of a:
+                file (x', the walk followed by (a, x'), exact_add(cost, wt))
+```
+
+The first plan is the actor's own position with the empty walk, over what it
+perceives there, whether or not the actor has a locus. `walks` yields one walk
+per room, in order of walk cost with ties in filing order, and extends each
+room only from the first walk to reach it. A node with no locus, or a locus
+outside `rooms`, is extended but yields nothing. The actor's own room, when it
+is a room of the rung, comes first with the empty walk. The search is bounded
+by the request's meter alone. Each filing, pop, and comparison charges one unit; labels, applicability, weights, successors, and
+cost additions charge as D4.5 and D4.8 specify.
+
+A walk of the walk query is a walk of each room query (T4.10's Lemma M): a
+room query's Known sets and mask contain the walk query's, and applicability
+only gains witnesses from a larger mask.
+
+The request shares one meter across every walk search and room query.
+An Error or exhaustion in any of them aborts the request, as D4.6 aborts.
+
+**Results.** `Route(trace, cost)` is a route of `Q[K0]` or of one room query
+from its walk (T4.10). `NoRoute` is weaker than D4.4's: `Q[K0]` has no route,
+and for each room `walks` yielded, no successful route of that room query extends its walk within
+`H` more steps (T4.9). It says nothing about a room `walks` did not reach, a
+walk other than the one `walks` found, or a route that needs a step before the
+walk, such as fetching a key before a door.
+
+## Source correspondence
+
+Not implemented. Today `Query::plan` runs D4.9 from the live world over one
+Known set ([correspondence map](implementation-correspondence.md)).

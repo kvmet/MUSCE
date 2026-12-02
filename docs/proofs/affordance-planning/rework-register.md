@@ -202,6 +202,32 @@ constraint has a `SetRelation` on the same source term and relation.
 - Unchanged: C-D2.4 still defines the unpinned constraint, so Nominal, the
   successor construction, and every Section 2 theorem keep it.
 
+### Walk prefix and knowledge rungs (specification revision)
+
+A request plans room by room ([walks](04-walks.md)). D4.12 defines movement
+labels, walks, and the rooted run of D4.11 from a walk's end, whose horizon
+counts only the plan after the walk. D4.13 defines knowledge rungs, the walk
+search that yields one walk per room in order of walk cost, and the request,
+which returns the first room's route. T4.9 ([walks proof](04-walks-proof.md))
+gives the rooted run T4.7's soundness and completeness, through Lemma W:
+C-T3.6's canonical counterpart keeps a canonical walk. T4.10 makes a request's
+route a route of its room query, through Lemma M: applicability only grows with
+the knowledge mask.
+
+- Rationale: a walk planned by D4.11 costs one horizon step per room, and the
+  relaxation treats `LocusOf` as free, so every exit scores the same. A graph
+  search finds the walk in time linear in rooms and exits.
+- Cost: completeness across rooms. A route that needs a step before the walk,
+  such as fetching a key before a door, is out of reach, and NoRoute is
+  weaker than D4.4's.
+- Unchanged: D4.1 through D4.11, T4.7, and T4.8. C1 and T6.1 apply to a
+  request's route with its room query as the query.
+- checks/walks.py: T4.9 over 253,952 rooted cases with prefix-sensitive
+  weights; 4 broken variants detected.
+- Lean: outside the target by the gate (P6).
+- Production: not implemented
+  ([correspondence map](implementation-correspondence.md)).
+
  with direction effects, state
 attributes with set-to effects) owes, at minimum: conservativity over core
 truth and core-atom transitions; evaluation, frame, and effect-alignment for
