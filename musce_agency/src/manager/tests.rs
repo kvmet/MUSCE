@@ -6,7 +6,7 @@ use musce_core::{EntityBuilder, Locus};
 
 use super::*;
 use crate::driver::tests::{ExecutionFixture, execution_fixture};
-use crate::plan::Unit;
+use crate::plan::{KnowledgePolicy, Unit};
 
 const ROOMY: Config = Config {
     budget: u64::MAX,
@@ -20,7 +20,7 @@ fn tick(
     manager: &mut Manager,
     fixture: &mut ExecutionFixture,
     tick: u64,
-    known: &dyn Fn(&World, EntityId) -> Vec<EntityId>,
+    known: &dyn KnowledgePolicy,
 ) {
     let mut out: Vec<Outbound> = Vec::new();
     let mut ctx = SystemCtx::new(

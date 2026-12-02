@@ -159,6 +159,7 @@ mod tests {
     use crate::kinds::{Creature, Item, Player};
     use musce::action::schema::{Condition, Formula, Term, Value};
     use musce::action::{Audience, Ctx, Outbound};
+    use musce::agency::plan::Knowledge;
     use musce::agency::plan::{PlanError, Unit};
     use musce::agency::{Driver, Next, Progress};
     use musce::wire::ConnectionId;
@@ -439,7 +440,7 @@ mod tests {
                 &registry,
                 &musce::action::Verdict::guest(),
                 &Unit,
-                &[f.rat],
+                &Knowledge::here([f.rat].to_vec()),
                 &f.world
             ),
             Next::Complete(Progress::PlanError(PlanError::InvalidGoal(_)))

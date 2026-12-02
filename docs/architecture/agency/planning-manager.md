@@ -85,8 +85,9 @@ tick, and puts it back:
 
 The app commits, requests, and releases through `Manager::scoped`, which puts
 the manager back when its closure returns. The app passes the verdict, the
-weights, and a knowledge function to each tick, so each plan and beat reads the
-actor's current knowledge. The manager holds each actor's driver, keyed by
+weights, and a `KnowledgePolicy` to each tick, so each plan and beat reads the
+actor's current knowledge. A beat reads only what the actor perceives; a plan
+also reads its rungs ([movement](movement.md)). The manager holds each actor's driver, keyed by
 actor, in memory only. After a reboot the app's next drive tick commits each
 persisted goal again, which starts a fresh pursuit.
 

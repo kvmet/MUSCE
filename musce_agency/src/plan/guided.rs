@@ -8,6 +8,7 @@ use musce_action::state::Node;
 use musce_action::{Abort, Meter};
 
 use super::estimate::{Estimate, Filter, INF, Table};
+use super::walk::Walk;
 use super::{
     Bindings, Label, PlanError, Planned, PlannedAction, Query, Route, RouteStep, evaluation,
 };
@@ -56,7 +57,7 @@ impl<'w> Frontier<'w> {
 const PREFERRED: u8 = 0;
 const PLAIN: u8 = 1;
 
-impl Query<'_> {
+impl<'q> Query<'q> {
     /// The applicable labels at `node` that `estimate` does not reject,
     /// rejected by prefix (D4.10.2).
     #[allow(clippy::too_many_arguments)]
@@ -81,10 +82,23 @@ impl Query<'_> {
         )
     }
 
-    /// D4.11 from the world's root node, returning at the first goal popped.
-    pub(super) fn guided(&self, table: &Table, meter: &mut Meter) -> Planned<Option<Route>> {
-        let root = Node::new(self.world);
-        let estimate = self.estimate(table, &root, self.horizon, meter)?;
+    /// D4.11 from `walk`'s end, returning at the first goal popped. The
+    /// query's horizon counts the walk (D4.12).
+    pub(super) fn guided(
+        &self,
+        table: &Table,
+        walk: Walk<'q>,
+        meter: &mut Meter,
+    ) -> Planned<Option<Route>> {
+        let Walk {
+            mut nodes,
+            prefix,
+            bindings,
+            steps,
+            cost,
+        } = walk;
+        let root = nodes.pop().expect("a walk holds its end node");
+        let estimate = self.estimate(table, &root, self.horizon - prefix.len(), meter)?;
         if estimate.dead {
             return Ok(None);
         }
@@ -95,10 +109,10 @@ impl Query<'_> {
         let key = estimate.key;
         let entry = Entry {
             node: root,
-            cost: 0,
-            prefix: Vec::new(),
-            bindings: Bindings::default(),
-            steps: Vec::new(),
+            cost,
+            prefix,
+            bindings,
+            steps,
             own: Some(estimate),
             expanded: None,
         };

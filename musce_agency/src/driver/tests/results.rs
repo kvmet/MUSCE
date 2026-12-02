@@ -120,7 +120,13 @@ fn beat(
     known: &[EntityId],
     expected: &GroundAction,
 ) -> Result<PerformOutcome, PerformError> {
-    let next = driver.next(registry, &Verdict::guest(), &Unit, known, world);
+    let next = driver.next(
+        registry,
+        &Verdict::guest(),
+        &Unit,
+        &Knowledge::here(known.to_vec()),
+        world,
+    );
     assert_eq!(next, Next::Action(expected.clone()));
     let result = perform(world, registry, expected);
     driver.record(registry, world, &result);
@@ -156,7 +162,13 @@ fn a_later_step_takes_the_live_created_result() {
         let mark = action_by(actor, "mark", live);
         beat(&mut driver, &registry, &mut world, &known, &mark).unwrap();
         assert_eq!(
-            driver.next(&registry, &Verdict::guest(), &Unit, &known, &world),
+            driver.next(
+                &registry,
+                &Verdict::guest(),
+                &Unit,
+                &Knowledge::here(known.to_vec()),
+                &world
+            ),
             Next::Complete(Progress::Achieved)
         );
     }
@@ -188,11 +200,23 @@ fn a_created_result_that_is_not_fresh_is_a_mismatch() {
     );
     assert!(matches!(made, Ok(PerformOutcome::Committed(_))));
     assert_eq!(
-        driver.next(&registry, &Verdict::guest(), &Unit, &known, &world),
+        driver.next(
+            &registry,
+            &Verdict::guest(),
+            &Unit,
+            &Knowledge::here(known.to_vec()),
+            &world
+        ),
         Next::Complete(Progress::Mismatch(StepId(0)))
     );
     assert_eq!(
-        driver.next(&registry, &Verdict::guest(), &Unit, &known, &world),
+        driver.next(
+            &registry,
+            &Verdict::guest(),
+            &Unit,
+            &Knowledge::here(known.to_vec()),
+            &world
+        ),
         Next::Complete(Progress::Failed)
     );
 }
@@ -215,7 +239,13 @@ fn a_result_that_resolves_to_an_excluded_action_replans() {
         },
     ));
     assert_eq!(
-        driver.next(&registry, &Verdict::guest(), &Unit, &[room, old], &world),
+        driver.next(
+            &registry,
+            &Verdict::guest(),
+            &Unit,
+            &Knowledge::here([room, old].to_vec()),
+            &world
+        ),
         Next::Action(by(actor, "make", Vec::new()))
     );
 }
@@ -253,7 +283,13 @@ fn a_commit_binds_only_its_modeled_result_tuple() {
         assert_eq!(pursuit.remaining.is_empty(), !supported, "{values:?}");
         if !supported {
             assert_eq!(
-                pursuit.next(&registry, &Verdict::guest(), &Unit, &[], &world),
+                pursuit.next(
+                    &registry,
+                    &Verdict::guest(),
+                    &Unit,
+                    &Knowledge::here([].to_vec()),
+                    &world
+                ),
                 Next::Complete(Progress::Mismatch(StepId(2)))
             );
         }
@@ -284,7 +320,15 @@ fn dispatch_stops_on_an_unbound_reference_or_unknown_affordance() {
     ] {
         let mut driver = Driver::new(actor, marked(), 1, u64::MAX);
         driver.remaining.push(planned);
-        let mut next = || driver.next(&registry, &Verdict::guest(), &Unit, &[], &world);
+        let mut next = || {
+            driver.next(
+                &registry,
+                &Verdict::guest(),
+                &Unit,
+                &Knowledge::here([].to_vec()),
+                &world,
+            )
+        };
         assert_eq!(next(), Next::Complete(Progress::PlanError(error)));
         assert_eq!(next(), Next::Complete(Progress::Failed));
     }
@@ -300,7 +344,13 @@ fn a_replan_starts_with_an_empty_store() {
     driver.bindings.bind(StepId(0), made(), target);
 
     assert_eq!(
-        driver.next(&registry, &Verdict::guest(), &Unit, &[target], &world),
+        driver.next(
+            &registry,
+            &Verdict::guest(),
+            &Unit,
+            &Knowledge::here([target].to_vec()),
+            &world
+        ),
         Next::Action(action_by(actor, "mark", target))
     );
     assert_eq!(driver.bindings.get(StepId(0), &made()), None);
@@ -355,7 +405,13 @@ fn a_reference_reads_its_own_step_and_result_slot() {
     ];
     let pair = GroundAction::new(AffordanceId::new("pair").unwrap(), actor, Vec::new());
     assert_eq!(
-        driver.next(&registry, &Verdict::guest(), &Unit, &[], &world),
+        driver.next(
+            &registry,
+            &Verdict::guest(),
+            &Unit,
+            &Knowledge::here([].to_vec()),
+            &world
+        ),
         Next::Action(pair)
     );
     let a = world.spawn(EntityBuilder::new()).unwrap();
@@ -369,7 +425,13 @@ fn a_reference_reads_its_own_step_and_result_slot() {
         ]))),
     );
     assert_eq!(
-        driver.next(&registry, &Verdict::guest(), &Unit, &[], &world),
+        driver.next(
+            &registry,
+            &Verdict::guest(),
+            &Unit,
+            &Knowledge::here([].to_vec()),
+            &world
+        ),
         Next::Action(action_by(actor, "mark", b))
     );
 }
@@ -390,7 +452,13 @@ fn an_excluded_step_discards_the_rest_of_its_route() {
     // With no known entities the replan finds no route.
     for _ in 0..2 {
         assert_eq!(
-            driver.next(&registry, &Verdict::guest(), &Unit, &[], &world),
+            driver.next(
+                &registry,
+                &Verdict::guest(),
+                &Unit,
+                &Knowledge::here([].to_vec()),
+                &world
+            ),
             Next::Complete(Progress::Abandoned)
         );
     }

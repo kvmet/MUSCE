@@ -1,7 +1,7 @@
 # 4. Walks and knowledge rungs
 
 > Status: written, pending review (rework register, "Walk prefix and knowledge
-> rungs"). Not implemented ([correspondence map](implementation-correspondence.md)).
+> rungs"). Implemented ([correspondence map](implementation-correspondence.md)).
 
 A request plans one actor's goal over several rooms. A search over movement
 labels finds a walk to each room (D4.12), and each room's plan is D4.9 run from
@@ -99,5 +99,20 @@ walk, such as fetching a key before a door.
 
 ## Source correspondence
 
-Not implemented. Today `Query::plan` runs D4.9 from the live world over one
-Known set ([correspondence map](implementation-correspondence.md)).
+[walk.rs](../../../musce_agency/src/plan/walk.rs) holds the request.
+
+- `Request::plan` is `request`: `Query::plan` over `Q[K0]`, then each rung's
+  `Query::walks` over `Q[X]`, and for each room `Query::plan_from`, D4.9 from
+  the walk over `Q[X union K_r]` with horizon `m + H`.
+- `Query::walks` is `walks`, with a heap keyed by walk cost and filing number.
+  A label passes the filter only when its schema is a movement schema
+  (`movement`).
+- `Query::guided` takes a `Walk` and files its end with the walk's prefix,
+  bindings, steps, and cost. `Query::plan` passes the empty walk.
+- `Knowledge` holds `K0` and the rungs, and an app's `KnowledgePolicy` gives
+  them for each actor. The driver reads `K0` at every beat and the rungs only
+  to plan.
+
+Differences that change no answer: `walks` charges one unit for each locus
+read, and the request builds each query's Known sets from its knowledge list
+with `known_inputs`.

@@ -93,6 +93,7 @@ mod tests {
     use musce_action::schema::{ComponentId, Condition, Local, LocalId, Term, Value, ValueSort};
     use musce_core::EntityBuilder;
 
+    use crate::plan::Knowledge;
     use crate::plan::Unit;
     use crate::{Driver, Next, Progress};
     use musce_action::Verdict;
@@ -118,11 +119,23 @@ mod tests {
         );
 
         assert!(matches!(
-            driver.next(&registry, &Verdict::guest(), &Unit, &[actor], &world),
+            driver.next(
+                &registry,
+                &Verdict::guest(),
+                &Unit,
+                &Knowledge::here([actor].to_vec()),
+                &world
+            ),
             Next::Complete(Progress::GoalError(GoalError::Invalid(_)))
         ));
         assert_eq!(
-            driver.next(&registry, &Verdict::guest(), &Unit, &[actor], &world),
+            driver.next(
+                &registry,
+                &Verdict::guest(),
+                &Unit,
+                &Knowledge::here([actor].to_vec()),
+                &world
+            ),
             Next::Complete(Progress::Failed)
         );
     }

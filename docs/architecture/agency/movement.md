@@ -1,10 +1,10 @@
 # Movement
 
-> Status: proposed, not built. The walk, the rooted plan, and the request are
-> specified (D4.12, D4.13, T4.9, T4.10), pending review; memory as belief is
-> not. Today `go` is an ordinary planner schema, the reference app's knowledge
-> holds only the actor's room, and the planner reads the truth about every
-> entity it knows, so no route leaves the room.
+> Status: the walk, the rooted plan, and the request are built
+> (`musce_agency::plan::Request`) and specified (D4.12, D4.13, T4.9, T4.10),
+> pending review. The reference app has one rung: a creature knows the way to
+> its nest. Memory as belief, common knowledge, and the truth rung are
+> proposed, not built.
 
 A walk is found by graph search, not by planning. The planner plans what to do
 in one room. A pathfinder finds the walk to that room, and the route the driver
@@ -41,8 +41,12 @@ target room.
 
 A request carries an ordered list of knowledge rungs. Each rung names a set of
 rooms and the Known values in each, and the request climbs to the next rung only
-when the current one finds no route. The app supplies the rungs; the engine
-sees only the list. For the reference app:
+when the current one finds no route. The app supplies the rungs through its
+`KnowledgePolicy`, which also gives what the actor perceives at each beat; the
+engine sees only the list. The reference app builds one rung today: when a
+creature's nest is in another room, it knows every room and exit, and in the
+nest's room it knows the room's contents, the nest's, and its own. The design
+for the reference app:
 
 1. **Memory.** The rooms where the actor saw an entity that could serve the
    goal, and what it saw there. The plan starts from that memory as belief

@@ -352,7 +352,8 @@ fn is_shiny(world: &World, entity: EntityId) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kinds::{Container, Creature, Item, Shiny};
+    use crate::exits::{LeadsFrom, LeadsTo};
+    use crate::kinds::{Container, Creature, Exit, Item, Shiny};
     use musce::action::{Audience, Outbound};
     use musce::world::EntityBuilder;
     use musce::world::{Description, Locus, Name};
@@ -508,6 +509,40 @@ mod tests {
             f.world.container_of(f.bead),
             Some(f.nest),
             "the hoard is left in place"
+        );
+    }
+
+    /// The hoard drive across rooms: a magpie holding a bead in the loft flies
+    /// up to its nest in the roost and stows the bead there. The route is the
+    /// walk to the roost, then the plan there.
+    #[test]
+    fn a_magpie_flies_its_bead_home() {
+        let mut f = fixture();
+        let roost = spawn(&mut f.world, |b| {
+            b.add(Locus);
+            b.add(Description("a draughty roost".into()));
+        });
+        let up = spawn(&mut f.world, |b| {
+            b.add(Exit);
+            b.add(Name("up".into()));
+        });
+        f.world.relate::<LeadsFrom>(up, f.room).unwrap();
+        f.world.relate::<LeadsTo>(up, roost).unwrap();
+        f.world.move_entity(f.nest, roost).unwrap();
+        f.world.move_entity(f.bead, f.magpie).unwrap();
+        f.world
+            .insert(f.magpie, Hoarder { urge: THRESHOLD })
+            .unwrap();
+
+        let out = tick(&mut f.world, HOARD_EVERY);
+        assert_eq!(f.world.enclosing_locus(f.magpie), Some(roost));
+        assert_eq!(f.world.container_of(f.bead), Some(f.nest));
+        assert!(
+            room_narration(&out)
+                .iter()
+                .any(|t| t.contains("a magpie puts a glass bead in a twiggy nest")),
+            "stow narration, got: {:?}",
+            room_narration(&out)
         );
     }
 

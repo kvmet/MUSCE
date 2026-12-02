@@ -225,7 +225,7 @@ the knowledge mask.
 - checks/walks.py: T4.9 over 253,952 rooted cases with prefix-sensitive
   weights; 4 broken variants detected.
 - Lean: outside the target by the gate (P6).
-- Production: not implemented
+- Production: implemented
   ([correspondence map](implementation-correspondence.md)).
 
  with direction effects, state

@@ -19,10 +19,12 @@ the remaining plan. A perform error stops the pursuit instead.
 ## Planning a beat
 
 When the plan tail is empty and the goal is false, `Driver::next` builds one
-`Query` and calls `Query::plan`. The caller's `known` list is the Known values
-of every Entity input of every schema and the witness domain
-(`LiveKnown(known)`) of the goal and of every guard, so a guard local such as
-`same_locus`'s shared locus needs its witness in `known`. The query plans
+`Request` and calls `Request::plan` with the caller's `Knowledge`. Its `here`
+list, what the actor perceives, is the Known values of every Entity input of
+every schema and the witness domain (`LiveKnown(here)`) of the goal and of
+every guard, so a guard local such as `same_locus`'s shared locus needs its
+witness in `here`. When that plan finds no route, the request plans from a walk
+to each room the knowledge rungs name ([movement](movement.md)). The query plans
 Deterministic and Contested schemas, checks gates against the verdict the caller
 performs with, excludes every grounding refused so far, and spends at most the
 `horizon` and `budget` given to `Driver::new`.

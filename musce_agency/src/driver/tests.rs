@@ -111,7 +111,13 @@ fn an_error_stops_the_pursuit_without_excluding_the_grounding() {
     assert!(pursuit.excluded.is_empty());
     assert!(pursuit.remaining.is_empty());
     assert_eq!(
-        pursuit.next(&registry, &Verdict::guest(), &Unit, &[], &world),
+        pursuit.next(
+            &registry,
+            &Verdict::guest(),
+            &Unit,
+            &Knowledge::here([].to_vec()),
+            &world
+        ),
         Next::Complete(Progress::Failed)
     );
 }
@@ -280,7 +286,7 @@ fn real_refusal_replans_from_committed_partial_progress() {
         &fixture.registry,
         &Verdict::guest(),
         &Unit,
-        &known,
+        &Knowledge::here(known.to_vec()),
         &fixture.world,
     ) else {
         panic!("expected take");
@@ -294,7 +300,7 @@ fn real_refusal_replans_from_committed_partial_progress() {
         &fixture.registry,
         &Verdict::guest(),
         &Unit,
-        &known,
+        &Knowledge::here(known.to_vec()),
         &fixture.world,
     ) else {
         panic!("expected contested finish");
@@ -308,7 +314,7 @@ fn real_refusal_replans_from_committed_partial_progress() {
         &fixture.registry,
         &Verdict::guest(),
         &Unit,
-        &known,
+        &Knowledge::here(known.to_vec()),
         &fixture.world,
     ) else {
         panic!("expected alternate finish");
@@ -327,7 +333,7 @@ fn real_refusal_replans_from_committed_partial_progress() {
             &fixture.registry,
             &Verdict::guest(),
             &Unit,
-            &known,
+            &Knowledge::here(known.to_vec()),
             &fixture.world
         ),
         Next::Complete(Progress::Achieved)
@@ -344,7 +350,7 @@ fn stale_grounding_is_refused_then_replanned_to_a_live_entity() {
         &fixture.registry,
         &Verdict::guest(),
         &Unit,
-        &known,
+        &Knowledge::here(known.to_vec()),
         &fixture.world,
     ) else {
         panic!("expected first finish");
@@ -362,7 +368,7 @@ fn stale_grounding_is_refused_then_replanned_to_a_live_entity() {
         &fixture.registry,
         &Verdict::guest(),
         &Unit,
-        &known,
+        &Knowledge::here(known.to_vec()),
         &fixture.world,
     ) else {
         panic!("expected live replacement");
@@ -376,7 +382,7 @@ fn stale_grounding_is_refused_then_replanned_to_a_live_entity() {
             &fixture.registry,
             &Verdict::guest(),
             &Unit,
-            &known,
+            &Knowledge::here(known.to_vec()),
             &fixture.world
         ),
         Next::Complete(Progress::Achieved)
@@ -463,7 +469,13 @@ fn the_gate_reads_the_callers_verdict() {
     ] {
         let mut driver = Driver::new(actor, marked(), 1, u64::MAX);
         assert_eq!(
-            driver.next(&registry, &verdict, &Unit, &[target], &world),
+            driver.next(
+                &registry,
+                &verdict,
+                &Unit,
+                &Knowledge::here([target].to_vec()),
+                &world
+            ),
             expected
         );
     }
@@ -487,7 +499,7 @@ fn running_out_of_budget_abandons_the_pursuit() {
             &fixture.registry,
             &Verdict::guest(),
             &Unit,
-            &known,
+            &Knowledge::here(known.to_vec()),
             &fixture.world,
         );
         assert_eq!(matches!(next, Next::Action(_)), planned, "budget {budget}");
@@ -508,7 +520,7 @@ fn a_plan_error_stops_the_pursuit() {
             &fixture.registry,
             &Verdict::guest(),
             &Unit,
-            &known,
+            &Knowledge::here(known.to_vec()),
             &fixture.world,
         )
     };
@@ -551,7 +563,13 @@ fn a_guard_witness_must_be_known() {
     let registry = planning_only(&world, vec![placed]);
     for (known, planned) in [(vec![target], false), (vec![target, room], true)] {
         let mut driver = Driver::new(actor, marked(), 1, u64::MAX);
-        let next = driver.next(&registry, &Verdict::guest(), &Unit, &known, &world);
+        let next = driver.next(
+            &registry,
+            &Verdict::guest(),
+            &Unit,
+            &Knowledge::here(known.to_vec()),
+            &world,
+        );
         assert_eq!(matches!(next, Next::Action(_)), planned, "known {known:?}");
     }
 }
@@ -580,7 +598,13 @@ fn a_text_input_takes_no_known_values() {
     let registry = planning_only(&world, vec![say, mark(Gate::Open, Vec::new())]);
     let mut driver = Driver::new(actor, marked(), 1, u64::MAX);
     assert_eq!(
-        driver.next(&registry, &Verdict::guest(), &Unit, &[target], &world),
+        driver.next(
+            &registry,
+            &Verdict::guest(),
+            &Unit,
+            &Knowledge::here([target].to_vec()),
+            &world
+        ),
         Next::Action(action_by(actor, "mark", target))
     );
 }

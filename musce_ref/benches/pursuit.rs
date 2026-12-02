@@ -11,7 +11,7 @@ use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, criterion_group, 
 use musce::action::schema::{ComponentId, Condition, Formula, Term, ValueSort};
 use musce::action::state::WitnessDomain;
 use musce::action::{AffordanceRegistry, Meter, Outbound, SystemCtx, Verdict};
-use musce::agency::plan::{Policy, Query, Unit};
+use musce::agency::plan::{Knowledge, Policy, Query, Unit};
 use musce::agency::{Driver, Next, Progress};
 use musce::world::{EntityBuilder, EntityId, Locus, Value, World};
 use musce_ref::agency::{BUDGET, HORIZON, known_here};
@@ -155,7 +155,7 @@ fn pursuit(c: &mut Criterion) {
                             &scene.registry,
                             &verdict,
                             &Unit,
-                            &known,
+                            &Knowledge::here(known.to_vec()),
                             &scene.world,
                         ) {
                             Next::Action(action) => action,

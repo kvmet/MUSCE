@@ -1,16 +1,12 @@
 //! Scheduler-independent canonical pursuit state.
 
-use std::collections::BTreeMap;
-
-use musce_action::schema::{
-    ActionOutcome, AffordanceId, Formula, GroundAction, ParameterId, Value, ValueSort,
-};
-use musce_action::state::{Baseline, Expected, Node, WitnessDomain};
+use musce_action::schema::{ActionOutcome, Formula, GroundAction, ParameterId, Value};
+use musce_action::state::{Baseline, Expected, Node};
 use musce_action::{Abort, AffordanceRegistry, Meter, PerformError, PerformOutcome, Verdict};
 use musce_core::{EntityId, World};
 
 use crate::plan::{
-    Bindings, PlanArgument, PlanError, PlannedAction, Policy, Query, StepId, Weights,
+    Bindings, Knowledge, PlanArgument, PlanError, PlannedAction, Policy, Request, StepId, Weights,
 };
 use crate::{GoalError, evaluate_goal};
 
@@ -80,23 +76,23 @@ impl Driver {
 
     /// The next beat toward the goal, planning first whenever the pursuit has
     /// no route: [`Driver::beat`], then [`Driver::plan`] with this driver's
-    /// budget, until one of them decides. `known` is every entity the actor
-    /// knows: the goal's witness domain and every input's Known values. The
-    /// planner checks gates against `verdict`, which the caller performs with.
+    /// budget, until one of them decides. The planner checks gates against
+    /// `verdict`, which the caller performs with.
     pub fn next(
         &mut self,
         registry: &AffordanceRegistry,
         verdict: &Verdict,
         weights: &dyn Weights,
-        known: &[EntityId],
+        knowledge: &Knowledge,
         world: &World,
     ) -> Next {
         loop {
-            if let Some(next) = self.beat(registry, known, world) {
+            if let Some(next) = self.beat(registry, &knowledge.here, world) {
                 return next;
             }
             let mut meter = Meter::new(self.budget);
-            if let Some(progress) = self.plan(registry, verdict, weights, known, world, &mut meter)
+            if let Some(progress) =
+                self.plan(registry, verdict, weights, knowledge, world, &mut meter)
             {
                 return Next::Complete(progress);
             }
@@ -105,7 +101,8 @@ impl Driver {
 
     /// The next beat of the current route, or `None` when the pursuit needs a
     /// plan: it has no route, or the route's next step is excluded or has no
-    /// successor at `world`. Never plans.
+    /// successor at `world`. Never plans. `known` is what the actor perceives:
+    /// the goal's witness domain.
     pub fn beat(
         &mut self,
         registry: &AffordanceRegistry,
@@ -143,7 +140,8 @@ impl Driver {
         None
     }
 
-    /// Replace the route with a new plan from `world`, charging `meter`.
+    /// Replace the route with a new plan from `world` over `knowledge`
+    /// (D4.13), charging `meter`.
     /// `None` when a route is installed or the goal already holds; otherwise
     /// the progress that ends this attempt: `Abandoned` for no route, an
     /// exhausted meter, or the replan cap, and an error for the rest.
@@ -152,7 +150,7 @@ impl Driver {
         registry: &AffordanceRegistry,
         verdict: &Verdict,
         weights: &dyn Weights,
-        known: &[EntityId],
+        knowledge: &Knowledge,
         world: &World,
         meter: &mut Meter,
     ) -> Option<Progress> {
@@ -163,7 +161,7 @@ impl Driver {
         if self.failed {
             return Some(Progress::Failed);
         }
-        match self.check_goal(registry, known, world) {
+        match self.check_goal(registry, &knowledge.here, world) {
             Some(Progress::Achieved) => return None,
             Some(progress) => return Some(progress),
             None => {}
@@ -172,7 +170,7 @@ impl Driver {
             return Some(Progress::Abandoned);
         }
         self.replans += 1;
-        let query = Query {
+        let request = Request {
             registry,
             world,
             goal: &self.goal,
@@ -184,11 +182,9 @@ impl Driver {
                 deterministic: true,
                 contested: true,
             },
-            known: known_inputs(registry, known),
-            witness: WitnessDomain::LiveKnown(known),
             excluded: self.excluded.clone(),
         };
-        let route = match query.plan(meter) {
+        let route = match request.plan(knowledge, meter) {
             Ok(Some(route)) => route,
             Ok(None) | Err(Abort::Exhausted) => return Some(Progress::Abandoned),
             Err(Abort::Error(error)) => {
@@ -373,22 +369,6 @@ struct Pending {
     results: Vec<(ParameterId, usize)>,
     baseline: Baseline,
     successors: Vec<(ActionOutcome, Expected)>,
-}
-
-/// `known` as the Known values of every Entity input of every schema.
-fn known_inputs(
-    registry: &AffordanceRegistry,
-    known: &[EntityId],
-) -> BTreeMap<(AffordanceId, ParameterId), Vec<EntityId>> {
-    registry
-        .schemas()
-        .flat_map(|schema| {
-            schema
-                .inputs()
-                .filter(|input| *input.sort() == ValueSort::Entity)
-                .map(|input| ((schema.id().clone(), input.id().clone()), known.to_vec()))
-        })
-        .collect()
 }
 
 #[cfg(test)]

@@ -41,14 +41,26 @@ fn a_commit_outside_the_declared_effects_is_a_mismatch() {
         let mut driver = Driver::new(actor, marked(), 1, u64::MAX);
         let mark = action_by(actor, "mark", target);
         assert_eq!(
-            driver.next(&registry, &Verdict::guest(), &Unit, &[target], &world),
+            driver.next(
+                &registry,
+                &Verdict::guest(),
+                &Unit,
+                &Knowledge::here([target].to_vec()),
+                &world
+            ),
             Next::Action(mark.clone())
         );
         let result = perform(&mut world, &registry, &mark);
         assert!(matches!(result, Ok(PerformOutcome::Committed(_))));
         driver.record(&registry, &world, &result);
         assert_eq!(
-            driver.next(&registry, &Verdict::guest(), &Unit, &[target], &world),
+            driver.next(
+                &registry,
+                &Verdict::guest(),
+                &Unit,
+                &Knowledge::here([target].to_vec()),
+                &world
+            ),
             Next::Complete(after),
             "{handler:?}"
         );
@@ -101,7 +113,13 @@ fn a_commit_matching_any_modeled_successor_is_supported() {
             .push(planned("stow", 0, PlanArgument::Known(item)));
         let stow = action_by(actor, "stow", item);
         assert_eq!(
-            driver.next(&registry, &Verdict::guest(), &Unit, &[], &world),
+            driver.next(
+                &registry,
+                &Verdict::guest(),
+                &Unit,
+                &Knowledge::here([].to_vec()),
+                &world
+            ),
             Next::Action(stow.clone())
         );
         assert!(driver.pending.as_ref().unwrap().successors.len() > 1);
@@ -166,7 +184,13 @@ fn a_step_with_no_successor_at_dispatch_replans() {
             Next::Action(put)
         };
         assert_eq!(
-            driver.next(&registry, &Verdict::guest(), &Unit, &[], &world),
+            driver.next(
+                &registry,
+                &Verdict::guest(),
+                &Unit,
+                &Knowledge::here([].to_vec()),
+                &world
+            ),
             expected,
             "drift {drift}"
         );

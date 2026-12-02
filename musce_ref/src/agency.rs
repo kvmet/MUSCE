@@ -1,12 +1,15 @@
 //! Reference-game perception policy and planning limits.
 
+use std::collections::BTreeMap;
+
 use musce::action::{SystemCtx, Verdict};
 use musce::agency::Manager;
 use musce::agency::manager::Config;
-use musce::agency::plan::Unit;
-use musce::world::{Controls, EntityId, World};
+use musce::agency::plan::{KnowledgePolicy, Rung, Unit};
+use musce::world::{Controls, EntityId, Id, Locus, World};
 
 use crate::hoard::Nest;
+use crate::kinds::Exit;
 
 /// The most actions one replan searches: a take, then a put or an eat.
 pub const HORIZON: usize = 2;
@@ -50,6 +53,45 @@ pub fn known(world: &World, actor: EntityId) -> Vec<EntityId> {
     known
 }
 
+/// A creature's knowledge: what it perceives ([`known`]), then the way to
+/// its nest when the nest is in another room. A creature knows every room
+/// and exit, which holds while the world is a few rooms.
+pub struct Perception;
+
+impl KnowledgePolicy for Perception {
+    fn here(&self, world: &World, actor: EntityId) -> Vec<EntityId> {
+        known(world, actor)
+    }
+
+    /// One rung whose only room is the nest's, where the creature knows the
+    /// room's contents, the nest's, and its own.
+    fn rungs(&self, world: &World, actor: EntityId) -> Vec<Rung> {
+        let Some(nest) = world.target_of::<Nest>(actor) else {
+            return Vec::new();
+        };
+        let Some(home) = world.enclosing_locus(nest) else {
+            return Vec::new();
+        };
+        if world.enclosing_locus(actor) == Some(home) {
+            return Vec::new();
+        }
+        let mut map: Vec<EntityId> = world
+            .query::<(&Id, &Locus)>()
+            .iter()
+            .map(|(id, _)| id.0)
+            .collect();
+        map.extend(world.query::<(&Id, &Exit)>().iter().map(|(id, _)| id.0));
+        let mut there = vec![home];
+        there.extend_from_slice(world.contents(home));
+        there.extend_from_slice(world.contents(nest));
+        there.extend_from_slice(world.contents(actor));
+        vec![Rung {
+            map,
+            rooms: BTreeMap::from([(home, there)]),
+        }]
+    }
+}
+
 /// Insert the planning manager. Called from the game's `register` hook, so the
 /// manager exists before the first tick.
 pub fn register(world: &mut World) {
@@ -62,7 +104,7 @@ pub fn pursue(ctx: &mut SystemCtx) {
     Manager::scoped(ctx.world, |manager, world| {
         manager.retain(|actor| world.target_of::<Controls>(actor).is_none());
     });
-    Manager::run(ctx, &Verdict::guest(), &Unit, &known);
+    Manager::run(ctx, &Verdict::guest(), &Unit, &Perception);
 }
 
 /// Run [`pursue`] at each of `ticks` ticks from `from`, returning the output.

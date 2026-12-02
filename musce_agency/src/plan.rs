@@ -22,6 +22,9 @@ mod estimate;
 mod guided;
 #[cfg(test)]
 mod tests;
+mod walk;
+
+pub use walk::{Knowledge, KnowledgePolicy, Request, Rung};
 
 /// An occurrence's position in its route, from zero.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -333,7 +336,7 @@ impl Query<'_> {
         self.validate(meter)?;
         self.named_below(meter)?;
         let table = self.table(meter)?;
-        self.guided(&table, meter)
+        self.guided(&table, walk::Walk::root(self.world), meter)
     }
 
     /// D4.1's validation, before any goal truth is read.
@@ -612,4 +615,20 @@ fn advance<T>(choice: &mut [usize], candidates: &[Vec<T>]) -> bool {
         *digit = 0;
     }
     false
+}
+
+/// `known` as the Known values of every Entity input of every schema.
+pub(crate) fn known_inputs(
+    registry: &AffordanceRegistry,
+    known: &[EntityId],
+) -> BTreeMap<(AffordanceId, ParameterId), Vec<EntityId>> {
+    registry
+        .schemas()
+        .flat_map(|schema| {
+            schema
+                .inputs()
+                .filter(|input| *input.sort() == ValueSort::Entity)
+                .map(|input| ((schema.id().clone(), input.id().clone()), known.to_vec()))
+        })
+        .collect()
 }

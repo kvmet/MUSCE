@@ -23,7 +23,7 @@ use musce_action::{
     AffordanceRegistry, AffordanceRegistryBuilder, Gate, HandlerOutcome, Meter, Outbound,
     SystemCtx, Verdict,
 };
-use musce_agency::plan::{Policy, Query, Route, Unit};
+use musce_agency::plan::{Knowledge, Policy, Query, Route, Unit};
 use musce_agency::{Driver, Next};
 use musce_core::{Containment, EntityBuilder, EntityId, NamedComponent, Relation, World, marker};
 
@@ -415,9 +415,13 @@ fn support(c: &mut Criterion) {
                     let known = scene.things.clone();
                     let mut driver = Driver::new(scene.actor, goal(1), 2, u64::MAX);
                     let verdict = Verdict::guest();
-                    let Next::Action(action) =
-                        driver.next(&registry, &verdict, &Unit, &known, &scene.world)
-                    else {
+                    let Next::Action(action) = driver.next(
+                        &registry,
+                        &verdict,
+                        &Unit,
+                        &Knowledge::here(known.to_vec()),
+                        &scene.world,
+                    ) else {
                         panic!("the key is in reach");
                     };
                     let mut out: Vec<Outbound> = Vec::new();

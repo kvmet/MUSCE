@@ -12,6 +12,7 @@ use super::*;
 mod entry;
 mod guided;
 mod search;
+mod walk;
 
 const BOTH: Policy = Policy {
     deterministic: true,

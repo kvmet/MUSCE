@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::plan::estimate::Filter;
+use crate::plan::walk::Walk;
 
 /// xorshift64*, seeded, so every run draws the same scenes.
 struct Draw(u64);
@@ -380,8 +381,12 @@ fn relevance_agrees(query: &Query<'_>, draw: &mut Draw) -> Relevance {
         .collect();
     assert_eq!(relevant.order(), order, "table order");
     assert_eq!(
-        query.guided(&relevant, &mut meter).unwrap(),
-        query.guided(&full, &mut meter).unwrap(),
+        query
+            .guided(&relevant, Walk::root(query.world), &mut meter)
+            .unwrap(),
+        query
+            .guided(&full, Walk::root(query.world), &mut meter)
+            .unwrap(),
         "the table changes no route"
     );
     let mut covered = Relevance {

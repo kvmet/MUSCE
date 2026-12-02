@@ -7,7 +7,7 @@ use musce_action::schema::Formula;
 use musce_action::{Meter, SystemCtx, Verdict};
 use musce_core::{EntityId, World};
 
-use crate::plan::Weights;
+use crate::plan::{KnowledgePolicy, Weights};
 use crate::{Driver, Next, Progress};
 
 /// The manager's limits, in meter units and ticks.
@@ -87,13 +87,13 @@ impl Manager {
         ctx: &mut SystemCtx<'_>,
         verdict: &Verdict,
         weights: &dyn Weights,
-        known: &dyn Fn(&World, EntityId) -> Vec<EntityId>,
+        knowledge: &dyn KnowledgePolicy,
     ) {
         let mut manager = ctx
             .world
             .take_resource::<Manager>()
             .expect("the app inserts the planning manager before the first tick");
-        manager.tick(ctx, verdict, weights, known);
+        manager.tick(ctx, verdict, weights, knowledge);
         ctx.world.insert_resource(manager);
     }
 
@@ -156,19 +156,19 @@ impl Manager {
 
     /// Request the stale replans, run one beat for each actor with a route,
     /// then plan queued requests, oldest first, within the tick's budget. A
-    /// route planned this tick runs from the next. `known` gives each actor's
-    /// knowledge, as [`Driver::next`] takes it.
+    /// route planned this tick runs from the next. `knowledge` is the app's
+    /// knowledge policy.
     pub fn tick(
         &mut self,
         ctx: &mut SystemCtx<'_>,
         verdict: &Verdict,
         weights: &dyn Weights,
-        known: &dyn Fn(&World, EntityId) -> Vec<EntityId>,
+        knowledge: &dyn KnowledgePolicy,
     ) {
         self.retain(|actor| ctx.world.contains(actor));
         self.request_stale(ctx.tick);
-        self.beats(ctx, verdict, known);
-        self.plans(ctx, verdict, weights, known);
+        self.beats(ctx, verdict, knowledge);
+        self.plans(ctx, verdict, weights, knowledge);
     }
 
     fn request_stale(&mut self, tick: u64) {
@@ -193,7 +193,7 @@ impl Manager {
         &mut self,
         ctx: &mut SystemCtx<'_>,
         verdict: &Verdict,
-        known: &dyn Fn(&World, EntityId) -> Vec<EntityId>,
+        knowledge: &dyn KnowledgePolicy,
     ) {
         let running: Vec<EntityId> = self
             .pursuits
@@ -205,7 +205,9 @@ impl Manager {
             let pursuit = self.pursuits.get_mut(&actor).expect("collected above");
             let next = {
                 let (world, registry) = ctx.planning();
-                pursuit.driver.beat(registry, &known(world, actor), world)
+                pursuit
+                    .driver
+                    .beat(registry, &knowledge.here(world, actor), world)
             };
             match next {
                 Some(Next::Action(action)) => {
@@ -238,7 +240,7 @@ impl Manager {
         ctx: &mut SystemCtx<'_>,
         verdict: &Verdict,
         weights: &dyn Weights,
-        known: &dyn Fn(&World, EntityId) -> Vec<EntityId>,
+        knowledge: &dyn KnowledgePolicy,
     ) {
         let mut available = self.config.budget.saturating_sub(self.debt);
         self.debt = self.debt.saturating_sub(self.config.budget);
@@ -262,7 +264,7 @@ impl Manager {
                 registry,
                 verdict,
                 weights,
-                &known(world, actor),
+                &knowledge.knowledge(world, actor),
                 world,
                 &mut meter,
             );

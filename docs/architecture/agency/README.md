@@ -1,6 +1,6 @@
 # Agency
 
-> Status: **planner, arbiter, pursuit driver, and planning manager built.** The planner searches
+> Status: **planner, arbiter, pursuit driver, planning manager, and walks built.** The planner searches
 > forward from the world over relation, component, locus, and existence state
 > for a bounded route to the goal, guided by a delete relaxation. It binds
 > Entity inputs from app-supplied Known values and earlier created results,
@@ -8,8 +8,9 @@
 > during pursuit. The driver checks each commit against the world's write
 > journal and binds each committed result for the later steps that use it. The
 > planning manager holds each actor's pursuit across ticks,
-> one beat per tick, and plans queued replans within a per-tick budget. Gauge
-> vocabulary does not plan.
+> one beat per tick, and plans queued replans within a per-tick budget. A
+> request plans over what the actor perceives, then from a walk to each room
+> its knowledge rungs name. Gauge vocabulary does not plan.
 
 Agency lets an entity pursue a world-state goal through the same gameplay acts a
 player uses. It adds selection and planning, not a second mutation or rule path.
@@ -204,7 +205,7 @@ not a second semantic model.
 - [planning-manager.md](planning-manager.md): when actors replan and where
   planning runs.
 - [movement.md](movement.md): walks found by graph search, with a plan per room
-  (proposed).
+  (built; memory proposed).
 - [../affordances.md](../affordances.md): engine-owned canonical representation.
 - [../affordance-authoring.md](../affordance-authoring.md): Rust macro syntax and
   generated typed handler interface.
@@ -217,8 +218,8 @@ not a second semantic model.
 - Gauge planning (Extension 1).
 - Unbound finite-symbol input enumeration with the first planned affordance that
   requires it.
-- Multi-room knowledge, and memory planned as belief separate from truth; see
-  [movement.md](movement.md).
+- Memory planned as belief separate from truth, common knowledge, and the truth
+  rung; see [movement.md](movement.md).
 - Persisted pursuit continuity with a restart-continuity consumer.
 - Per-actor weight learning with an actual learning policy.
 - Non-Rust authoring with a content author or hot-reload requirement.
