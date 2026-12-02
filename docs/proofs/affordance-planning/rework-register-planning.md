@@ -213,15 +213,18 @@ that atom's achiever, and `helpful` continues from each of them
   search can prefer the first and expand every other candidate before it finds
   the second. A magpie's fetch across three rooms at 40 items cost 24,749 units
   for that reason ([benchmarks](../../architecture/benchmarks.md)).
-- Cost: one unit for each tie recorded.
-- Unchanged: `dead`, `key`, and E1 and E2, which read no achiever; T4.7 and
-  T4.8, which hold for any `helpful`. Lemma D holds as before, because a
+- Cost: one unit for each tie recorded. A step that never applies and is
+  strictly cheaper than one that does is still the only achiever; movement's
+  door guidance names the trigger for reading locus in the relaxation.
+- Unchanged: `dead`, `key`, and E1 and E2, which read no achiever; T4.7, T4.8,
+  and T4.9, which hold for any `helpful`. Lemma D holds as before, because a
   grounding outside the relevant set ties no relevant atom
   ([relevance proof](04-relevance-proof.md)).
 - checks/relevance.py: Lemma D over 20,000 sampled registries, with tied
   achievers in 18,966 estimates.
 - Rust: `every_tied_achiever_is_helpful`, which fails with one achiever per
-  atom, and the Lemma D differential test.
+  atom; `a_cheaper_achiever_replaces_the_tied_ones`, which fails when a
+  lowered `add` keeps the tied achievers; and the Lemma D differential test.
 - Lean: outside the target by the gate (P6).
 - Production: implemented
   ([correspondence map](implementation-correspondence.md)).

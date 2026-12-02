@@ -471,7 +471,7 @@ fn the_estimate_steers_by_the_nearest_known_witness() {
 }
 
 /// Two schemas that each mark an item tie as achievers of the goal's atom, so
-/// both are helpful: the relaxation cannot tell which one applies.
+/// both are helpful.
 #[test]
 fn every_tied_achiever_is_helpful() {
     let marks = |id: &str| {
@@ -506,4 +506,129 @@ fn every_tied_achiever_is_helpful() {
         .collect();
     helpful.sort();
     assert_eq!(helpful, ["mark", "stamp"]);
+}
+
+/// In table order `slow` first marks the item at cost 2, after `bind`; then
+/// `mark` marks it at cost 1, so `slow` stops being an achiever and `bind`,
+/// which only `slow` needs, is not helpful.
+#[test]
+fn a_cheaper_achiever_replaces_the_tied_ones() {
+    let target = |input: &str| Term::Input(param(input));
+    let marks = |item: &str| Effect::SetComponent {
+        entity: target(item),
+        component: component_id::<Mark>(),
+    };
+    let scene = scene(
+        vec![
+            open(
+                "a_bind",
+                vec![item("item")],
+                vec![Effect::SetRelation {
+                    source: Term::Actor,
+                    relation: relation::<Bound>(),
+                    target: target("item"),
+                }],
+            ),
+            schema(
+                "b_slow",
+                vec![item("item")],
+                vec![Guard::new(
+                    Formula::all(vec![Condition::RelationTarget {
+                        source: Term::Actor,
+                        relation: relation::<Bound>(),
+                        target: OptionalEntity::Is(target("item")),
+                    }]),
+                    "not bound",
+                )],
+                vec![marks("item")],
+                Gate::Open,
+                Resolution::Deterministic,
+            ),
+            open("c_mark", vec![item("item")], vec![marks("item")]),
+        ],
+        |_, _| {},
+    );
+    let goal = Formula::all(vec![Condition::ComponentPresent {
+        entity: Term::Constant(scene.first.into()),
+        component: component_id::<Mark>(),
+        present: true,
+    }]);
+    let guest = Verdict::guest();
+    let query = guided_query(&scene, &goal, 2, &guest);
+    agrees(&query);
+    let mut meter = Meter::new(u64::MAX);
+    let node = Node::new(query.world);
+    let table = query.table(&mut meter).unwrap();
+    let root = query.estimate(&table, &node, 2, &mut meter).unwrap();
+    let helpful: Vec<String> = query
+        .labels(&node, &[], &Bindings::default(), &mut meter)
+        .unwrap()
+        .iter()
+        .filter(|label| root.helpful(&table, &label.planned))
+        .map(|label| label.planned.affordance.to_string())
+        .collect();
+    assert_eq!((root.key, helpful), (1, vec!["c_mark".to_string()]));
+}
+
+/// Each rung's mark needs both marks of the rung below, so `add` doubles per
+/// rung and the goal's atom saturates at 64 rungs while its `max` stays 64.
+/// The estimate is live with a saturated key, and `helpful` does not panic.
+#[test]
+fn a_saturated_add_is_live_and_guides_nothing() {
+    const RUNGS: usize = 64;
+    let mut world = World::new();
+    world.register_relation::<Bound>();
+    world.register_component::<Mark>();
+    let actor = world.spawn(EntityBuilder::new()).unwrap();
+    let rungs: Vec<[EntityId; 2]> = (0..=RUNGS)
+        .map(|_| std::array::from_fn(|_| world.spawn(EntityBuilder::new()).unwrap()))
+        .collect();
+    for &entity in &rungs[0] {
+        world.insert(entity, Mark).unwrap();
+    }
+    let marked = |entity: EntityId| Condition::ComponentPresent {
+        entity: Term::Constant(entity.into()),
+        component: component_id::<Mark>(),
+        present: true,
+    };
+    let schemas = (1..=RUNGS)
+        .flat_map(|rung| {
+            let below = rungs[rung - 1];
+            rungs[rung]
+                .into_iter()
+                .enumerate()
+                .map(move |(side, entity)| {
+                    schema(
+                        &format!("rung_{rung:02}_{side}"),
+                        Vec::new(),
+                        vec![Guard::new(
+                            Formula::all(below.map(marked).to_vec()),
+                            "rung below unmarked",
+                        )],
+                        vec![Effect::SetComponent {
+                            entity: Term::Constant(entity.into()),
+                            component: component_id::<Mark>(),
+                        }],
+                        Gate::Open,
+                        Resolution::Deterministic,
+                    )
+                })
+        })
+        .collect();
+    let registry = registry(&world, schemas).expect("the rungs register");
+    let scene = Scene {
+        world,
+        registry,
+        actor,
+        first: rungs[0][0],
+        second: rungs[0][1],
+    };
+    let goal = Formula::all(vec![marked(rungs[RUNGS][0])]);
+    let guest = Verdict::guest();
+    let query = guided_query(&scene, &goal, RUNGS, &guest);
+    let mut meter = Meter::new(u64::MAX);
+    let node = Node::new(query.world);
+    let table = query.table(&mut meter).unwrap();
+    let root = query.estimate(&table, &node, RUNGS, &mut meter).unwrap();
+    assert_eq!((root.dead, root.key), (false, crate::plan::estimate::INF));
 }

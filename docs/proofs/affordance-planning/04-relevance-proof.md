@@ -34,6 +34,8 @@ computation over `S` stops after round `j`, round `j` changed nothing on `R_S`:
 each member of `S` read the values the round began with and lowered nothing.
 The next round of the full computation starts from the same values on `R_S`, so
 it again lowers nothing there, and by induction neither does any later round.
+Such a round computes the `s` that round `j` computed, so each tie it finds
+was recorded in round `j`, and it records no new one.
 Both run at most `r` rounds, so the final values on `R_S` agree.
 
 `dead` and `key` read only the goal atoms of every alternative, which lie in

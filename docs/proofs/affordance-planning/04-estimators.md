@@ -146,8 +146,8 @@ order. For a grounding `g` whose needs all have finite `max`, let
 `alpha` in `gives(g)`, lower `max(alpha)` to `m` and `add(alpha)` to `s` where
 they are smaller. Record `g` as `alpha`'s only achiever when `add(alpha)`
 falls, and add `g` to `alpha`'s achievers when `s` equals a finite
-`add(alpha)`; recording a tie charges one unit. For an alternative `A`, `h_max(A)` is the max of `max` over `A`'s atoms
-and `h_add(A)` is their sum of `add`; each is `inf` if an atom of `A` stays
+`add(alpha)`. For an alternative `A`, `h_max(A)` is the max of `max` over
+`A`'s atoms and `h_add(A)` is their sum of `add`; each is `inf` if an atom of `A` stays
 `inf`, and 0 when `A` has no atoms. The best alternatives are those with the
 least `h_add` among those with finite `h_max`; scanning the alternatives
 charges one unit each.
@@ -211,7 +211,7 @@ at the end of every walk from `x` (Lemma S, [walks proof](04-walks-proof.md)).
 relevant grounding, one unit per condition grounded, per effect scanned, and per
 atom an effect gives. At each node, every relevant atom read charges as a goal
 or guard read does (D4.5), and each round charges one unit per grounding
-visited and one per atom lowered. Rejection by prefix charges one unit per
+visited, one per atom lowered, and one per tie recorded. Rejection by prefix charges one unit per
 schema walked, per prefix extended, and per condition tested, and each atom it
 reads charges as a guard read, at most once per node. Binding by guard charges
 one unit per condition read, per container whose contents a `LocusOf` binding

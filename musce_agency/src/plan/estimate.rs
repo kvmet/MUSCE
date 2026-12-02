@@ -903,7 +903,8 @@ impl Query<'_> {
         let mut visited = vec![false; table.atoms.len()];
         let mut pending: Vec<usize> = tied.into_iter().flatten().copied().collect();
         while let Some(atom) = pending.pop() {
-            if add[atom] == 0 || std::mem::replace(&mut visited[atom], true) {
+            // A saturated `add` recorded no achiever: no `s` fell below it.
+            if add[atom] == 0 || add[atom] == INF || std::mem::replace(&mut visited[atom], true) {
                 continue;
             }
             assert!(

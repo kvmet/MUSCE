@@ -116,7 +116,8 @@ work is (re-check them, don't trust the prose blindly):
   branching factor to the horizon (about 4x per doubling of K at H=2, 8x per
   horizon step, 12x per subgoal), a reachable goal saves it nothing, and the
   `BUDGET` abandons the mouse's replan at 20 items.
-- **A route across rooms costs about 2x a route in one room.** The magpie's
+- **A route across rooms costs about 1,900 units more than a route in one
+  room, plus 225 units per item against 135.** The magpie's
   request (`pursuit` `replan/magpie`) walks to a den, takes a bead, walks to a
   roost, and stows it, with the items spread over the three rooms. It costs
   3,294, 4,398, 6,684, and 11,178 units (0.42, 0.54, 0.75, and 1.2 ms) at 5,

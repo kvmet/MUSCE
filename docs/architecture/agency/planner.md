@@ -59,8 +59,8 @@ goal's reach, not with Known values to each schema's arity. From the atoms that
 hold at a node, the costs over the remaining horizon give four answers: a dead
 end (no route in time) is cut, a label whose grounding needs a false atom is
 not tested, the frontier key is `h_add`, and the helpful labels expand first.
-The helpful labels are every cheapest achiever on the way to the best
-alternatives, ties included: the relaxation reads no locus, so a step whose
+The helpful labels are the cheapest achievers on the way to the best
+alternatives, ties included, whose guard atoms all hold at the node: the relaxation reads no locus, so a step whose
 guard the actor can never meet ties one that applies.
 The search enumerates a schema's labels slot by slot, and a guard condition
 that is false once its slots are fixed rejects every label that extends them

@@ -162,8 +162,11 @@ remembered containment must not close a cycle with the live ones.
 ## Deferred
 
 - **Door guidance.** The estimate reads no locus, so it gives no pull toward
-  the door that blocks a walk; unbarring is found by search, not guidance. An
-  addition when a map has enough doors to make that search costly.
+  the door that blocks a walk; unbarring is found by search, not guidance. For
+  the same reason a step whose guard the actor can never meet, and which is
+  cheaper in the relaxation than one that applies, becomes the only helpful
+  label. An addition when a map has enough doors to make that search costly,
+  or when content shows that cheaper dead step.
 - **A walk cache.** Each expansion that tries a travel step computes its walks
   once. A cache across expansions waits for a measurement that shows walks
   dominate.
