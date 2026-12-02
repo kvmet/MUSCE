@@ -23,8 +23,10 @@ When the plan tail is empty and the goal is false, `Driver::next` builds one
 list, what the actor perceives, is the Known values of every Entity input of
 every schema and the witness domain (`LiveKnown(here)`) of the goal and of
 every guard, so a guard local such as `same_locus`'s shared locus needs its
-witness in `here`. When that plan finds no route, the request plans from a walk
-to each room the knowledge rungs name ([movement](movement.md)). The query plans
+witness in `here`, and so does any goal the actor can bring about. Any step may
+walk to the room where it applies; when the plan over `here` finds no route,
+the request plans again over each knowledge rung added to `here`
+([movement](movement.md)). The query plans
 Deterministic and Contested schemas, checks gates against the verdict the caller
 performs with, excludes every grounding refused so far, and spends at most the
 `horizon` and `budget` given to `Driver::new`.

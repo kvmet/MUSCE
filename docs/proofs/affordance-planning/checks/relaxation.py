@@ -607,13 +607,13 @@ def h_max(D, state, schemas, table, rounds):
     return cost
 
 
-def late_atom(D, state, schemas, steps, cost):
-    """Lemma C over every route of at most two steps: an atom true too early in `cost`."""
+def late_atom(D, state, schemas, steps, cost, bound=lambda atom: True):
+    """Lemma C over every route of at most two steps: a `bound` atom true too early in `cost`."""
     frontier = [state]
     for depth in (1, 2):
         frontier = [after for x in frontier for after in steps(x)]
         for x in frontier:
-            late = [a for a in atoms(D, x) if cost.get(a, depth + 1) > depth]
+            late = [a for a in atoms(D, x) if bound(a) and cost.get(a, depth + 1) > depth]
             if late:
                 return x, late
     return None
@@ -680,6 +680,64 @@ def e1_sampled(table, routes, size=6, rounds=2):
     return None
 
 
+MOVES = ([("SetLocus", ACTOR)], [("SetRel", ACTOR, CONTAINMENT), ("SetLocus", ACTOR)])
+
+
+def walk_ends(state, policies, depth=2):
+    """Every state at most `depth` pure movement steps from `state`, itself included."""
+    def key(x):
+        live, rel, comp = x
+        return live, tuple(sorted(rel.items())), tuple(sorted(comp.items()))
+
+    seen, frontier = {key(state): state}, [state]
+    for _ in range(depth):
+        frontier = [
+            after
+            for x in frontier
+            for shape in MOVES
+            for target in EXT.named
+            for after in successors(EXT, x, [e + (target,) for e in shape], policies)
+        ]
+        frontier = [seen.setdefault(key(x), x) for x in frontier if key(x) not in seen]
+    return list(seen.values())
+
+
+def e1_travel(routes, free=actor_containment, size=6, rounds=2):
+    """E1 over travel steps: a walk then one label is one level, and every atom
+    outside the free list that is true after `n` levels has `max <= n`. `free`
+    builds the grounding mutants; the free list itself stays fixed."""
+    rng = random.Random(6)
+    for _ in range(routes):
+        state = sample_state(rng)
+        policies = rng.choice(policy_sets(EXT))
+        schemas = [
+            (bounded(lambda: sample_guard(rng), 1),
+             tuple(bounded(lambda: sample_effects(rng, rng.randint(1, 2)), 1)))
+            for _ in range(size)
+        ]
+        grounded = [
+            (ground(g, free=free)[1], effects)
+            for g, effects in schemas
+            if not ground(g, free=free)[0]
+        ]
+        cost = h_max(EXT, state, grounded, gives, rounds)
+
+        def steps(x):
+            out = []
+            for end in walk_ends(x, policies):
+                out.append(end)
+                for guard, effects in schemas:
+                    for resolved in resolutions(EXT, end, [*guard, *effects]):
+                        if guard_holds(end, resolved[: len(guard)]):
+                            out.extend(successors(EXT, end, resolved[len(guard):], policies))
+            return out
+
+        found = late_atom(EXT, state, schemas, steps, cost, bound=lambda a: not actor_containment(a))
+        if found:
+            return (state, schemas, *found)
+    return None
+
+
 # Mutants
 
 
@@ -723,6 +781,7 @@ def main() -> None:
     assert lemma_a(SAMPLED) is None
     assert e1_sampled(gives, SAMPLED) is None
     assert movement_frame(SAMPLED) is None
+    assert e1_travel(TRAVEL) is None
 
     mutants = table_mutants()
     for name, table in mutants.items():
@@ -734,6 +793,7 @@ def main() -> None:
     assert lemma_a(SAMPLED, local_as_named=True) is not None, "a local grounded as named"
     for name, free in FREE_MUTANTS.items():
         assert movement_frame(SAMPLED, free) is not None, name
+        assert e1_travel(TRAVEL, free) is not None, name
 
     print(f"relaxation: Lemma B over {count} core states x {len(policy_sets(CORE))} policy sets, "
           f"{len(singles)} single effects and 40 sampled pairs per state")
@@ -743,11 +803,14 @@ def main() -> None:
           f"successors covered: {coverage}")
     print(f"relaxation: a pure movement step keeps every bound atom over {SAMPLED} "
           "sampled extended states")
+    print(f"relaxation: E1 over {TRAVEL} sampled extended queries whose steps each follow "
+          "a walk of up to two pure movement steps")
     print(f"relaxation: {len(mutants) + 2 + len(FREE_MUTANTS)} broken variants detected")
 
 
 TRIALS = 20000
 SAMPLED = 10000
+TRAVEL = 4000
 FREE_MUTANTS = {
     "actor containment bound": lambda cond: False,
     "only the target read free": lambda cond: actor_containment(cond) and cond[0] == "Rel",

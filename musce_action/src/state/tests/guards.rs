@@ -364,59 +364,109 @@ fn a_fixed_local_charges_its_read_and_one_candidate() {
     assert_eq!(run(2), Err(Abort::Exhausted));
 }
 
+/// A drawn world, the changes a node makes to it, and a one-guard schema
+/// over inputs `x` and `y`. With `placed`, the guard places the actor half
+/// the time.
+struct Scene {
+    world: World,
+    entities: Vec<EntityId>,
+    moved: Option<(EntityId, EntityId)>,
+    killed: Option<EntityId>,
+    schema: AffordanceSchema,
+}
+
+impl Scene {
+    fn node(&self, registered: &Registered) -> Node<'_> {
+        let mut node = Node::new(&self.world);
+        if let Some((moved, container)) = self.moved {
+            node.set_relation(moved, registered.containment.clone(), Some(container));
+        }
+        if let Some(killed) = self.killed {
+            node.kill(killed);
+        }
+        node
+    }
+}
+
+fn scene(
+    draw: &mut Draw,
+    registered: &Registered,
+    x: &ParameterId,
+    y: &ParameterId,
+    placed: bool,
+) -> Scene {
+    let locals = [LocalId::new("a").unwrap(), LocalId::new("b").unwrap()];
+    let (world, entities) = world(draw);
+    let moved = draw.one_in(2).then(|| {
+        let moved = 1 + draw.below(ENTITIES - 1);
+        (entities[moved], entities[draw.below(moved)])
+    });
+    let killed = draw.one_in(3).then(|| draw.pick(&entities));
+    let count = draw.below(3);
+    let mut terms = vec![
+        Term::Actor,
+        Term::Input(x.clone()),
+        Term::Input(y.clone()),
+        Term::Constant(Value::Entity(draw.pick(&entities))),
+    ];
+    terms.extend(locals[..count].iter().cloned().map(Term::Local));
+    let mut conditions: Vec<Condition> = (0..1 + draw.below(3))
+        .map(|_| condition(draw, &terms, registered))
+        .collect();
+    if placed && draw.one_in(2) {
+        let target = OptionalEntity::Is(draw.pick(&terms));
+        conditions.push(if draw.one_in(2) {
+            Condition::LocusOf {
+                entity: Term::Actor,
+                locus: target,
+            }
+        } else {
+            Condition::RelationTarget {
+                source: Term::Actor,
+                relation: registered.containment.clone(),
+                target,
+            }
+        });
+    }
+    let formula = Formula::new(
+        locals[..count]
+            .iter()
+            .map(|id| Local::new(id.clone(), ValueSort::Entity))
+            .collect::<Vec<_>>(),
+        conditions,
+    );
+    let schema = AffordanceSchema::new(
+        AffordanceId::new("test").unwrap(),
+        "Test",
+        vec![input("x", 0), input("y", 1)],
+        vec![Guard::new(formula, "no")],
+        Vec::new(),
+        Gate::Open,
+        Resolution::Deterministic,
+    );
+    Scene {
+        world,
+        entities,
+        moved,
+        killed,
+        schema,
+    }
+}
+
 #[test]
 fn binding_keeps_every_value_the_guards_allow() {
     let registered = registered();
     let state = &registered.state;
     let [x, y] = ["x", "y"].map(|name| ParameterId::new(name).unwrap());
-    let locals = [LocalId::new("a").unwrap(), LocalId::new("b").unwrap()];
     let mut draw = Draw(0x2545_f491_4f6c_dd1d);
     let mut narrowed = 0;
     let mut exact_cases = 0;
     for _ in 0..20_000 {
-        let (world, entities) = world(&mut draw);
-        let mut node = Node::new(&world);
-        if draw.one_in(2) {
-            let moved = 1 + draw.below(ENTITIES - 1);
-            let container = entities[draw.below(moved)];
-            node.set_relation(
-                entities[moved],
-                registered.containment.clone(),
-                Some(container),
-            );
-        }
-        if draw.one_in(3) {
-            node.kill(draw.pick(&entities));
-        }
-        let count = draw.below(3);
-        let mut terms = vec![
-            Term::Actor,
-            Term::Input(x.clone()),
-            Term::Input(y.clone()),
-            Term::Constant(Value::Entity(draw.pick(&entities))),
-        ];
-        terms.extend(locals[..count].iter().cloned().map(Term::Local));
-        let conditions: Vec<Condition> = (0..1 + draw.below(3))
-            .map(|_| condition(&mut draw, &terms, &registered))
-            .collect();
-        let formula = Formula::new(
-            locals[..count]
-                .iter()
-                .map(|id| Local::new(id.clone(), ValueSort::Entity))
-                .collect::<Vec<_>>(),
-            conditions,
-        );
-        let schema = AffordanceSchema::new(
-            AffordanceId::new("test").unwrap(),
-            "Test",
-            vec![input("x", 0), input("y", 1)],
-            vec![Guard::new(formula, "no")],
-            Vec::new(),
-            Gate::Open,
-            Resolution::Deterministic,
-        );
-        let actor = draw.pick(&entities);
-        let first = draw.pick(&entities);
+        let scene = scene(&mut draw, &registered, &x, &y, false);
+        let (entities, schema) = (&scene.entities, &scene.schema);
+        let node = scene.node(&registered);
+        let actor = draw.pick(entities);
+        let first = draw.pick(entities);
         let (chosen, parameter) = if draw.one_in(2) {
             (vec![(&x, Some(first))], &y)
         } else {
@@ -425,10 +475,11 @@ fn binding_keeps_every_value_the_guards_allow() {
         let Some(bound) = bind_by_guards(
             state,
             &node,
-            &schema,
+            schema,
             actor,
             &chosen,
             parameter,
+            ActorPlace::AtNode,
             &mut Meter::new(u64::MAX),
         )
         .unwrap() else {
@@ -443,7 +494,7 @@ fn binding_keeps_every_value_the_guards_allow() {
             state
                 .evaluate_metered(
                     schema.guards()[0].formula(),
-                    &schema,
+                    schema,
                     &action,
                     None,
                     &node,
@@ -454,7 +505,7 @@ fn binding_keeps_every_value_the_guards_allow() {
         };
         let mut allowed = 0;
         let mut exact = BTreeSet::new();
-        for &value in &entities {
+        for &value in entities {
             let allows = if chosen.is_empty() {
                 entities.iter().any(|&second| holds(value, second))
             } else {
@@ -470,17 +521,131 @@ fn binding_keeps_every_value_the_guards_allow() {
                 );
             }
         }
-        if single_binding(&schema, parameter) {
+        if single_binding(schema, parameter) {
             assert_eq!(bound, exact, "{:?}", schema.guards()[0].formula());
             exact_cases += 1;
         }
-        if bound.len() < entities.len() && allowed > 0 && locus_binds(&schema, parameter) {
+        if bound.len() < entities.len() && allowed > 0 && locus_binds(schema, parameter) {
             narrowed += 1;
         }
     }
     assert!(
         narrowed > 100 && exact_cases > 300,
         "{narrowed} {exact_cases}"
+    );
+}
+
+/// Under `ActorPlace::Free`, binding keeps every value the guard allows with
+/// the actor at the end of some walk, directly in a room, and `stations`
+/// names every such room where the guard holds.
+#[test]
+fn free_binding_and_stations_cover_every_room_the_actor_can_reach() {
+    let registered = registered();
+    let state = &registered.state;
+    let [x, y] = ["x", "y"].map(|name| ParameterId::new(name).unwrap());
+    let mut draw = Draw(0x9e37_79b9_7f4a_7c15);
+    let (mut relocated, mut stationed) = (0, 0);
+    for _ in 0..6_000 {
+        let scene = scene(&mut draw, &registered, &x, &y, true);
+        let (entities, schema) = (&scene.entities, &scene.schema);
+        let node = scene.node(&registered);
+        let actor = draw.pick(entities);
+        let first = draw.pick(entities);
+        let (chosen, parameter) = if draw.one_in(2) {
+            (vec![(&x, Some(first))], &y)
+        } else {
+            (Vec::new(), &x)
+        };
+        let meter = &mut Meter::new(u64::MAX);
+        let bound = bind_by_guards(
+            state,
+            &node,
+            schema,
+            actor,
+            &chosen,
+            parameter,
+            ActorPlace::Free,
+            meter,
+        )
+        .unwrap();
+        let rooms = stations(state, &node, schema, actor, &chosen, meter).unwrap();
+        if !node.contains(actor) {
+            continue;
+        }
+        for &room in entities {
+            let encloses_actor = {
+                let mut at = Some(room);
+                while let Some(entity) = at.filter(|&entity| entity != actor) {
+                    at = node
+                        .relation_target(state, &registered.containment, entity)
+                        .unwrap();
+                }
+                at.is_some()
+            };
+            if encloses_actor
+                || !node.contains(room)
+                || !node
+                    .component_present(state, &registered.locus, room)
+                    .unwrap()
+            {
+                continue;
+            }
+            let mut there = node.clone();
+            there.set_relation(actor, registered.containment.clone(), Some(room));
+            let holds = |left: EntityId, right: EntityId| {
+                let action = GroundAction::new(
+                    AffordanceId::new("test").unwrap(),
+                    actor,
+                    vec![Value::Entity(left), Value::Entity(right)],
+                );
+                state
+                    .evaluate_metered(
+                        schema.guards()[0].formula(),
+                        schema,
+                        &action,
+                        None,
+                        &there,
+                        WitnessDomain::Live,
+                        &mut Meter::new(u64::MAX),
+                    )
+                    .unwrap()
+            };
+            let allowed: Vec<EntityId> = entities
+                .iter()
+                .copied()
+                .filter(|&value| {
+                    if chosen.is_empty() {
+                        entities.iter().any(|&second| holds(value, second))
+                    } else {
+                        holds(first, value)
+                    }
+                })
+                .collect();
+            if allowed.is_empty() {
+                continue;
+            }
+            relocated += 1;
+            let formula = schema.guards()[0].formula();
+            if let Some(bound) = &bound {
+                for value in &allowed {
+                    assert!(
+                        bound.contains(value),
+                        "{value:?} holds in {room:?} but is not bound: {formula:?}"
+                    );
+                }
+            }
+            if let Some(rooms) = &rooms {
+                assert!(
+                    rooms.contains(&room),
+                    "the guard holds in {room:?} outside {rooms:?}: {formula:?}"
+                );
+                stationed += 1;
+            }
+        }
+    }
+    assert!(
+        relocated > 1200 && stationed > 60,
+        "{relocated} {stationed}"
     );
 }
 

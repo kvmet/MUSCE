@@ -1,18 +1,23 @@
-//! D4.12's walks and D4.13's request: plan from what the actor perceives, then
-//! from a walk to each room a rung names, nearest room first.
+//! D4.12's walks and D4.13's travel steps and request: plan over what the
+//! actor perceives, then over each wider rung of knowledge, with each step
+//! free to walk to where it applies.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 use std::ops::ControlFlow;
 
-use musce_action::schema::{AffordanceSchema, Effect, Formula, GroundAction, RelationId, Term};
-use musce_action::state::{Node, StateReads, WitnessDomain};
+use musce_action::schema::{
+    AffordanceSchema, Condition, Effect, Formula, GroundAction, RelationId, Term,
+};
+use musce_action::state::{ActorPlace, Node, StateReads, WitnessDomain, stations};
 use musce_action::{Abort, AffordanceRegistry, Meter, Verdict};
 use musce_core::{Containment, EntityId, Relation, World};
 
+use super::estimate::{Estimate, Filter, Table};
+use super::guided::Edges;
 use super::{
-    Bindings, PlanError, Planned, PlannedAction, Policy, Query, Route, RouteStep, Weights,
-    admitted, known_inputs,
+    Bindings, Label, PlanError, Planned, PlannedAction, Policy, Query, Route, RouteStep, Weights,
+    admitted, evaluation, known_inputs,
 };
 
 /// What an actor knows for one request: what it perceives now, then rungs of
@@ -20,7 +25,8 @@ use super::{
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Knowledge {
     /// The goal's witness domain at each beat, and the Known values of the
-    /// first plan, which starts where the actor is.
+    /// first plan. It must hold every witness of a goal the actor can bring
+    /// about, because the driver checks the goal over it alone.
     pub here: Vec<EntityId>,
     pub rungs: Vec<Rung>,
 }
@@ -63,13 +69,12 @@ impl<F: Fn(&World, EntityId) -> Vec<EntityId>> KnowledgePolicy for F {
     }
 }
 
-/// One rung of a request's knowledge (D4.13).
+/// One rung of a request's knowledge (D4.13): Known values added to what the
+/// actor perceives and to every earlier rung, such as the rooms and exits a
+/// walk may use and what the actor knows to be in them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Rung {
-    /// The exits and rooms a walk may use.
-    pub map: Vec<EntityId>,
-    /// Each room a plan may start in, with the Known values there.
-    pub rooms: BTreeMap<EntityId, Vec<EntityId>>,
+    pub known: Vec<EntityId>,
 }
 
 /// A route prefix of canonical steps and the node it ends at (D4.12).
@@ -95,11 +100,15 @@ impl<'w> Walk<'w> {
     }
 }
 
+/// The least-cost walk from one node to each room the actor reaches, by
+/// room.
+pub(super) type Paths<'w> = BTreeMap<EntityId, Walk<'w>>;
+
 /// Whether `schema` is a pure movement schema: admitted, with no results, and
 /// with effects exactly `SetLocus(Actor, p)` and at most one
 /// `SetRelation(Actor, containment, p)` for one input `p`. Such a step writes
 /// only the actor's containment slot, which D4.10.2 leaves free.
-fn pure_movement(query: &Query<'_>, schema: &AffordanceSchema) -> bool {
+pub(super) fn pure_movement(query: &Query<'_>, schema: &AffordanceSchema) -> bool {
     let containment = RelationId::new(Containment::TARGET_TAG).expect("static relation id");
     let mut places = Vec::new();
     let (mut loci, mut contained) = (0, 0);
@@ -210,12 +219,113 @@ impl<'q> Query<'q> {
         Ok(None)
     }
 
-    /// D4.9 from `walk`: this query's horizon counts the levels after it.
-    fn plan_from(&self, walk: Walk<'q>, meter: &mut Meter) -> Planned<Option<Route>> {
+    /// The least-cost walk from `start` to each room the actor reaches.
+    pub(super) fn paths(&self, start: Walk<'q>, meter: &mut Meter) -> Planned<Paths<'q>> {
+        let mut paths = Paths::new();
+        self.walks(start, meter, |room, walk, _| {
+            paths.insert(room, walk.clone());
+            Ok(ControlFlow::<()>::Continue(()))
+        })?;
+        Ok(paths)
+    }
+
+    /// The candidates at `node` for a step after a walk: each label of a
+    /// schema other than pure movement, bound with the actor's place free,
+    /// that `estimate` does not reject. A walk changes no atom, so a
+    /// rejection at `node` holds at every walk's end.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn travel_candidates(
+        &self,
+        table: &Table,
+        filter: &mut Filter,
+        estimate: &mut Estimate,
+        node: &Node<'_>,
+        prefix: &[PlannedAction],
+        bindings: &Bindings,
+        meter: &mut Meter,
+    ) -> Planned<Vec<Label>> {
+        self.candidates_where(
+            node,
+            prefix,
+            bindings,
+            ActorPlace::Free,
+            |schema, arguments, meter| {
+                if arguments.is_empty() && pure_movement(self, schema) {
+                    return Ok(true);
+                }
+                self.cut(table, filter, estimate, node, schema, arguments, meter)
+            },
+            meter,
+        )
+    }
+
+    /// The walks in `paths` to `label`'s stations at `from`'s node other
+    /// than the actor's room there, in room order. With no known station,
+    /// every walk in `paths` qualifies, and the test at the walk's end decides.
+    pub(super) fn stations_reached<'p>(
+        &self,
+        from: &Walk<'q>,
+        label: &Label,
+        paths: &'p Paths<'q>,
+        meter: &mut Meter,
+    ) -> Planned<Vec<&'p Walk<'q>>> {
+        let schema = self.schema(&label.planned.affordance)?;
+        let mut inputs: Vec<_> = schema.inputs().collect();
+        inputs.sort_by_key(|parameter| parameter.slot());
+        let chosen: Vec<_> = inputs
+            .iter()
+            .zip(label.action.inputs())
+            .map(|(parameter, value)| (parameter.id(), value.as_entity()))
+            .collect();
+        let rooms = stations(
+            self.registry.state(),
+            &from.node,
+            schema,
+            self.actor,
+            &chosen,
+            meter,
+        )
+        .map_err(evaluation)?;
+        let ends: Vec<&Walk<'q>> = match rooms {
+            Some(rooms) => rooms.iter().filter_map(|room| paths.get(room)).collect(),
+            None => paths.values().collect(),
+        };
+        Ok(ends
+            .into_iter()
+            .filter(|end| end.steps.len() > from.steps.len())
+            .collect())
+    }
+
+    /// Whether a walk alone can change the goal's truth: the goal reads a
+    /// locus, or a containment whose source may be the actor, and a walk
+    /// moves the actor and what it carries.
+    pub(super) fn arrives(&self) -> bool {
+        let containment = RelationId::new(Containment::TARGET_TAG).expect("static relation id");
+        self.goal
+            .conditions()
+            .iter()
+            .any(|condition| match condition {
+                Condition::LocusOf { .. } => true,
+                Condition::RelationTarget {
+                    source, relation, ..
+                } => {
+                    *relation == containment
+                        && match source {
+                            Term::Actor | Term::Local(_) => true,
+                            Term::Constant(value) => value.as_entity() == Some(self.actor),
+                            Term::Input(_) | Term::Result(_) => false,
+                        }
+                }
+                _ => false,
+            })
+    }
+
+    /// D4.9 over travel steps (D4.13).
+    pub(super) fn travel(&self, meter: &mut Meter) -> Planned<Option<Route>> {
         self.validate(meter)?;
         self.named_below(meter)?;
         let table = self.table(meter)?;
-        self.guided(&table, walk, meter)
+        self.guided(&table, Edges::Travel, meter)
     }
 }
 
@@ -254,36 +364,22 @@ impl<'q> Request<'q> {
         }
     }
 
-    /// D4.13: plan over what the actor perceives, then, rung by rung, from a
-    /// walk to each room the rung names, nearest first. The first route
-    /// found is the answer. `None` means no plan tried found a route, not
-    /// that no route exists.
+    /// D4.13: plan over what the actor perceives, then over each rung added
+    /// to everything before it. Each plan's steps may walk to where they
+    /// apply. The first route found is the answer. A rung's empty route is no
+    /// route: the goal holds there only under knowledge the driver does not
+    /// check it with. `None` means no plan found a route, not that no route
+    /// exists.
     pub fn plan(&self, knowledge: &Knowledge, meter: &mut Meter) -> Planned<Option<Route>> {
-        if let Some(route) = self.query(&knowledge.here, self.horizon).plan(meter)? {
+        if let Some(route) = self.query(&knowledge.here, self.horizon).travel(meter)? {
             return Ok(Some(route));
         }
+        let mut known = knowledge.here.clone();
         for rung in &knowledge.rungs {
-            let found = self.query(&rung.map, self.horizon).walks(
-                Walk::root(self.world),
-                meter,
-                |room, walk, meter| {
-                    let Some(known) = rung.rooms.get(&room) else {
-                        return Ok(ControlFlow::Continue(()));
-                    };
-                    let known = union(&rung.map, known);
-                    Ok(
-                        match self
-                            .query(&known, self.horizon)
-                            .plan_from(walk.clone(), meter)?
-                        {
-                            Some(route) => ControlFlow::Break(route),
-                            None => ControlFlow::Continue(()),
-                        },
-                    )
-                },
-            )?;
-            if found.is_some() {
-                return Ok(found);
+            known = union(&known, &rung.known);
+            let route = self.query(&known, self.horizon).travel(meter)?;
+            if let Some(route) = route.filter(|route| !route.steps.is_empty()) {
+                return Ok(Some(route));
             }
         }
         Ok(None)

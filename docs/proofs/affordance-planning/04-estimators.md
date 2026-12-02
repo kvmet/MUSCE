@@ -147,9 +147,9 @@ order. For a grounding `g` whose needs all have finite `max`, let
 they are smaller, and record `g` as `alpha`'s achiever when `add(alpha)`
 falls. For an alternative `A`, `h_max(A)` is the max of `max` over `A`'s atoms
 and `h_add(A)` is their sum of `add`; each is `inf` if an atom of `A` stays
-`inf`, and 0 when `A` has no atoms. The best alternative is the one with the
-least `h_add` among those with finite `h_max`, the first in alternative order
-on ties; scanning the alternatives charges one unit each.
+`inf`, and 0 when `A` has no atoms. The best alternatives are those with the
+least `h_add` among those with finite `h_max`; scanning the alternatives
+charges one unit each.
 
 **Estimator.**
 
@@ -158,8 +158,9 @@ on ties; scanning the alternatives charges one unit each.
 - `rejects(x, a)` holds when `g(a)` is excluded or some atom of `needs(g(a))`
   does not hold at `x`. `g(a)` need not be relevant; it is decided slot by
   slot, below.
-- `key(x)` is the best alternative's `h_add`, and `inf` when `x` is dead.
-- `helpful(x)`: start from the best alternative's atoms with `add > 0`; for each such atom,
+- `key(x)` is the best alternatives' `h_add`, and `inf` when `x` is dead.
+- `helpful(x)`: start from every best alternative's atoms with `add > 0`, so
+  that a later cost, such as a walk's, orders equal witnesses; for each such atom,
   take its achiever and continue from that grounding's needs with `add > 0`,
   each atom once. The helpful groundings are the reached achievers whose needs
   all hold at `x`. A label candidate is helpful when its grounding is.
@@ -196,6 +197,13 @@ result reference. A slot no condition binds takes every Known value and result
 reference. The candidates dropped are inapplicable at `x`, and the rest keep
 C-D3.9's order (Lemma G, [relevance proof](04-relevance-proof.md)).
 
+A travel step's candidates (D4.13, [walks](04-walks.md)) bind the same way at
+`x` with the actor's place free: a read of a slot a walk moves, the actor's
+containment or the locus of the actor or of anything it encloses, neither
+binds the slot nor fixes a local, and a slot bound as a source also takes the
+entities whose read slot a walk moves. The candidates dropped are inapplicable
+at the end of every walk from `x` (Lemma S, [walks proof](04-walks-proof.md)).
+
 **Charges.** Building the table charges as `relevant` shows, then, for each
 relevant grounding, one unit per condition grounded, per effect scanned, and per
 atom an effect gives. At each node, every relevant atom read charges as a goal
@@ -204,4 +212,5 @@ visited and one per atom lowered. Rejection by prefix charges one unit per
 schema walked, per prefix extended, and per condition tested, and each atom it
 reads charges as a guard read, at most once per node. Binding by guard charges
 one unit per condition read, per container whose contents a `LocusOf` binding
-reads, and per value bound.
+reads, and per value bound; with the actor's place free, also one unit per
+container whose contents a walk moves.

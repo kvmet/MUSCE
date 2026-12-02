@@ -8,25 +8,36 @@ use musce_action::state::Node;
 use musce_action::{Abort, Meter};
 
 use super::estimate::{Estimate, Filter, INF, Table};
-use super::walk::Walk;
+use super::walk::{Paths, Walk, pure_movement};
 use super::{
-    Bindings, Label, PlanError, Planned, PlannedAction, Query, Route, RouteStep, evaluation,
+    Bindings, Label, PlanError, Planned, PlannedAction, Query, Route, RouteStep, StepId, evaluation,
 };
 use crate::goal::goal_holds;
 
+/// The edges D4.11 expands at a node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Edges {
+    /// The applicable labels at the node (D4.11).
+    Labels,
+    /// Travel steps (D4.13): each applicable label at the node other than a
+    /// pure movement label, each such label applicable after a walk to one
+    /// of its stations, and a walk alone when the goal can change by one.
+    Travel,
+}
+
 struct Entry<'w> {
-    node: Node<'w>,
-    cost: u64,
-    prefix: Vec<PlannedAction>,
-    bindings: Bindings,
-    steps: Vec<RouteStep>,
-    /// The steps after the walk's end, which the horizon bounds.
+    /// The node and the route prefix that reaches it.
+    walk: Walk<'w>,
+    /// The levels from the root, which the horizon bounds: one per edge, so
+    /// a travel step or an arrival counts one.
     levels: usize,
     /// The node's own estimate, once computed; until then the entry is filed
     /// under its parent's.
     own: Option<Estimate>,
     /// For a remainder, the planned labels its first expansion took.
     expanded: Option<Vec<PlannedAction>>,
+    /// The least-cost walk to each room, once a travel step needed them.
+    paths: Option<Paths<'w>>,
 }
 
 /// Entries filed under `(estimate, preference flag, cost, filing number)`,
@@ -40,7 +51,8 @@ impl<'w> Frontier<'w> {
     fn file(&mut self, key: u64, flag: u8, entry: Entry<'w>, meter: &mut Meter) -> Planned<()> {
         meter.charge()?;
         let filing = self.entries.len();
-        self.heap.push(Reverse((key, flag, entry.cost, filing)));
+        self.heap
+            .push(Reverse((key, flag, entry.walk.cost, filing)));
         self.entries.push(Some(entry));
         Ok(())
     }
@@ -61,7 +73,8 @@ const PLAIN: u8 = 1;
 
 impl<'q> Query<'q> {
     /// The applicable labels at `node` that `estimate` does not reject,
-    /// rejected by prefix (D4.10.2).
+    /// rejected by prefix (D4.10.2). Under `Edges::Travel`, a pure movement
+    /// label is no edge: a walk takes its place.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn filtered_labels(
         &self,
@@ -71,6 +84,7 @@ impl<'q> Query<'q> {
         node: &Node<'_>,
         prefix: &[PlannedAction],
         bindings: &Bindings,
+        edges: Edges,
         meter: &mut Meter,
     ) -> Planned<Vec<Label>> {
         self.labels_where(
@@ -78,28 +92,74 @@ impl<'q> Query<'q> {
             prefix,
             bindings,
             |schema, arguments, meter| {
+                if edges == Edges::Travel && arguments.is_empty() && pure_movement(self, schema) {
+                    return Ok(true);
+                }
                 self.cut(table, filter, estimate, node, schema, arguments, meter)
             },
             meter,
         )
     }
 
-    /// D4.11 from `walk`'s end, returning at the first goal popped. The
-    /// query's horizon counts levels from the walk's end (D4.12).
+    /// The canonical successors of `label` after `from`, each as `from`
+    /// extended by the step. `label` is planned at `from`'s step.
+    pub(super) fn extend_walk(
+        &self,
+        from: &Walk<'q>,
+        label: &Label,
+        meter: &mut Meter,
+    ) -> Planned<Vec<Walk<'q>>> {
+        let schema = self.schema(&label.planned.affordance)?;
+        meter.charge()?;
+        let weight = self
+            .weights
+            .weight(self.world, &from.prefix, &label.planned);
+        let cost = from
+            .cost
+            .checked_add(weight)
+            .ok_or(Abort::Error(PlanError::CostOverflow))?;
+        let successors = self
+            .registry
+            .state()
+            .successors(&from.node, schema, &label.action, meter)
+            .map_err(|abort| match abort {
+                Abort::Exhausted => Abort::Exhausted,
+                Abort::Error(error) => Abort::Error(PlanError::Successor(error)),
+            })?;
+        Ok(successors
+            .into_iter()
+            .map(|successor| {
+                let mut bindings: Bindings = from.bindings.clone();
+                bindings.record(label.planned.step, schema, &successor.outcome);
+                let mut prefix = from.prefix.clone();
+                prefix.push(label.planned.clone());
+                let mut steps = from.steps.clone();
+                steps.push(RouteStep {
+                    planned: label.planned.clone(),
+                    action: label.action.clone(),
+                    outcome: successor.outcome,
+                });
+                Walk {
+                    node: successor.node,
+                    prefix,
+                    bindings,
+                    steps,
+                    cost,
+                }
+            })
+            .collect())
+    }
+
+    /// D4.11 from the world over `edges`, returning at the first goal
+    /// popped.
     pub(super) fn guided(
         &self,
         table: &Table,
-        walk: Walk<'q>,
+        edges: Edges,
         meter: &mut Meter,
     ) -> Planned<Option<Route>> {
-        let Walk {
-            node: root,
-            prefix,
-            bindings,
-            steps,
-            cost,
-        } = walk;
-        let estimate = self.estimate(table, &root, self.horizon, meter)?;
+        let walk = Walk::root(self.world);
+        let estimate = self.estimate(table, &walk.node, self.horizon, meter)?;
         if estimate.dead {
             return Ok(None);
         }
@@ -109,14 +169,11 @@ impl<'q> Query<'q> {
         };
         let key = estimate.key;
         let entry = Entry {
-            node: root,
-            cost,
-            prefix,
-            bindings,
-            steps,
+            walk,
             levels: 0,
             own: Some(estimate),
             expanded: None,
+            paths: None,
         };
         frontier.file(key, PLAIN, entry, meter)?;
         let mut filter = Filter::default();
@@ -125,7 +182,7 @@ impl<'q> Query<'q> {
             let mut estimate = match entry.own.take() {
                 Some(estimate) => estimate,
                 None => {
-                    let estimate = self.estimate(table, &entry.node, remaining, meter)?;
+                    let estimate = self.estimate(table, &entry.walk.node, remaining, meter)?;
                     if estimate.dead {
                         continue;
                     }
@@ -145,105 +202,117 @@ impl<'q> Query<'q> {
                     self.registry,
                     self.actor,
                     self.goal,
-                    &entry.node,
+                    &entry.walk.node,
                     self.witness,
                     meter,
                 )
                 .map_err(evaluation)?
             {
                 return Ok(Some(Route {
-                    steps: entry.steps,
-                    cost: entry.cost,
+                    steps: entry.walk.steps,
+                    cost: entry.walk.cost,
                 }));
             }
             if remaining == 0 {
                 continue;
             }
-            let candidates = self.filtered_labels(
+            let walk = &entry.walk;
+            let local = self.filtered_labels(
                 table,
                 &mut filter,
                 &mut estimate,
-                &entry.node,
-                &entry.prefix,
-                &entry.bindings,
+                &walk.node,
+                &walk.prefix,
+                &walk.bindings,
+                edges,
                 meter,
             )?;
-            let (labels, preferred): (Vec<Label>, bool) = match &remainder {
-                Some(expanded) => (
-                    candidates
-                        .into_iter()
-                        .filter(|label| !expanded.contains(&label.planned))
-                        .collect(),
-                    false,
-                ),
-                None => {
-                    let helpful: Vec<Label> = candidates
-                        .iter()
-                        .filter(|label| estimate.helpful(table, &label.planned))
-                        .cloned()
-                        .collect();
-                    if helpful.is_empty() {
-                        (candidates, false)
-                    } else {
-                        (helpful, true)
+            let travel = match edges {
+                Edges::Labels => Vec::new(),
+                Edges::Travel => self.travel_candidates(
+                    table,
+                    &mut filter,
+                    &mut estimate,
+                    &walk.node,
+                    &walk.prefix,
+                    &walk.bindings,
+                    meter,
+                )?,
+            };
+            let preferred = remainder.is_none()
+                && local
+                    .iter()
+                    .chain(&travel)
+                    .any(|label| estimate.helpful(table, &label.planned));
+            let taken = |label: &Label| {
+                remainder
+                    .as_ref()
+                    .is_none_or(|expanded| !expanded.contains(&label.planned))
+                    && (!preferred || estimate.helpful(table, &label.planned))
+            };
+            let local: Vec<Label> = local.into_iter().filter(|label| taken(label)).collect();
+            let travel: Vec<Label> = travel.into_iter().filter(|label| taken(label)).collect();
+            let arrive = edges == Edges::Travel && !preferred && self.arrives();
+            let mut children = Vec::new();
+            for label in &local {
+                children.extend(self.extend_walk(walk, label, meter)?);
+            }
+            if !travel.is_empty() || arrive {
+                if entry.paths.is_none() {
+                    entry.paths = Some(self.paths(entry.walk.clone(), meter)?);
+                }
+                let paths = entry.paths.as_ref().expect("computed above");
+                let walk = &entry.walk;
+                for label in &travel {
+                    for end in self.stations_reached(walk, label, paths, meter)? {
+                        let label = Label {
+                            planned: PlannedAction {
+                                step: StepId(end.prefix.len()),
+                                ..label.planned.clone()
+                            },
+                            action: label.action.clone(),
+                        };
+                        let schema = self.schema(&label.planned.affordance)?;
+                        if self.applies(schema, &label.action, &end.node, meter)? {
+                            children.extend(self.extend_walk(end, &label, meter)?);
+                        }
                     }
                 }
-            };
+                if arrive {
+                    for end in paths.values() {
+                        meter.charge()?;
+                        if end.steps.len() > walk.steps.len() {
+                            children.push(end.clone());
+                        }
+                    }
+                }
+            }
             let inherited = if estimate.key == INF {
                 INF
             } else {
                 estimate.key.saturating_sub(1)
             };
             let flag = if preferred { PREFERRED } else { PLAIN };
-            for label in &labels {
-                let schema = self.schema(&label.planned.affordance)?;
-                meter.charge()?;
-                let weight = self
-                    .weights
-                    .weight(self.world, &entry.prefix, &label.planned);
-                let cost = entry
-                    .cost
-                    .checked_add(weight)
-                    .ok_or(Abort::Error(PlanError::CostOverflow))?;
-                let successors = self
-                    .registry
-                    .state()
-                    .successors(&entry.node, schema, &label.action, meter)
-                    .map_err(|abort| match abort {
-                        Abort::Exhausted => Abort::Exhausted,
-                        Abort::Error(error) => Abort::Error(PlanError::Successor(error)),
-                    })?;
-                let prefix = [
-                    entry.prefix.as_slice(),
-                    std::slice::from_ref(&label.planned),
-                ]
-                .concat();
-                for successor in successors {
-                    let mut bindings = entry.bindings.clone();
-                    bindings.record(label.planned.step, schema, &successor.outcome);
-                    let mut steps = entry.steps.clone();
-                    steps.push(RouteStep {
-                        planned: label.planned.clone(),
-                        action: label.action.clone(),
-                        outcome: successor.outcome,
-                    });
-                    let child = Entry {
-                        node: successor.node,
-                        cost,
-                        prefix: prefix.clone(),
-                        bindings,
-                        steps,
-                        levels: entry.levels + 1,
-                        own: None,
-                        expanded: None,
-                    };
-                    frontier.file(inherited, flag, child, meter)?;
-                }
+            for child in children {
+                let child = Entry {
+                    walk: child,
+                    levels: entry.levels + 1,
+                    own: None,
+                    expanded: None,
+                    paths: None,
+                };
+                frontier.file(inherited, flag, child, meter)?;
             }
             if preferred {
                 let key = estimate.key;
                 entry.own = Some(estimate);
-                entry.expanded = Some(labels.into_iter().map(|label| label.planned).collect());
+                entry.expanded = Some(
+                    local
+                        .into_iter()
+                        .chain(travel)
+                        .map(|label| label.planned)
+                        .collect(),
+                );
                 frontier.file(key, PLAIN, entry, meter)?;
             }
         }

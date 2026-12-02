@@ -98,34 +98,38 @@ constraint has a `SetRelation` on the same source term and relation.
 - Unchanged: C-D2.4 still defines the unpinned constraint, so Nominal, the
   successor construction, and every Section 2 theorem keep it.
 
-## Walk prefix and knowledge rungs (specification revision)
+## Travel steps (specification revision)
 
-A request plans room by room ([walks](04-walks.md)). D4.12 defines movement
-labels, walks, and the rooted run of D4.11 from a walk's end, whose horizon
-counts only the plan after the walk. A movement label's schema only moves the
-actor: no results, one `SetLocus(Actor, t)`, and at most one
-`SetRelation(Actor, containment, t)`. D4.13 defines knowledge rungs, the walk
-search from a given walk that yields one walk per room in order of walk cost,
-and the request,
-which returns the first room's route. T4.9 ([walks proof](04-walks-proof.md))
-gives the rooted run T4.7's soundness and completeness, through Lemma W:
-C-T3.6's canonical counterpart keeps a canonical walk. T4.10 makes a request's
-route a route of its room query, through Lemma M: applicability only grows with
-the knowledge mask.
+A request plans across rooms with D4.11 over a travel graph
+([walks](04-walks.md)). D4.12 defines pure movement labels, walks, and the
+least-cost walk from a node to each room. D4.13 defines the travel edges: a
+step at the node, a walk to a room then one step there, or a walk alone when
+the goal reads a slot a walk moves. Each edge counts one level of the horizon.
+A travel step's inputs are bound at the node with the actor's place free, and
+the step is tried at the walks to the rooms its guards place the actor in, or
+at every walk when none is known. The request runs this search over what the
+actor perceives, then over each rung added to everything before it, and
+returns the first route; a rung's empty route is no route. T4.9
+([walks proof](04-walks-proof.md)) gives the search T4.7's soundness and
+completeness over routes of at most `H` levels, through Lemma P (a walk moves
+only the actor's place) and Lemma S (binding and stations after a walk). T4.10
+makes a request's route a route of one query.
 
 - Rationale: a walk planned by D4.11 costs one horizon step per room, and the
   relaxation treats `LocusOf` as free, so every exit scores the same. A graph
-  search finds the walk in time linear in rooms and exits. A movement label
-  writes only slots the relaxation leaves free, so a walk changes no atom of
-  the estimate, and a schema that does more stays a step of D4.11. The search
-  starts from any walk so that a plan can walk again from a modeled node.
-- Cost: completeness across rooms. A route that needs a step before the walk,
-  such as fetching a key before a door, is out of reach, and NoRoute is
-  weaker than D4.4's.
-- Unchanged: D4.1 through D4.11, T4.7, and T4.8. C1 and T6.1 apply to a
-  request's route with its room query as the query.
-- checks/walks.py: T4.9 over 253,952 rooted cases with prefix-sensitive
-  weights; 4 broken variants detected.
+  search finds the walk in time linear in rooms and exits. Folding the walk
+  into the step that needs it lets one plan cross rooms several times, such as
+  taking an item in one room and stowing it in another, within a horizon of
+  two.
+- Cost: completeness is over levels, not steps: a route whose walk revisits
+  a room within one level is not counted. Each expansion that tries a travel
+  step computes the walks from its node once.
+- Unchanged: D4.1 through D4.10, T4.7, and T4.8. C1 and T6.1 apply to a
+  request's route with its query as the query. `Query::plan` is still D4.9
+  over D4.11's own edges.
+- checks/walks.py: T4.9 over 3,000 sampled maps; 7 broken variants detected.
+  checks/relaxation.py: E1 over levels on 4,000 sampled queries; the free-rule
+  variants detected.
 - Lean: outside the target by the gate (P6).
 - Production: implemented
   ([correspondence map](implementation-correspondence.md)).

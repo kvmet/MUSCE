@@ -9,7 +9,7 @@ use musce_action::schema::{
     ParameterId, ParameterMode, Resolution, Term, Value, ValueSort,
 };
 use musce_action::state::{
-    ComponentKind, EvaluationError, Node, StateRegistry, SuccessorError, WitnessDomain,
+    ActorPlace, ComponentKind, EvaluationError, Node, StateRegistry, SuccessorError, WitnessDomain,
     bind_by_guards,
 };
 use musce_action::{Abort, AffordanceRegistry, Meter, Verdict};
@@ -254,6 +254,30 @@ impl Query<'_> {
         node: &Node<'_>,
         prefix: &[PlannedAction],
         bindings: &Bindings,
+        cut: impl FnMut(&AffordanceSchema, &[PlanArgument], &mut Meter) -> Planned<bool>,
+        meter: &mut Meter,
+    ) -> Planned<Vec<Label>> {
+        let mut labels = Vec::new();
+        for label in
+            self.candidates_where(node, prefix, bindings, ActorPlace::AtNode, cut, meter)?
+        {
+            let schema = self.schema(&label.planned.affordance)?;
+            if self.applies(schema, &label.action, node, meter)? {
+                labels.push(label);
+            }
+        }
+        Ok(labels)
+    }
+
+    /// The resolved candidates `labels_where` tests, in its order, before
+    /// the applicability test. Each slot binds by its guards as `place`
+    /// says (`bind_by_guards`).
+    fn candidates_where(
+        &self,
+        node: &Node<'_>,
+        prefix: &[PlannedAction],
+        bindings: &Bindings,
+        place: ActorPlace,
         mut cut: impl FnMut(&AffordanceSchema, &[PlanArgument], &mut Meter) -> Planned<bool>,
         meter: &mut Meter,
     ) -> Planned<Vec<Label>> {
@@ -301,7 +325,7 @@ impl Query<'_> {
             if candidates.iter().any(Vec::is_empty) {
                 continue;
             }
-            let mut found = |inputs: &[PlanArgument], meter: &mut Meter| -> Planned<()> {
+            let mut found = |inputs: &[PlanArgument], _: &mut Meter| -> Planned<()> {
                 let planned = PlannedAction {
                     step,
                     affordance: schema.id().clone(),
@@ -313,9 +337,7 @@ impl Query<'_> {
                     .map(|argument| resolve(argument, bindings).map(Value::Entity))
                     .collect::<Planned<Vec<_>>>()?;
                 let action = GroundAction::new(schema.id().clone(), self.actor, values);
-                if self.applies(schema, &action, node, meter)? {
-                    labels.push(Label { planned, action });
-                }
+                labels.push(Label { planned, action });
                 Ok(())
             };
             let mut positions: Vec<Option<HashMap<EntityId, Vec<usize>>>> =
@@ -342,6 +364,7 @@ impl Query<'_> {
                     self.actor,
                     &values,
                     inputs[slot].id(),
+                    place,
                     meter,
                 )
                 .map_err(evaluation)?
@@ -395,7 +418,7 @@ impl Query<'_> {
         self.validate(meter)?;
         self.named_below(meter)?;
         let table = self.table(meter)?;
-        self.guided(&table, walk::Walk::root(self.world), meter)
+        self.guided(&table, guided::Edges::Labels, meter)
     }
 
     /// D4.1's validation, before any goal truth is read.

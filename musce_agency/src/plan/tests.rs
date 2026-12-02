@@ -31,6 +31,30 @@ struct Fixture {
     dead: EntityId,
 }
 
+/// xorshift64*, seeded, so every run draws the same scenes.
+struct Draw(u64);
+
+impl Draw {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+
+    fn one_in(&mut self, n: usize) -> bool {
+        self.below(n) == 0
+    }
+
+    fn pick<T: Clone>(&mut self, items: &[T]) -> T {
+        items[self.below(items.len())].clone()
+    }
+}
+
 fn id(name: &str) -> AffordanceId {
     AffordanceId::new(name).unwrap()
 }
@@ -753,6 +777,7 @@ fn every_guard_that_binds_an_input_narrows_it() {
         fx.actor,
         &[],
         &param("item"),
+        musce_action::state::ActorPlace::AtNode,
         &mut Meter::new(u64::MAX),
     )
     .unwrap();

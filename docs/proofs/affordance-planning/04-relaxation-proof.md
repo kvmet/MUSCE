@@ -123,7 +123,8 @@ identity.
 | Lemma A and E2, extended | 10,000 sampled guards of one to three conditions over named, `*`, and local terms, including `Exists`, `Distinct`, and `LocusOf` | Wherever a guard holds, its grounding is not excluded and its needs hold |
 | E1, extended | 10,000 sampled queries of six schemas with such guards and effects; every route of at most two steps | Every atom true after `n` steps has `max <= n` |
 | Movement frame | 10,000 sampled extended states, each with a step of `SetRelation(actor, containment, t)`, `SetLocus(actor, t)`, or both, in equal shares, under the 27 cascade policies; about one state in eight has a successor that differs from it | Every atom outside the free list keeps its truth |
-| Broken variants | Each atom form dropped from each table row (20); the table without the Focus rule; the destruction row limited to its own source; a `*` term that gives nothing; a local grounded as a named identity; the cost computation one round short; the actor's containment bound, or only one of its two reads free | Each is detected (28) |
+| E1 over levels | 4,000 sampled extended queries of six schemas with such guards and effects; every route of at most two levels, each a walk of up to two pure movement steps and then one step ([walks proof](04-walks-proof.md), T4.9) | Every atom outside the free list that holds after `n` levels has `max <= n` |
+| Broken variants | Each atom form dropped from each table row (20); the table without the Focus rule; the destruction row limited to its own source; a `*` term that gives nothing; a local grounded as a named identity; the cost computation one round short; the actor's containment bound, or only one of its two reads free, each detected by both the movement frame and E1 over levels | Each is detected (28) |
 
 These are finite checks over three named identities and one unnamed one. The
 row that gives no atoms (`SetComponent(Id)`, Locus, Create) has no mutant: an

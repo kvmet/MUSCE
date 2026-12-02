@@ -1,6 +1,6 @@
 # Agency
 
-> Status: **planner, arbiter, pursuit driver, planning manager, and walks built.** The planner searches
+> Status: **planner, arbiter, pursuit driver, planning manager, and travel across rooms built.** The planner searches
 > forward from the world over relation, component, locus, and existence state
 > for a bounded route to the goal, guided by a delete relaxation. It binds
 > Entity inputs from app-supplied Known values and earlier created results,
@@ -9,8 +9,9 @@
 > journal and binds each committed result for the later steps that use it. The
 > planning manager holds each actor's pursuit across ticks,
 > one beat per tick, and plans queued replans within a per-tick budget. A
-> request plans over what the actor perceives, then from a walk to each room
-> its knowledge rungs name. Gauge vocabulary does not plan.
+> request plans over what the actor perceives, then over each wider rung of
+> knowledge, and any step may walk to the room where it applies. Gauge
+> vocabulary does not plan.
 
 Agency lets an entity pursue a world-state goal through the same gameplay acts a
 player uses. It adds selection and planning, not a second mutation or rule path.

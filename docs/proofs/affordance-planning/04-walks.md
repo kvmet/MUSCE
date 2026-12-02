@@ -1,129 +1,168 @@
-# 4. Walks and knowledge rungs
+# 4. Walks and travel steps
 
-> Status: written, pending review (planning rework register, "Walk prefix and
-> knowledge rungs"). Implemented ([correspondence
-> map](implementation-correspondence.md)).
+> Status: written, pending review (planning rework register, "Travel steps").
+> Implemented ([correspondence map](implementation-correspondence.md)).
 
-A request plans one actor's goal over several rooms. A search over movement
-labels finds a walk to each room (D4.12), and each room's plan is D4.9 run from
-the walk's end over that room's knowledge (D4.13). The answer is one route of
-one query: the walk, then the plan. T4.9
-([walks proof](04-walks-proof.md)) gives a run from a walk's end T4.7's answer,
-and T4.10 makes the request's route a route of its room's query, so C1 applies
-to it unchanged. Completeness across rooms is not claimed.
+A request plans one actor's goal across rooms. Its search is D4.11 over a
+*travel graph*: each edge is a step at the node, a walk to a room followed by
+one step there, or a walk alone. A walk is found by a least-cost search over
+pure movement labels (D4.12), and the whole edge counts one level of the
+horizon (D4.13). T4.9 ([walks proof](04-walks-proof.md)) gives the search
+T4.7's answer over the travel graph: on complete traversal it returns a route
+whenever a route of at most `H` levels exists, and every route it returns is a
+route of its query at its exact cost, so C1 applies to it unchanged.
 
 The [movement design](../../architecture/agency/movement.md) gives the
 rationale: a walk found by planning costs a horizon step per room and branches
 on every exit without guidance, and a graph search finds it in time linear in
 rooms and exits.
 
-## D4.12 Walks and rooted runs
+## D4.12 Pure movement and walks
 
-A *movement schema* is a planner-admitted schema with no results whose effects
-are exactly one `SetLocus(Actor, t)` and at most one
-`SetRelation(Actor, containment, t)`, for one input term `t`. A *movement
-label* is a label of a movement schema. Such a step writes only loci and the
-actor's containment slot, which D4.10.2's relaxation leaves free, so a walk
-changes no atom of the estimate. A schema that moves the actor and does more is
-a step of D4.11, not a walk edge. The engine finds movement schemas by their
+A *pure movement schema* is a planner-admitted schema with no results whose
+effects are exactly one `SetLocus(Actor, t)` and at most one
+`SetRelation(Actor, containment, t)`, for one input term `t`. A *pure movement
+label* is a label of a pure movement schema. A schema that moves the actor and
+does more is not pure movement. The engine finds pure movement schemas by their
 effects and names no exit kind.
 
-A *walk* of a query `Q` is a sequence `w = x0, a0, x1, ..., a(m-1), xm` from
-`Q`'s root `x0` in which each `ai` is a label applicable at `xi` in `Q` (D4.2)
-and `x(i+1)` is one of its canonical successors (D4.8). A walk is a route
-prefix of canonical steps (D4.3 without the goal test). Its *end* is `xm`, its
-*length* is `m`, and its cost is D4.3's sum of its weights.
+A *walk* from a node `x` with prefix `p` is a sequence
+`x = y0, a0, y1, ..., a(m-1), ym` in which each `ai` is a pure movement label
+applicable at `yi` (D4.2) with prefix `p` followed by `a0 ... a(i-1)`, and
+`y(i+1)` is one of its canonical successors (D4.8). Its *end* is `ym`, its
+*room* is the actor's locus at `ym`, its *length* is `m`, and its cost is the
+sum of its weights, each read over the whole prefix before it.
 
-For a walk `w` of length `m` and a suffix horizon `H`, `Q^w` is `Q` with horizon
-`m + H`. The *rooted run* from `w` is D4.11 over `Q^w` with `initial_node`
-replaced by `xm`, filed with the trace `w` at `w`'s cost. Every other line of
-D4.11 is unchanged, so each node's remaining horizon is `m + H - |x.p|`, the
-root's is `H`, and each weight reads the whole prefix, the walk's labels
-included. D4.9 *from* `w` is D4.9 with its last line replaced by the rooted run.
+**Walk-moved slots.** A pure movement step changes the actor's containment
+target and the locus of the actor and of every entity it encloses, and no
+other slot (C-D2.4 through C-D2.10). The actor's containment slot and loci have
+no atom of D4.10.2 under the free actor containment, so a walk changes no atom
+of the estimate (the relaxation proof's movement frame). Two walks from `x`
+with the same room end at the same node.
 
-## D4.13 Knowledge rungs and the request
-
-A *request* fixes everything of a D4.1 query but its Known sets and witness
-domains, a suffix horizon `H`, the actor's perception `K0`, a finite set of
-identities, and an ordered list of *rungs*. A rung is
-`(X, rooms)`: a finite set `X` of identities, the exits and rooms the walk may
-use, and a finite map from each of its rooms `r` to a finite set `K_r`, the
-Known values in `r`. The app supplies the rungs.
-
-For a set `S`, `Q[S]` is the request's query whose Known set for every Entity
-input role is `S` and whose formulas use the knowledge mask `S` (C-D3.3). A
-rung's *walk query* is `Q[X]`, and its *room query* for room `r` is
-`Q[X union K_r]`.
+`paths(x, p)` is the least-cost walk from `x` to each room, found by a search
+that pops the least (cost, filing number), keeps the first walk to reach each
+room, and extends each room only from that walk:
 
 ```text
-request(R, meter):
-    answer = D4.9 over Q[K0]
-    if answer is Route: return answer
-    for each rung (X, rooms) in order:
-        for each (r, w) in walks(Q[X], rooms, the empty walk, meter):
-            answer = D4.9 over Q[X union K_r] from w
-            if answer is Route: return answer
-    return NoRoute
-
-walks(QX, rooms, v, meter):
-    file (v's end, v, v's cost)
+paths(x, p, meter):
+    file (x, the empty walk, 0)
     while the frontier is not empty:
         pop the least (cost, filing number)
         r = the actor's locus at the walk's end
-        if r was reached before: continue
-        mark r reached
-        if r is a room of rooms: yield (r, the walk)
-        for each movement label a applicable at the end in QX, in C-D3.9 order:
-            wt = validated_weight(QX, the walk's prefix, a, meter)
-            for each canonical successor x' of a:
-                file (x', the walk followed by (a, x'), exact_add(cost, wt))
+        if r is a room reached before: continue
+        if r is a room: record the walk for r
+        for each pure movement label a applicable at the end, in C-D3.9 order:
+            wt = validated_weight(Q, p followed by the walk's labels, a, meter)
+            for each canonical successor y of a:
+                file (y, the walk followed by (a, y), exact_add(cost, wt))
 ```
 
-The first plan is the actor's own position with the empty walk, over what it
-perceives there, whether or not the actor has a locus. `walks` from a walk `v`
-yields walks that extend `v`, so each is a walk of `QX`, and each weight reads
-`v`'s labels; the request starts from the empty walk. `walks` yields one walk
-per room, in order of walk cost with ties in filing order, and extends each
-room only from the first walk to reach it. A node with no locus, or a locus
-outside `rooms`, is extended but yields nothing. The actor's own room, when it
-is a room of the rung, comes first with the empty walk. The search is bounded
-by the request's meter alone. Each filing, pop, and comparison charges one unit; labels, applicability, weights, successors, and
-cost additions charge as D4.5 and D4.8 specify.
+A node with no locus is extended but recorded for no room. The actor's own
+room is recorded with the empty walk. Each filing, pop, and locus read charges
+one unit; labels, applicability, weights, successors, and cost additions charge
+as D4.5 and D4.8 specify.
 
-A walk of the walk query is a walk of each room query (T4.10's Lemma M): a
-room query's Known sets and mask contain the walk query's, and applicability
-only gains witnesses from a larger mask.
+## D4.13 The travel graph and the request
 
-The request shares one meter across every walk search and room query.
-An Error or exhaustion in any of them aborts the request, as D4.6 aborts.
+Fix a query `Q` (D4.1). At a node `x` with prefix `p`, the *travel edges* are:
 
-**Results.** `Route(trace, cost)` is a route of `Q[K0]` or of one room query
-from its walk (T4.10). `NoRoute` is weaker than D4.4's: `Q[K0]` has no route,
-and for each room `walks` yielded, no successful route of that room query extends its walk within
-`H` more steps (T4.9). It says nothing about a room `walks` did not reach, a
-walk other than the one `walks` found, or a route that needs a step before the
-walk, such as fetching a key before a door.
+1. **Local step.** A label `a` applicable at `x` that is not pure movement,
+   with each canonical successor. This is D4.11's edge.
+2. **Travel step.** A walk `w` in `paths(x, p)` of length at least one, then a
+   label `a` that is not pure movement and is applicable at `w`'s end with
+   prefix `p` followed by `w`'s labels, with each canonical successor of `a`
+   there. Its trace is `w`'s steps then `a`'s, and its cost is `w`'s cost plus
+   `a`'s weight over the whole prefix before it.
+3. **Arrival.** A walk `w` in `paths(x, p)` of length at least one, alone.
+   Offered only when the goal reads a `LocusOf`, or a containment target whose
+   source is the actor, a local, or a constant that names the actor: no other
+   goal condition reads a walk-moved slot.
+
+No pure movement label is a local step. Each edge counts one *level*, and the
+horizon `H` bounds the levels from the root, not the steps.
+
+A travel step's label is a candidate built at `x`, not at `w`'s end. Its
+inputs are bound with the actor's place free: a guard condition that reads a
+walk-moved slot neither narrows a binding nor fixes a local, and a value whose
+slot a walk moves stays in the bound set. Its *stations* are the rooms that
+its guard conditions on the actor's own place force, `LocusOf(Actor, Is(t))`
+and `RelationTarget(Actor, containment, Is(t))`, for each `t` that a constant,
+a chosen input, or a local fixed from a slot no walk moves names. The step is
+tried only at the walks to its stations, or at every walk when no station is
+known, and its applicability is tested at each walk's end.
+
+`travel(Q, meter)` is D4.9 with D4.11 run over the travel edges:
+
+- An expansion takes the label candidates of local and travel steps that
+  D4.10.2 does not reject at `x`. A walk changes no atom, so a rejection at
+  `x` holds at every walk's end.
+- The helpful filter applies to both, by planned label. Arrival is offered
+  only when no candidate is helpful or in the remainder.
+- A child's level is its parent's plus one, and an entry of level `H` is not
+  expanded.
+- `paths(x, p)` is computed once per entry, when a travel step or arrival needs
+  it.
+
+A *request* fixes everything of `Q` but its Known sets and witness domain, and
+carries the actor's perception `K0` and an ordered list of *rungs*, each a
+finite set `K_i` of identities. With `S0 = K0` and `S_i = S_(i-1) union K_i`,
+`Q[S]` is the request's query whose Known set for every Entity input role is
+`S` and whose witness domain is `LiveKnown(S)`.
+
+```text
+request(R, meter):
+    answer = travel(Q[S0], meter)
+    if answer is Route: return answer
+    for i = 1 .. the number of rungs:
+        answer = travel(Q[S_i], meter)
+        if answer is Route with at least one step: return answer
+    return NoRoute
+```
+
+The app supplies `K0` and the rungs. `K0` must hold every witness of a goal
+the actor can bring about, because the driver tests the goal at each beat with
+`K0` as the witness domain. A rung's empty route means the goal holds now only
+under a witness outside `K0`, which the driver would not see, so the request
+treats it as no route.
+
+The request shares one meter across every query. An Error or exhaustion in
+any of them aborts the request, as D4.6 aborts.
+
+**Results.** `Route(trace, cost)` is a successful route of `Q[S_i]` for the
+first `i` that returned one, at its exact D4.3 cost, whose steps group into at
+most `H` levels (T4.9). `NoRoute` means that for each `i`, `Q[S_i]` has no
+successful route of at most `H` levels, where a level is one label that is not
+pure movement after a walk, or a walk alone. A door the actor must open first
+costs a level of its own: fetching a key, unlocking the door, and taking what
+lies behind it is three levels however far apart the rooms are.
 
 ## Source correspondence
 
-[walk.rs](../../../musce_agency/src/plan/walk.rs) holds the request.
+[walk.rs](../../../musce_agency/src/plan/walk.rs) holds the request and the
+travel edges.
 
-- `Request::plan` is `request`: `Query::plan` over `Q[K0]`, then each rung's
-  `Query::walks` over `Q[X]`, and for each room `Query::plan_from`, D4.9 from
-  the walk over `Q[X union K_r]` with horizon `m + H`.
-- `Query::walks` is `walks`, with a heap keyed by walk cost and filing number.
-  It takes the start walk `v`, and `Request::plan` passes `Walk::root`. A
-  label passes the filter only when its schema is a movement schema
-  (`pure_movement`).
-- `Query::guided` takes a `Walk` and files its end with the walk's prefix,
-  bindings, steps, and cost. `Query::plan` passes the empty walk.
+- `Request::plan` is `request`, with `S_i` built by `union` in order.
+- `Query::travel` is `travel`: validation, the named-identity check, the
+  relevance table, then `Query::guided` with `Edges::Travel`.
+- `Query::walks` is `paths`'s search, with a heap keyed by walk cost and
+  filing number; `Query::paths` collects its walks by room.
+- `Query::travel_candidates` builds the travel step candidates with
+  `ActorPlace::Free` and D4.10.2's cut. `Query::stations_reached` reads
+  `musce_action::state::stations` and picks the walks to those rooms, or every
+  walk when it returns `None`. `Query::arrives` is arrival's goal test.
+- [guided.rs](../../../musce_agency/src/plan/guided.rs) holds D4.11:
+  `Edges::Labels` gives D4.11's own edges, and `Edges::Travel` drops pure
+  movement labels from the local steps and adds the travel steps and arrival.
+  `Entry::levels` counts levels, and `Entry::paths` holds `paths(x, p)`.
+- [binding.rs](../../../musce_action/src/state/binding.rs) holds
+  `ActorPlace::Free`: `Walked` reads the actor and everything it encloses at
+  the node, and binding and `stations` skip and widen by it.
 - `Knowledge` holds `K0` and the rungs, and an app's `KnowledgePolicy` gives
   them for each actor. The driver reads `K0` at every beat and the rungs only
   to plan.
 
-Differences that change no answer: `walks` charges one unit for each locus
-read; `walks` passes every room it reaches to the request, which skips the
-rooms a rung does not name; `Query::guided` counts each entry's levels below
-the walk's end and bounds them by `H`, which is `m + H` bounding the prefix's
-length; and the request builds each query's Known sets from its knowledge list
-with `known_inputs`.
+Differences that change no answer: `paths` charges one unit for each locus
+read; a travel step's label is renumbered to its step after the walk; and the
+request builds each query's Known sets from its knowledge list with
+`known_inputs`.

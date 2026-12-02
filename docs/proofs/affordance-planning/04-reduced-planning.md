@@ -109,8 +109,8 @@ costs only goals stated about a future allocation.
 Premise 2 stays a declared property of the registry's gates, owned as D4.8
 states. D4.9 does not test it.
 
-D4.12 defines D4.9 from a walk, which runs D4.11 from the walk's end, and
-D4.13's request runs it once per room ([walks](04-walks.md)).
+D4.13 runs D4.11 over travel edges, each a walk then one step, and its
+request runs that search once per rung of knowledge ([walks](04-walks.md)).
 
 ## Source correspondence
 

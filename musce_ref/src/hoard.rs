@@ -546,6 +546,75 @@ mod tests {
         );
     }
 
+    /// An exit from `from` to `to`, named `name`.
+    fn exit(w: &mut World, name: &str, from: EntityId, to: EntityId) -> EntityId {
+        let exit = spawn(w, |b| {
+            b.add(Exit);
+            b.add(Name(name.into()));
+        });
+        w.relate::<LeadsFrom>(exit, from).unwrap();
+        w.relate::<LeadsTo>(exit, to).unwrap();
+        exit
+    }
+
+    /// A room with `description`.
+    fn room(w: &mut World, description: &str) -> EntityId {
+        let description = description.to_string();
+        spawn(w, |b| {
+            b.add(Locus);
+            b.add(Description(description));
+        })
+    }
+
+    /// Ticks until the bead rests in the nest, at most `ticks` of them.
+    fn tick_until_stowed(f: &mut Fixture, ticks: u64) {
+        for n in 1..=ticks {
+            tick(&mut f.world, HOARD_EVERY * n);
+            if f.world.container_of(f.bead) == Some(f.nest) {
+                return;
+            }
+        }
+        panic!("the bead never reached the nest");
+    }
+
+    /// A bead loose in the loft and the nest up in the roost: the magpie takes
+    /// the bead, flies up, and stows it. Each plan step may walk first, so
+    /// the route is two steps.
+    #[test]
+    fn a_magpie_takes_a_bead_here_to_a_nest_elsewhere() {
+        let mut f = fixture();
+        let roost = room(&mut f.world, "a draughty roost");
+        exit(&mut f.world, "up", f.room, roost);
+        f.world.move_entity(f.nest, roost).unwrap();
+        f.world
+            .insert(f.magpie, Hoarder { urge: THRESHOLD })
+            .unwrap();
+
+        tick_until_stowed(&mut f, 4);
+        assert_eq!(f.world.enclosing_locus(f.magpie), Some(roost));
+    }
+
+    /// The bead lies in the den and the nest in the roost, both off the loft:
+    /// the magpie flies to the den, takes the bead, flies to the roost, and
+    /// stows it.
+    #[test]
+    fn a_magpie_fetches_a_bead_from_another_room() {
+        let mut f = fixture();
+        let roost = room(&mut f.world, "a draughty roost");
+        let den = room(&mut f.world, "a dusty den");
+        exit(&mut f.world, "up", f.room, roost);
+        exit(&mut f.world, "east", f.room, den);
+        exit(&mut f.world, "west", den, f.room);
+        f.world.move_entity(f.nest, roost).unwrap();
+        f.world.move_entity(f.bead, den).unwrap();
+        f.world
+            .insert(f.magpie, Hoarder { urge: THRESHOLD })
+            .unwrap();
+
+        tick_until_stowed(&mut f, 8);
+        assert_eq!(f.world.enclosing_locus(f.magpie), Some(roost));
+    }
+
     /// A controller halts the drive: piloting the magpie stops it acquiring, its urge
     /// frozen, exactly as controlling a wanderer stops it moving.
     #[test]

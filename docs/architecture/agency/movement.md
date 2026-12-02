@@ -1,16 +1,16 @@
 # Movement
 
-> Status: the walk, the rooted plan, and the request are built
-> (`musce_agency::plan::Request`) and specified (D4.12, D4.13, T4.9, T4.10),
-> pending review. The reference app has one rung: a creature knows the way to
-> its nest. Memory as belief, common knowledge, and the truth rung are
-> proposed, not built.
+> Status: travel steps and the request are built (`musce_agency::plan::Request`)
+> and specified (D4.12, D4.13, T4.9, T4.10), pending review. The reference app
+> has one flat rung: every room, every exit, and each room's direct contents.
+> Memory as belief, common knowledge, the truth rung, and near and far rungs
+> are proposed, not built.
 
-A walk is found by graph search, not by planning. The planner plans what to do
-in one room. A pathfinder finds the walk to that room, and the route the driver
-runs is the walk followed by the plan. The rooms tried come from what the actor
-knows, in rungs: its own memory first, then wider knowledge when the goal allows
-it.
+A walk is found by graph search, not by planning. The planner plans steps; any
+step may first walk to the room where it applies, and the walk and the step
+together count one level of the horizon. The Known values come from what the
+actor knows, in rungs: what it perceives first, then wider knowledge when that
+finds no route.
 
 ## Why a walk is not planning
 
@@ -19,39 +19,57 @@ scores the same. A walk of N rooms would cost N steps of the horizon, and the
 search would branch on every exit at every room without guidance. A search over
 the room graph finds the same walk exactly, in time linear in rooms and exits.
 
-## The walk prefix
+## Walks and travel steps
 
-A movement schema is an admitted schema with no results whose effects are
+A pure movement schema is an admitted schema with no results whose effects are
 exactly `SetLocus(Actor, x)` and at most `SetRelation(Actor, containment, x)`,
-for one input `x`. Such a step changes only where the actor stands, which the
-estimate does not read, so a walk leaves the estimate unchanged. A schema that
-moves the actor and does more is planned as an ordinary step. The engine finds
-movement schemas by their effects, so it names no exit kind; in the reference
-app, `go` is the only one.
+for one input `x`. Such a step changes only where the actor stands and where
+what it carries lies, which the estimate does not read, so a walk leaves the
+estimate unchanged. A schema that moves the actor and does more is planned as an
+ordinary step. The engine finds pure movement schemas by their effects, so it
+names no exit kind; in the reference app, `go` is the only one.
 
-The pathfinder searches outward from a walk's end, the actor's room at the
-root for a request. At each room it builds
-the movement labels over the actor's knowledge at that room and tests each at
-the modeled node, as [`Query::labels`](planner.md) does: input liveness, the
-guards, and the exclusions. A locked exit fails its guard, so it is not an
-edge. Each edge costs its label's weight from the app's `Weights`, and rooms are
-visited in order of walk cost. The request's meter is the only bound on the
-search; a bound on walk cost is an addition if a game needs one.
+The pathfinder searches outward from a node. At each room it builds the pure
+movement labels over the query's Known values and tests each at the modeled
+node, as [`Query::labels`](planner.md) does: input liveness, the guards, and the
+exclusions. A locked exit fails its guard, so it is not an edge. Each edge costs
+its label's weight from the app's `Weights`, read over the whole prefix, and
+rooms are visited in order of walk cost. The request's meter is the only bound
+on the search; a bound on walk cost is an addition if a game needs one.
 
-Each walk the pathfinder finds is a sequence of applicable labels, so it is a
-route prefix (D4.3). Its end node is the modeled world with the actor in the
-target room.
+At each node the search expands, a step can be:
+
+- a step there, as in one room;
+- a **travel step**: the least-cost walk to a room, then a step there. Its
+  inputs are bound at the node with the actor's place free, and it is tried
+  only in the rooms its guards place the actor in (its stations), or in every
+  reached room when its guards name none;
+- an **arrival**: a walk alone, when the goal reads where something is.
+
+Each counts one level. Pure movement is never a step of its own, so the
+horizon counts what the actor does, not how far it goes. A barred door is one
+level: unbar it from its side, then walk through. Fetching a key, unlocking a
+door, and taking what lies behind it is three levels however far apart the
+rooms are.
 
 ## Knowledge rungs
 
-A request carries an ordered list of knowledge rungs. Each rung names a set of
-rooms and the Known values in each, and the request climbs to the next rung only
-when the current one finds no route. The app supplies the rungs through its
-`KnowledgePolicy`, which also gives what the actor perceives at each beat; the
-engine sees only the list. The reference app builds one rung today: when a
-creature's nest is in another room, it knows every room and exit, and in the
-nest's room it knows the room's contents, the nest's, and its own. The design
-for the reference app:
+A request carries an ordered list of knowledge rungs, each a set of Known
+values. The first plan uses what the actor perceives; each later plan adds the
+next rung to everything before it, and runs only when every earlier plan finds
+no route. The app supplies the rungs through its `KnowledgePolicy`, which also
+gives what the actor perceives at each beat; the engine sees only the list.
+
+What the actor perceives is also the goal's witness domain at each beat, so it
+must hold every witness of a goal the actor can bring about: the driver checks
+the goal over it alone. A rung whose plan finds the goal already true finds no
+route, because the driver would not see that witness.
+
+The reference app builds one flat rung: every room, every exit, and each room's
+direct contents. Near and far knowledge is a choice of rungs, not of search: a
+first rung of the rooms within a few exits and what lies in them, then a rung
+of everything else. The flat rung waits for a map large enough to tell them
+apart. The design for the reference app:
 
 1. **Memory.** The rooms where the actor saw an entity that could serve the
    goal, and what it saw there. The plan starts from that memory as belief
@@ -67,9 +85,9 @@ truth: an actor that crosses districts to find one in stock is plausible.
 A goal to find a player stops at memory, so an actor that never saw the player
 has to go and look.
 
-A memory rung selects rooms by relevance: a room is tried only when it holds a
+A memory rung holds rooms by relevance: a room enters it only when it holds a
 remembered entity that some relevant grounding (D4.10.2) can bind. A room with
-nothing relevant in memory is not tried.
+nothing relevant in memory stays out.
 
 Schemas are what every actor knows about how the world works, so they cost no
 per-actor state: `buy`'s guards say what a seller must be. A fungible item the
@@ -88,29 +106,24 @@ so belief applies only to the rooms it remembers.
 
 ## Planning across rooms
 
-One request plans room by room, starting at the lowest rung:
+One request runs one search per rung, starting with what the actor perceives:
 
-1. Take the next room the rung names, in order of walk cost. The actor's own
-   room comes first, with an empty walk.
-2. Plan from the walk's end node, with the rung's Known values for that room.
-3. If the plan finds a route, return the walk followed by that route. Otherwise
-   take the next room, and after the rung's last room, the next rung.
+1. Plan over the rung's Known values, added to every earlier rung's. Any step
+   may walk first; the horizon counts levels.
+2. If the plan finds a route, return it. Otherwise take the next rung.
 
-The pathfinder walks over the exits the rung knows. The search stops at the
-first room with a route: the nearest room on the lowest rung where the goal can
-be met, not the cheapest route overall. This matches the guided search, which
-returns its first route.
-
-The horizon counts only the plan after the walk, so a walk of any length counts
-as one level. Every room's plan charges the request's one meter, and the
+The search returns its first route, as the guided search does: not the
+cheapest route overall. The helpful labels of the estimate pick which step to
+try first, and equal witnesses, such as two beads in different rooms, are tried
+in order of walk cost. Every plan charges the request's one meter, and the
 [planning manager](planning-manager.md)'s per-tick budget charges the whole
-request. A room where the goal is out of reach costs its table and one
+request. A rung where the goal is out of reach costs its table and one
 estimate, because the root is a dead end.
 
 ## Execution
 
-The driver runs the walk and the plan as one route, one beat per tick, with no
-new rules:
+The driver runs the route, walks included, one beat per tick, with no new
+rules:
 
 - Dispatch rechecks each `go` beat at the live world.
 - A refused beat excludes its grounding and requests a replan, and the next walk
@@ -126,22 +139,16 @@ new rules:
 ## Specification
 
 [Walks](../../proofs/affordance-planning/04-walks.md) states this design
-formally. D4.12 defines movement labels, walks, and the rooted plan from a
-walk's end. D4.13 defines rungs and the request. Each room's query holds the
-rung's walk knowledge and the room's Known values. Applicability only grows
-with knowledge, because a guard's locals are existential, so the walk is a
-route prefix of that query too. The returned route is a route of one query, so
-C1 and T6.1 apply to it unchanged.
+formally. D4.12 defines pure movement labels and walks. D4.13 defines travel
+steps, arrival, and the request. The returned route is a route of one query,
+so C1 and T6.1 apply to it unchanged.
 
 The [walks proof](../../proofs/affordance-planning/04-walks-proof.md) gives the
-rooted plan T4.7's answer (T4.9) and the request's route its soundness (T4.10).
-One obligation remains, with memory: a belief root must be coherent, as the
-live world is (C-D1.3). Remembered slots replace live ones one functional slot
-at a time, and a remembered containment must not close a cycle with the live
-ones.
-
-Completeness across rooms is not claimed: a route that needs a step between two
-rooms, such as fetching a key before a door, is out of reach (below).
+search T4.7's soundness and completeness over routes of at most `H` levels
+(T4.9) and the request's route its soundness (T4.10). One obligation remains,
+with memory: a belief root must be coherent, as the live world is (C-D1.3).
+Remembered slots replace live ones one functional slot at a time, and a
+remembered containment must not close a cycle with the live ones.
 
 ## Open decisions
 
@@ -154,12 +161,12 @@ rooms, such as fetching a key before a door, is out of reach (below).
 
 ## Deferred
 
-- **A reach step inside the planner.** "Reach room X" as one planner step whose
-  guard is "a walk exists at the modeled node". It plans steps between rooms
-  (key, door, room), and the pathfinder above serves it unchanged. It needs a
-  reachability condition, which the predicate language cannot state, so it
-  needs new D4 and relaxation (T4.8) work. It waits for content with such a
-  puzzle.
+- **Door guidance.** The estimate reads no locus, so it gives no pull toward
+  the door that blocks a walk; unbarring is found by search, not guidance. An
+  addition when a map has enough doors to make that search costly.
+- **A walk cache.** Each expansion that tries a travel step computes its walks
+  once. A cache across expansions waits for a measurement that shows walks
+  dominate.
 - **Positions inside a room.** Grid cells and adjacency stay app state, like
   `Xyz`.
 

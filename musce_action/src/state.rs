@@ -25,7 +25,7 @@ mod observation;
 mod reads;
 mod successor;
 mod validation;
-pub use binding::bind_by_guards;
+pub use binding::{ActorPlace, bind_by_guards, stations};
 pub use observation::{Baseline, Expected, Reading, Slot};
 pub use reads::{Node, StateReads};
 pub use successor::{Successor, SuccessorError};

@@ -37,7 +37,7 @@ it again lowers nothing there, and by induction neither does any later round.
 Both run at most `r` rounds, so the final values on `R_S` agree.
 
 `dead` and `key` read only the goal atoms of every alternative, which lie in
-`R_S`. `helpful` starts from the best alternative's atoms and steps from an atom to its achiever, which gives that
+`R_S`. `helpful` starts from the best alternatives' atoms and steps from an atom to its achiever, which gives that
 atom and so lies in `S`, then to the achiever's needs, which lie in `R_S`. Each
 value it reads is equal in both, so the reached achievers are the same, and so
 are the helpful groundings. ∎

@@ -866,9 +866,9 @@ impl Query<'_> {
                 break;
             }
         }
-        // The best alternative: least `h_add` among those whose atoms all
-        // have a finite `max`, the first on ties.
-        let mut best: Option<(u64, &Vec<usize>)> = None;
+        // The best alternatives: least `h_add` among those whose atoms all
+        // have a finite `max`.
+        let mut best: Option<(u64, Vec<&Vec<usize>>)> = None;
         for alternative in &table.goal {
             meter.charge()?;
             if alternative.iter().any(|&atom| max[atom] == INF) {
@@ -879,12 +879,14 @@ impl Query<'_> {
             let key = alternative
                 .iter()
                 .fold(0u64, |sum, &atom| sum.saturating_add(add[atom]));
-            if best.is_none_or(|(least, _)| key < least) {
-                best = Some((key, alternative));
+            match &mut best {
+                Some((least, tied)) if key == *least => tied.push(alternative),
+                Some((least, _)) if key > *least => {}
+                _ => best = Some((key, vec![alternative])),
             }
         }
         let mut helpful = vec![false; table.groundings.len()];
-        let Some((key, alternative)) = best else {
+        let Some((key, tied)) = best else {
             return Ok(Estimate {
                 dead: true,
                 key: INF,
@@ -895,7 +897,7 @@ impl Query<'_> {
         };
         let mut reached = vec![false; table.groundings.len()];
         let mut visited = vec![false; table.atoms.len()];
-        let mut pending: Vec<usize> = alternative.clone();
+        let mut pending: Vec<usize> = tied.into_iter().flatten().copied().collect();
         while let Some(atom) = pending.pop() {
             if add[atom] == 0 || std::mem::replace(&mut visited[atom], true) {
                 continue;

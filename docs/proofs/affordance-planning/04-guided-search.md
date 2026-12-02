@@ -95,6 +95,10 @@ D4.11 merges no nodes: equal observations with different prefixes stay distinct
 (C-D3.6), and D4.7's merge obligation stays open. Its reductions are the dead-end
 cut and the label filter, which E1 and E2 license (T4.7).
 
+D4.13 ([walks](04-walks.md)) runs this procedure over a different edge set: a
+step at the node, a walk then one step, or a walk alone, each one level, with
+`|e.x.p|` read as the entry's level. T4.9 carries T4.7 to those edges.
+
 ## Source correspondence
 
 The planner's entry runs D4.11

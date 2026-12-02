@@ -3,11 +3,13 @@
 //! of its room, and `take(item)` holds an item in the actor's room. The goal
 //! is to hold a marked item.
 
-use std::collections::BTreeMap;
-
 use musce_core::{Cascade, Component, Id, marker};
 
 use super::*;
+
+mod travel;
+use crate::plan::estimate::Filter;
+use crate::plan::guided::Edges;
 use crate::plan::walk::Walk;
 use crate::plan::{Knowledge, Request, Rung};
 
@@ -243,19 +245,16 @@ impl Map {
     }
 
     /// What the actor perceives, and one rung that knows every room and
-    /// exit, with each of `rooms` known down to its contents.
+    /// exit and the contents of each of `rooms`.
     fn knowledge(&self, rooms: &[usize]) -> Knowledge {
-        let mut map = self.rooms.to_vec();
-        map.extend([self.ab, self.bc, self.ac]);
+        let mut known = self.rooms.to_vec();
+        known.extend([self.ab, self.bc, self.ac]);
+        for &room in rooms {
+            known.extend(self.contents(self.rooms[room]));
+        }
         Knowledge {
             here: self.here(),
-            rungs: vec![Rung {
-                map,
-                rooms: rooms
-                    .iter()
-                    .map(|&room| (self.rooms[room], self.contents(self.rooms[room])))
-                    .collect::<BTreeMap<_, _>>(),
-            }],
+            rungs: vec![Rung { known }],
         }
     }
 
@@ -356,7 +355,7 @@ fn the_first_plan_takes_what_the_actor_perceives() {
 }
 
 #[test]
-fn a_room_the_rung_does_not_name_is_not_planned() {
+fn an_item_no_rung_knows_is_not_planned() {
     let map = map([0, 0, 1]);
     assert!(map.plan(&Unit, &map.knowledge(&[1])).is_none());
     assert!(map.plan(&Unit, &Knowledge::here(map.here())).is_none());
@@ -394,6 +393,65 @@ fn the_request_charges_one_meter() {
     ));
 }
 
+/// The rung knows a marked item in C, so the goal holds at the rung's root,
+/// but the driver checks the goal over what the actor perceives, which does
+/// not witness it: the rung's empty route is no route.
+#[test]
+fn a_rung_where_the_goal_already_holds_is_no_route() {
+    let mut map = map([0, 0, 1]);
+    let item = map.contents(map.rooms[2])[0];
+    let x = LocalId::new("x").unwrap();
+    map.goal = Formula::new(
+        vec![Local::new(x.clone(), ValueSort::Entity)],
+        vec![
+            Condition::RelationTarget {
+                source: Term::Local(x.clone()),
+                relation: containment(),
+                target: OptionalEntity::Is(Term::Constant(Value::Entity(map.rooms[2]))),
+            },
+            Condition::ComponentPresent {
+                entity: Term::Local(x),
+                component: component_id::<Marked>(),
+                present: true,
+            },
+        ],
+    );
+    let knowledge = map.knowledge(&[2]);
+    assert!(knowledge.rungs[0].known.contains(&item));
+    assert!(map.plan(&Unit, &knowledge).is_none());
+}
+
+/// Under travel, a pure movement label is no edge of its own: a walk before
+/// a step takes its place.
+#[test]
+fn travel_offers_no_pure_movement_label() {
+    let map = map([0, 0, 1]);
+    let knowledge = map.knowledge(&[2]);
+    let guest = Verdict::guest();
+    let request = map.request(&Unit, &guest, Vec::new());
+    let query = request.query(&knowledge.rungs[0].known, 1);
+    let mut meter = Meter::new(u64::MAX);
+    let table = query.table(&mut meter).unwrap();
+    let root = Node::new(&map.world);
+    let mut edges = |edges| {
+        let mut estimate = query.estimate(&table, &root, 1, &mut meter).unwrap();
+        query
+            .filtered_labels(
+                &table,
+                &mut Filter::default(),
+                &mut estimate,
+                &root,
+                &[],
+                &Bindings::default(),
+                edges,
+                &mut meter,
+            )
+            .unwrap()
+    };
+    assert_eq!(actions(&edges(Edges::Labels)), [map.go(map.ab, 1)]);
+    assert!(edges(Edges::Travel).is_empty());
+}
+
 /// The actor sits in a box in room A, so its locus is the room and its
 /// container is the box.
 #[test]
@@ -406,7 +464,7 @@ fn exits_bind_by_guard_in_known_order() {
     let knowledge = map.knowledge(&[1, 2]);
     let guest = Verdict::guest();
     let request = map.request(&Unit, &guest, Vec::new());
-    let query = request.query(&knowledge.rungs[0].map, 1);
+    let query = request.query(&knowledge.rungs[0].known, 1);
     let root = Node::new(&map.world);
     let labels = labels_at(&query, &root);
     assert_eq!(
@@ -439,7 +497,7 @@ fn the_estimate_reads_no_actor_containment() {
         let knowledge = map.knowledge(&[1, 2]);
         let guest = Verdict::guest();
         let request = map.request(&Unit, &guest, Vec::new());
-        let query = request.query(&knowledge.rungs[0].map, 2);
+        let query = request.query(&knowledge.rungs[0].known, 2);
         let mut meter = Meter::new(u64::MAX);
         let table = query.table(&mut meter).unwrap();
         let root = Node::new(&map.world);
@@ -566,7 +624,7 @@ fn a_walk_from_a_modeled_node_reads_its_doors() {
     let knowledge = map.knowledge(&[]);
     let guest = Verdict::guest();
     let request = map.request(&Unit, &guest, Vec::new());
-    let query = request.query(&knowledge.rungs[0].map, 1);
+    let query = request.query(&knowledge.rungs[0].known, 1);
     let [a, b, c] = map.rooms;
     assert_eq!(
         walked(&query, Walk::root(&map.world)),
@@ -653,7 +711,7 @@ fn only_a_pure_movement_schema_is_a_walk_edge() {
     let knowledge = map.knowledge(&[]);
     let guest = Verdict::guest();
     let request = map.request(&Unit, &guest, Vec::new());
-    let query = request.query(&knowledge.rungs[0].map, 1);
+    let query = request.query(&knowledge.rungs[0].known, 1);
     let blink = |room: usize| ground("blink", map.actor, &[map.rooms[room]]);
     let reached: Vec<_> = walked(&query, Walk::root(&map.world))
         .into_iter()

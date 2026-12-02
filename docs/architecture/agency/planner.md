@@ -22,7 +22,10 @@ a guard's relation or locus condition pins, such as an exit that
 `exit LeadsFrom here` names or an item `same_locus` places, first takes only the
 values that condition reads at the node, through a relation's forward slot or
 reverse index or a locus's contents (`bind_by_guards`). The labels are the same;
-a room's exits cost its exit count, not the map's size. A reference
+a room's exits cost its exit count, not the map's size. A step after a walk
+binds the same way with the actor's place free (`ActorPlace::Free`): what a
+walk moves, the actor's containment and the locus of the actor and what it
+carries, binds nothing ([movement](movement.md)). A reference
 and an equal Known value stay two labels. A prefix result missing from the store
 is `PlanError::MissingBinding`.
 

@@ -3,34 +3,10 @@
 //! both searches.
 
 use super::*;
-use musce_action::state::bind_by_guards;
+use musce_action::state::{ActorPlace, bind_by_guards};
 
 use crate::plan::estimate::Filter;
-use crate::plan::walk::Walk;
-
-/// xorshift64*, seeded, so every run draws the same scenes.
-struct Draw(u64);
-
-impl Draw {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 >> 12;
-        self.0 ^= self.0 << 25;
-        self.0 ^= self.0 >> 27;
-        self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
-    }
-
-    fn below(&mut self, n: usize) -> usize {
-        (self.next() % n as u64) as usize
-    }
-
-    fn one_in(&mut self, n: usize) -> bool {
-        self.below(n) == 0
-    }
-
-    fn pick<T: Clone>(&mut self, items: &[T]) -> T {
-        items[self.below(items.len())].clone()
-    }
-}
+use crate::plan::guided::Edges;
 
 fn effect(draw: &mut Draw, terms: &[Term]) -> Effect {
     let subject = draw.pick(terms);
@@ -397,12 +373,8 @@ fn relevance_agrees(query: &Query<'_>, draw: &mut Draw) -> Relevance {
         .collect();
     assert_eq!(relevant.order(), order, "table order");
     assert_eq!(
-        query
-            .guided(&relevant, Walk::root(query.world), &mut meter)
-            .unwrap(),
-        query
-            .guided(&full, Walk::root(query.world), &mut meter)
-            .unwrap(),
+        query.guided(&relevant, Edges::Labels, &mut meter).unwrap(),
+        query.guided(&full, Edges::Labels, &mut meter).unwrap(),
         "the table changes no route"
     );
     let mut covered = Relevance {
@@ -448,6 +420,7 @@ fn relevance_agrees(query: &Query<'_>, draw: &mut Draw) -> Relevance {
                 &node,
                 &prefix,
                 &bindings,
+                Edges::Labels,
                 &mut meter,
             )
             .unwrap();
@@ -515,6 +488,7 @@ fn binds_a_first_input(query: &Query<'_>, node: &Node<'_>) -> bool {
             query.actor,
             &[],
             first.id(),
+            ActorPlace::AtNode,
             &mut Meter::new(u64::MAX),
         )
         .unwrap()
