@@ -1,10 +1,11 @@
-//! Binding an input by its guards: the values a relation condition on the
-//! input allows at a node, read through the relation's forward slot or its
-//! reverse index instead of tested one candidate at a time.
+//! Binding an input by its guards: the values a relation or locus condition
+//! on the input allows at a node, read through the relation's forward slot,
+//! its reverse index, or a locus's contents instead of tested one candidate at
+//! a time.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use musce_core::EntityId;
+use musce_core::{Containment, EntityId, Relation};
 
 use super::{EvaluationError, Node, StateReads, StateRegistry};
 use crate::meter::{Abort, Meter};
@@ -17,11 +18,11 @@ use crate::schema::{
 /// binds it. Every value for which the guards hold is in the set, so a caller
 /// may test only its members.
 ///
-/// A condition binds the parameter when it is `RelationTarget` with the
-/// parameter on one side and, on the other, the actor, a constant, a chosen
-/// input, or a local that another condition of the same guard fixes through a
-/// `LocusOf` or `RelationTarget` read. Charges one unit per condition read and
-/// per value bound.
+/// A condition binds the parameter when it is `RelationTarget` or `LocusOf`
+/// with the parameter on one side and, on the other, the actor, a constant, a
+/// chosen input, or a local that another condition of the same guard fixes
+/// through a `LocusOf` or `RelationTarget` read. Charges one unit per condition
+/// read, per container whose contents are read, and per value bound.
 pub fn bind_by_guards(
     state: &StateRegistry,
     node: &Node<'_>,
@@ -82,36 +83,40 @@ fn bind_in(
     let is_parameter = |term: &Term| matches!(term, Term::Input(id) if id == parameter);
     let mut bound: Option<BTreeSet<EntityId>> = None;
     for condition in formula.conditions() {
-        let Condition::RelationTarget {
-            source,
-            relation,
-            target: OptionalEntity::Is(target),
-        } = condition
-        else {
-            continue;
+        // `None` for `LocusOf`, which reads the locus slot.
+        let (source, relation, target) = match condition {
+            Condition::RelationTarget {
+                source,
+                relation,
+                target: OptionalEntity::Is(target),
+            } => (source, Some(relation), target),
+            Condition::LocusOf {
+                entity,
+                locus: OptionalEntity::Is(target),
+            } => (entity, None, target),
+            _ => continue,
         };
         let values = if is_parameter(source) {
             let Some(target) = value(target) else {
                 continue;
             };
             meter.charge()?;
-            match target {
-                Some(target) => sources(state, node, relation, target)?,
-                None => BTreeSet::new(),
+            match (target, relation) {
+                (None, _) => BTreeSet::new(),
+                (Some(target), Some(relation)) => sources(state, node, relation, target)?,
+                (Some(target), None) => located_in(state, node, target, meter)?,
             }
         } else if is_parameter(target) {
             let Some(source) = value(source) else {
                 continue;
             };
             meter.charge()?;
-            match source {
-                Some(source) => node
-                    .relation_target(state, relation, source)
-                    .map_err(Abort::Error)?
-                    .into_iter()
-                    .collect(),
-                None => BTreeSet::new(),
-            }
+            let read = match (source, relation) {
+                (None, _) => Ok(None),
+                (Some(source), Some(relation)) => node.relation_target(state, relation, source),
+                (Some(source), None) => node.locus(state, source),
+            };
+            read.map_err(Abort::Error)?.into_iter().collect()
         } else {
             continue;
         };
@@ -195,4 +200,30 @@ fn sources(
         .sources_by_tag(relation, target)
         .map_err(|_| Abort::Error(EvaluationError::UnknownRelation(relation.clone())))?;
     Ok(sources.into_iter().collect())
+}
+
+/// The live entities whose locus is `locus` at `node`: its contents, and
+/// theirs, down to the next locus. Charges one unit per container read.
+fn located_in(
+    state: &StateRegistry,
+    node: &Node<'_>,
+    locus: EntityId,
+    meter: &mut Meter,
+) -> Result<BTreeSet<EntityId>, Abort<EvaluationError>> {
+    let mut located = BTreeSet::new();
+    if !node.marked(locus) {
+        return Ok(located);
+    }
+    let containment = RelationId::new(Containment::TARGET_TAG).expect("static relation id");
+    let mut pending = vec![locus];
+    while let Some(container) = pending.pop() {
+        meter.charge()?;
+        for entity in sources(state, node, &containment, container)? {
+            if !node.marked(entity) {
+                pending.push(entity);
+            }
+            located.insert(entity);
+        }
+    }
+    Ok(located)
 }

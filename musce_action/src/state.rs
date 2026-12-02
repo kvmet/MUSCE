@@ -20,6 +20,7 @@ use crate::schema::{
 use crate::{GaugeId, GaugeLevel, GaugeTarget};
 
 mod binding;
+mod fixed;
 mod observation;
 mod reads;
 mod successor;
@@ -732,9 +733,14 @@ impl StateRegistry {
             return Ok(true);
         };
 
-        let candidates = self
-            .local_candidates(local.id(), local.sort(), reads, domain)
-            .map_err(Abort::Error)?;
+        let candidates = match self.fixed_candidates(
+            local, formula, schema, action, outcome, reads, domain, locals, meter,
+        )? {
+            Some(candidates) => candidates,
+            None => self
+                .local_candidates(local.id(), local.sort(), reads, domain)
+                .map_err(Abort::Error)?,
+        };
         for candidate in candidates {
             meter.charge()?;
             locals.insert(local.id().clone(), candidate);

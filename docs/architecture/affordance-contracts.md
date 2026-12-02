@@ -56,7 +56,10 @@ charge per unit of work is Rust's own; the planning proofs fix only that a
 completed answer is the specified answer.
 
 `StateRegistry::evaluate_metered` charges one unit per condition read and one per
-local candidate bound, and stops at the first false condition. Its
+local candidate bound, and stops at the first false condition. A local that a
+`LocusOf(u, Is(l))` or `RelationTarget(u, r, Is(l))` condition fixes from a term
+already known takes only the value that read gives, for one more unit, since the
+condition holds for no other. Its
 `WitnessDomain` is `Live` (every live entity) or `LiveKnown` (the live members of
 a supplied set), the two Entity local domains of C-D1.5. `evaluate`, which
 dispatch, offers, and the effect oracle call, is the same evaluator under a budget

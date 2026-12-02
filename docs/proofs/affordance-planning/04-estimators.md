@@ -165,14 +165,17 @@ rest keep their order (T4.8, Lemma F,
 
 **Binding by guard.** Every enumeration of label candidates, D4.8's and
 D4.11's, may bind a slot from its guards before it enumerates the slot's Known
-values. A guard condition `RelationTarget(s, R, Is(t))` binds the slot when
-the slot is `s` or `t` and the other side is the actor, a constant, a slot the
+values. A guard condition `RelationTarget(s, R, Is(t))` or `LocusOf(s, Is(t))`
+binds the slot when the slot is `s` or `t` and the other side is the actor, a constant, a slot the
 prefix fixes with a Known value or a bound result reference, or a local of the
 same guard fixed at `x`. A local is fixed by a condition `LocusOf(u, Is(l))` or
 `RelationTarget(u, R', Is(l))` whose `u` is known in the same sense, to `u`'s
 locus or `R'` target at `x`, or to no value when that read is unset. The bound
 values are the sources of `R` at the other side's value read at `x` when the
-slot is `s`, and the `R` target of that value when the slot is `t`. When
+slot is `s`, and the `R` target of that value when the slot is `t`. For
+`LocusOf`, they are the live entities whose locus is that value, read through
+its contents down to the next locus, when the slot is `s`, and that value's
+locus when the slot is `t`. When
 several conditions bind the slot, it takes their intersection. The slot then
 takes the Known values among the bound ones, in the Known order, then every
 result reference. A slot no condition binds takes every Known value and result
@@ -186,4 +189,5 @@ or guard read does (D4.5), and each round charges one unit per grounding
 visited and one per atom lowered. Rejection by prefix charges one unit per
 schema walked, per prefix extended, and per condition tested, and each atom it
 reads charges as a guard read, at most once per node. Binding by guard charges
-one unit per condition read and per value bound.
+one unit per condition read, per container whose contents a `LocusOf` binding
+reads, and per value bound.

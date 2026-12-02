@@ -152,7 +152,7 @@ each node's cost rounds, which visit every grounding, and each expansion's
 label enumeration, which tests every tuple. Over the full table, at 40 items,
 they take 49,331, 11,030, and 28,331 of the replan's 104,978 units, and only 82
 of the table's 6,806 groundings can affect the goal. With both cuts below, the
-replan costs 6,490 units (0.66 ms).
+replan costs 5,668 units (0.62 ms).
 
 Two cuts remove that growth, and both are needed:
 

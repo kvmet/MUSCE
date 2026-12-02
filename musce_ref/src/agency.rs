@@ -15,7 +15,7 @@ use crate::kinds::Exit;
 pub const HORIZON: usize = 2;
 
 /// The meter units one replan may spend. A replan over the reference
-/// vocabulary spends about 1,000 units at 5 items and 6,500 at 40; a unit
+/// vocabulary spends about 950 units at 5 items and 5,700 at 40; a unit
 /// costs about 100 ns in a release build.
 pub const BUDGET: u64 = 100_000;
 

@@ -18,9 +18,10 @@ applicable labels at a modeled node: each admitted schema with each tuple of the
 input's Known values and a `ResultRef` to every earlier declared result, each
 resolved through the store, then checked by `AffordanceRegistry::blocked` at the
 node over the query's witness domain, then against the exclusions. A slot that
-a guard's relation condition pins, such as an exit that `exit LeadsFrom here`
-names, first takes only the values that relation reads at the node, through its
-forward slot or its reverse index (`bind_by_guards`). The labels are the same;
+a guard's relation or locus condition pins, such as an exit that
+`exit LeadsFrom here` names or an item `same_locus` places, first takes only the
+values that condition reads at the node, through a relation's forward slot or
+reverse index or a locus's contents (`bind_by_guards`). The labels are the same;
 a room's exits cost its exit count, not the map's size. A reference
 and an equal Known value stay two labels. A prefix result missing from the store
 is `PlanError::MissingBinding`.

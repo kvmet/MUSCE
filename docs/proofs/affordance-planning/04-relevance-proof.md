@@ -106,8 +106,8 @@ yields the candidates it keeps in C-D3.9's enumeration order. With rejection by
 prefix, the enumeration yields every applicable candidate less `rejects`, in
 order, so the labels and their order are unchanged.
 
-*Proof.* Let a condition `c = RelationTarget(s, R, Is(t))` of guard `γ` bind
-slot `k` at a prefix of `a`, and let `a` be applicable at `x`. Every guard holds
+*Proof.* Let a condition `c = RelationTarget(s, R, Is(t))` or
+`c = LocusOf(s, Is(t))` of guard `γ` bind slot `k` at a prefix of `a`, and let `a` be applicable at `x`. Every guard holds
 at `x`, so `γ` has a witness assignment that makes every condition of `γ` true
 (C-D1.5). A local fixed by `LocusOf(u, Is(l))` or `RelationTarget(u, R', Is(l))`
 takes the one value that read gives at `x`, since locus and relation targets
@@ -115,7 +115,10 @@ are functional, and when the read is unset no assignment makes that condition
 true, so `γ` holds for no candidate and the slot binds to the empty set. So
 the other side of `c` has the value binding read, and `c` true at `x` puts
 `a`'s slot `k` among the sources of `R` at that value, or makes it that value's
-`R` target. The value is live, because D4.2 requires live inputs and the reads
+`R` target. For `LocusOf`, an entity's locus is its nearest container that is a
+locus, so the entities whose locus is `v` are `v`'s contents and theirs, down to
+and including the next locus, and none when `v` is not a locus; `c` true at `x`
+puts slot `k` among them, or makes it `v`'s locus. The value is live, because D4.2 requires live inputs and the reads
 at `x` give no relation for a dead entity. Each condition binds a superset of
 the slot's applicable values, so their intersection does too. A result
 reference is always kept. So `a` is yielded. The kept Known values are
@@ -147,7 +150,11 @@ with the full computation and the full enumeration.
 These checks sample a domain of three named identities and one unnamed one, and
 do not run production code. Lemma G is checked in Rust: at every node of the
 drawn walks in [differential.rs](../../../musce_agency/src/plan/tests/guided/differential.rs),
-`Query::labels` equals an enumeration without binding, and tests in
+`Query::labels` equals an enumeration without binding. Over 20,000 drawn worlds
+with loci and guards of `LocusOf` and `RelationTarget` conditions in
+[guards.rs](../../../musce_action/src/state/tests/guards.rs), every value that
+makes the guard hold is bound, and a guard of one binding condition binds
+exactly those values. Tests in
 [plan/tests.rs](../../../musce_agency/src/plan/tests.rs) and
 [plan/tests/walk.rs](../../../musce_agency/src/plan/tests/walk.rs) cover a
 bound result reference, an unfixed local, two guards that bind one slot, the

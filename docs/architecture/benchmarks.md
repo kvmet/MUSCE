@@ -101,17 +101,17 @@ work is (re-check them, don't trust the prose blindly):
 - **The guided planner's cost grows about linearly on each axis.** `plan_search`
   reports meter units, which count search work exactly. The table holds only the
   groundings relevant to the goal, so binary schemas cost no more per doubling
-  than unary ones. Units double per doubling of Known values: 11,062 units
-  (1.0 ms) at 256 values for unary schemas, and 3,774 units (0.33 ms) at 64
+  than unary ones. Units double per doubling of Known values: 10,043 units
+  (1.0 ms) at 256 values for unary schemas, and 3,272 units (0.32 ms) at 64
   values for binary schemas. Relevance cost unary schemas 5 to 23% over the full
   table, because the backward pass costs more than the few groundings it drops.
   A unit costs 85 to 105 ns across the sweep, so units track time within 2x.
-  Units grow about linearly in schemas the goal cannot use (398 to 7,438 units
+  Units grow about linearly in schemas the goal cannot use (371 to 7,411 units
   from 0 to 64 at K=8), and about 1.5x per independent subgoal. An unreachable
   goal costs the table and one estimate, flat in the horizon, because the root
   is a dead end. Over the reference vocabulary (`pursuit` `replan`), the mouse's
-  replan costs 1,030, 1,810, 3,370, and 6,490 units (0.11, 0.18, 0.33, and
-  0.66 ms) at 5, 10, 20, and 40 items, well inside the game's `BUDGET` of
+  replan costs 943, 1,618, 2,968, and 5,668 units (0.11, 0.18, 0.33, and
+  0.62 ms) at 5, 10, 20, and 40 items, well inside the game's `BUDGET` of
   100,000. The exhaustive search, kept as the test reference, grows as the
   branching factor to the horizon (about 4x per doubling of K at H=2, 8x per
   horizon step, 12x per subgoal), a reachable goal saves it nothing, and the

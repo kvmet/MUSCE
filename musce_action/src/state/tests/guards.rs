@@ -1,0 +1,522 @@
+//! Guard reads against literal readings over drawn worlds: evaluation with
+//! locals fixed by a read against every assignment of the locals over the
+//! witness domain (C-D1.5), and binding by guards against every value tested.
+
+use super::*;
+use std::collections::BTreeSet;
+
+use crate::schema::{Guard, Local};
+
+/// An acyclic, detaching relation beside containment.
+struct Likes;
+
+impl Relation for Likes {
+    const ACYCLIC: bool = false;
+    const ON_TARGET_DESPAWN: Cascade = Cascade::Detach;
+    const TARGET_TAG: &'static str = "locals_likes";
+}
+
+/// A xorshift stream, so every run draws the same cases.
+struct Draw(u64);
+
+impl Draw {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+
+    fn one_in(&mut self, n: usize) -> bool {
+        self.below(n) == 0
+    }
+
+    fn pick<T: Clone>(&mut self, items: &[T]) -> T {
+        items[self.below(items.len())].clone()
+    }
+}
+
+const ENTITIES: usize = 6;
+
+/// A world of `ENTITIES` entities, some loci, each contained by a lower one
+/// or by nothing, and some liking another.
+fn world(draw: &mut Draw) -> (World, Vec<EntityId>) {
+    let mut world = World::new();
+    world.register_relation::<Likes>();
+    let entities: Vec<EntityId> = (0..ENTITIES)
+        .map(|_| {
+            let mut builder = EntityBuilder::new();
+            if draw.one_in(3) {
+                builder.add(Locus);
+            }
+            world.spawn(builder).unwrap()
+        })
+        .collect();
+    for at in 1..ENTITIES {
+        if !draw.one_in(4) {
+            let container = entities[draw.below(at)];
+            world.move_entity(entities[at], container).unwrap();
+        }
+        if draw.one_in(3) {
+            let liked = draw.pick(&entities);
+            world.relate::<Likes>(entities[at], liked).unwrap();
+        }
+    }
+    (world, entities)
+}
+
+fn condition(draw: &mut Draw, terms: &[Term], state: &Registered) -> Condition {
+    let subject = draw.pick(terms);
+    let other = draw.pick(terms);
+    let target = match draw.below(4) {
+        0 | 1 => OptionalEntity::Is(other.clone()),
+        2 => OptionalEntity::IsNot(other.clone()),
+        _ => OptionalEntity::IsUnset,
+    };
+    match draw.below(7) {
+        0 | 1 => Condition::LocusOf {
+            entity: subject,
+            locus: target,
+        },
+        2 => Condition::RelationTarget {
+            source: subject,
+            relation: state.containment.clone(),
+            target,
+        },
+        3 => Condition::RelationTarget {
+            source: subject,
+            relation: state.likes.clone(),
+            target,
+        },
+        4 => Condition::ComponentPresent {
+            entity: subject,
+            component: state.locus.clone(),
+            present: draw.one_in(2),
+        },
+        5 => Condition::Exists {
+            entity: subject,
+            exists: !draw.one_in(4),
+        },
+        _ => Condition::Distinct {
+            left: subject,
+            right: other,
+        },
+    }
+}
+
+struct Registered {
+    state: StateRegistry,
+    containment: RelationId,
+    likes: RelationId,
+    locus: ComponentId,
+}
+
+fn registered() -> Registered {
+    let mut state = StateRegistry::new();
+    let containment = state.register_relation::<Containment>().unwrap();
+    let likes = state.register_relation::<Likes>().unwrap();
+    let locus = state.register_component::<Locus>().unwrap();
+    Registered {
+        state,
+        containment,
+        likes,
+        locus,
+    }
+}
+
+/// `term` with each local replaced by its value in `assignment`.
+fn substitute(term: &Term, assignment: &HashMap<LocalId, Value>) -> Term {
+    match term {
+        Term::Local(id) => Term::Constant(assignment[id].clone()),
+        other => other.clone(),
+    }
+}
+
+fn substituted(condition: &Condition, assignment: &HashMap<LocalId, Value>) -> Condition {
+    let optional = |target: &OptionalEntity| match target {
+        OptionalEntity::Is(term) => OptionalEntity::Is(substitute(term, assignment)),
+        OptionalEntity::IsNot(term) => OptionalEntity::IsNot(substitute(term, assignment)),
+        OptionalEntity::IsUnset => OptionalEntity::IsUnset,
+    };
+    match condition {
+        Condition::LocusOf { entity, locus } => Condition::LocusOf {
+            entity: substitute(entity, assignment),
+            locus: optional(locus),
+        },
+        Condition::RelationTarget {
+            source,
+            relation,
+            target,
+        } => Condition::RelationTarget {
+            source: substitute(source, assignment),
+            relation: relation.clone(),
+            target: optional(target),
+        },
+        Condition::ComponentPresent {
+            entity,
+            component,
+            present,
+        } => Condition::ComponentPresent {
+            entity: substitute(entity, assignment),
+            component: component.clone(),
+            present: *present,
+        },
+        Condition::Exists { entity, exists } => Condition::Exists {
+            entity: substitute(entity, assignment),
+            exists: *exists,
+        },
+        Condition::Distinct { left, right } => Condition::Distinct {
+            left: substitute(left, assignment),
+            right: substitute(right, assignment),
+        },
+        other => other.clone(),
+    }
+}
+
+/// Whether some assignment of `formula`'s locals over `domain` makes every
+/// condition hold, each tried as a formula with no locals.
+#[allow(clippy::too_many_arguments)]
+fn literal<S: StateReads>(
+    state: &StateRegistry,
+    formula: &Formula,
+    schema: &AffordanceSchema,
+    action: &GroundAction,
+    reads: &S,
+    domain: WitnessDomain<'_>,
+    assignment: &mut HashMap<LocalId, Value>,
+) -> bool {
+    let Some(local) = formula.locals().get(assignment.len()) else {
+        let conditions: Vec<Condition> = formula
+            .conditions()
+            .iter()
+            .map(|condition| substituted(condition, assignment))
+            .collect();
+        return state
+            .evaluate_metered(
+                &Formula::all(conditions),
+                schema,
+                action,
+                None,
+                reads,
+                domain,
+                &mut Meter::new(u64::MAX),
+            )
+            .unwrap();
+    };
+    let candidates: Vec<EntityId> = match domain {
+        WitnessDomain::Live => reads.live(),
+        WitnessDomain::LiveKnown(known) => known
+            .iter()
+            .copied()
+            .filter(|&entity| reads.contains(entity))
+            .collect(),
+    };
+    candidates.into_iter().any(|candidate| {
+        assignment.insert(local.id().clone(), Value::Entity(candidate));
+        let holds = literal(state, formula, schema, action, reads, domain, assignment);
+        assignment.remove(local.id());
+        holds
+    })
+}
+
+/// Whether a condition fixes a local from the actor, an input, a constant, or
+/// an earlier local.
+fn fixable(formula: &Formula) -> bool {
+    formula.locals().iter().enumerate().any(|(at, local)| {
+        let known = |term: &Term| match term {
+            Term::Local(id) => formula.locals()[..at].iter().any(|earlier| earlier.id() == id),
+            _ => true,
+        };
+        let fixes = |target: &OptionalEntity| {
+            matches!(target, OptionalEntity::Is(Term::Local(id)) if id == local.id())
+        };
+        formula.conditions().iter().any(|condition| match condition {
+            Condition::LocusOf { entity, locus } => fixes(locus) && known(entity),
+            Condition::RelationTarget { source, target, .. } => fixes(target) && known(source),
+            _ => false,
+        })
+    })
+}
+
+#[test]
+fn a_fixed_local_gives_the_literal_truth() {
+    let registered = registered();
+    let state = &registered.state;
+    let item = ParameterId::new("item").unwrap();
+    let schema = schema(vec![input("item", 0)]);
+    let locals = [LocalId::new("a").unwrap(), LocalId::new("b").unwrap()];
+    let mut draw = Draw(0x9e37_79b9_7f4a_7c15);
+    let mut fixed = [0usize; 2];
+    for _ in 0..20_000 {
+        let (world, entities) = world(&mut draw);
+        let mut node = Node::new(&world);
+        if draw.one_in(2) {
+            let moved = 1 + draw.below(ENTITIES - 1);
+            let container = entities[draw.below(moved)];
+            node.set_relation(
+                entities[moved],
+                registered.containment.clone(),
+                Some(container),
+            );
+        }
+        if draw.one_in(3) {
+            node.kill(draw.pick(&entities));
+        }
+        let count = 1 + draw.below(2);
+        let mut terms = vec![
+            Term::Actor,
+            Term::Input(item.clone()),
+            Term::Constant(Value::Entity(draw.pick(&entities))),
+        ];
+        terms.extend(locals[..count].iter().cloned().map(Term::Local));
+        let conditions: Vec<Condition> = (0..1 + draw.below(3))
+            .map(|_| condition(&mut draw, &terms, &registered))
+            .collect();
+        let formula = Formula::new(
+            locals[..count]
+                .iter()
+                .map(|id| Local::new(id.clone(), ValueSort::Entity))
+                .collect::<Vec<_>>(),
+            conditions,
+        );
+        let action = GroundAction::new(
+            AffordanceId::new("test").unwrap(),
+            draw.pick(&entities),
+            vec![Value::Entity(draw.pick(&entities))],
+        );
+        let known: Vec<EntityId> = (0..draw.below(ENTITIES + 2))
+            .map(|_| draw.pick(&entities))
+            .collect();
+        let domain = if draw.one_in(2) {
+            WitnessDomain::Live
+        } else {
+            WitnessDomain::LiveKnown(&known)
+        };
+        let evaluated = state
+            .evaluate_metered(
+                &formula,
+                &schema,
+                &action,
+                None,
+                &node,
+                domain,
+                &mut Meter::new(u64::MAX),
+            )
+            .unwrap();
+        let expected = literal(
+            state,
+            &formula,
+            &schema,
+            &action,
+            &node,
+            domain,
+            &mut HashMap::new(),
+        );
+        assert_eq!(evaluated, expected, "{formula:?} over {domain:?}");
+        if fixable(&formula) {
+            fixed[usize::from(evaluated)] += 1;
+        }
+    }
+    assert!(fixed.iter().all(|&cases| cases > 250), "{fixed:?}");
+}
+
+#[test]
+fn a_fixed_local_charges_its_read_and_one_candidate() {
+    let mut world = World::new();
+    let room = {
+        let mut builder = EntityBuilder::new();
+        builder.add(Locus);
+        world.spawn(builder).unwrap()
+    };
+    let actor = entity(&mut world);
+    world.move_entity(actor, room).unwrap();
+    for _ in 0..4 {
+        entity(&mut world);
+    }
+    let registered = registered();
+    let here = LocalId::new("here").unwrap();
+    let formula = Formula::new(
+        vec![Local::new(here.clone(), ValueSort::Entity)],
+        vec![Condition::LocusOf {
+            entity: Term::Actor,
+            locus: OptionalEntity::Is(Term::Local(here)),
+        }],
+    );
+    let action = GroundAction::new(AffordanceId::new("test").unwrap(), actor, Vec::new());
+    let run = |budget| {
+        registered.state.evaluate_metered(
+            &formula,
+            &schema(Vec::new()),
+            &action,
+            None,
+            &world,
+            WitnessDomain::Live,
+            &mut Meter::new(budget),
+        )
+    };
+    // The read, the one candidate, and the condition: 3 units of the 13 the
+    // six live candidates would take.
+    assert_eq!(run(3), Ok(true));
+    assert_eq!(run(2), Err(Abort::Exhausted));
+}
+
+#[test]
+fn binding_keeps_every_value_the_guards_allow() {
+    let registered = registered();
+    let state = &registered.state;
+    let [x, y] = ["x", "y"].map(|name| ParameterId::new(name).unwrap());
+    let locals = [LocalId::new("a").unwrap(), LocalId::new("b").unwrap()];
+    let mut draw = Draw(0x2545_f491_4f6c_dd1d);
+    let mut narrowed = 0;
+    let mut exact_cases = 0;
+    for _ in 0..20_000 {
+        let (world, entities) = world(&mut draw);
+        let mut node = Node::new(&world);
+        if draw.one_in(2) {
+            let moved = 1 + draw.below(ENTITIES - 1);
+            let container = entities[draw.below(moved)];
+            node.set_relation(
+                entities[moved],
+                registered.containment.clone(),
+                Some(container),
+            );
+        }
+        if draw.one_in(3) {
+            node.kill(draw.pick(&entities));
+        }
+        let count = draw.below(3);
+        let mut terms = vec![
+            Term::Actor,
+            Term::Input(x.clone()),
+            Term::Input(y.clone()),
+            Term::Constant(Value::Entity(draw.pick(&entities))),
+        ];
+        terms.extend(locals[..count].iter().cloned().map(Term::Local));
+        let conditions: Vec<Condition> = (0..1 + draw.below(3))
+            .map(|_| condition(&mut draw, &terms, &registered))
+            .collect();
+        let formula = Formula::new(
+            locals[..count]
+                .iter()
+                .map(|id| Local::new(id.clone(), ValueSort::Entity))
+                .collect::<Vec<_>>(),
+            conditions,
+        );
+        let schema = AffordanceSchema::new(
+            AffordanceId::new("test").unwrap(),
+            "Test",
+            vec![input("x", 0), input("y", 1)],
+            vec![Guard::new(formula, "no")],
+            Vec::new(),
+            Gate::Open,
+            Resolution::Deterministic,
+        );
+        let actor = draw.pick(&entities);
+        let first = draw.pick(&entities);
+        let (chosen, parameter) = if draw.one_in(2) {
+            (vec![(&x, Some(first))], &y)
+        } else {
+            (Vec::new(), &x)
+        };
+        let Some(bound) = bind_by_guards(
+            state,
+            &node,
+            &schema,
+            actor,
+            &chosen,
+            parameter,
+            &mut Meter::new(u64::MAX),
+        )
+        .unwrap() else {
+            continue;
+        };
+        let holds = |left: EntityId, right: EntityId| {
+            let action = GroundAction::new(
+                AffordanceId::new("test").unwrap(),
+                actor,
+                vec![Value::Entity(left), Value::Entity(right)],
+            );
+            state
+                .evaluate_metered(
+                    schema.guards()[0].formula(),
+                    &schema,
+                    &action,
+                    None,
+                    &node,
+                    WitnessDomain::Live,
+                    &mut Meter::new(u64::MAX),
+                )
+                .unwrap()
+        };
+        let mut allowed = 0;
+        let mut exact = BTreeSet::new();
+        for &value in &entities {
+            let allows = if chosen.is_empty() {
+                entities.iter().any(|&second| holds(value, second))
+            } else {
+                holds(first, value)
+            };
+            if allows {
+                allowed += 1;
+                exact.insert(value);
+                assert!(
+                    bound.contains(&value),
+                    "{value:?} holds but is not bound: {:?}",
+                    schema.guards()[0].formula()
+                );
+            }
+        }
+        if single_binding(&schema, parameter) {
+            assert_eq!(bound, exact, "{:?}", schema.guards()[0].formula());
+            exact_cases += 1;
+        }
+        if bound.len() < entities.len() && allowed > 0 && locus_binds(&schema, parameter) {
+            narrowed += 1;
+        }
+    }
+    assert!(
+        narrowed > 100 && exact_cases > 300,
+        "{narrowed} {exact_cases}"
+    );
+}
+
+/// Whether a `LocusOf` condition has `input` on one side.
+fn locus_binds(schema: &AffordanceSchema, input: &ParameterId) -> bool {
+    let named = |term: &Term| matches!(term, Term::Input(id) if id == input);
+    schema.guards()[0]
+        .formula()
+        .conditions()
+        .iter()
+        .any(|condition| {
+            matches!(condition, Condition::LocusOf { entity, locus: OptionalEntity::Is(t) }
+                if named(entity) || named(t))
+        })
+}
+
+/// Whether the guard is one `LocusOf` or `RelationTarget` condition between
+/// `input` and a term that is neither a local nor `input`, which binds it to
+/// exactly the values that make it hold.
+fn single_binding(schema: &AffordanceSchema, input: &ParameterId) -> bool {
+    let named = |term: &Term| matches!(term, Term::Input(id) if id == input);
+    let other = |term: &Term| !named(term) && !matches!(term, Term::Local(_));
+    let [condition] = schema.guards()[0].formula().conditions() else {
+        return false;
+    };
+    let (subject, target) = match condition {
+        Condition::LocusOf {
+            entity,
+            locus: OptionalEntity::Is(target),
+        } => (entity, target),
+        Condition::RelationTarget {
+            source,
+            target: OptionalEntity::Is(target),
+            ..
+        } => (source, target),
+        _ => return false,
+    };
+    (named(subject) && other(target)) || (named(target) && other(subject))
+}

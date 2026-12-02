@@ -5,6 +5,8 @@ use musce_core::{EntityBuilder, Id};
 use crate::Gate;
 use crate::schema::{AffordanceId, Guard, Parameter, Resolution};
 
+mod guards;
+
 fn schema(parameters: Vec<Parameter>) -> AffordanceSchema {
     AffordanceSchema::new(
         AffordanceId::new("test").unwrap(),
