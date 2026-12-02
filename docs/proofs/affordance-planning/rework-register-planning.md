@@ -177,7 +177,7 @@ and a read of its forward component ground to no atom
 
 Under a `LiveKnown(W)` witness domain, D4.10.2 grounds the goal once per
 assignment of its locals over `W`'s distinct values. `dead` holds when no
-alternative has finite `h_max`; `key` and `helpful` come from the alternative
+alternative has finite `h_max`; `key` and `helpful` come from the alternatives
 with the least `h_add` ([estimators](04-estimators.md)). Under `Live`, the goal
 has one alternative, as before.
 
@@ -198,6 +198,30 @@ has one alternative, as before.
   when any alternative is).
 - Rust: the witness-goal differential test and the steering test named in the
   [relevance proof](04-relevance-proof.md)'s evidence.
+- Lean: outside the target by the gate (P6).
+- Production: implemented
+  ([correspondence map](implementation-correspondence.md)).
+
+## Tied achievers (specification revision)
+
+D4.10.2 records every grounding whose `s` ties an atom's least finite `add` as
+that atom's achiever, and `helpful` continues from each of them
+([estimators](04-estimators.md)).
+
+- Rationale: the relaxation reads no locus, so a step whose guard the actor
+  can never meet ties a step that applies. With one achiever per atom, the
+  search can prefer the first and expand every other candidate before it finds
+  the second. A magpie's fetch across three rooms at 40 items cost 24,749 units
+  for that reason ([benchmarks](../../architecture/benchmarks.md)).
+- Cost: one unit for each tie recorded.
+- Unchanged: `dead`, `key`, and E1 and E2, which read no achiever; T4.7 and
+  T4.8, which hold for any `helpful`. Lemma D holds as before, because a
+  grounding outside the relevant set ties no relevant atom
+  ([relevance proof](04-relevance-proof.md)).
+- checks/relevance.py: Lemma D over 20,000 sampled registries, with tied
+  achievers in 18,966 estimates.
+- Rust: `every_tied_achiever_is_helpful`, which fails with one achiever per
+  atom, and the Lemma D differential test.
 - Lean: outside the target by the gate (P6).
 - Production: implemented
   ([correspondence map](implementation-correspondence.md)).

@@ -469,3 +469,41 @@ fn the_estimate_steers_by_the_nearest_known_witness() {
     );
     assert_eq!(helpful(&[]), (true, INF, Vec::new()));
 }
+
+/// Two schemas that each mark an item tie as achievers of the goal's atom, so
+/// both are helpful: the relaxation cannot tell which one applies.
+#[test]
+fn every_tied_achiever_is_helpful() {
+    let marks = |id: &str| {
+        open(
+            id,
+            vec![item("item")],
+            vec![Effect::SetComponent {
+                entity: Term::Input(param("item")),
+                component: component_id::<Mark>(),
+            }],
+        )
+    };
+    let scene = scene(vec![marks("mark"), marks("stamp")], |_, _| {});
+    let goal = Formula::all(vec![Condition::ComponentPresent {
+        entity: Term::Constant(scene.first.into()),
+        component: component_id::<Mark>(),
+        present: true,
+    }]);
+    let guest = Verdict::guest();
+    let query = guided_query(&scene, &goal, 1, &guest);
+    agrees(&query);
+    let mut meter = Meter::new(u64::MAX);
+    let node = Node::new(query.world);
+    let table = query.table(&mut meter).unwrap();
+    let root = query.estimate(&table, &node, 1, &mut meter).unwrap();
+    let mut helpful: Vec<String> = query
+        .labels(&node, &[], &Bindings::default(), &mut meter)
+        .unwrap()
+        .iter()
+        .filter(|label| root.helpful(&table, &label.planned))
+        .map(|label| label.planned.affordance.to_string())
+        .collect();
+    helpful.sort();
+    assert_eq!(helpful, ["mark", "stamp"]);
+}

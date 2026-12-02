@@ -144,8 +144,9 @@ order. For a grounding `g` whose needs all have finite `max`, let
 `m = 1 + max over needs(g)` and
 `s = 1 + sum over needs(g)` of `add` (an empty max or sum is 0); for each atom
 `alpha` in `gives(g)`, lower `max(alpha)` to `m` and `add(alpha)` to `s` where
-they are smaller, and record `g` as `alpha`'s achiever when `add(alpha)`
-falls. For an alternative `A`, `h_max(A)` is the max of `max` over `A`'s atoms
+they are smaller. Record `g` as `alpha`'s only achiever when `add(alpha)`
+falls, and add `g` to `alpha`'s achievers when `s` equals a finite
+`add(alpha)`; recording a tie charges one unit. For an alternative `A`, `h_max(A)` is the max of `max` over `A`'s atoms
 and `h_add(A)` is their sum of `add`; each is `inf` if an atom of `A` stays
 `inf`, and 0 when `A` has no atoms. The best alternatives are those with the
 least `h_add` among those with finite `h_max`; scanning the alternatives
@@ -161,8 +162,10 @@ charges one unit each.
 - `key(x)` is the best alternatives' `h_add`, and `inf` when `x` is dead.
 - `helpful(x)`: start from every best alternative's atoms with `add > 0`, so
   that a later cost, such as a walk's, orders equal witnesses; for each such atom,
-  take its achiever and continue from that grounding's needs with `add > 0`,
-  each atom once. The helpful groundings are the reached achievers whose needs
+  take each of its achievers and continue from that grounding's needs with
+  `add > 0`, each atom once. Every tied achiever is taken because the
+  relaxation reads no locus, so a step that never applies can tie one that
+  does. The helpful groundings are the reached achievers whose needs
   all hold at `x`. A label candidate is helpful when its grounding is.
 
 **Rejection by prefix.** At an expansion of `x`, `rejects` is decided as

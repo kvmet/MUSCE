@@ -30,7 +30,7 @@ bench in a lower crate can't see the real verbs or systems.
 | `tick_work` | `musce_ref` | What does one simulation tick cost when no one is typing (the system pipeline running over the seed)? |
 | `index_query` | `musce_ref` | When does a maintained secondary index (the spatial `near`) beat a naive full scan, and at what world size do they cross? |
 | `plan_search` | `musce_agency` | Which axis drives the forward planner's cost (Known values, horizon, schemas the goal cannot use, independent subgoals), and how does the commit check grow with the world? |
-| `pursuit` | `musce_ref` | What does one replan cost over the reference vocabulary as a room fills, and what does a whole executed pursuit cost as the world grows? |
+| `pursuit` | `musce_ref` | What does one replan cost over the reference vocabulary as a room fills, or as three rooms fill when the route crosses them, and what does a whole executed pursuit cost as the world grows? |
 
 ## Running them
 
@@ -116,6 +116,15 @@ work is (re-check them, don't trust the prose blindly):
   branching factor to the horizon (about 4x per doubling of K at H=2, 8x per
   horizon step, 12x per subgoal), a reachable goal saves it nothing, and the
   `BUDGET` abandons the mouse's replan at 20 items.
+- **A route across rooms costs about 2x a route in one room.** The magpie's
+  request (`pursuit` `replan/magpie`) walks to a den, takes a bead, walks to a
+  roost, and stows it, with the items spread over the three rooms. It costs
+  3,294, 4,398, 6,684, and 11,178 units (0.42, 0.54, 0.75, and 1.2 ms) at 5,
+  10, 20, and 40 items, linear in items. At 40 items the plan over what the
+  magpie perceives costs 514 units and the rung's table 5,008; each walk search
+  costs 133 units. `helpful` takes every tied achiever: `drop(bead, nest)`
+  ties `put` in the relaxation but never applies, and with one achiever per
+  atom the search expanded every other candidate first, at 24,749 units.
 - **A beat costs about the same in any size of world.** The commit check reads
   the world's write journal, so it reads only the slots the commit wrote. One
   `support` beat (dispatch, perform, check) costs 19 us at 100 entities outside

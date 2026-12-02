@@ -282,7 +282,9 @@ def costs(rows, atomset, here, rounds, stop_on=None):
                 if m < mx[a]:
                     mx[a], lowered = m, True
                 if s < add[a]:
-                    add[a], achiever[a], lowered = s, key, True
+                    add[a], achiever[a], lowered = s, [key], True
+                elif s == add[a] < INF and key not in achiever[a]:
+                    achiever[a].append(key)
                 if lowered and (stop_on is None or a in stop_on):
                     changed = True
         if not changed:
@@ -304,10 +306,10 @@ def estimate(rows, atomset, goal, here, rounds, stop_on_goal=False):
         if add[a] == 0 or a in seen:
             continue
         seen.add(a)
-        k = achiever[a]
-        if k not in reached:
-            reached.add(k)
-            pending.extend(needs[k])
+        for k in achiever[a]:
+            if k not in reached:
+                reached.add(k)
+                pending.extend(needs[k])
     helpful = frozenset(k for k in reached if needs[k] <= here)
     return (False, key, helpful), (mx, add, achiever)
 
@@ -362,6 +364,7 @@ def lemma_d(trials, mutant=None, coverage=None):
                 if coverage is not None:
                     coverage["helpful"] += bool(a[2])
                     coverage["finite key"] += a[1] not in (0, INF)
+                    coverage["tied"] += any(len(fach.get(x, ())) > 1 for x in R)
     return None
 
 
@@ -517,7 +520,7 @@ FILTER_MUTANTS = ("a condition tested before its last slot", "a reference slot t
 
 
 def main() -> None:
-    coverage = dict.fromkeys(("groundings", "relevant", "helpful", "finite key"), 0)
+    coverage = dict.fromkeys(("groundings", "relevant", "helpful", "finite key", "tied"), 0)
     assert lemma_e(SAMPLED) is None
     assert lemma_d(SAMPLED, coverage=coverage) is None
     assert all(coverage.values()), coverage
@@ -540,7 +543,8 @@ def main() -> None:
 
     print(f"relevance: Lemma E and Lemma D over {SAMPLED} sampled registries each, "
           f"3 nodes x 3 horizons per registry; {coverage['relevant']} of "
-          f"{coverage['groundings']} groundings relevant")
+          f"{coverage['groundings']} groundings relevant, {coverage['tied']} estimates "
+          "with tied achievers")
     print(f"relevance: E1 over the cut table, {ROUTES} sampled queries, "
           "routes of at most two steps")
     print(f"relevance: E1 over known witnesses, {ROUTES} sampled queries; "

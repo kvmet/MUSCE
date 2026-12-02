@@ -1,5 +1,6 @@
 //! Agency cost over the reference vocabulary: one replan of a hungry mouse as
-//! its room fills with items, and one executed pursuit as the world around the
+//! its room fills with items, one replan of a magpie fetching a bead across
+//! rooms as the rooms fill, and one executed pursuit as the world around the
 //! room grows. The reference schemas, guards, and knowledge policy are the real
 //! ones, so this shows the branching a game sees; `plan_search` in
 //! `musce_agency` isolates each axis on a synthetic vocabulary.
@@ -8,13 +9,15 @@ use std::hint::black_box;
 use std::time::SystemTime;
 
 use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use musce::action::schema::{ComponentId, Condition, Formula, Term, ValueSort};
+use musce::action::schema::{
+    ComponentId, Condition, Formula, Local, LocalId, OptionalEntity, RelationId, Term, ValueSort,
+};
 use musce::action::state::WitnessDomain;
 use musce::action::{AffordanceRegistry, Meter, Outbound, SystemCtx, Verdict};
-use musce::agency::plan::{Knowledge, Policy, Query, Unit};
+use musce::agency::plan::{Knowledge, KnowledgePolicy, Policy, Query, Request, Unit};
 use musce::agency::{Driver, Next, Progress};
-use musce::world::{EntityBuilder, EntityId, Locus, Value, World};
-use musce_ref::agency::{BUDGET, HORIZON, known_here};
+use musce::world::{Containment, EntityBuilder, EntityId, Locus, Relation, Value, World};
+use musce_ref::agency::{BUDGET, HORIZON, Perception, known_here};
 
 /// A registered reference world with a room holding a mouse, one crust of
 /// bread, and `items - 1` other items, plus `padding` entities outside it.
@@ -136,6 +139,102 @@ fn replan(c: &mut Criterion) {
     group.finish();
 }
 
+/// A magpie in a loft with exits up to a roost, which holds its nest, and east
+/// to a den, which holds a glass bead; `items - 1` plain items lie spread over
+/// the three rooms.
+fn magpie_scene(items: usize) -> (Scene, EntityId) {
+    let app = musce_ref::app();
+    let mut world = World::new();
+    (app.register)(&mut world);
+    let [loft, roost, den] = [(); 3].map(|()| {
+        let mut builder = EntityBuilder::new();
+        builder.add(Locus);
+        world.spawn(builder).unwrap()
+    });
+    for (from, to) in [(loft, roost), (loft, den), (den, loft)] {
+        let exit = tagged(&mut world, &["exit"]);
+        world.relate_tag(exit, from, "leads_from").unwrap();
+        world.relate_tag(exit, to, "leads_to").unwrap();
+    }
+    let magpie = tagged(&mut world, &["creature"]);
+    world.move_entity(magpie, loft).unwrap();
+    let nest = tagged(&mut world, &["container"]);
+    world.move_entity(nest, roost).unwrap();
+    world.relate_tag(magpie, nest, "nest").unwrap();
+    let bead = tagged(&mut world, &["item", "shiny"]);
+    world.move_entity(bead, den).unwrap();
+    for room in [loft, roost, den].into_iter().cycle().take(items - 1) {
+        let item = tagged(&mut world, &["item"]);
+        world.move_entity(item, room).unwrap();
+    }
+    let registry = (app.affordances)(&world, &app.caps).unwrap();
+    let scene = Scene {
+        world,
+        registry,
+        mouse: magpie,
+    };
+    (scene, nest)
+}
+
+/// The hoarding drive's goal: some shiny thing in `nest`.
+fn stowed(nest: EntityId) -> Formula {
+    let x = LocalId::new("x").unwrap();
+    Formula::new(
+        vec![Local::new(x.clone(), ValueSort::Entity)],
+        vec![
+            Condition::RelationTarget {
+                source: Term::Local(x.clone()),
+                relation: RelationId::new(Containment::TARGET_TAG).unwrap(),
+                target: OptionalEntity::Is(Term::Constant(nest.into())),
+            },
+            Condition::ComponentPresent {
+                entity: Term::Local(x),
+                component: ComponentId::new("shiny").unwrap(),
+                present: true,
+            },
+        ],
+    )
+}
+
+/// One full request as the magpie's three rooms fill: the plan over what it
+/// perceives finds no route, and the plan over the flat rung walks to the den,
+/// takes the bead, walks to the roost, and stows it. Units print as in
+/// [`replan`].
+fn fetch(c: &mut Criterion) {
+    let mut group = c.benchmark_group("replan");
+    group.sample_size(10);
+    let verdict = Verdict::guest();
+    for items in [5, 10, 20, 40] {
+        let (scene, nest) = magpie_scene(items);
+        let goal = stowed(nest);
+        let knowledge = Perception.knowledge(&scene.world, scene.mouse);
+        let request = Request {
+            registry: &scene.registry,
+            world: &scene.world,
+            goal: &goal,
+            horizon: HORIZON,
+            weights: &Unit,
+            actor: scene.mouse,
+            verdict: &verdict,
+            policy: Policy {
+                deterministic: true,
+                contested: true,
+            },
+            excluded: Vec::new(),
+        };
+        let mut meter = Meter::new(u64::MAX);
+        let route = request.plan(&knowledge, &mut meter).unwrap();
+        assert!(route.is_some(), "{items} items: no route");
+        let units = u64::MAX - meter.remaining();
+        eprintln!("units magpie/{items}: {units} (BUDGET {BUDGET})");
+        group.throughput(Throughput::Elements(units));
+        group.bench_with_input(BenchmarkId::new("magpie", items), &request, |b, request| {
+            b.iter(|| black_box(request.plan(&knowledge, &mut Meter::new(u64::MAX)).unwrap()));
+        });
+    }
+    group.finish();
+}
+
 /// A whole `take -> eat` pursuit, planned and executed with every commit
 /// checked, in a world of `padding` entities beyond the room.
 fn pursuit(c: &mut Criterion) {
@@ -184,5 +283,5 @@ fn pursuit(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, replan, pursuit);
+criterion_group!(benches, replan, fetch, pursuit);
 criterion_main!(benches);

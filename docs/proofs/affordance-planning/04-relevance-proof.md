@@ -15,7 +15,7 @@ closed when it holds every grounding whose `gives` meets `R_S`, the goal atoms
 and the needs of `S`'s members; the relevant set is the least closed set. Fix
 `x` and `r`, and run the full computation and the computation over `S` and
 `R_S`, each in table order. After each round, every atom of `R_S` has the same
-`max`, `add`, and achiever in both, and the two give the same `dead`, `key`, and
+`max`, `add`, and achievers in both, and the two give the same `dead`, `key`, and
 `helpful`.
 
 *Proof.* Both start from equal values on `R_S`: 0 or `inf` by truth at `x`.
@@ -24,7 +24,7 @@ grounding outside `S` gives no atom of `R_S`, since `S` holds every grounding
 whose `gives` meets `R_S`, so its visit changes nothing on `R_S`. A member `g`
 of `S` reads only `needs(g)`, which lie in `R_S` and are equal in both, so it
 computes the same `m` and `s`, lowers the same atoms of `gives(g)` within
-`R_S`, and records the same achiever. The members visit in the same relative
+`R_S`, and records the same ties. The members visit in the same relative
 order. So the round ends with equal values on `R_S`, and it lowers an atom of
 `R_S` in one computation exactly when it does in the other.
 
@@ -37,8 +37,9 @@ it again lowers nothing there, and by induction neither does any later round.
 Both run at most `r` rounds, so the final values on `R_S` agree.
 
 `dead` and `key` read only the goal atoms of every alternative, which lie in
-`R_S`. `helpful` starts from the best alternatives' atoms and steps from an atom to its achiever, which gives that
-atom and so lies in `S`, then to the achiever's needs, which lie in `R_S`. Each
+`R_S`. `helpful` starts from the best alternatives' atoms and steps from an atom to
+its achievers, which give that atom and so lie in `S`, then to their needs,
+which lie in `R_S`. Each
 value it reads is equal in both, so the reached achievers are the same, and so
 are the helpful groundings. ∎
 
@@ -142,7 +143,7 @@ with the full computation and the full enumeration.
 | Check | Domain | Result |
 | --- | --- | --- |
 | Lemma E | 20,000 sampled registries and goals; half the goals are atoms a walk of one or two steps gains | The procedure's set and atoms equal the least closed set's; 30,428 of 139,765 groundings relevant |
-| Lemma D | The same registries, three sampled nodes each, `r` from 1 to 3 | `max`, `add`, and achiever on every relevant atom, and `dead`, `key`, and `helpful`, equal the full computation's |
+| Lemma D | The same registries, three sampled nodes each, `r` from 1 to 3; tied achievers in 18,966 estimates | `max`, `add`, and achievers on every relevant atom, and `dead`, `key`, and `helpful`, equal the full computation's |
 | E1 over the table | 1,500 sampled queries; the root with `r = 2` and up to four of its successors with `r = 1`; routes of at most two steps | No dead node has a route |
 | E1 over known witnesses | 1,500 sampled queries as above, each goal with one named identity it reads made a local, under a drawn subset of the named identities as `W`; the table cut for every alternative | No dead node has a route; 1,132 nodes routed, 1,216 dead only under `W` |
 | Lemma F | 20,000 sampled registries and nodes, with a result reference in each slot when `*` exists | Rejection by prefix yields every candidate less `rejects`, in order |

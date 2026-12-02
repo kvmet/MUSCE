@@ -825,7 +825,8 @@ impl Query<'_> {
         }
         let mut max: Vec<u64> = holds.iter().map(|&h| if h { 0 } else { INF }).collect();
         let mut add = max.clone();
-        let mut achiever = vec![None; table.atoms.len()];
+        // Every grounding tied at each atom's least `add`.
+        let mut achievers: Vec<Vec<usize>> = vec![Vec::new(); table.atoms.len()];
         for _ in 0..remaining {
             let mut changed = false;
             for (at, grounding) in table.groundings.iter().enumerate() {
@@ -853,8 +854,11 @@ impl Query<'_> {
                     }
                     if s < add[atom] {
                         add[atom] = s;
-                        achiever[atom] = Some(at);
+                        achievers[atom] = vec![at];
                         lowered = true;
+                    } else if s == add[atom] && s != INF && !achievers[atom].contains(&at) {
+                        meter.charge()?;
+                        achievers[atom].push(at);
                     }
                     if lowered {
                         meter.charge()?;
@@ -902,9 +906,14 @@ impl Query<'_> {
             if add[atom] == 0 || std::mem::replace(&mut visited[atom], true) {
                 continue;
             }
-            let at = achiever[atom].expect("an atom with a finite positive add has an achiever");
-            if !std::mem::replace(&mut reached[at], true) {
-                pending.extend(&table.groundings[at].needs);
+            assert!(
+                !achievers[atom].is_empty(),
+                "an atom with a finite positive add has an achiever"
+            );
+            for &at in &achievers[atom] {
+                if !std::mem::replace(&mut reached[at], true) {
+                    pending.extend(&table.groundings[at].needs);
+                }
             }
         }
         for (at, grounding) in table.groundings.iter().enumerate() {
