@@ -4,7 +4,7 @@
 //! questions.
 
 use std::borrow::Borrow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use musce_action::Abort;
 use musce_action::Meter;
@@ -12,7 +12,7 @@ use musce_action::schema::{
     AffordanceId, AffordanceSchema, ComponentId, Condition, Effect, Formula, GroundAction,
     OptionalEntity, ParameterId, RelationId, Term, Value,
 };
-use musce_action::state::{ComponentKind, Node};
+use musce_action::state::{ComponentKind, Node, WitnessDomain};
 use musce_core::{Containment, Controls, EntityId, Focus, Relation};
 
 use super::{PlanArgument, PlanError, Planned, PlannedAction, Query, admitted, evaluation};
@@ -305,7 +305,8 @@ pub(super) struct Table {
     /// Each atom by its grounded condition.
     seen: HashMap<Condition, usize>,
     groundings: Vec<Grounding>,
-    goal: Vec<usize>,
+    /// The goal's alternatives, each the atoms of one witness assignment.
+    goal: Vec<Vec<usize>>,
     /// Each grounding by affordance and slot values, `None` for `*`.
     index: HashMap<(AffordanceId, Vec<Option<EntityId>>), usize>,
     /// Each admitted schema's guard conditions by the prefix that decides them.
@@ -642,17 +643,58 @@ impl Query<'_> {
         Ok(needs)
     }
 
-    /// The goal's atoms, charging one unit per condition.
-    fn goal_atoms(&self, builder: &mut Builder, meter: &mut Meter) -> Planned<Vec<usize>> {
-        let name = |term: &Term| self.name(term, &[], &[]);
-        let mut goal = Vec::new();
-        for condition in self.goal.conditions() {
-            meter.charge()?;
-            if let Some(grounded) = self.ground_condition(condition, &name)? {
-                goal.push(builder.intern(grounded));
+    /// The goal's alternatives: under a `LiveKnown` domain, one for each
+    /// assignment of the goal's locals to the domain's distinct members, in
+    /// domain order, each local named; otherwise one, with each local unnamed.
+    /// Charges one unit per condition grounded.
+    fn goal_alternatives(
+        &self,
+        builder: &mut Builder,
+        meter: &mut Meter,
+    ) -> Planned<Vec<Vec<usize>>> {
+        let locals = self.goal.locals();
+        let values: Vec<Option<EntityId>> = match self.witness {
+            WitnessDomain::LiveKnown(known) => {
+                let mut seen = HashSet::new();
+                known
+                    .iter()
+                    .copied()
+                    .filter(|&entity| seen.insert(entity))
+                    .map(Some)
+                    .collect()
+            }
+            WitnessDomain::Live => vec![None],
+        };
+        let values = vec![values; locals.len()];
+        let mut alternatives = Vec::new();
+        if values.iter().any(Vec::is_empty) {
+            return Ok(alternatives);
+        }
+        let mut choice = vec![0usize; locals.len()];
+        loop {
+            let name = |term: &Term| match term {
+                Term::Local(id) => locals
+                    .iter()
+                    .position(|local| local.id() == id)
+                    .and_then(|at| values[at][choice[at]])
+                    .map_or(Ground::Unnamed, Ground::Named),
+                _ => self.name(term, &[], &[]),
+            };
+            let mut atoms = Vec::new();
+            for condition in self.goal.conditions() {
+                meter.charge()?;
+                if let Some(grounded) = self.ground_condition(condition, &name)? {
+                    atoms.push(builder.intern(grounded));
+                }
+            }
+            atoms.sort_unstable();
+            atoms.dedup();
+            alternatives.push(atoms);
+            if !super::advance(&mut choice, &values) {
+                break;
             }
         }
-        Ok(goal)
+        Ok(alternatives)
     }
 
     /// The table over `grounded`, in table order, with each grounding's
@@ -662,7 +704,7 @@ impl Query<'_> {
         &self,
         builder: Builder,
         grounded: Vec<Pending<'_>>,
-        goal: Vec<usize>,
+        goal: Vec<Vec<usize>>,
         meter: &mut Meter,
     ) -> Planned<Table> {
         let focus = link_relation(Focus::TARGET_TAG);
@@ -749,7 +791,7 @@ impl Query<'_> {
                 }
             }
         }
-        let goal = self.goal_atoms(&mut builder, meter)?;
+        let goal = self.goal_alternatives(&mut builder, meter)?;
         self.finish(builder, grounded, goal, meter)
     }
 
@@ -824,29 +866,36 @@ impl Query<'_> {
                 break;
             }
         }
-        let never = table
-            .goal
-            .iter()
-            .any(|&atom| table.atoms[atom].form.is_none());
-        let h_max = table.goal.iter().map(|&atom| max[atom]).max().unwrap_or(0);
-        let dead = never || h_max == INF;
+        // The best alternative: least `h_add` among those whose atoms all
+        // have a finite `max`, the first on ties.
+        let mut best: Option<(u64, &Vec<usize>)> = None;
+        for alternative in &table.goal {
+            meter.charge()?;
+            if alternative.iter().any(|&atom| max[atom] == INF) {
+                continue;
+            }
+            // Saturates: the key orders the search and never decides
+            // whether a route is found (D4.10.1).
+            let key = alternative
+                .iter()
+                .fold(0u64, |sum, &atom| sum.saturating_add(add[atom]));
+            if best.is_none_or(|(least, _)| key < least) {
+                best = Some((key, alternative));
+            }
+        }
         let mut helpful = vec![false; table.groundings.len()];
-        if dead {
+        let Some((key, alternative)) = best else {
             return Ok(Estimate {
-                dead,
+                dead: true,
                 key: INF,
                 holds,
                 helpful,
                 tested: Vec::new(),
             });
-        }
-        let key = table
-            .goal
-            .iter()
-            .fold(0u64, |sum, &atom| sum.saturating_add(add[atom]));
+        };
         let mut reached = vec![false; table.groundings.len()];
         let mut visited = vec![false; table.atoms.len()];
-        let mut pending: Vec<usize> = table.goal.clone();
+        let mut pending: Vec<usize> = alternative.clone();
         while let Some(atom) = pending.pop() {
             if add[atom] == 0 || std::mem::replace(&mut visited[atom], true) {
                 continue;
@@ -860,7 +909,7 @@ impl Query<'_> {
             helpful[at] = reached[at] && grounding.needs.iter().all(|&need| holds[need]);
         }
         Ok(Estimate {
-            dead,
+            dead: false,
             key,
             holds,
             helpful,
@@ -904,7 +953,7 @@ pub(super) mod oracle {
         /// every grounding whose `gives` meets the goal atoms or the needs of
         /// a member, and the grounded conditions of its atoms.
         pub(in crate::plan) fn closure(&self) -> (HashSet<Key>, HashSet<Option<Condition>>) {
-            let mut atoms: HashSet<usize> = self.goal.iter().copied().collect();
+            let mut atoms: HashSet<usize> = self.goal.iter().flatten().copied().collect();
             let mut relevant = vec![false; self.groundings.len()];
             let mut changed = true;
             while changed {

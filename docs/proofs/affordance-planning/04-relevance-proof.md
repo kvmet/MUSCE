@@ -36,8 +36,8 @@ The next round of the full computation starts from the same values on `R_S`, so
 it again lowers nothing there, and by induction neither does any later round.
 Both run at most `r` rounds, so the final values on `R_S` agree.
 
-`dead` and `key` read only the goal atoms, which lie in `R_S`. `helpful` starts
-from the goal atoms and steps from an atom to its achiever, which gives that
+`dead` and `key` read only the goal atoms of every alternative, which lie in
+`R_S`. `helpful` starts from the best alternative's atoms and steps from an atom to its achiever, which gives that
 atom and so lies in `S`, then to the achiever's needs, which lie in `R_S`. Each
 value it reads is equal in both, so the reached achievers are the same, and so
 are the helpful groundings. ∎
@@ -141,11 +141,12 @@ with the full computation and the full enumeration.
 
 | Check | Domain | Result |
 | --- | --- | --- |
-| Lemma E | 20,000 sampled registries and goals; half the goals are atoms a walk of one or two steps gains | The procedure's set and atoms equal the least closed set's; 31,998 of 139,765 groundings relevant |
+| Lemma E | 20,000 sampled registries and goals; half the goals are atoms a walk of one or two steps gains | The procedure's set and atoms equal the least closed set's; 30,428 of 139,765 groundings relevant |
 | Lemma D | The same registries, three sampled nodes each, `r` from 1 to 3 | `max`, `add`, and achiever on every relevant atom, and `dead`, `key`, and `helpful`, equal the full computation's |
 | E1 over the table | 1,500 sampled queries; the root with `r = 2` and up to four of its successors with `r = 1`; routes of at most two steps | No dead node has a route |
+| E1 over known witnesses | 1,500 sampled queries as above, each goal with one named identity it reads made a local, under a drawn subset of the named identities as `W`; the table cut for every alternative | No dead node has a route; 1,132 nodes routed, 1,216 dead only under `W` |
 | Lemma F | 20,000 sampled registries and nodes, with a result reference in each slot when `*` exists | Rejection by prefix yields every candidate less `rejects`, in order |
-| Broken variants | A pinned slot without `*`; an `IsNot` read that pins the target; destruction pinning its subject; the Focus atoms pinning their source; needs added to the atoms but never taken; relevant groundings out of table order; a round that stops when no goal atom changed; a condition tested before its last slot, with each unfixed slot read as its first value; a result-reference slot tested as a named identity | Each is detected (9): the five pin variants by Lemmas E and D, the next two by Lemma D, the last two by Lemma F. The first three also give a dead node that has a route |
+| Broken variants | A pinned slot without `*`; an `IsNot` read that pins the target; destruction pinning its subject; the Focus atoms pinning their source; needs added to the atoms but never taken; relevant groundings out of table order; a round that stops when no goal atom changed; a condition tested before its last slot, with each unfixed slot read as its first value; a result-reference slot tested as a named identity; alternatives over the first value of `W` only; a node dead when any alternative is | Each is detected (11): the five pin variants by Lemmas E and D, the next two by Lemma D, the next two by Lemma F, the last two by E1 over known witnesses. The first three also give a dead node that has a route |
 
 These checks sample a domain of three named identities and one unnamed one, and
 do not run production code. Lemma G is checked in Rust: at every node of the
@@ -159,3 +160,14 @@ exactly those values. Tests in
 [plan/tests/walk.rs](../../../musce_agency/src/plan/tests/walk.rs) cover a
 bound result reference, an unfixed local, two guards that bind one slot, the
 Known order of two bound exits, and a locus fixed through a container.
+
+Goal alternatives are checked in Rust as well. Over 4,000 drawn scenes in
+[differential.rs](../../../musce_agency/src/plan/tests/guided/differential.rs),
+a goal that holds at the end of a drawn walk has one named entity it reads made
+a local, sometimes with a `Distinct` excluding one entity, and is planned under
+a drawn `LiveKnown` set. The guided search finds a route exactly when the
+reference search does, and at the root the `LiveKnown` estimate is dead
+whenever the `Live` one is and its key is never lower. Of 609 scenes, 75 roots
+are dead only under the known set and 277 have a higher key. A test in
+[plan/tests/guided.rs](../../../musce_agency/src/plan/tests/guided.rs) checks
+that `key` and `helpful` follow the witness in best reach.

@@ -384,3 +384,88 @@ fn every_budget_short_of_the_run_is_exhausted() {
     }
     assert_eq!(query.plan(&mut Meter::new(needed)), Ok(Some(answer)));
 }
+
+/// Under a `LiveKnown` domain the estimate steers by the witness in best
+/// reach: with `first` marked, only binding `first` is helpful, and with no
+/// known witness the root is dead.
+#[test]
+fn the_estimate_steers_by_the_nearest_known_witness() {
+    use crate::plan::estimate::INF;
+
+    let target = |input: &str| Term::Input(param(input));
+    let scene = scene(
+        vec![
+            open(
+                "mark",
+                vec![item("item")],
+                vec![Effect::SetComponent {
+                    entity: target("item"),
+                    component: component_id::<Mark>(),
+                }],
+            ),
+            open(
+                "bind",
+                vec![item("item")],
+                vec![Effect::SetRelation {
+                    source: Term::Actor,
+                    relation: relation::<Bound>(),
+                    target: target("item"),
+                }],
+            ),
+        ],
+        |world, [_, first, _]| world.insert(first, Mark).unwrap(),
+    );
+    let witness = LocalId::new("w").unwrap();
+    let goal = Formula::new(
+        vec![Local::new(witness.clone(), ValueSort::Entity)],
+        vec![
+            Condition::ComponentPresent {
+                entity: Term::Local(witness.clone()),
+                component: component_id::<Mark>(),
+                present: true,
+            },
+            Condition::RelationTarget {
+                source: Term::Actor,
+                relation: relation::<Bound>(),
+                target: OptionalEntity::Is(Term::Local(witness)),
+            },
+        ],
+    );
+    let guest = Verdict::guest();
+    let helpful = |witnesses: &[EntityId]| {
+        let mut query = guided_query(&scene, &goal, 2, &guest);
+        query.witness = WitnessDomain::LiveKnown(witnesses);
+        agrees(&query);
+        let mut meter = Meter::new(u64::MAX);
+        let node = Node::new(query.world);
+        let table = query.table(&mut meter).unwrap();
+        let root = query.estimate(&table, &node, 2, &mut meter).unwrap();
+        let labels = query
+            .labels(&node, &[], &Bindings::default(), &mut meter)
+            .unwrap();
+        let mut named: Vec<(String, EntityId)> = labels
+            .iter()
+            .filter(|label| root.helpful(&table, &label.planned))
+            .map(|label| match label.planned.inputs[..] {
+                [PlanArgument::Known(entity)] => (label.planned.affordance.to_string(), entity),
+                _ => unreachable!("each schema takes one known input"),
+            })
+            .collect();
+        named.sort();
+        (root.dead, root.key, named)
+    };
+    let (first, second) = (scene.first, scene.second);
+    assert_eq!(
+        helpful(&[second, first]),
+        (false, 1, vec![("bind".to_string(), first)])
+    );
+    assert_eq!(
+        helpful(&[second]),
+        (
+            false,
+            2,
+            vec![("bind".to_string(), second), ("mark".to_string(), second)]
+        )
+    );
+    assert_eq!(helpful(&[]), (true, INF, Vec::new()));
+}

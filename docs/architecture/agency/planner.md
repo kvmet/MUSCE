@@ -46,7 +46,11 @@ The relaxation's table is built once per query, backward from the goal
 (`plan/estimate/relevant.rs`): the goal's conditions over named identities are
 atoms, and each atom names the groundings whose effects can make it true, each
 schema grounded over its Known values and `*`, which stands for any earlier
-result. Those groundings' guard conditions join the atoms. A grounding that
+result. Those groundings' guard conditions join the atoms. Under a `LiveKnown`
+witness domain, the goal grounds once per assignment of its locals to the
+witness values, so "some known bead in the nest" becomes one alternative per
+bead: a node is a dead end only when every alternative is, and the key and the
+helpful labels follow the bead in best reach. A grounding that
 gives no atom the goal can need is never built, so the table grows with the
 goal's reach, not with Known values to each schema's arity. From the atoms that
 hold at a node, the costs over the remaining horizon give four answers: a dead

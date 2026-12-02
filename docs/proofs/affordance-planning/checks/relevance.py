@@ -6,8 +6,8 @@ from itertools import product
 import random
 
 from relaxation import (
-    CREATED, EXT, FRESH, LOCAL, UNNAMED, atoms, gives, ground, guard_holds, policy_sets,
-    resolutions, sample_state, successors,
+    CREATED, EXT, FRESH, LOCAL, UNNAMED, atoms, condition_holds, gives, ground, guard_holds,
+    policy_sets, resolutions, sample_state, successors,
 )
 
 INF = float("inf")
@@ -391,6 +391,73 @@ def e1(trials, mutant=None):
     return None
 
 
+def alternatives(goal, known, mutant=None):
+    """D4.10.2's goal alternatives under a known witness set: one per known value
+    for the local, or the goal itself when it reads none."""
+    if not any(LOCAL in c for c in goal):
+        return [goal]
+    values = sorted(set(known), key=str)
+    if mutant == "first known value only":
+        values = values[:1]
+    return [tuple(tuple(v if x == LOCAL else x for x in c) for c in goal) for v in values]
+
+
+def known_dead(rows, atomset, alts, here, rounds, mutant=None):
+    deads = [estimate(rows, atomset, alt, here, rounds)[0][0] for alt in alts]
+    return any(deads) if mutant == "dead when any alternative is" else all(deads)
+
+
+def abstracted(goal, rng):
+    """`goal` with one named identity it reads made the local, when it reads one."""
+    def is_named(x):
+        return type(x) is int and x in EXT.named  # `False == 0`, so a flag is not a name
+
+    named = sorted({x for c in goal for x in c[1:] if is_named(x)})
+    if not named or any(LOCAL in c for c in goal):
+        return goal
+    v = rng.choice(named)
+    return tuple(tuple(LOCAL if is_named(x) and x == v else x for x in c) for c in goal)
+
+
+def e1_known(trials, mutant=None, coverage=None):
+    """E1 under a `LiveKnown` witness set: a goal witnessed only by a live known
+    value, estimated over its alternatives on the table cut for all of them, is
+    not dead where a route of at most `r` steps reaches it."""
+    rng = random.Random(9)
+    for _ in range(trials):
+        reg = sample_registry(rng)
+        policies = rng.choice(policy_sets(EXT))
+        root, goal = sample_goal(rng, reg, policies)
+        goal = abstracted(goal, rng)
+        known = rng.sample(EXT.named, rng.randint(0, len(EXT.named)))
+        alts = alternatives(goal, known, mutant)
+        cut, R = cut_table(reg, tuple(c for alt in alts for c in alt))
+
+        def holds(x):
+            if not any(LOCAL in c for c in goal):
+                return guard_holds(x, goal)
+            return any(all(condition_holds(x, c, w) for c in goal)
+                       for w in x[0] & set(known))
+
+        def steps(x):
+            return [after for g, e in labels(reg, x) if guard_holds(x, g)
+                    for after in successors(EXT, x, e, policies)]
+
+        def reaches(x, r):
+            return holds(x) or (r > 0 and any(reaches(after, r - 1) for after in steps(x)))
+
+        for x, r in [(root, 2), *((after, 1) for after in steps(root)[:4])]:
+            dead = known_dead(cut, R, alts, atoms(EXT, x), r, mutant)
+            routed = reaches(x, r)
+            if dead and routed:
+                return reg.schemas, goal, known, x, r
+            if coverage is not None and any(LOCAL in c for c in goal):
+                live = estimate(*cut_table(reg, goal), goal, atoms(EXT, x), r)[0][0]
+                coverage["routed"] += routed
+                coverage["dead only when known"] += dead and not live
+    return None
+
+
 def candidates(reg, s):
     return [[*k, *([REF] if reg.star else [])] for k in reg.known[s]]
 
@@ -445,6 +512,7 @@ PIN_MUTANTS = (
     "Focus clause pins its source", "closure one level deep",
 )
 ESTIMATE_MUTANTS = ("out of table order", "stop on goal atoms")
+KNOWN_MUTANTS = ("first known value only", "dead when any alternative is")
 FILTER_MUTANTS = ("a condition tested before its last slot", "a reference slot tested as named")
 
 
@@ -454,6 +522,9 @@ def main() -> None:
     assert lemma_d(SAMPLED, coverage=coverage) is None
     assert all(coverage.values()), coverage
     assert e1(ROUTES) is None
+    known = dict.fromkeys(("routed", "dead only when known"), 0)
+    assert e1_known(ROUTES, coverage=known) is None
+    assert all(known.values()), known
     assert lemma_f(SAMPLED) is None
 
     for name in PIN_MUTANTS:
@@ -464,14 +535,20 @@ def main() -> None:
         assert lemma_d(SAMPLED, name) is not None, name
     for name in FILTER_MUTANTS:
         assert lemma_f(SAMPLED, name) is not None, name
+    for name in KNOWN_MUTANTS:
+        assert e1_known(ROUTES, name) is not None, name
 
     print(f"relevance: Lemma E and Lemma D over {SAMPLED} sampled registries each, "
           f"3 nodes x 3 horizons per registry; {coverage['relevant']} of "
           f"{coverage['groundings']} groundings relevant")
     print(f"relevance: E1 over the cut table, {ROUTES} sampled queries, "
           "routes of at most two steps")
+    print(f"relevance: E1 over known witnesses, {ROUTES} sampled queries; "
+          f"{known['routed']} routed nodes, {known['dead only when known']} "
+          "dead only under the known set")
     print(f"relevance: Lemma F over {SAMPLED} sampled registries")
-    print(f"relevance: {len(PIN_MUTANTS) + len(ESTIMATE_MUTANTS) + len(FILTER_MUTANTS)} "
+    broken = len(PIN_MUTANTS) + len(ESTIMATE_MUTANTS) + len(FILTER_MUTANTS) + len(KNOWN_MUTANTS)
+    print(f"relevance: {broken} "
           f"broken variants detected; a wrong dead end with a route from: {wrong_dead}")
 
 

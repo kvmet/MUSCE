@@ -151,7 +151,7 @@ impl Query<'_> {
         let focus = link_relation(Focus::TARGET_TAG);
         let controls = link_relation(Controls::TARGET_TAG);
         let mut builder = Builder::default();
-        let goal = self.goal_atoms(&mut builder, meter)?;
+        let goal = self.goal_alternatives(&mut builder, meter)?;
         let mut found = HashSet::new();
         let mut grounded = Vec::new();
         // Every atom interned is relevant, so the atom list is the worklist.

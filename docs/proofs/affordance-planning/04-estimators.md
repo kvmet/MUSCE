@@ -65,7 +65,18 @@ actor stands, as it ignores `LocusOf`: a step whose effects are
 `SetRelation(Actor, containment, t)`, `SetLocus(Actor, t)`, or both then
 changes no atom (checked in the [relaxation proof](04-relaxation-proof.md)'s
 evidence). `needs(g)` is the atoms of `g`'s guards. A grounding with a never
-atom in `needs(g)` is excluded. The goal atoms are the goal's atoms.
+atom in `needs(g)` is excluded.
+
+**Goal alternatives.** The goal grounds once per assignment of its locals over
+the witness domain (C-D1.5). Under `Live`, it has one alternative, with each
+local unnamed. Under `LiveKnown(W)`, each local ranges over `W`'s distinct
+values in first occurrence, and each assignment, with the last local varying
+fastest, is one alternative with each local named by its value. A goal with
+locals has no alternative when `W` is empty. An alternative's atoms are the
+goal's atoms under its assignment, and the goal atoms are the atoms of every
+alternative. Grounding charges one unit per condition of each alternative. A
+witness of the goal at `x` is live and, under `LiveKnown(W)`, lies in `W`, so
+some alternative's atoms all hold at `x` (Lemma A).
 
 **Achievers.** `gives(g)` is the atoms that the effects of `g`'s schema can make
 true. In the table, `s` and `t` are an effect's resolved terms; an unnamed `s`
@@ -134,18 +145,21 @@ order. For a grounding `g` whose needs all have finite `max`, let
 `s = 1 + sum over needs(g)` of `add` (an empty max or sum is 0); for each atom
 `alpha` in `gives(g)`, lower `max(alpha)` to `m` and `add(alpha)` to `s` where
 they are smaller, and record `g` as `alpha`'s achiever when `add(alpha)`
-falls. `h_max(x, r)` is the max of `max` over the goal atoms and `h_add(x, r)` is
-their sum of `add`; each is `inf` if a goal atom stays `inf`, and 0 when there
-are no goal atoms.
+falls. For an alternative `A`, `h_max(A)` is the max of `max` over `A`'s atoms
+and `h_add(A)` is their sum of `add`; each is `inf` if an atom of `A` stays
+`inf`, and 0 when `A` has no atoms. The best alternative is the one with the
+least `h_add` among those with finite `h_max`, the first in alternative order
+on ties; scanning the alternatives charges one unit each.
 
 **Estimator.**
 
-- `dead(x, r)` holds when a goal atom never holds or `h_max(x, r) = inf`.
+- `dead(x, r)` holds when no alternative has finite `h_max`. A never atom
+  stays `inf`, so an alternative with one is never best.
 - `rejects(x, a)` holds when `g(a)` is excluded or some atom of `needs(g(a))`
   does not hold at `x`. `g(a)` need not be relevant; it is decided slot by
   slot, below.
-- `key(x) = h_add(x, r)`.
-- `helpful(x)`: start from the goal atoms with `add > 0`; for each such atom,
+- `key(x)` is the best alternative's `h_add`, and `inf` when `x` is dead.
+- `helpful(x)`: start from the best alternative's atoms with `add > 0`; for each such atom,
   take its achiever and continue from that grounding's needs with `add > 0`,
   each atom once. The helpful groundings are the reached achievers whose needs
   all hold at `x`. A label candidate is helpful when its grounding is.

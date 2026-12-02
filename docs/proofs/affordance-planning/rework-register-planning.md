@@ -168,3 +168,32 @@ and a read of its forward component ground to no atom
 - Lean: outside the target by the gate (P6).
 - Production: implemented
   ([correspondence map](implementation-correspondence.md)).
+
+## Goal witness grounding (specification revision)
+
+Under a `LiveKnown(W)` witness domain, D4.10.2 grounds the goal once per
+assignment of its locals over `W`'s distinct values. `dead` holds when no
+alternative has finite `h_max`; `key` and `helpful` come from the alternative
+with the least `h_add` ([estimators](04-estimators.md)). Under `Live`, the goal
+has one alternative, as before.
+
+- Rationale: a goal such as "some known bead is in the nest" leaves the bead
+  unnamed under one grounding, so its conditions on the bead ground to no atom.
+  The estimate then neither cuts a node from which no known bead can reach the
+  nest nor steers toward the bead in best reach.
+- Cost: `|W|^k` alternatives for `k` goal locals, each grounded once per table
+  and scanned once per estimate. Grounding by connected groups of locals would
+  cut that to a sum of smaller products; it is an addition, deferred until a
+  goal with several independent locals is measured.
+- Unchanged: E2, Lemmas B through G, whose arguments read the goal atoms only
+  as a set, which is now the atoms of every alternative; T4.7; T4.8. Lemma A's
+  goal clause and E1 now take the alternative that assigns the route's
+  witness ([relaxation proof](04-relaxation-proof.md)).
+- checks/relevance.py: E1 over known witnesses on 1,500 sampled queries, and
+  two broken variants detected (alternatives over the first value only; dead
+  when any alternative is).
+- Rust: the witness-goal differential test and the steering test named in the
+  [relevance proof](04-relevance-proof.md)'s evidence.
+- Lean: outside the target by the gate (P6).
+- Production: implemented
+  ([correspondence map](implementation-correspondence.md)).

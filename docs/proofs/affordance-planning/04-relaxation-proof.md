@@ -26,8 +26,11 @@ with no unnamed term, so it reads no local, and each of its terms resolves at
 `x` to the identity `g(a)` assigns it (C-T3.1, C-T3.2). A guard is a
 conjunction under existential locals (C-D1.5); a conjunct that reads no local
 has the same truth under every witness, so if the guard is true, the conjunct
-is true at `x`, and the grounded atom holds at `x`. The same argument applies
-to the goal and the goal atoms.
+is true at `x`, and the grounded atom holds at `x`. For the goal, take a
+witness that makes it true at `x`. An atom of the alternative that assigns that
+witness (D4.10.2), or of the one alternative under `Live`, is a goal conjunct
+whose locals that alternative names by the witness's values, so it is true at
+`x` under that witness and holds at `x`.
 
 **E2.** Let `rejects(x, a)`. If `g(a)` is excluded, a guard of `a` contains
 `Distinct(e, e)` for one named identity, which is false, so the guard is false.
@@ -86,10 +89,12 @@ computation early only when it changes nothing, and then every later round
 would also change nothing, so the bound holds for every `i <= n <= r`. ∎
 
 **E1.** Suppose a successful route of at most `r`
-steps starts at `x`. Its last node satisfies the goal, so no goal atom is a
-never atom, and every goal atom holds there (Lemma A). By Lemma C each goal atom
-has `max <= n <= r`, so the full computation's `h_max(x, r)` is finite and its
-`dead(x, r)` is false. ∎
+steps starts at `x`. Its last node satisfies the goal with some witness, which
+is live there and, under `LiveKnown(W)`, lies in `W`. The alternative that
+assigns that witness, or the one alternative under `Live`, has no never atom,
+and each of its atoms holds at the last node (Lemma A). By Lemma C each of those
+atoms has `max <= n <= r`, so that alternative's `h_max` is finite and the full
+computation's `dead(x, r)` is false. ∎
 
 E2 is D4.10.2's as stated, because `rejects(x, a)` reads `needs(g(a))` and
 truth at `x`, not the table. E1 holds for D4.10.2's `dead` by Lemma D. `key`

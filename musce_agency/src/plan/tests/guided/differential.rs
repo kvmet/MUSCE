@@ -278,6 +278,35 @@ fn walked_goal(
     (!conditions.is_empty()).then(|| Formula::all(conditions))
 }
 
+/// A drawn scene, its horizon, the goal's terms, and a drawn goal, or `None`
+/// when the drawn schemas do not register.
+fn drawn_scene(draw: &mut Draw) -> Option<(Scene, usize, Vec<Term>, Formula)> {
+    let schemas: Vec<AffordanceSchema> = (0..1 + draw.below(3))
+        .map(|n| drawn_schema(draw, &format!("s{n}")))
+        .collect();
+    let horizon = if schemas.len() < 3 { 3 } else { 2 };
+    let mut world = World::new();
+    world.register_relation::<Bound>();
+    world.register_component::<Mark>();
+    let ids = std::array::from_fn(|_| world.spawn(EntityBuilder::new()).unwrap());
+    drawn_world(draw, &mut world, ids);
+    let goal_terms: Vec<Term> = [Term::Actor]
+        .into_iter()
+        .chain(ids.iter().map(|&entity| constant(entity)))
+        .collect();
+    let goal = formula(draw, &goal_terms);
+    let registry = registry(&world, schemas)?;
+    let [actor, first, second] = ids;
+    let scene = Scene {
+        world,
+        registry,
+        actor,
+        first,
+        second,
+    };
+    Some((scene, horizon, goal_terms, goal))
+}
+
 #[test]
 fn drawn_scenes_agree_with_the_reference_search() {
     let mut draw = Draw(0x9E37_79B9_7F4A_7C15);
@@ -285,30 +314,8 @@ fn drawn_scenes_agree_with_the_reference_search() {
     let mut lengths = [0; 4];
     let mut relevance = Relevance::default();
     for _ in 0..1000 {
-        let schemas: Vec<AffordanceSchema> = (0..1 + draw.below(3))
-            .map(|n| drawn_schema(&mut draw, &format!("s{n}")))
-            .collect();
-        let horizon = if schemas.len() < 3 { 3 } else { 2 };
-        let mut world = World::new();
-        world.register_relation::<Bound>();
-        world.register_component::<Mark>();
-        let ids = std::array::from_fn(|_| world.spawn(EntityBuilder::new()).unwrap());
-        drawn_world(&mut draw, &mut world, ids);
-        let goal_terms: Vec<Term> = [Term::Actor]
-            .into_iter()
-            .chain(ids.iter().map(|&entity| constant(entity)))
-            .collect();
-        let mut goal = formula(&mut draw, &goal_terms);
-        let Some(registry) = registry(&world, schemas) else {
+        let Some((scene, horizon, goal_terms, mut goal)) = drawn_scene(&mut draw) else {
             continue;
-        };
-        let [actor, first, second] = ids;
-        let scene = Scene {
-            world,
-            registry,
-            actor,
-            first,
-            second,
         };
         let guest = Verdict::guest();
         if !draw.one_in(4) {
@@ -513,4 +520,126 @@ fn binds_a_first_input(query: &Query<'_>, node: &Node<'_>) -> bool {
         .unwrap()
         .is_some_and(|bound| bound.len() < known)
     })
+}
+
+/// `goal` with each `entity` term replaced by the local `w`, which the goal
+/// declares.
+fn abstracted(goal: &Formula, entity: EntityId) -> Formula {
+    let witness = LocalId::new("w").unwrap();
+    let swap = |term: &Term| {
+        if *term == constant(entity) {
+            Term::Local(witness.clone())
+        } else {
+            term.clone()
+        }
+    };
+    let target = |target: &OptionalEntity| match target {
+        OptionalEntity::Is(term) => OptionalEntity::Is(swap(term)),
+        OptionalEntity::IsNot(term) => OptionalEntity::IsNot(swap(term)),
+        OptionalEntity::IsUnset => OptionalEntity::IsUnset,
+    };
+    let conditions: Vec<Condition> = goal
+        .conditions()
+        .iter()
+        .map(|condition| match condition {
+            Condition::ComponentPresent {
+                entity,
+                component,
+                present,
+            } => Condition::ComponentPresent {
+                entity: swap(entity),
+                component: component.clone(),
+                present: *present,
+            },
+            Condition::RelationTarget {
+                source,
+                relation,
+                target: read,
+            } => Condition::RelationTarget {
+                source: swap(source),
+                relation: relation.clone(),
+                target: target(read),
+            },
+            Condition::Exists { entity, exists } => Condition::Exists {
+                entity: swap(entity),
+                exists: *exists,
+            },
+            Condition::Distinct { left, right } => Condition::Distinct {
+                left: swap(left),
+                right: swap(right),
+            },
+            other => other.clone(),
+        })
+        .collect();
+    Formula::new(vec![Local::new(witness, ValueSort::Entity)], conditions)
+}
+
+/// A goal that holds at the end of a drawn walk with one of its named
+/// entities made a local, planned over a drawn witness domain: under a
+/// `LiveKnown` domain, the estimate grounds the goal once per witness, so a
+/// root with no witness in reach is dead.
+#[test]
+fn drawn_witness_goals_agree_with_the_reference_search() {
+    let mut draw = Draw(0x2545_F491_4F6C_DD1D);
+    let (mut scenes, mut routed, mut dead, mut sharper) = (0, 0, 0, 0);
+    let mut relevance = Relevance::default();
+    for _ in 0..4000 {
+        let Some((scene, horizon, goal_terms, goal)) = drawn_scene(&mut draw) else {
+            continue;
+        };
+        let guest = Verdict::guest();
+        let walk = guided_query(&scene, &goal, horizon, &guest);
+        let Some(walked) = walked_goal(&mut draw, &walk, &goal_terms, horizon) else {
+            continue;
+        };
+        let named: Vec<EntityId> = [scene.first, scene.second]
+            .into_iter()
+            .filter(|&entity| abstracted(&walked, entity).conditions() != walked.conditions())
+            .collect();
+        if named.is_empty() {
+            continue;
+        }
+        let mut goal = abstracted(&walked, draw.pick(&named));
+        if draw.one_in(2) {
+            let excluded = draw.pick(&[scene.first, scene.second]);
+            let mut conditions = goal.conditions().to_vec();
+            conditions.push(Condition::Distinct {
+                left: Term::Local(LocalId::new("w").unwrap()),
+                right: constant(excluded),
+            });
+            goal = Formula::new(goal.locals().to_vec(), conditions);
+        }
+        let witnesses = match draw.below(4) {
+            0 => vec![scene.actor, scene.first, scene.second],
+            1 => vec![scene.first],
+            2 => vec![scene.second, scene.first, scene.second],
+            _ => vec![scene.second],
+        };
+        let live = guided_query(&scene, &goal, horizon, &guest);
+        let mut query = guided_query(&scene, &goal, horizon, &guest);
+        query.witness = WitnessDomain::LiveKnown(&witnesses);
+        scenes += 1;
+        if agrees(&query).is_some() {
+            routed += 1;
+        }
+        let root = |query: &Query<'_>| {
+            let mut meter = Meter::new(u64::MAX);
+            let table = query.table(&mut meter).unwrap();
+            query
+                .estimate(&table, &Node::new(query.world), horizon, &mut meter)
+                .unwrap()
+        };
+        let (known, unknown) = (root(&query), root(&live));
+        assert!(known.dead || !unknown.dead, "{goal:?} over {witnesses:?}");
+        assert!(known.key >= unknown.key, "{goal:?} over {witnesses:?}");
+        dead += usize::from(known.dead && !unknown.dead);
+        sharper += usize::from(!known.dead && known.key > unknown.key);
+        relevance.add(relevance_agrees(&query, &mut Draw(scenes as u64)));
+    }
+    let shown =
+        format!("{scenes} scenes, {routed} routed, {dead} dead, {sharper} sharper, {relevance:?}");
+    assert!(
+        scenes >= 500 && routed >= 300 && dead >= 50 && sharper >= 200,
+        "{shown}"
+    );
 }
