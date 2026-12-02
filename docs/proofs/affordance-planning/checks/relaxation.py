@@ -29,6 +29,14 @@ FRESH = 3  # EXT's one identity at or above initF
 UNNAMED = "*"  # a term the grounding maps to `*`; the label resolves it
 CREATED = "p"  # a Create result
 LOCAL = "l"  # an existential guard local
+ACTOR = 0  # the query's actor
+CONTAINMENT = "Contains"
+
+
+def actor_containment(cond):
+    """D4.10.2's free actor containment: a target or forward-component read of
+    the actor's containment slot."""
+    return cond[0] in ("Rel", "FC") and cond[1] == ACTOR and cond[2] == CONTAINMENT
 
 
 def acyclic(graph):
@@ -521,14 +529,15 @@ def guard_holds(state, guard):
     return any(all(condition_holds(state, c, w) for c in guard) for w in witnesses)
 
 
-def ground(guard, local_as_named=False):
+def ground(guard, local_as_named=False, free=actor_containment):
     """D4.10.2's grounding of a guard: (excluded, needs). The flag builds the mutant
-    that grounds a local as the named identity 0."""
+    that grounds a local as the named identity 0, and `free` the mutants of the
+    free actor containment."""
     needs, excluded = set(), False
     for cond in guard:
         if local_as_named:
             cond = tuple(0 if x == LOCAL else x for x in cond)
-        if UNNAMED in cond or LOCAL in cond:
+        if UNNAMED in cond or LOCAL in cond or free(cond):
             continue
         kind = cond[0]
         if kind == "Distinct":
@@ -552,6 +561,25 @@ def lemma_a(trials, local_as_named=False):
         for resolved in resolutions(EXT, state, list(guard)):
             if guard_holds(state, resolved) and (excluded or not needs <= here):
                 return state, guard, resolved
+    return None
+
+
+def movement_frame(trials, free=actor_containment):
+    """A pure movement step, `SetRelation(actor, Contains, t)` with or without
+    `SetLocus(actor, t)`, changes no atom that `free` leaves bound."""
+    rng = random.Random(5)
+    for _ in range(trials):
+        state = sample_state(rng)
+        policies = rng.choice(policy_sets(EXT))
+        target = rng.choice(EXT.named)
+        step = [("SetRel", ACTOR, CONTAINMENT, target)]
+        if rng.random() < 0.5:
+            step.append(("SetLocus", ACTOR, target))
+        bound = {a for a in all_atoms(EXT) if not free(a)}
+        before = atoms(EXT, state) & bound
+        for after in successors(EXT, state, step, policies):
+            if atoms(EXT, after) & bound != before:
+                return state, step, after
     return None
 
 
@@ -691,6 +719,7 @@ def main() -> None:
     assert all(coverage.values()), coverage
     assert lemma_a(SAMPLED) is None
     assert e1_sampled(gives, SAMPLED) is None
+    assert movement_frame(SAMPLED) is None
 
     mutants = table_mutants()
     for name, table in mutants.items():
@@ -700,6 +729,8 @@ def main() -> None:
     assert e1_sampled(mutants["an unnamed term that gives nothing"], SAMPLED) is not None
     assert e1(gives, TRIALS, rounds=1) is not None, "one round short"
     assert lemma_a(SAMPLED, local_as_named=True) is not None, "a local grounded as named"
+    for name, free in FREE_MUTANTS.items():
+        assert movement_frame(SAMPLED, free) is not None, name
 
     print(f"relaxation: Lemma B over {count} core states x {len(policy_sets(CORE))} policy sets, "
           f"{len(singles)} single effects and 40 sampled pairs per state")
@@ -707,11 +738,18 @@ def main() -> None:
           "routes of at most two steps")
     print(f"relaxation: Lemma B, Lemma A, and E1 over {SAMPLED} sampled extended trials each; "
           f"successors covered: {coverage}")
-    print(f"relaxation: {len(mutants) + 2} broken variants detected")
+    print(f"relaxation: a pure movement step keeps every bound atom over {SAMPLED} "
+          "sampled extended states")
+    print(f"relaxation: {len(mutants) + 2 + len(FREE_MUTANTS)} broken variants detected")
 
 
 TRIALS = 20000
 SAMPLED = 10000
+FREE_MUTANTS = {
+    "actor containment bound": lambda cond: False,
+    "only the target read free": lambda cond: actor_containment(cond) and cond[0] == "Rel",
+    "only the forward component free": lambda cond: actor_containment(cond) and cond[0] == "FC",
+}
 
 
 if __name__ == "__main__":

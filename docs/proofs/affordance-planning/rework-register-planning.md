@@ -142,3 +142,21 @@ inapplicable and the rest keep C-D3.9's order, so labels are unchanged.
 - Lean: outside the target by the gate (P6).
 - Production: implemented
   ([correspondence map](implementation-correspondence.md)).
+
+## Free actor containment (specification revision)
+
+D4.10.2 leaves the actor's containment slot free: a `RelationTarget` read of it
+and a read of its forward component ground to no atom
+([estimators](04-estimators.md)).
+
+- Rationale: a step that only moves the actor then changes no atom, so a walk
+  can sit inside one search step without a cost round per room. The relaxation
+  already ignores `LocusOf`.
+- Cost: no guidance toward a goal about where the actor stands.
+- Unchanged: Lemmas A through C and E1, whose arguments read only the atoms
+  the grounding produces; T4.7; T4.8.
+- checks/relaxation.py: the movement frame over 10,000 sampled states, and
+  three broken variants of the free rule detected.
+- Lean: outside the target by the gate (P6).
+- Production: implemented
+  ([correspondence map](implementation-correspondence.md)).

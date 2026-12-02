@@ -13,7 +13,7 @@ use musce_action::schema::{
     OptionalEntity, ParameterId, RelationId, Term, Value,
 };
 use musce_action::state::{ComponentKind, Node};
-use musce_core::{Controls, EntityId, Focus, Relation};
+use musce_core::{Containment, Controls, EntityId, Focus, Relation};
 
 use super::{PlanArgument, PlanError, Planned, PlannedAction, Query, admitted, evaluation};
 use crate::goal::goal_schema;
@@ -462,6 +462,12 @@ impl Query<'_> {
         }
     }
 
+    /// Whether `source`'s slot in the relation stored under `tag` is the
+    /// actor's containment, which D4.10.2 leaves free.
+    fn actor_containment(&self, source: EntityId, tag: &str) -> bool {
+        source == self.actor && tag == Containment::TARGET_TAG
+    }
+
     /// The atom `condition` grounds to, or `None` when it is free.
     fn ground_condition(
         &self,
@@ -479,6 +485,9 @@ impl Query<'_> {
                 };
                 let form = match self.kind(component)? {
                     ComponentKind::Identity => return Ok(None),
+                    ComponentKind::RelationLink(tag) if self.actor_containment(entity, tag) => {
+                        return Ok(None);
+                    }
                     ComponentKind::RelationLink(tag) => Form::Relation {
                         source: entity,
                         relation: link_relation(tag),
@@ -505,6 +514,9 @@ impl Query<'_> {
                 let Ground::Named(source) = name(source) else {
                     return Ok(None);
                 };
+                if self.actor_containment(source, relation.as_str()) {
+                    return Ok(None);
+                }
                 let (read, target) = match target {
                     OptionalEntity::IsUnset => (Read::Unset, OptionalEntity::IsUnset),
                     OptionalEntity::Is(term) | OptionalEntity::IsNot(term) => {

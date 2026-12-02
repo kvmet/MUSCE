@@ -419,3 +419,46 @@ fn exits_bind_by_guard_in_known_order() {
     );
     assert_eq!(actions(&labels), [map.go(map.ab, 1), map.go(map.ac, 2)]);
 }
+
+/// D4.10.2 leaves the actor's containment free, in both of its forms, so the
+/// estimate is the same wherever the actor stands.
+#[test]
+fn the_estimate_reads_no_actor_containment() {
+    let mut map = map([0, 0, 0]);
+    let room = Term::Constant(Value::Entity(map.rooms[2]));
+    let goals = [
+        Condition::RelationTarget {
+            source: Term::Actor,
+            relation: containment(),
+            target: OptionalEntity::Is(room),
+        },
+        Condition::ComponentPresent {
+            entity: Term::Actor,
+            component: component_id::<RelTarget<Containment>>(),
+            present: false,
+        },
+    ];
+    for goal in goals {
+        map.goal = Formula::all(vec![goal]);
+        let knowledge = map.knowledge(&[1, 2]);
+        let guest = Verdict::guest();
+        let request = map.request(&Unit, &guest, Vec::new());
+        let query = request.query(&knowledge.rungs[0].map, 2);
+        let mut meter = Meter::new(u64::MAX);
+        let table = query.table(&mut meter).unwrap();
+        let root = Node::new(&map.world);
+        let go = map.go(map.ab, 1);
+        let schema = map.registry.schema(go.affordance()).unwrap();
+        let moved = map
+            .registry
+            .state()
+            .successors(&root, schema, &go, &mut meter)
+            .unwrap()
+            .remove(0)
+            .node;
+        for node in [&root, &moved] {
+            let estimate = query.estimate(&table, node, 2, &mut meter).unwrap();
+            assert!(!estimate.dead && estimate.key == 0, "{:?}", map.goal);
+        }
+    }
+}

@@ -55,11 +55,16 @@ replacing each named term with its identity:
 | --- | --- |
 | `ComponentPresent` of a component other than `Id`, `RelationTarget`, or `Exists(e, false)`, every term named | an atom: it holds at `x` when the grounded condition is true in `x.O` |
 | `Distinct(e, f)`, both named, one identity | an atom that never holds |
+| `RelationTarget` whose source is the actor's identity and whose relation is containment, or `ComponentPresent` of containment's forward component on the actor | free |
 | any other condition | free |
 
 Free conditions are those with an unnamed term, `LocusOf`, `Exists(e, true)`,
-`ComponentPresent(e, Id, ...)`, and `Distinct` of two distinct named
-identities. `needs(g)` is the atoms of `g`'s guards. A grounding with a never
+`ComponentPresent(e, Id, ...)`, `Distinct` of two distinct named identities,
+and the reads of the actor's containment slot. The relaxation ignores where the
+actor stands, as it ignores `LocusOf`: a step whose effects are
+`SetRelation(Actor, containment, t)` and optionally `SetLocus(Actor, t)` then
+changes no atom (checked in the [relaxation proof](04-relaxation-proof.md)'s
+evidence). `needs(g)` is the atoms of `g`'s guards. A grounding with a never
 atom in `needs(g)` is excluded. The goal atoms are the goal's atoms.
 
 **Achievers.** `gives(g)` is the atoms that the effects of `g`'s schema can make
