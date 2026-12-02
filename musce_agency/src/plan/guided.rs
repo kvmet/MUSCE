@@ -20,6 +20,8 @@ struct Entry<'w> {
     prefix: Vec<PlannedAction>,
     bindings: Bindings,
     steps: Vec<RouteStep>,
+    /// The steps after the walk's end, which the horizon bounds.
+    levels: usize,
     /// The node's own estimate, once computed; until then the entry is filed
     /// under its parent's.
     own: Option<Estimate>,
@@ -83,7 +85,7 @@ impl<'q> Query<'q> {
     }
 
     /// D4.11 from `walk`'s end, returning at the first goal popped. The
-    /// query's horizon counts the walk (D4.12).
+    /// query's horizon counts levels from the walk's end (D4.12).
     pub(super) fn guided(
         &self,
         table: &Table,
@@ -91,14 +93,13 @@ impl<'q> Query<'q> {
         meter: &mut Meter,
     ) -> Planned<Option<Route>> {
         let Walk {
-            mut nodes,
+            node: root,
             prefix,
             bindings,
             steps,
             cost,
         } = walk;
-        let root = nodes.pop().expect("a walk holds its end node");
-        let estimate = self.estimate(table, &root, self.horizon - prefix.len(), meter)?;
+        let estimate = self.estimate(table, &root, self.horizon, meter)?;
         if estimate.dead {
             return Ok(None);
         }
@@ -113,13 +114,14 @@ impl<'q> Query<'q> {
             prefix,
             bindings,
             steps,
+            levels: 0,
             own: Some(estimate),
             expanded: None,
         };
         frontier.file(key, PLAIN, entry, meter)?;
         let mut filter = Filter::default();
         while let Some((filed, flag, mut entry)) = frontier.pop(meter)? {
-            let remaining = self.horizon - entry.prefix.len();
+            let remaining = self.horizon - entry.levels;
             let mut estimate = match entry.own.take() {
                 Some(estimate) => estimate,
                 None => {
@@ -231,6 +233,7 @@ impl<'q> Query<'q> {
                         prefix: prefix.clone(),
                         bindings,
                         steps,
+                        levels: entry.levels + 1,
                         own: None,
                         expanded: None,
                     };

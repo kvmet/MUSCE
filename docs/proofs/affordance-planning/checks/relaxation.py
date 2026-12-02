@@ -565,16 +565,19 @@ def lemma_a(trials, local_as_named=False):
 
 
 def movement_frame(trials, free=actor_containment):
-    """A pure movement step, `SetRelation(actor, Contains, t)` with or without
-    `SetLocus(actor, t)`, changes no atom that `free` leaves bound."""
+    """A step of `SetRelation(actor, Contains, t)`, `SetLocus(actor, t)`, or
+    both changes no atom that `free` leaves bound."""
     rng = random.Random(5)
+    shapes = [
+        [("SetRel", ACTOR, CONTAINMENT)],
+        [("SetLocus", ACTOR)],
+        [("SetRel", ACTOR, CONTAINMENT), ("SetLocus", ACTOR)],
+    ]
     for _ in range(trials):
         state = sample_state(rng)
         policies = rng.choice(policy_sets(EXT))
         target = rng.choice(EXT.named)
-        step = [("SetRel", ACTOR, CONTAINMENT, target)]
-        if rng.random() < 0.5:
-            step.append(("SetLocus", ACTOR, target))
+        step = [effect + (target,) for effect in rng.choice(shapes)]
         bound = {a for a in all_atoms(EXT) if not free(a)}
         before = atoms(EXT, state) & bound
         for after in successors(EXT, state, step, policies):

@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use musce_core::{Cascade, Component, Id, marker};
 
 use super::*;
+use crate::plan::walk::Walk;
 use crate::plan::{Knowledge, Request, Rung};
 
 marker!(Barred, "walk_barred");
@@ -56,6 +57,11 @@ fn component_id<C: Component>() -> ComponentId {
 
 /// The actor in room A, with `marked[r]` marked items in each room `r`.
 fn map(marked: [usize; 3]) -> Map {
+    map_with(marked, Vec::new())
+}
+
+/// `map` with `extra` registered after `go` and `take`.
+fn map_with(marked: [usize; 3], extra: Vec<AffordanceSchema>) -> Map {
     let mut world = World::new();
     world.register_relation::<LeadsFrom>();
     world.register_relation::<LeadsTo>();
@@ -90,16 +96,6 @@ fn map(marked: [usize; 3]) -> Map {
     let (ab, bc, ac) = (exit(0, 1), exit(1, 2), exit(0, 2));
     world.insert(ac, Barred).unwrap();
 
-    let input = |name, slot| {
-        Parameter::new(
-            param(name),
-            name,
-            ValueSort::Entity,
-            ParameterMode::Input,
-            slot,
-        )
-        .unwrap()
-    };
     let entity = |name| Term::Input(param(name));
     let here = || Local::new(LocalId::new("here").unwrap(), ValueSort::Entity);
     let go = schema(
@@ -197,7 +193,7 @@ fn map(marked: [usize; 3]) -> Map {
     state.register_component::<RelTarget<LeadsFrom>>().unwrap();
     state.register_component::<RelTarget<LeadsTo>>().unwrap();
     let mut builder = AffordanceRegistryBuilder::new(state);
-    for schema in [go, take] {
+    for schema in [go, take].into_iter().chain(extra) {
         builder
             .register(schema, |_, _| {
                 HandlerOutcome::committed(ActionOutcome::empty())
@@ -461,4 +457,207 @@ fn the_estimate_reads_no_actor_containment() {
             assert!(!estimate.dead && estimate.key == 0, "{:?}", map.goal);
         }
     }
+}
+
+/// A step weighs one more than the steps before it.
+struct Mounting;
+
+impl Weights for Mounting {
+    fn weight(&self, _: &World, prefix: &[PlannedAction], _: &PlannedAction) -> u64 {
+        1 + prefix.len() as u64
+    }
+}
+
+#[test]
+fn a_walk_weight_reads_the_whole_prefix() {
+    let map = map([0, 0, 1]);
+    let route = map.plan(&Mounting, &map.knowledge(&[2])).unwrap();
+    assert_eq!(
+        route_actions(&route),
+        [map.go(map.ab, 1), map.go(map.bc, 2), map.take(2)]
+    );
+    assert_eq!(route.cost, 1 + 2 + 3);
+}
+
+/// The goal names the item in C, so the root estimate reads the horizon: a
+/// horizon of one step after a two-step walk leaves the take.
+#[test]
+fn the_horizon_counts_the_steps_after_the_walk() {
+    let mut map = map([0, 0, 1]);
+    let item = map.contents(map.rooms[2])[0];
+    map.goal = Formula::all(vec![Condition::RelationTarget {
+        source: Term::Constant(Value::Entity(item)),
+        relation: containment(),
+        target: OptionalEntity::Is(Term::Actor),
+    }]);
+    let route = map.plan(&Unit, &map.knowledge(&[2])).unwrap();
+    assert_eq!(
+        route_actions(&route),
+        [map.go(map.ab, 1), map.go(map.bc, 2), map.take(2)]
+    );
+}
+
+/// The rooms each walk from `start` reaches, in order, with the steps it adds
+/// to `start`.
+fn walked(query: &Query<'_>, start: Walk<'_>) -> Vec<(EntityId, Vec<GroundAction>)> {
+    let from = start.steps.len();
+    let mut rooms = Vec::new();
+    query
+        .walks(start, &mut Meter::new(u64::MAX), |room, walk, _| {
+            let steps = walk.steps[from..].iter().map(|step| step.action.clone());
+            rooms.push((room, steps.collect()));
+            Ok(std::ops::ControlFlow::<()>::Continue(()))
+        })
+        .unwrap();
+    rooms
+}
+
+fn input(name: &str, slot: u16) -> Parameter {
+    Parameter::new(
+        param(name),
+        name,
+        ValueSort::Entity,
+        ParameterMode::Input,
+        slot,
+    )
+    .unwrap()
+}
+
+/// An open, input-only schema over `to` with `effects`.
+fn mover(name: &str, effects: Vec<Effect>) -> AffordanceSchema {
+    schema(
+        name,
+        vec![parameter("to", ValueSort::Entity, ParameterMode::Input)],
+        Vec::new(),
+        effects,
+        Gate::Open,
+        Resolution::Deterministic,
+    )
+}
+
+fn moves_to(place: &str) -> Vec<Effect> {
+    vec![
+        Effect::SetRelation {
+            source: Term::Actor,
+            relation: containment(),
+            target: Term::Input(param(place)),
+        },
+        Effect::SetLocus {
+            entity: Term::Actor,
+            locus: Term::Input(param(place)),
+        },
+    ]
+}
+
+#[test]
+fn a_walk_from_a_modeled_node_reads_its_doors() {
+    let unbar = schema(
+        "unbar",
+        vec![parameter("exit", ValueSort::Entity, ParameterMode::Input)],
+        Vec::new(),
+        vec![Effect::RemoveComponent {
+            entity: Term::Input(param("exit")),
+            component: component_id::<Barred>(),
+        }],
+        Gate::Open,
+        Resolution::Deterministic,
+    );
+    let map = map_with([0, 0, 0], vec![unbar]);
+    let knowledge = map.knowledge(&[]);
+    let guest = Verdict::guest();
+    let request = map.request(&Unit, &guest, Vec::new());
+    let query = request.query(&knowledge.rungs[0].map, 1);
+    let [a, b, c] = map.rooms;
+    assert_eq!(
+        walked(&query, Walk::root(&map.world)),
+        [
+            (a, vec![]),
+            (b, vec![map.go(map.ab, 1)]),
+            (c, vec![map.go(map.ab, 1), map.go(map.bc, 2)]),
+        ]
+    );
+    let opened = ground("unbar", map.actor, &[map.ac]);
+    let schema = map.registry.schema(opened.affordance()).unwrap();
+    let mut meter = Meter::new(u64::MAX);
+    let node = map
+        .registry
+        .state()
+        .successors(&Node::new(&map.world), schema, &opened, &mut meter)
+        .unwrap()
+        .remove(0);
+    let planned = PlannedAction {
+        step: StepId(0),
+        affordance: id("unbar"),
+        inputs: vec![PlanArgument::Known(map.ac)].into(),
+    };
+    let start = Walk {
+        node: node.node,
+        prefix: vec![planned.clone()],
+        bindings: Bindings::default(),
+        steps: vec![RouteStep {
+            planned,
+            action: opened,
+            outcome: node.outcome,
+        }],
+        cost: 1,
+    };
+    let walks = walked(&query, start);
+    assert!(walks.contains(&(c, vec![map.go(map.ac, 2)])), "{walks:?}");
+}
+
+#[test]
+fn only_a_pure_movement_schema_is_a_walk_edge() {
+    let mut adorn = moves_to("to");
+    adorn.push(Effect::SetComponent {
+        entity: Term::Actor,
+        component: component_id::<Marked>(),
+    });
+    let aside = schema(
+        "aside",
+        vec![input("to", 0), input("via", 1)],
+        Vec::new(),
+        vec![
+            Effect::SetLocus {
+                entity: Term::Actor,
+                locus: Term::Input(param("to")),
+            },
+            Effect::SetRelation {
+                source: Term::Actor,
+                relation: containment(),
+                target: Term::Input(param("via")),
+            },
+        ],
+        Gate::Open,
+        Resolution::Deterministic,
+    );
+    let awake = schema(
+        "awake",
+        vec![
+            input("to", 0),
+            parameter("made", ValueSort::Entity, ParameterMode::Result),
+        ],
+        Vec::new(),
+        moves_to("to"),
+        Gate::Open,
+        Resolution::Deterministic,
+    );
+    let map = map_with(
+        [0, 0, 0],
+        vec![
+            mover("adorn", adorn),
+            aside,
+            awake,
+            mover("blink", moves_to("to")),
+        ],
+    );
+    let knowledge = map.knowledge(&[]);
+    let guest = Verdict::guest();
+    let request = map.request(&Unit, &guest, Vec::new());
+    let query = request.query(&knowledge.rungs[0].map, 1);
+    let blink = |room: usize| ground("blink", map.actor, &[map.rooms[room]]);
+    let reached: Vec<_> = walked(&query, Walk::root(&map.world))
+        .into_iter()
+        .map(|(_, steps)| steps)
+        .collect();
+    assert_eq!(reached, [vec![], vec![blink(1)], vec![blink(2)]]);
 }

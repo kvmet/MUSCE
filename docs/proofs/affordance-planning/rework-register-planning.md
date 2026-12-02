@@ -102,8 +102,11 @@ constraint has a `SetRelation` on the same source term and relation.
 
 A request plans room by room ([walks](04-walks.md)). D4.12 defines movement
 labels, walks, and the rooted run of D4.11 from a walk's end, whose horizon
-counts only the plan after the walk. D4.13 defines knowledge rungs, the walk
-search that yields one walk per room in order of walk cost, and the request,
+counts only the plan after the walk. A movement label's schema only moves the
+actor: no results, one `SetLocus(Actor, t)`, and at most one
+`SetRelation(Actor, containment, t)`. D4.13 defines knowledge rungs, the walk
+search from a given walk that yields one walk per room in order of walk cost,
+and the request,
 which returns the first room's route. T4.9 ([walks proof](04-walks-proof.md))
 gives the rooted run T4.7's soundness and completeness, through Lemma W:
 C-T3.6's canonical counterpart keeps a canonical walk. T4.10 makes a request's
@@ -112,7 +115,10 @@ the knowledge mask.
 
 - Rationale: a walk planned by D4.11 costs one horizon step per room, and the
   relaxation treats `LocusOf` as free, so every exit scores the same. A graph
-  search finds the walk in time linear in rooms and exits.
+  search finds the walk in time linear in rooms and exits. A movement label
+  writes only slots the relaxation leaves free, so a walk changes no atom of
+  the estimate, and a schema that does more stays a step of D4.11. The search
+  starts from any walk so that a plan can walk again from a modeled node.
 - Cost: completeness across rooms. A route that needs a step before the walk,
   such as fetching a key before a door, is out of reach, and NoRoute is
   weaker than D4.4's.

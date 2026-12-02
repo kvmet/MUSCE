@@ -62,7 +62,7 @@ Free conditions are those with an unnamed term, `LocusOf`, `Exists(e, true)`,
 `ComponentPresent(e, Id, ...)`, `Distinct` of two distinct named identities,
 and the reads of the actor's containment slot. The relaxation ignores where the
 actor stands, as it ignores `LocusOf`: a step whose effects are
-`SetRelation(Actor, containment, t)` and optionally `SetLocus(Actor, t)` then
+`SetRelation(Actor, containment, t)`, `SetLocus(Actor, t)`, or both then
 changes no atom (checked in the [relaxation proof](04-relaxation-proof.md)'s
 evidence). `needs(g)` is the atoms of `g`'s guards. A grounding with a never
 atom in `needs(g)` is excluded. The goal atoms are the goal's atoms.

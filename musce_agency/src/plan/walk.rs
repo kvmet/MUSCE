@@ -3,11 +3,12 @@
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
+use std::ops::ControlFlow;
 
-use musce_action::schema::{AffordanceSchema, Effect, Formula, GroundAction, Term};
+use musce_action::schema::{AffordanceSchema, Effect, Formula, GroundAction, RelationId, Term};
 use musce_action::state::{Node, StateReads, WitnessDomain};
 use musce_action::{Abort, AffordanceRegistry, Meter, Verdict};
-use musce_core::{EntityId, World};
+use musce_core::{Containment, EntityId, Relation, World};
 
 use super::{
     Bindings, PlanError, Planned, PlannedAction, Policy, Query, Route, RouteStep, Weights,
@@ -71,11 +72,10 @@ pub struct Rung {
     pub rooms: BTreeMap<EntityId, Vec<EntityId>>,
 }
 
-/// A route prefix of canonical steps (D4.12). `nodes` holds the node before
-/// each step, then the walk's end.
+/// A route prefix of canonical steps and the node it ends at (D4.12).
 #[derive(Clone)]
 pub(super) struct Walk<'w> {
-    pub(super) nodes: Vec<Node<'w>>,
+    pub(super) node: Node<'w>,
     pub(super) prefix: Vec<PlannedAction>,
     pub(super) bindings: Bindings,
     pub(super) steps: Vec<RouteStep>,
@@ -86,56 +86,73 @@ impl<'w> Walk<'w> {
     /// The empty walk at the world's root node.
     pub(super) fn root(world: &'w World) -> Self {
         Self {
-            nodes: vec![Node::new(world)],
+            node: Node::new(world),
             prefix: Vec::new(),
             bindings: Bindings::default(),
             steps: Vec::new(),
             cost: 0,
         }
     }
-
-    pub(super) fn end(&self) -> &Node<'w> {
-        self.nodes.last().expect("a walk holds its end node")
-    }
 }
 
-/// Whether `schema` is a movement schema: an admitted schema with a
-/// `SetLocus(Actor, input)` effect.
-fn movement(query: &Query<'_>, schema: &AffordanceSchema) -> bool {
-    admitted(query.registry.state(), schema, query.policy)
-        && schema.effects().iter().any(|effect| {
-            matches!(
-                effect,
-                Effect::SetLocus {
-                    entity: Term::Actor,
-                    locus: Term::Input(_),
-                }
-            )
-        })
+/// Whether `schema` is a pure movement schema: admitted, with no results, and
+/// with effects exactly `SetLocus(Actor, p)` and at most one
+/// `SetRelation(Actor, containment, p)` for one input `p`. Such a step writes
+/// only the actor's containment slot, which D4.10.2 leaves free.
+fn pure_movement(query: &Query<'_>, schema: &AffordanceSchema) -> bool {
+    let containment = RelationId::new(Containment::TARGET_TAG).expect("static relation id");
+    let mut places = Vec::new();
+    let (mut loci, mut contained) = (0, 0);
+    for effect in schema.effects() {
+        match effect {
+            Effect::SetLocus {
+                entity: Term::Actor,
+                locus: Term::Input(place),
+            } => {
+                loci += 1;
+                places.push(place);
+            }
+            Effect::SetRelation {
+                source: Term::Actor,
+                relation,
+                target: Term::Input(place),
+            } if *relation == containment => {
+                contained += 1;
+                places.push(place);
+            }
+            _ => return false,
+        }
+    }
+    loci == 1
+        && contained <= 1
+        && places.windows(2).all(|pair| pair[0] == pair[1])
+        && schema.results().next().is_none()
+        && admitted(query.registry.state(), schema, query.policy)
 }
 
 impl<'q> Query<'q> {
-    /// D4.13's walk search over this query, the rung's walk query: one walk
-    /// to each room it reaches, least cost first, passed to `visit` when
-    /// `rooms` names the room. Returns the first route `visit` returns.
-    fn walks(
+    /// D4.13's walk search from `start`: one walk to each room the actor
+    /// reaches by pure movement labels, least cost first with ties in filing
+    /// order, passed to `visit`, which stops the search by breaking. A walk
+    /// to a room extends `start`'s prefix, so its weights read that prefix.
+    pub(super) fn walks<T>(
         &self,
-        rooms: &BTreeMap<EntityId, Vec<EntityId>>,
+        start: Walk<'q>,
         meter: &mut Meter,
-        mut visit: impl FnMut(EntityId, &Walk<'q>, &mut Meter) -> Planned<Option<Route>>,
-    ) -> Planned<Option<Route>> {
+        mut visit: impl FnMut(EntityId, &Walk<'q>, &mut Meter) -> Planned<ControlFlow<T>>,
+    ) -> Planned<Option<T>> {
         let mut heap = BinaryHeap::new();
         let mut entries = Vec::new();
         meter.charge()?;
-        heap.push(Reverse((0, 0)));
-        entries.push(Some(Walk::root(self.world)));
+        heap.push(Reverse((start.cost, 0)));
+        entries.push(Some(start));
         let mut reached = BTreeSet::new();
         while let Some(Reverse((_, filing))) = heap.pop() {
             meter.charge()?;
             let walk: Walk<'q> = entries[filing].take().expect("each filing pops once");
             meter.charge()?;
             let room = walk
-                .end()
+                .node
                 .locus(self.registry.state(), self.actor)
                 .map_err(|error| Abort::Error(PlanError::Evaluation(error)))?;
             if let Some(room) = room {
@@ -143,17 +160,15 @@ impl<'q> Query<'q> {
                 if !reached.insert(room) {
                     continue;
                 }
-                if rooms.contains_key(&room)
-                    && let Some(route) = visit(room, &walk, meter)?
-                {
-                    return Ok(Some(route));
+                if let ControlFlow::Break(found) = visit(room, &walk, meter)? {
+                    return Ok(Some(found));
                 }
             }
             let labels = self.labels_where(
-                walk.end(),
+                &walk.node,
                 &walk.prefix,
                 &walk.bindings,
-                |schema, _, _| Ok(!movement(self, schema)),
+                |schema, _, _| Ok(!pure_movement(self, schema)),
                 meter,
             )?;
             for label in labels {
@@ -169,7 +184,7 @@ impl<'q> Query<'q> {
                 let successors = self
                     .registry
                     .state()
-                    .successors(walk.end(), schema, &label.action, meter)
+                    .successors(&walk.node, schema, &label.action, meter)
                     .map_err(|abort| match abort {
                         Abort::Exhausted => Abort::Exhausted,
                         Abort::Error(error) => Abort::Error(PlanError::Successor(error)),
@@ -184,7 +199,7 @@ impl<'q> Query<'q> {
                         action: label.action.clone(),
                         outcome: successor.outcome,
                     });
-                    next.nodes.push(successor.node);
+                    next.node = successor.node;
                     next.cost = cost;
                     meter.charge()?;
                     heap.push(Reverse((cost, entries.len())));
@@ -195,7 +210,7 @@ impl<'q> Query<'q> {
         Ok(None)
     }
 
-    /// D4.9 from `walk`: this query's horizon counts the walk.
+    /// D4.9 from `walk`: this query's horizon counts the levels after it.
     fn plan_from(&self, walk: Walk<'q>, meter: &mut Meter) -> Planned<Option<Route>> {
         self.validate(meter)?;
         self.named_below(meter)?;
@@ -210,7 +225,7 @@ pub struct Request<'q> {
     pub registry: &'q AffordanceRegistry,
     pub world: &'q World,
     pub goal: &'q Formula,
-    /// The most actions one plan takes after its walk.
+    /// The most levels one plan takes after its walk.
     pub horizon: usize,
     pub weights: &'q dyn Weights,
     pub actor: EntityId,
@@ -249,12 +264,22 @@ impl<'q> Request<'q> {
         }
         for rung in &knowledge.rungs {
             let found = self.query(&rung.map, self.horizon).walks(
-                &rung.rooms,
+                Walk::root(self.world),
                 meter,
                 |room, walk, meter| {
-                    let known = union(&rung.map, &rung.rooms[&room]);
-                    self.query(&known, walk.prefix.len() + self.horizon)
-                        .plan_from(walk.clone(), meter)
+                    let Some(known) = rung.rooms.get(&room) else {
+                        return Ok(ControlFlow::Continue(()));
+                    };
+                    let known = union(&rung.map, known);
+                    Ok(
+                        match self
+                            .query(&known, self.horizon)
+                            .plan_from(walk.clone(), meter)?
+                        {
+                            Some(route) => ControlFlow::Break(route),
+                            None => ControlFlow::Continue(()),
+                        },
+                    )
                 },
             )?;
             if found.is_some() {

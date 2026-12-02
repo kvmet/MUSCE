@@ -19,10 +19,14 @@ rooms and exits.
 
 ## D4.12 Walks and rooted runs
 
-A *movement schema* is a planner-admitted schema with an effect
-`SetLocus(Actor, t)` for an input term `t`. A *movement label* is a label of a
-movement schema. The engine finds movement schemas by their effects and names
-no exit kind.
+A *movement schema* is a planner-admitted schema with no results whose effects
+are exactly one `SetLocus(Actor, t)` and at most one
+`SetRelation(Actor, containment, t)`, for one input term `t`. A *movement
+label* is a label of a movement schema. Such a step writes only loci and the
+actor's containment slot, which D4.10.2's relaxation leaves free, so a walk
+changes no atom of the estimate. A schema that moves the actor and does more is
+a step of D4.11, not a walk edge. The engine finds movement schemas by their
+effects and names no exit kind.
 
 A *walk* of a query `Q` is a sequence `w = x0, a0, x1, ..., a(m-1), xm` from
 `Q`'s root `x0` in which each `ai` is a label applicable at `xi` in `Q` (D4.2)
@@ -56,13 +60,13 @@ request(R, meter):
     answer = D4.9 over Q[K0]
     if answer is Route: return answer
     for each rung (X, rooms) in order:
-        for each (r, w) in walks(Q[X], rooms, meter):
+        for each (r, w) in walks(Q[X], rooms, the empty walk, meter):
             answer = D4.9 over Q[X union K_r] from w
             if answer is Route: return answer
     return NoRoute
 
-walks(QX, rooms, meter):
-    file (root of QX, empty walk, cost 0)
+walks(QX, rooms, v, meter):
+    file (v's end, v, v's cost)
     while the frontier is not empty:
         pop the least (cost, filing number)
         r = the actor's locus at the walk's end
@@ -76,7 +80,9 @@ walks(QX, rooms, meter):
 ```
 
 The first plan is the actor's own position with the empty walk, over what it
-perceives there, whether or not the actor has a locus. `walks` yields one walk
+perceives there, whether or not the actor has a locus. `walks` from a walk `v`
+yields walks that extend `v`, so each is a walk of `QX`, and each weight reads
+`v`'s labels; the request starts from the empty walk. `walks` yields one walk
 per room, in order of walk cost with ties in filing order, and extends each
 room only from the first walk to reach it. A node with no locus, or a locus
 outside `rooms`, is extended but yields nothing. The actor's own room, when it
@@ -106,8 +112,9 @@ walk, such as fetching a key before a door.
   `Query::walks` over `Q[X]`, and for each room `Query::plan_from`, D4.9 from
   the walk over `Q[X union K_r]` with horizon `m + H`.
 - `Query::walks` is `walks`, with a heap keyed by walk cost and filing number.
-  A label passes the filter only when its schema is a movement schema
-  (`movement`).
+  It takes the start walk `v`, and `Request::plan` passes `Walk::root`. A
+  label passes the filter only when its schema is a movement schema
+  (`pure_movement`).
 - `Query::guided` takes a `Walk` and files its end with the walk's prefix,
   bindings, steps, and cost. `Query::plan` passes the empty walk.
 - `Knowledge` holds `K0` and the rungs, and an app's `KnowledgePolicy` gives
@@ -115,5 +122,8 @@ walk, such as fetching a key before a door.
   to plan.
 
 Differences that change no answer: `walks` charges one unit for each locus
-read, and the request builds each query's Known sets from its knowledge list
+read; `walks` passes every room it reaches to the request, which skips the
+rooms a rung does not name; `Query::guided` counts each entry's levels below
+the walk's end and bounds them by `H`, which is `m + H` bounding the prefix's
+length; and the request builds each query's Known sets from its knowledge list
 with `known_inputs`.

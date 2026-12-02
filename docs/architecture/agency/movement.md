@@ -21,11 +21,16 @@ the room graph finds the same walk exactly, in time linear in rooms and exits.
 
 ## The walk prefix
 
-A movement schema is an admitted schema with an effect `SetLocus(Actor, x)` for
-an input `x`. The engine finds these by their effects, so it names no exit kind;
-in the reference app, `go` is the only one.
+A movement schema is an admitted schema with no results whose effects are
+exactly `SetLocus(Actor, x)` and at most `SetRelation(Actor, containment, x)`,
+for one input `x`. Such a step changes only where the actor stands, which the
+estimate does not read, so a walk leaves the estimate unchanged. A schema that
+moves the actor and does more is planned as an ordinary step. The engine finds
+movement schemas by their effects, so it names no exit kind; in the reference
+app, `go` is the only one.
 
-The pathfinder searches outward from the actor's room. At each room it builds
+The pathfinder searches outward from a walk's end, the actor's room at the
+root for a request. At each room it builds
 the movement labels over the actor's knowledge at that room and tests each at
 the modeled node, as [`Query::labels`](planner.md) does: input liveness, the
 guards, and the exclusions. A locked exit fails its guard, so it is not an
