@@ -158,10 +158,27 @@ candidates rejected are exactly those for which `rejects(x, a)` holds, and the
 rest keep their order (T4.8, Lemma F,
 [relevance proof](04-relevance-proof.md)).
 
+**Binding by guard.** Every enumeration of label candidates, D4.8's and
+D4.11's, may bind a slot from its guards before it enumerates the slot's Known
+values. A guard condition `RelationTarget(s, R, Is(t))` binds the slot when
+the slot is `s` or `t` and the other side is the actor, a constant, a slot the
+prefix fixes with a Known value or a bound result reference, or a local of the
+same guard fixed at `x`. A local is fixed by a condition `LocusOf(u, Is(l))` or
+`RelationTarget(u, R', Is(l))` whose `u` is known in the same sense, to `u`'s
+locus or `R'` target at `x`, or to no value when that read is unset. The bound
+values are the sources of `R` at the other side's value read at `x` when the
+slot is `s`, and the `R` target of that value when the slot is `t`. When
+several conditions bind the slot, it takes their intersection. The slot then
+takes the Known values among the bound ones, in the Known order, then every
+result reference. A slot no condition binds takes every Known value and result
+reference. The candidates dropped are inapplicable at `x`, and the rest keep
+C-D3.9's order (Lemma G, [relevance proof](04-relevance-proof.md)).
+
 **Charges.** Building the table charges as `relevant` shows, then, for each
 relevant grounding, one unit per condition grounded, per effect scanned, and per
 atom an effect gives. At each node, every relevant atom read charges as a goal
 or guard read does (D4.5), and each round charges one unit per grounding
 visited and one per atom lowered. Rejection by prefix charges one unit per
 schema walked, per prefix extended, and per condition tested, and each atom it
-reads charges as a guard read, at most once per node.
+reads charges as a guard read, at most once per node. Binding by guard charges
+one unit per condition read and per value bound.

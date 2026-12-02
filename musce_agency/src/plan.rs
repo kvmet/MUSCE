@@ -2,7 +2,7 @@
 //! at a modeled node (C-D3.1 to C-D3.3, D4.2), and the planning entry point
 //! (D4.9), which runs the guided search (D4.11) over canonical successors.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use musce_action::schema::{
     ActionOutcome, AffordanceId, AffordanceSchema, Condition, Effect, Formula, GroundAction,
@@ -10,6 +10,7 @@ use musce_action::schema::{
 };
 use musce_action::state::{
     ComponentKind, EvaluationError, Node, StateRegistry, SuccessorError, WitnessDomain,
+    bind_by_guards,
 };
 use musce_action::{Abort, AffordanceRegistry, Meter, Verdict};
 use musce_core::{EntityId, World};
@@ -272,15 +273,19 @@ impl Query<'_> {
             }
             let mut inputs: Vec<_> = schema.inputs().collect();
             inputs.sort_by_key(|parameter| parameter.slot());
+            let knowns: Vec<&[EntityId]> = inputs
+                .iter()
+                .map(|parameter| {
+                    self.known
+                        .get(&(schema.id().clone(), parameter.id().clone()))
+                        .map(Vec::as_slice)
+                        .unwrap_or_default()
+                })
+                .collect();
             let candidates: Vec<Vec<PlanArgument>> =
-                inputs
+                knowns
                     .iter()
-                    .map(|parameter| {
-                        let known = self
-                            .known
-                            .get(&(schema.id().clone(), parameter.id().clone()))
-                            .map(Vec::as_slice)
-                            .unwrap_or_default();
+                    .map(|known| {
                         known
                             .iter()
                             .map(|&entity| PlanArgument::Known(entity))
@@ -313,12 +318,66 @@ impl Query<'_> {
                 }
                 Ok(())
             };
+            let mut positions: Vec<Option<HashMap<EntityId, Vec<usize>>>> =
+                vec![None; inputs.len()];
+            let mut bind = |chosen: &[PlanArgument],
+                            meter: &mut Meter|
+             -> Planned<Option<Vec<PlanArgument>>> {
+                let slot = chosen.len();
+                let values: Vec<_> = inputs
+                    .iter()
+                    .zip(chosen)
+                    .map(|(parameter, argument)| {
+                        let value = match argument {
+                            PlanArgument::Known(entity) => Some(*entity),
+                            PlanArgument::ResultRef { step, result } => bindings.get(*step, result),
+                        };
+                        (parameter.id(), value)
+                    })
+                    .collect();
+                let Some(bound) = bind_by_guards(
+                    self.registry.state(),
+                    node,
+                    schema,
+                    self.actor,
+                    &values,
+                    inputs[slot].id(),
+                    meter,
+                )
+                .map_err(evaluation)?
+                else {
+                    return Ok(None);
+                };
+                let known = knowns[slot];
+                let positions = positions[slot].get_or_insert_with(|| {
+                    let mut positions: HashMap<EntityId, Vec<usize>> = HashMap::new();
+                    for (position, entity) in known.iter().enumerate() {
+                        positions.entry(*entity).or_default().push(position);
+                    }
+                    positions
+                });
+                let mut kept: Vec<usize> = bound
+                    .iter()
+                    .filter_map(|entity| positions.get(entity))
+                    .flatten()
+                    .copied()
+                    .collect();
+                kept.sort_unstable();
+                let options = &candidates[slot];
+                Ok(Some(
+                    kept.into_iter()
+                        .map(|position| options[position].clone())
+                        .chain(options[known.len()..].iter().cloned())
+                        .collect(),
+                ))
+            };
             let mut chosen = Vec::with_capacity(candidates.len());
             extend(
                 schema,
                 &candidates,
                 &mut chosen,
                 &mut cut,
+                &mut bind,
                 &mut found,
                 meter,
             )?;
@@ -581,12 +640,14 @@ fn resolve(argument: &PlanArgument, bindings: &Bindings) -> Planned<EntityId> {
 }
 
 /// Every candidate that extends `chosen` and that `cut` does not reject, in
-/// slot order, each passed to `found`. Charges one unit per prefix extended.
+/// slot order, each passed to `found`. A slot that `bind` binds takes only the
+/// bound options. Charges one unit per prefix extended.
 fn extend(
     schema: &AffordanceSchema,
     candidates: &[Vec<PlanArgument>],
     chosen: &mut Vec<PlanArgument>,
     cut: &mut impl FnMut(&AffordanceSchema, &[PlanArgument], &mut Meter) -> Planned<bool>,
+    bind: &mut impl FnMut(&[PlanArgument], &mut Meter) -> Planned<Option<Vec<PlanArgument>>>,
     found: &mut impl FnMut(&[PlanArgument], &mut Meter) -> Planned<()>,
     meter: &mut Meter,
 ) -> Planned<()> {
@@ -596,10 +657,11 @@ fn extend(
     let Some(options) = candidates.get(chosen.len()) else {
         return found(chosen, meter);
     };
-    for option in options {
+    let bound = bind(chosen, meter)?;
+    for option in bound.as_deref().unwrap_or(options) {
         meter.charge()?;
         chosen.push(option.clone());
-        extend(schema, candidates, chosen, cut, found, meter)?;
+        extend(schema, candidates, chosen, cut, bind, found, meter)?;
         chosen.pop();
     }
     Ok(())

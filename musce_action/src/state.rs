@@ -19,10 +19,12 @@ use crate::schema::{
 };
 use crate::{GaugeId, GaugeLevel, GaugeTarget};
 
+mod binding;
 mod observation;
 mod reads;
 mod successor;
 mod validation;
+pub use binding::bind_by_guards;
 pub use observation::{Baseline, Expected, Reading, Slot};
 pub use reads::{Node, StateReads};
 pub use successor::{Successor, SuccessorError};

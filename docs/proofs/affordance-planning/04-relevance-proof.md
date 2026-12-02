@@ -100,6 +100,29 @@ prefix, or a shorter one, is cut, so `a` is skipped. The enumeration visits
 prefixes in slot order and cuts only every extension of a prefix, so the
 candidates it yields keep C-D3.9's order. ∎
 
+**Lemma G (binding by guard drops only inapplicable candidates).** At a node
+`x`, binding by guard yields every candidate applicable at `x` (D4.2), and
+yields the candidates it keeps in C-D3.9's enumeration order. With rejection by
+prefix, the enumeration yields every applicable candidate less `rejects`, in
+order, so the labels and their order are unchanged.
+
+*Proof.* Let a condition `c = RelationTarget(s, R, Is(t))` of guard `γ` bind
+slot `k` at a prefix of `a`, and let `a` be applicable at `x`. Every guard holds
+at `x`, so `γ` has a witness assignment that makes every condition of `γ` true
+(C-D1.5). A local fixed by `LocusOf(u, Is(l))` or `RelationTarget(u, R', Is(l))`
+takes the one value that read gives at `x`, since locus and relation targets
+are functional, and when the read is unset no assignment makes that condition
+true, so `γ` holds for no candidate and the slot binds to the empty set. So
+the other side of `c` has the value binding read, and `c` true at `x` puts
+`a`'s slot `k` among the sources of `R` at that value, or makes it that value's
+`R` target. The value is live, because D4.2 requires live inputs and the reads
+at `x` give no relation for a dead entity. Each condition binds a superset of
+the slot's applicable values, so their intersection does too. A result
+reference is always kept. So `a` is yielded. The kept Known values are
+enumerated in the Known order and the result references after them, which is
+C-D3.9's order with some candidates removed. Rejection by prefix cuts a prefix
+by its own conditions alone (Lemma F), so the two compose. ∎
+
 ## Evidence
 
 Run `python3 docs/proofs/affordance-planning/checks/relevance.py` from the
@@ -122,4 +145,10 @@ with the full computation and the full enumeration.
 | Broken variants | A pinned slot without `*`; an `IsNot` read that pins the target; destruction pinning its subject; the Focus atoms pinning their source; needs added to the atoms but never taken; relevant groundings out of table order; a round that stops when no goal atom changed; a condition tested before its last slot, with each unfixed slot read as its first value; a result-reference slot tested as a named identity | Each is detected (9): the five pin variants by Lemmas E and D, the next two by Lemma D, the last two by Lemma F. The first three also give a dead node that has a route |
 
 These checks sample a domain of three named identities and one unnamed one, and
-do not run production code.
+do not run production code. Lemma G is checked in Rust: at every node of the
+drawn walks in [differential.rs](../../../musce_agency/src/plan/tests/guided/differential.rs),
+`Query::labels` equals an enumeration without binding, and tests in
+[plan/tests.rs](../../../musce_agency/src/plan/tests.rs) and
+[plan/tests/walk.rs](../../../musce_agency/src/plan/tests/walk.rs) cover a
+bound result reference, an unfixed local, two guards that bind one slot, the
+Known order of two bound exits, and a locus fixed through a container.

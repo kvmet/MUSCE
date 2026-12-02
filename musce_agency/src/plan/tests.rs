@@ -239,6 +239,80 @@ fn labels_at(query: &Query<'_>, node: &Node<'_>) -> Vec<Label> {
         .unwrap()
 }
 
+/// D4.2's labels without binding by guard: every admitted schema grounded over
+/// each input's Known values, then each earlier result, in slot order, kept
+/// when applicable.
+fn unbound_labels(
+    query: &Query<'_>,
+    node: &Node<'_>,
+    prefix: &[PlannedAction],
+    bindings: &Bindings,
+) -> Vec<Label> {
+    let mut meter = Meter::new(u64::MAX);
+    let references: Vec<PlanArgument> = prefix
+        .iter()
+        .flat_map(|occurrence| {
+            let schema = query.registry.schema(&occurrence.affordance).unwrap();
+            schema
+                .results()
+                .map(|result| PlanArgument::ResultRef {
+                    step: occurrence.step,
+                    result: result.id().clone(),
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let mut labels = Vec::new();
+    for schema in query.registry.schemas() {
+        if !admitted(query.registry.state(), schema, query.policy) {
+            continue;
+        }
+        let mut inputs: Vec<_> = schema.inputs().collect();
+        inputs.sort_by_key(|parameter| parameter.slot());
+        let mut groundings: Vec<Vec<PlanArgument>> = vec![Vec::new()];
+        for parameter in inputs {
+            let known = query
+                .known
+                .get(&(schema.id().clone(), parameter.id().clone()))
+                .cloned()
+                .unwrap_or_default();
+            let options: Vec<PlanArgument> = known
+                .into_iter()
+                .map(PlanArgument::Known)
+                .chain(references.iter().cloned())
+                .collect();
+            groundings = groundings
+                .into_iter()
+                .flat_map(|grounding| {
+                    options.iter().map(move |option| {
+                        let mut next = grounding.clone();
+                        next.push(option.clone());
+                        next
+                    })
+                })
+                .collect();
+        }
+        for inputs in groundings {
+            let values: Vec<Value> = inputs
+                .iter()
+                .map(|argument| Value::Entity(resolve(argument, bindings).unwrap()))
+                .collect();
+            let action = GroundAction::new(schema.id().clone(), query.actor, values);
+            if query.applies(schema, &action, node, &mut meter).unwrap() {
+                labels.push(Label {
+                    planned: PlannedAction {
+                        step: StepId(prefix.len()),
+                        affordance: schema.id().clone(),
+                        inputs: inputs.into(),
+                    },
+                    action,
+                });
+            }
+        }
+    }
+    labels
+}
+
 /// The one successor of `action` from `node`.
 fn step<'w>(
     fx: &Fixture,
@@ -565,4 +639,122 @@ fn admission_needs_a_set_relation_to_pin_each_presence_constraint() {
         component: ComponentId::new(<Locus as musce_core::NamedComponent>::TAG).unwrap(),
     };
     assert!(admitted(state, &with(vec![stored]), BOTH));
+}
+
+#[test]
+fn a_bound_input_keeps_the_earlier_results() {
+    let fx = fixture();
+    let guest = Verdict::guest();
+    let query = query(&fx, &guest);
+    let (made_node, mut prefix, mut bindings, made) = after_make(&fx);
+    let took = step(&fx, &made_node, &ground("take", fx.actor, &[made]));
+    let take = fx.registry.schema(&id("take")).unwrap();
+    let reference = PlanArgument::ResultRef {
+        step: prefix[0].step,
+        result: param("made"),
+    };
+    prefix.push(PlannedAction {
+        step: StepId(1),
+        affordance: id("take"),
+        inputs: vec![reference.clone()].into(),
+    });
+    bindings.record(StepId(1), take, &took.outcome);
+    let labels = query
+        .labels(&took.node, &prefix, &bindings, &mut Meter::new(u64::MAX))
+        .unwrap();
+    assert_eq!(
+        labels,
+        unbound_labels(&query, &took.node, &prefix, &bindings)
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|label| label.planned.affordance == id("eat")
+                && label.planned.inputs[..] == [reference.clone()])
+    );
+}
+
+#[test]
+fn a_local_no_condition_fixes_binds_no_input() {
+    let somewhere = schema(
+        "somewhere",
+        vec![parameter("item", ValueSort::Entity, ParameterMode::Input)],
+        vec![Guard::new(
+            Formula::new(
+                vec![Local::new(LocalId::new("spot").unwrap(), ValueSort::Entity)],
+                vec![Condition::RelationTarget {
+                    source: Term::Input(param("item")),
+                    relation: containment(),
+                    target: OptionalEntity::Is(Term::Local(LocalId::new("spot").unwrap())),
+                }],
+            ),
+            "nowhere",
+        )],
+        vec![Effect::SetRelation {
+            source: Term::Input(param("item")),
+            relation: containment(),
+            target: Term::Actor,
+        }],
+        Gate::Open,
+        Resolution::Deterministic,
+    );
+    let fx = fixture_with(vec![somewhere]);
+    let guest = Verdict::guest();
+    let mut query = query(&fx, &guest);
+    query
+        .known
+        .insert((id("somewhere"), param("item")), vec![fx.first, fx.second]);
+    let took = step(
+        &fx,
+        &Node::new(&fx.world),
+        &ground("take", fx.actor, &[fx.first]),
+    );
+    let labels = labels_at(&query, &took.node);
+    assert_eq!(
+        labels,
+        unbound_labels(&query, &took.node, &[], &Bindings::default())
+    );
+    assert!(actions(&labels).contains(&ground("somewhere", fx.actor, &[fx.first])));
+}
+
+#[test]
+fn every_guard_that_binds_an_input_narrows_it() {
+    let held = |target: Term| {
+        Guard::new(
+            Formula::all(vec![Condition::RelationTarget {
+                source: Term::Input(param("item")),
+                relation: containment(),
+                target: OptionalEntity::Is(target),
+            }]),
+            "not there",
+        )
+    };
+    let fx = fixture();
+    let both = schema(
+        "both",
+        vec![parameter("item", ValueSort::Entity, ParameterMode::Input)],
+        vec![
+            held(Term::Actor),
+            held(Term::Constant(Value::Entity(fx.second))),
+        ],
+        Vec::new(),
+        Gate::Open,
+        Resolution::Deterministic,
+    );
+    let took = step(
+        &fx,
+        &Node::new(&fx.world),
+        &ground("take", fx.actor, &[fx.first]),
+    );
+    let bound = musce_action::state::bind_by_guards(
+        fx.registry.state(),
+        &took.node,
+        &both,
+        fx.actor,
+        &[],
+        &param("item"),
+        &mut Meter::new(u64::MAX),
+    )
+    .unwrap();
+    assert_eq!(bound, Some(std::collections::BTreeSet::new()));
 }

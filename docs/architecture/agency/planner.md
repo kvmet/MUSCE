@@ -17,7 +17,11 @@ otherwise branch over every live entity. `Query::labels` builds the
 applicable labels at a modeled node: each admitted schema with each tuple of the
 input's Known values and a `ResultRef` to every earlier declared result, each
 resolved through the store, then checked by `AffordanceRegistry::blocked` at the
-node over the query's witness domain, then against the exclusions. A reference
+node over the query's witness domain, then against the exclusions. A slot that
+a guard's relation condition pins, such as an exit that `exit LeadsFrom here`
+names, first takes only the values that relation reads at the node, through its
+forward slot or its reverse index (`bind_by_guards`). The labels are the same;
+a room's exits cost its exit count, not the map's size. A reference
 and an equal Known value stay two labels. A prefix result missing from the store
 is `PlanError::MissingBinding`.
 

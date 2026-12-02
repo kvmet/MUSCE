@@ -220,7 +220,7 @@ pub struct Request<'q> {
 }
 
 impl<'q> Request<'q> {
-    fn query<'k>(&self, known: &'k [EntityId], horizon: usize) -> Query<'k>
+    pub(super) fn query<'k>(&self, known: &'k [EntityId], horizon: usize) -> Query<'k>
     where
         'q: 'k,
     {

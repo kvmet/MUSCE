@@ -397,3 +397,25 @@ fn the_request_charges_one_meter() {
         Err(Abort::Exhausted)
     ));
 }
+
+/// The actor sits in a box in room A, so its locus is the room and its
+/// container is the box.
+#[test]
+fn exits_bind_by_guard_in_known_order() {
+    let mut map = map([0, 0, 0]);
+    map.world.remove::<Barred>(map.ac).unwrap();
+    let boxed = map.world.spawn(EntityBuilder::new()).unwrap();
+    map.world.move_entity(boxed, map.rooms[0]).unwrap();
+    map.world.move_entity(map.actor, boxed).unwrap();
+    let knowledge = map.knowledge(&[1, 2]);
+    let guest = Verdict::guest();
+    let request = map.request(&Unit, &guest, Vec::new());
+    let query = request.query(&knowledge.rungs[0].map, 1);
+    let root = Node::new(&map.world);
+    let labels = labels_at(&query, &root);
+    assert_eq!(
+        labels,
+        unbound_labels(&query, &root, &[], &Bindings::default())
+    );
+    assert_eq!(actions(&labels), [map.go(map.ab, 1), map.go(map.ac, 2)]);
+}

@@ -228,6 +228,25 @@ the knowledge mask.
 - Production: implemented
   ([correspondence map](implementation-correspondence.md)).
 
+### Binding by guard (specification revision)
+
+Label enumeration may bind a slot from a guard's `RelationTarget` condition,
+reading the relation's forward slot or reverse index at the node, before it
+enumerates the slot's Known values ([estimators](04-estimators.md)). Lemma G
+([relevance proof](04-relevance-proof.md)) shows the dropped candidates are
+inapplicable and the rest keep C-D3.9's order, so labels are unchanged.
+
+- Rationale: a schema such as `go(exit, destination)` grounds over every pair
+  of Known values, so a walk over a map of `n` exits and rooms tested `n^2`
+  candidates per room. Bound, a room tests its own exits.
+- Cost: the charge text of D4.11's enumeration.
+- Unchanged: D4.1 through D4.11's definitions, T4.7, and T4.8.
+- Evidence: the Rust differential test and unit tests named in the relevance
+  proof's evidence; the Python checkers do not model it.
+- Lean: outside the target by the gate (P6).
+- Production: implemented
+  ([correspondence map](implementation-correspondence.md)).
+
  with direction effects, state
 attributes with set-to effects) owes, at minimum: conservativity over core
 truth and core-atom transitions; evaluation, frame, and effect-alignment for

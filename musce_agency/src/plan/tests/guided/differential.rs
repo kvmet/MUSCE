@@ -3,6 +3,8 @@
 //! both searches.
 
 use super::*;
+use musce_action::state::bind_by_guards;
+
 use crate::plan::estimate::Filter;
 use crate::plan::walk::Walk;
 
@@ -340,7 +342,10 @@ fn drawn_scenes_agree_with_the_reference_search() {
         "{shown}"
     );
     assert!(
-        relevance.smaller >= 300 && relevance.cut >= 300 && relevance.nodes >= 2000,
+        relevance.smaller >= 300
+            && relevance.cut >= 300
+            && relevance.bound >= 100
+            && relevance.nodes >= 2000,
         "{shown}"
     );
 }
@@ -352,6 +357,9 @@ struct Relevance {
     smaller: usize,
     /// Nodes at which rejection by prefix rejected at least one prefix.
     cut: usize,
+    /// Nodes at which a guard bound a first input to fewer values than its
+    /// Known list.
+    bound: usize,
     nodes: usize,
 }
 
@@ -359,6 +367,7 @@ impl Relevance {
     fn add(&mut self, other: Relevance) {
         self.smaller += other.smaller;
         self.cut += other.cut;
+        self.bound += other.bound;
         self.nodes += other.nodes;
     }
 }
@@ -406,6 +415,12 @@ fn relevance_agrees(query: &Query<'_>, draw: &mut Draw) -> Relevance {
         assert_eq!(by_relevant.dead, by_full.dead, "Lemma D: dead");
         assert_eq!(by_relevant.key, by_full.key, "Lemma D: key");
         let labels = query.labels(&node, &prefix, &bindings, &mut meter).unwrap();
+        assert_eq!(
+            labels,
+            unbound_labels(query, &node, &prefix, &bindings),
+            "binding by guard"
+        );
+        covered.bound += usize::from(binds_a_first_input(query, &node));
         for label in &labels {
             assert_eq!(
                 by_relevant.helpful(&relevant, &label.planned),
@@ -473,4 +488,29 @@ fn relevance_agrees(query: &Query<'_>, draw: &mut Draw) -> Relevance {
         prefix.push(label.planned);
         node = successor.node;
     }
+}
+
+/// Whether some guard binds some admitted schema's first input to fewer
+/// values than its Known list.
+fn binds_a_first_input(query: &Query<'_>, node: &Node<'_>) -> bool {
+    query.registry.schemas().any(|schema| {
+        let Some(first) = schema.inputs().min_by_key(|parameter| parameter.slot()) else {
+            return false;
+        };
+        let known = query
+            .known
+            .get(&(schema.id().clone(), first.id().clone()))
+            .map_or(0, Vec::len);
+        bind_by_guards(
+            query.registry.state(),
+            node,
+            schema,
+            query.actor,
+            &[],
+            first.id(),
+            &mut Meter::new(u64::MAX),
+        )
+        .unwrap()
+        .is_some_and(|bound| bound.len() < known)
+    })
 }
