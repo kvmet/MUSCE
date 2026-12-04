@@ -42,8 +42,8 @@ changed. Each case below is a request to the manager:
   since its last plan attempt. The interval is app configuration, likely 10 to
   60 s. It catches a better route that new knowledge opened, because no failure
   ever reports one, and it retries an actor whose last plan found no route. A
-  staleness replan forgets the groundings refused before, so it may retry one; a
-  replan after a failed beat keeps them.
+  staleness replan forgets the groundings a handler refused before, so it may
+  retry one; a replan after a failed beat keeps them.
 
 An already true goal needs no request: the driver completes it before planning.
 
@@ -121,7 +121,8 @@ stale. That costs at most one refused beat, never a wrong commit:
   the guards.
 - The commit check compares each commit with the modeled transition from the
   live world at dispatch.
-- A refusal excludes the grounding and requests a replan.
+- A refusal requests a replan from the app's current knowledge, and a handler's
+  refusal also excludes the grounding.
 
 ## Deferred
 

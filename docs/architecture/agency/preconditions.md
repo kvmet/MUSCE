@@ -213,9 +213,9 @@ If observations are world entities, their owner and subject are separate
 source-functional relation slots; a single generic many-to-many `Known` edge is
 not assumed.
 
-The planner reads current truth about known entities. A richer belief model may
-later store observations that diverge from truth, without changing the
-condition/effect algebra.
+The planner reads current truth about known entities, except at a knowledge
+rung's root, where the app's beliefs replace remembered slots
+([movement.md](movement.md)), without changing the condition/effect algebra.
 
 ## Relation to the other docs
 

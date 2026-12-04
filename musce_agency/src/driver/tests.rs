@@ -48,7 +48,7 @@ fn planned(name: &str, step: usize, input: PlanArgument) -> PlannedAction {
 }
 
 #[test]
-fn refusal_excludes_the_exact_pending_grounding_and_discards_the_stale_tail() {
+fn a_handler_refusal_excludes_the_exact_pending_grounding_and_discards_the_stale_tail() {
     let world = World::new();
     let registry = AffordanceRegistry::empty(&world).unwrap();
     let refused = action("try", EntityId(2));
@@ -61,12 +61,44 @@ fn refusal_excludes_the_exact_pending_grounding_and_discards_the_stale_tail() {
     pursuit.record(
         &registry,
         &world,
-        &Ok(PerformOutcome::Refused(Refusal::Gate)),
+        &Ok(PerformOutcome::Refused(Refusal::Resolution {
+            reason: "declined".into(),
+        })),
     );
 
     assert_eq!(pursuit.excluded, vec![refused]);
     assert!(pursuit.remaining.is_empty());
     assert!(pursuit.pending.is_none());
+}
+
+#[test]
+fn a_refusal_the_planner_can_read_replans_without_excluding() {
+    let world = World::new();
+    let registry = AffordanceRegistry::empty(&world).unwrap();
+    let refusals = [
+        Refusal::DeadActor(EntityId(1)),
+        Refusal::DeadInput {
+            slot: 0,
+            entity: EntityId(2),
+        },
+        Refusal::Gate,
+        Refusal::Guard {
+            index: 0,
+            reason: "not here".into(),
+        },
+    ];
+    for refusal in refusals {
+        let mut pursuit = Driver::new(EntityId(1), Formula::default(), 0, u64::MAX);
+        pursuit.pending = Some(pending(&world, action("try", EntityId(2)), Vec::new()));
+        pursuit
+            .remaining
+            .push(planned("finish", 1, PlanArgument::Known(EntityId(3))));
+
+        pursuit.record(&registry, &world, &Ok(PerformOutcome::Refused(refusal)));
+
+        assert!(pursuit.excluded.is_empty());
+        assert!(pursuit.remaining.is_empty());
+    }
 }
 
 #[test]
@@ -387,6 +419,90 @@ fn stale_grounding_is_refused_then_replanned_to_a_live_entity() {
         ),
         Next::Complete(Progress::Achieved)
     );
+}
+
+#[test]
+fn a_guard_refused_grounding_commits_once_its_cause_is_fixed() {
+    let mut fixture = execution_fixture(false, false);
+    let known = [fixture.item, fixture.bad, fixture.good];
+    let mut driver = Driver::new(fixture.actor, fixture.goal.clone(), 2, u64::MAX);
+    let mut next = |driver: &mut Driver, world: &World| {
+        let Next::Action(action) = driver.next(
+            &fixture.registry,
+            &Verdict::guest(),
+            &Unit,
+            &Knowledge::here(known.to_vec()),
+            world,
+        ) else {
+            panic!("expected finish");
+        };
+        action
+    };
+
+    let first = next(&mut driver, &fixture.world);
+    assert_eq!(first.inputs(), [Value::Entity(fixture.bad)]);
+    fixture
+        .world
+        .move_entity(fixture.item, fixture.good)
+        .unwrap();
+    let result = perform(&mut fixture.world, &fixture.registry, &first);
+    assert!(matches!(
+        result,
+        Ok(PerformOutcome::Refused(Refusal::Guard { index: 0, .. }))
+    ));
+    driver.record(&fixture.registry, &fixture.world, &result);
+
+    fixture
+        .world
+        .move_entity(fixture.item, fixture.actor)
+        .unwrap();
+    let retried = next(&mut driver, &fixture.world);
+    assert_eq!(retried, first);
+    let result = perform(&mut fixture.world, &fixture.registry, &retried);
+    assert!(matches!(result, Ok(PerformOutcome::Committed(_))));
+}
+
+#[test]
+fn a_belief_the_app_never_corrects_ends_at_the_replan_cap() {
+    let mut fixture = execution_fixture(false, false);
+    fixture
+        .world
+        .move_entity(fixture.item, fixture.good)
+        .unwrap();
+    let containment = musce_action::schema::RelationId::new(Containment::TARGET_TAG).unwrap();
+    let knowledge = Knowledge {
+        here: Vec::new(),
+        rungs: vec![crate::plan::Rung {
+            known: vec![fixture.item, fixture.bad, fixture.good],
+            beliefs: vec![(
+                musce_action::state::Slot::Relation(fixture.item, containment),
+                musce_action::state::Reading::Target(Some(fixture.actor)),
+            )],
+        }],
+    };
+    let mut driver = Driver::new(fixture.actor, fixture.goal.clone(), 2, u64::MAX);
+    let mut refused = 0;
+    let progress = loop {
+        let action = match driver.next(
+            &fixture.registry,
+            &Verdict::guest(),
+            &Unit,
+            &knowledge,
+            &fixture.world,
+        ) {
+            Next::Action(action) => action,
+            Next::Complete(progress) => break progress,
+        };
+        let result = perform(&mut fixture.world, &fixture.registry, &action);
+        assert!(matches!(
+            result,
+            Ok(PerformOutcome::Refused(Refusal::Guard { index: 0, .. }))
+        ));
+        refused += 1;
+        driver.record(&fixture.registry, &fixture.world, &result);
+    };
+    assert_eq!(progress, Progress::Abandoned);
+    assert_eq!(refused, MAX_REPLANS);
 }
 
 /// A registry of `schemas`, each Deterministic, whose

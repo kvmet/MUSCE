@@ -30,7 +30,8 @@ pub enum Reading {
 }
 
 impl Slot {
-    fn entity(&self) -> EntityId {
+    /// The entity whose state the slot reads.
+    pub fn entity(&self) -> EntityId {
         match self {
             Slot::Live(entity) | Slot::Relation(entity, _) | Slot::Component(entity, _) => *entity,
         }

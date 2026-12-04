@@ -84,7 +84,10 @@ live and empty. Id and relation-link presence derive from liveness and
 the relation target, and locus walks the node's own containment. A gauge reader
 computes from the live world, so a gauge read at a node is the error
 `GaugeAtModeledState`, never a reading. Outside `musce_action` a node can only
-be built empty or by `StateRegistry::successors`.
+be built empty, by `StateRegistry::successors`, or by `Node::believe`, which
+sets one relation target or stored component and keeps the node coherent: it
+refuses a dead endpoint, a cycle in an acyclic relation, liveness, the identity
+and link components, and Controls and Focus.
 
 `successors(node, schema, action, meter)` returns every successor of one
 grounded action (C-D2.4 to C-D2.9), each with the result binding that reaches it.

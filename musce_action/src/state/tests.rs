@@ -5,6 +5,7 @@ use musce_core::{EntityBuilder, Id};
 use crate::Gate;
 use crate::schema::{AffordanceId, Guard, Parameter, Resolution};
 
+mod belief;
 mod guards;
 
 fn schema(parameters: Vec<Parameter>) -> AffordanceSchema {

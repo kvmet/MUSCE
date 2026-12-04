@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use crate::schema::{Guard, Local};
 
 /// An acyclic, detaching relation beside containment.
-struct Likes;
+pub(super) struct Likes;
 
 impl Relation for Likes {
     const ACYCLIC: bool = false;
@@ -17,7 +17,7 @@ impl Relation for Likes {
 }
 
 /// A xorshift stream, so every run draws the same cases.
-struct Draw(u64);
+pub(super) struct Draw(pub(super) u64);
 
 impl Draw {
     fn next(&mut self) -> u64 {
@@ -27,24 +27,24 @@ impl Draw {
         self.0
     }
 
-    fn below(&mut self, n: usize) -> usize {
+    pub(super) fn below(&mut self, n: usize) -> usize {
         (self.next() % n as u64) as usize
     }
 
-    fn one_in(&mut self, n: usize) -> bool {
+    pub(super) fn one_in(&mut self, n: usize) -> bool {
         self.below(n) == 0
     }
 
-    fn pick<T: Clone>(&mut self, items: &[T]) -> T {
+    pub(super) fn pick<T: Clone>(&mut self, items: &[T]) -> T {
         items[self.below(items.len())].clone()
     }
 }
 
-const ENTITIES: usize = 6;
+pub(super) const ENTITIES: usize = 6;
 
 /// A world of `ENTITIES` entities, some loci, each contained by a lower one
 /// or by nothing, and some liking another.
-fn world(draw: &mut Draw) -> (World, Vec<EntityId>) {
+pub(super) fn world(draw: &mut Draw) -> (World, Vec<EntityId>) {
     let mut world = World::new();
     world.register_relation::<Likes>();
     let entities: Vec<EntityId> = (0..ENTITIES)
@@ -108,14 +108,14 @@ fn condition(draw: &mut Draw, terms: &[Term], state: &Registered) -> Condition {
     }
 }
 
-struct Registered {
-    state: StateRegistry,
-    containment: RelationId,
-    likes: RelationId,
-    locus: ComponentId,
+pub(super) struct Registered {
+    pub(super) state: StateRegistry,
+    pub(super) containment: RelationId,
+    pub(super) likes: RelationId,
+    pub(super) locus: ComponentId,
 }
 
-fn registered() -> Registered {
+pub(super) fn registered() -> Registered {
     let mut state = StateRegistry::new();
     let containment = state.register_relation::<Containment>().unwrap();
     let likes = state.register_relation::<Likes>().unwrap();

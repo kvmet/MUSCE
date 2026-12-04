@@ -373,8 +373,12 @@ fn relevance_agrees(query: &Query<'_>, draw: &mut Draw) -> Relevance {
         .collect();
     assert_eq!(relevant.order(), order, "table order");
     assert_eq!(
-        query.guided(&relevant, Edges::Labels, &mut meter).unwrap(),
-        query.guided(&full, Edges::Labels, &mut meter).unwrap(),
+        query
+            .guided(&relevant, Edges::Labels, Node::new(query.world), &mut meter)
+            .unwrap(),
+        query
+            .guided(&full, Edges::Labels, Node::new(query.world), &mut meter)
+            .unwrap(),
         "the table changes no route"
     );
     let mut covered = Relevance {

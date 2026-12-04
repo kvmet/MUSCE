@@ -9,7 +9,7 @@ use std::ops::ControlFlow;
 use musce_action::schema::{
     AffordanceSchema, Condition, Effect, Formula, GroundAction, RelationId, Term,
 };
-use musce_action::state::{ActorPlace, Node, StateReads, WitnessDomain, stations};
+use musce_action::state::{ActorPlace, Node, Reading, Slot, StateReads, WitnessDomain, stations};
 use musce_action::{Abort, AffordanceRegistry, Meter, Verdict};
 use musce_core::{Containment, EntityId, Relation, World};
 
@@ -71,10 +71,17 @@ impl<F: Fn(&World, EntityId) -> Vec<EntityId>> KnowledgePolicy for F {
 
 /// One rung of a request's knowledge (D4.13): Known values added to what the
 /// actor perceives and to every earlier rung, such as the rooms and exits a
-/// walk may use and what the actor knows to be in them.
+/// walk may use and what the actor knows to be in them, and the beliefs this
+/// rung's plan starts from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Rung {
     pub known: Vec<EntityId>,
+    /// Remembered slots, applied in order over the live world for this rung
+    /// alone. A belief about an entity the actor perceives is skipped, and so
+    /// is one the live world has made impossible ([`BeliefError::stale`]).
+    ///
+    /// [`BeliefError::stale`]: musce_action::state::BeliefError::stale
+    pub beliefs: Vec<(Slot, Reading)>,
 }
 
 /// A route prefix of canonical steps and the node it ends at (D4.12).
@@ -88,10 +95,10 @@ pub(super) struct Walk<'w> {
 }
 
 impl<'w> Walk<'w> {
-    /// The empty walk at the world's root node.
-    pub(super) fn root(world: &'w World) -> Self {
+    /// The empty walk at `node`.
+    pub(super) fn root(node: Node<'w>) -> Self {
         Self {
-            node: Node::new(world),
+            node,
             prefix: Vec::new(),
             bindings: Bindings::default(),
             steps: Vec::new(),
@@ -320,12 +327,12 @@ impl<'q> Query<'q> {
             })
     }
 
-    /// D4.9 over travel steps (D4.13).
-    pub(super) fn travel(&self, meter: &mut Meter) -> Planned<Option<Route>> {
+    /// D4.9 over travel steps (D4.13), from `root`.
+    pub(super) fn travel(&self, root: Node<'q>, meter: &mut Meter) -> Planned<Option<Route>> {
         self.validate(meter)?;
         self.named_below(meter)?;
         let table = self.table(meter)?;
-        self.guided(&table, Edges::Travel, meter)
+        self.guided(&table, Edges::Travel, root, meter)
     }
 }
 
@@ -365,24 +372,55 @@ impl<'q> Request<'q> {
     }
 
     /// D4.13: plan over what the actor perceives, then over each rung added
-    /// to everything before it. Each plan's steps may walk to where they
-    /// apply. The first route found is the answer. A rung's empty route is no
-    /// route: the goal holds there only under knowledge the driver does not
-    /// check it with. `None` means no plan found a route, not that no route
-    /// exists.
+    /// to everything before it, from the rung's beliefs. Each plan's steps
+    /// may walk to where they apply. The first route found is the answer. A
+    /// rung's empty route is no route: the goal holds there only under
+    /// knowledge the driver does not check it with. `None` means no plan found
+    /// a route, not that no route exists.
     pub fn plan(&self, knowledge: &Knowledge, meter: &mut Meter) -> Planned<Option<Route>> {
-        if let Some(route) = self.query(&knowledge.here, self.horizon).travel(meter)? {
+        let root = Node::new(self.world);
+        if let Some(route) = self
+            .query(&knowledge.here, self.horizon)
+            .travel(root, meter)?
+        {
             return Ok(Some(route));
         }
+        let perceived: BTreeSet<EntityId> = knowledge.here.iter().copied().collect();
         let mut known = knowledge.here.clone();
         for rung in &knowledge.rungs {
             known = union(&known, &rung.known);
-            let route = self.query(&known, self.horizon).travel(meter)?;
+            let root = self.believed(&perceived, &rung.beliefs, meter)?;
+            let route = self.query(&known, self.horizon).travel(root, meter)?;
             if let Some(route) = route.filter(|route| !route.steps.is_empty()) {
                 return Ok(Some(route));
             }
         }
         Ok(None)
+    }
+}
+
+impl<'q> Request<'q> {
+    /// The live world with `beliefs` applied in order, skipping each about a
+    /// `perceived` entity and each the node refuses as stale.
+    fn believed(
+        &self,
+        perceived: &BTreeSet<EntityId>,
+        beliefs: &[(Slot, Reading)],
+        meter: &mut Meter,
+    ) -> Planned<Node<'q>> {
+        let mut node = Node::new(self.world);
+        for (slot, reading) in beliefs {
+            if perceived.contains(&slot.entity()) {
+                continue;
+            }
+            match node.believe(self.registry.state(), slot.clone(), *reading, meter) {
+                Ok(()) => {}
+                Err(Abort::Error(error)) if error.stale() => {}
+                Err(Abort::Error(error)) => return Err(Abort::Error(PlanError::Belief(error))),
+                Err(Abort::Exhausted) => return Err(Abort::Exhausted),
+            }
+        }
+        Ok(node)
     }
 }
 

@@ -9,8 +9,8 @@ use musce_action::schema::{
     ParameterId, ParameterMode, Resolution, Term, Value, ValueSort,
 };
 use musce_action::state::{
-    ActorPlace, ComponentKind, EvaluationError, Node, StateRegistry, SuccessorError, WitnessDomain,
-    bind_by_guards,
+    ActorPlace, BeliefError, ComponentKind, EvaluationError, Node, StateRegistry, SuccessorError,
+    WitnessDomain, bind_by_guards,
 };
 use musce_action::{Abort, AffordanceRegistry, Meter, Verdict};
 use musce_core::{EntityId, World};
@@ -150,6 +150,9 @@ pub enum PlanError {
     /// The query names an identity at or above the world's frontier (C-T3.6
     /// premise 1), which no allocated entity has.
     NamedAboveFrontier(EntityId),
+    /// A rung's belief is malformed: it names unknown vocabulary or a slot no
+    /// belief may set.
+    Belief(BeliefError),
 }
 
 /// One action of a route and the result binding its successor took.
@@ -418,7 +421,7 @@ impl Query<'_> {
         self.validate(meter)?;
         self.named_below(meter)?;
         let table = self.table(meter)?;
-        self.guided(&table, guided::Edges::Labels, meter)
+        self.guided(&table, guided::Edges::Labels, Node::new(self.world), meter)
     }
 
     /// D4.1's validation, before any goal truth is read.

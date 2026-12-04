@@ -114,7 +114,8 @@ it, plus the native consequences (C-D2.2, C-D2.6, C-D2.9, C-D2.10, C-D3.9).
 
 The planning revisions to Section 4 since its approval (guided search,
 relevance, the entry point's frontier check, admission, travel steps, binding by
-guard, and the free actor containment) are in the
+guard, the free actor containment, goal witness grounding, tied achievers, and
+belief roots) are in the
 [planning rework register](rework-register-planning.md).
 
  with direction effects, state

@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use musce_action::state::StateReads;
+use musce_action::state::{Reading, Slot, StateReads};
 
 use super::*;
 use crate::plan::walk::pure_movement;
@@ -394,12 +394,54 @@ fn reaches(
     false
 }
 
+/// The live world half the time; otherwise up to three drawn beliefs over it,
+/// each on the actor's, an item's, or the box's place, or an item's or a
+/// room's mark, skipping those the node refuses as stale; and how many it
+/// accepted.
+fn drawn_root<'w>(draw: &mut Draw, map: &'w Drawn) -> (Node<'w>, usize) {
+    let mut node = Node::new(&map.world);
+    let mut accepted = 0;
+    if draw.one_in(2) {
+        return (node, accepted);
+    }
+    let mut placed = map.items.clone();
+    placed.extend([map.actor, map.boxed]);
+    let mut places = map.rooms.clone();
+    places.extend(&placed);
+    let mut marked = map.items.clone();
+    marked.extend(&map.rooms);
+    for _ in 0..1 + draw.below(3) {
+        let (slot, reading) = if draw.one_in(3) {
+            (
+                Slot::Component(draw.pick(&marked), component_id::<Marked>()),
+                Reading::Present(draw.one_in(2)),
+            )
+        } else {
+            (
+                Slot::Relation(draw.pick(&placed), containment()),
+                Reading::Target(Some(draw.pick(&places))),
+            )
+        };
+        match node.believe(
+            map.registry.state(),
+            slot,
+            reading,
+            &mut Meter::new(u64::MAX),
+        ) {
+            Ok(()) => accepted += 1,
+            Err(Abort::Error(error)) => assert!(error.stale(), "{error:?}"),
+            Err(Abort::Exhausted) => unreachable!("an unbounded meter"),
+        }
+    }
+    (node, accepted)
+}
+
 /// Each step is a label at its node with that successor, the goal holds at
 /// the end, the cost is the sum of the step weights, and the route takes at
 /// most the horizon's levels.
-fn replays(query: &Query<'_>, route: &Route) {
+fn replays(query: &Query<'_>, root: &Node<'_>, route: &Route) {
     let mut meter = Meter::new(u64::MAX);
-    let mut node = Node::new(query.world);
+    let mut node = root.clone();
     let mut prefix = Vec::new();
     let mut bindings = Bindings::default();
     let (mut cost, mut levels, mut walking) = (0u64, 0, false);
@@ -448,9 +490,11 @@ fn replays(query: &Query<'_>, route: &Route) {
 #[test]
 fn drawn_maps_agree_with_a_search_over_every_label() {
     let mut draw = Draw(0x9E37_79B9_7F4A_7C15);
-    let (mut routed, mut walked, mut none) = (0, 0, 0);
+    let mut beliefs = Draw(0xC2B2_AE3D_27D4_EB4F);
+    let (mut routed, mut walked, mut none, mut believed) = (0, 0, 0, 0);
     for _ in 0..1000 {
         let map = drawn_map(&mut draw);
+        let (root, accepted) = drawn_root(&mut beliefs, &map);
         let goal = drawn_goal(&mut draw, &map);
         let horizon = 1 + draw.below(2);
         let toll = map.known[draw.below(map.known.len())];
@@ -472,13 +516,15 @@ fn drawn_maps_agree_with_a_search_over_every_label() {
         };
         let reference = reaches(
             &query,
-            &Node::new(&map.world),
+            &root,
             &mut Vec::new(),
             &Bindings::default(),
             horizon,
             None,
         );
-        let travel = query.travel(&mut Meter::new(u64::MAX)).unwrap();
+        let travel = query
+            .travel(root.clone(), &mut Meter::new(u64::MAX))
+            .unwrap();
         assert_eq!(
             travel.is_some(),
             reference,
@@ -486,8 +532,9 @@ fn drawn_maps_agree_with_a_search_over_every_label() {
         );
         match travel {
             Some(route) => {
-                replays(&query, &route);
+                replays(&query, &root, &route);
                 routed += 1;
+                believed += usize::from(accepted > 0);
                 let moved = route.steps.iter().any(|step| {
                     let schema = query.registry.schema(&step.planned.affordance).unwrap();
                     pure_movement(&query, schema)
@@ -498,7 +545,8 @@ fn drawn_maps_agree_with_a_search_over_every_label() {
         }
     }
     assert!(
-        routed >= 400 && walked >= 120 && none >= 400,
-        "{routed} routed, {walked} with a walk, {none} without a route"
+        routed >= 400 && walked >= 120 && none >= 400 && believed >= 150,
+        "{routed} routed, {walked} with a walk, {none} without a route, \
+         {believed} routed from a belief"
     );
 }

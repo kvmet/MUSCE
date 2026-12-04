@@ -7,6 +7,7 @@ use musce_core::{Cascade, Component, Id, marker};
 
 use super::*;
 
+mod belief;
 mod travel;
 use crate::plan::estimate::Filter;
 use crate::plan::guided::Edges;
@@ -254,7 +255,10 @@ impl Map {
         }
         Knowledge {
             here: self.here(),
-            rungs: vec![Rung { known }],
+            rungs: vec![Rung {
+                known,
+                beliefs: Vec::new(),
+            }],
         }
     }
 
@@ -627,7 +631,7 @@ fn a_walk_from_a_modeled_node_reads_its_doors() {
     let query = request.query(&knowledge.rungs[0].known, 1);
     let [a, b, c] = map.rooms;
     assert_eq!(
-        walked(&query, Walk::root(&map.world)),
+        walked(&query, Walk::root(Node::new(&map.world))),
         [
             (a, vec![]),
             (b, vec![map.go(map.ab, 1)]),
@@ -713,7 +717,7 @@ fn only_a_pure_movement_schema_is_a_walk_edge() {
     let request = map.request(&Unit, &guest, Vec::new());
     let query = request.query(&knowledge.rungs[0].known, 1);
     let blink = |room: usize| ground("blink", map.actor, &[map.rooms[room]]);
-    let reached: Vec<_> = walked(&query, Walk::root(&map.world))
+    let reached: Vec<_> = walked(&query, Walk::root(Node::new(&map.world)))
         .into_iter()
         .map(|(_, steps)| steps)
         .collect();

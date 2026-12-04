@@ -228,3 +228,32 @@ that atom's achiever, and `helpful` continues from each of them
 - Lean: outside the target by the gate (P6).
 - Production: implemented
   ([correspondence map](implementation-correspondence.md)).
+
+## Belief roots (specification revision)
+
+A rung carries beliefs, each a relation target or a stored component's
+presence, and its plan starts from the live observation with them applied
+([walks](04-walks.md), D4.13). A belief about an entity the actor perceives is
+skipped, and so is a stale one: a dead entity or target, or a cycle in an
+acyclic relation. A malformed one aborts the request. Beliefs hold for their
+rung alone; the Known sets still accumulate. Lemma R
+([walks proof](04-walks-proof.md)) makes each root a coherent observation, so
+T4.9 and T4.10 hold with the root as the query's initial observation.
+
+- Rationale: an actor plans from what it remembers, as "the cucumber is in the
+  store on Elm Street", without the planner knowing whether the memory is
+  still true. Dispatch reads the truth, so a wrong memory costs a refusal.
+- Cost: a wrong belief the app never corrects repeats its refusal at each
+  replan until the driver's replan cap ends the pursuit; only a handler's
+  refusal excludes its grounding. A skipped stale belief uses the live world's
+  truth that the entity is gone or moved.
+- Unchanged: D4.1 through D4.12, T4.7 through T4.9, and execution. C1 and T6.1
+  apply to the route with the rung's query, whose initial observation is the
+  root.
+- Rust: the belief differential against the world's own mutators (Lemma R),
+  the drawn travel maps from belief roots, the request tests, and the reference
+  magpie's wrong memory, named in the walks proof's evidence; nine broken
+  variants detected.
+- Lean: outside the target by the gate (P6).
+- Production: implemented
+  ([correspondence map](implementation-correspondence.md)).

@@ -2,7 +2,9 @@
 
 use musce_action::schema::{ActionOutcome, Formula, GroundAction, ParameterId, Value};
 use musce_action::state::{Baseline, Expected, Node};
-use musce_action::{Abort, AffordanceRegistry, Meter, PerformError, PerformOutcome, Verdict};
+use musce_action::{
+    Abort, AffordanceRegistry, Meter, PerformError, PerformOutcome, Refusal, Verdict,
+};
 use musce_core::{EntityId, World};
 
 use crate::plan::{
@@ -309,8 +311,8 @@ impl Driver {
     /// Classify the pending beat's perform result against `world`, the world
     /// right after the commit. A commit supported by a modeled successor binds
     /// the step's results; any other commit stops the pursuit as `Mismatch`. A
-    /// refusal excludes the grounding and replans; an error stops the pursuit
-    /// as `Failed`.
+    /// refusal replans, and a handler's refusal also excludes the grounding;
+    /// an error stops the pursuit as `Failed`.
     pub fn record(
         &mut self,
         registry: &AffordanceRegistry,
@@ -342,8 +344,13 @@ impl Driver {
                     Err(error) => self.stop(Progress::PlanError(PlanError::Evaluation(error))),
                 }
             }
-            Ok(PerformOutcome::Refused(_)) => {
-                self.excluded.push(pending.action);
+            Ok(PerformOutcome::Refused(refusal)) => {
+                // The planner reads every other refusal's cause, so a replan
+                // from the app's current knowledge sees it. A handler's reason
+                // is invisible to the planner, which would propose it again.
+                if matches!(refusal, Refusal::Resolution { .. }) {
+                    self.excluded.push(pending.action);
+                }
                 self.remaining.clear();
             }
             Err(_) => {

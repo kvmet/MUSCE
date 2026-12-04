@@ -114,8 +114,8 @@ These hold across every subsystem:
 - [agency/](agency/README.md): autonomous behavior on the shared affordance layer:
   drives, goal arbitration, bounded forward planning over declared effects,
   knowledge-scoped input binding, and grounded execution with replanning.
-  *(Categorical planner, arbiter, pursuit driver, planning manager, and travel
-  across rooms built;
+  *(Categorical planner, arbiter, pursuit driver, planning manager, travel
+  across rooms, and belief roots built;
   gauge planning and running routes through created results deferred.)*
 - [networking-and-sessions.md](networking-and-sessions.md): transports behind one
   `Connection`, input modes, and the session/control model (embodiment vs modal

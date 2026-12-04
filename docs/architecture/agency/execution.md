@@ -4,8 +4,8 @@
 > borrow, yields one grounded canonical action at a time, checks each commit
 > against the step's modeled successors, binds each committed result for the
 > later steps that use it, detects a goal reached ahead of a conservative plan
-> tail, classifies each perform result, excludes refused groundings, replans
-> from live state, and stops on a perform error, a mismatch, or a goal it cannot
+> tail, classifies each perform result, excludes groundings a handler refused,
+> replans from live state, and stops on a perform error, a mismatch, or a goal it cannot
 > decide. Each replan is one bounded [planner](planner.md) query. The
 > [planning manager](planning-manager.md) holds drivers across ticks and runs
 > one beat per tick. The support check reads only the slots the commit wrote
@@ -28,7 +28,7 @@ walk to the room where it applies; when the plan over `here` finds no route,
 the request plans again over each knowledge rung added to `here`
 ([movement](movement.md)). The query plans
 Deterministic and Contested schemas, checks gates against the verdict the caller
-performs with, excludes every grounding refused so far, and spends at most the
+performs with, excludes every grounding a handler refused so far, and spends at most the
 `horizon` and `budget` given to `Driver::new`.
 
 | Plan result | Driver |
@@ -76,13 +76,22 @@ world right after the commit, so the classification lives in one place:
 |---|---|
 | `Ok(Committed(_))` matching a modeled successor | binds the step's results and keeps the plan tail |
 | `Ok(Committed(_))` matching none | binds nothing; `Progress::Mismatch(step)`, then `Progress::Failed` |
-| `Ok(Refused(_))`: dead actor or input, gate, guard, contested resolution | excludes the exact grounding, drops the tail, replans |
+| `Ok(Refused(_))`: dead actor or input, gate, guard | drops the tail, replans |
+| `Ok(Refused(Resolution))`: a contested handler declined | excludes the exact grounding, drops the tail, replans |
 | `Err(PerformError)` | drops the tail without exclusion; the next `next` returns `Progress::Failed` |
 
 A deterministic refusal or a handler's reported commit failure after live
 inputs, an admitting gate, and true guards is a `PerformError`, never a refusal.
 An error says nothing about whether the grounding applies, so it excludes
 nothing.
+
+Only a handler's refusal excludes. The planner reads liveness, the gate against
+the same verdict, and every guard, and each reads true under the actor's
+knowledge only if it reads true in the live world. So any other refusal means
+the actor's picture was wrong: a belief, or a world that changed after the
+plan. A replan from the app's current knowledge either avoids the step or, once
+the cause is fixed, takes the same grounding again. A handler's reason is
+invisible to the planner, which would propose the grounding again.
 
 ## Checking a commit
 
@@ -139,8 +148,8 @@ never plans.
 
 On a refusal, the driver:
 
-1. records the exact grounded step in an exclusion set;
-2. reads the current live world;
+1. records the exact grounded step in an exclusion set, if a handler refused it;
+2. reads the current live world and the app's current knowledge;
 3. asks the planner for another route to the same goal;
 4. executes the replacement plan or abandons the pursuit.
 
@@ -150,17 +159,23 @@ An exclusion key is:
 (affordance id, actor, resolved typed input values)
 ```
 
-The failed grounding is not proposed again during that pursuit. Another grounding
-of the same affordance remains available.
+A grounding a handler refused is not proposed again during that pursuit. Another
+grounding of the same affordance remains available.
+
+The engine has no model of a wrong belief. The app's knowledge policy decides
+what the actor believes after a refusal; the manager asks it again at each
+replan. A belief the app never corrects repeats the refusal until the replan
+cap ends the pursuit.
 
 Committed earlier steps are not rolled back. Their effects are already part of
 world truth, so the replacement plan begins from the partial result.
 
 ## Termination
 
-Each refusal adds a distinct resolved input grounding to the exclusion
+Each handler refusal adds a distinct resolved input grounding to the exclusion
 set. Known values are finite and knowledge-scoped, and each replan is bounded by
-its horizon and budget. `MAX_REPLANS` provides an outer bound. `Driver::refresh`
+its horizon and budget. `MAX_REPLANS` (64) bounds the rest: a refusal that
+excludes nothing, and a step with no successor at the live world. `Driver::refresh`
 clears the exclusions and the replan count; the planning manager calls it only
 for a staleness replan, so each refresh starts a new bounded run.
 
@@ -255,6 +270,8 @@ Tests must prove:
 - a stale or destroyed entity input invalidates a beat and replans without being
   reported as deterministic contract drift;
 - a contested failed grounding is not retried during the pursuit;
+- a guard-refused grounding commits once its cause is fixed, and a belief the
+  app never corrects ends the pursuit at the replan cap;
 - another grounding of the same affordance may recover;
 - replanning observes effects committed before the contested failure;
 - an unreachable goal terminates as `Abandoned`;

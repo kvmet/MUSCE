@@ -4,7 +4,7 @@
 > forward from the world over relation, component, locus, and existence state
 > for a bounded route to the goal, guided by a delete relaxation. It binds
 > Entity inputs from app-supplied Known values and earlier created results,
-> validates each query before reading the goal, and excludes refused groundings
+> validates each query before reading the goal, and excludes groundings a handler refused
 > during pursuit. The driver checks each commit against the world's write
 > journal and binds each committed result for the later steps that use it. The
 > planning manager holds each actor's pursuit across ticks,
@@ -117,8 +117,9 @@ and from results earlier steps create. Knowledge is gameplay: the planner never
 scans a global index to discover an unknown object.
 
 The current truth about a known entity is read when planning and again when
-executing. A later belief model may allow remembered state to diverge from truth,
-but that changes the knowledge source rather than the condition/effect algebra.
+executing, except at a knowledge rung's root, where the app's beliefs replace
+remembered slots ([movement.md](movement.md)). That changes the knowledge
+source, not the condition/effect algebra.
 
 Non-entity parameter domains are explicit. Finite symbols may be enumerable;
 non-enumerable text must be supplied and is never invented by the planner.
@@ -219,8 +220,8 @@ not a second semantic model.
 - Gauge planning (Extension 1).
 - Unbound finite-symbol input enumeration with the first planned affordance that
   requires it.
-- Memory planned as belief separate from truth, common knowledge, and the truth
-  rung; see [movement.md](movement.md).
+- What an actor remembers, common knowledge, and the truth rung; see
+  [movement.md](movement.md).
 - Persisted pursuit continuity with a restart-continuity consumer.
 - Per-actor weight learning with an actual learning policy.
 - Non-Rust authoring with a content author or hot-reload requirement.

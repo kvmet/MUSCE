@@ -1,10 +1,11 @@
 # Movement
 
-> Status: travel steps and the request are built (`musce_agency::plan::Request`)
-> and specified (D4.12, D4.13, T4.9, T4.10), pending review. The reference app
-> has one flat rung: every room, every exit, and each room's direct contents.
-> Memory as belief, common knowledge, the truth rung, and near and far rungs
-> are proposed, not built.
+> Status: travel steps, the request, and belief roots are built
+> (`musce_agency::plan::Request`, `Node::believe`) and specified (D4.12, D4.13,
+> T4.9, T4.10, Lemma R), pending review. The reference app has one flat rung:
+> every room, every exit, and each room's direct contents. What an actor
+> remembers, common knowledge, the truth rung, and near and far rungs are
+> proposed, not built.
 
 A walk is found by graph search, not by planning. The planner plans steps; any
 step may first walk to the room where it applies, and the walk and the step
@@ -97,12 +98,29 @@ actor never saw enters the route as the result of the step that produces it
 ## Memory as belief
 
 The plan on a memory rung starts from the actor's belief, not from the truth. A
-remembered slot, such as "cucumber X is contained in room N", replaces the
-live value for that entity at the plan's root. The root is then a modeled node
-over the live world, as every later node of the search already is. The planner
-never needs to know whether a memory is still true, because dispatch reads the
-truth: a wrong memory costs one refused beat. The actor perceives its own room,
-so belief applies only to the rooms it remembers.
+rung carries beliefs, each a remembered slot such as "cucumber X is contained
+in room N": a relation target or a stored component. Each replaces the live
+value at that rung's root, in order, so the root is a modeled node over the
+live world, as every later node of the search already is. The planner never
+needs to know whether a memory is still true, because dispatch reads the
+truth: a wrong memory costs a refused beat.
+
+The engine has no model of a wrong memory. The app keeps the actor's memory and
+decides what a failed belief teaches. In the reference test, a magpie that
+reaches the roost and does not see the bead it remembered there forgets where
+the bead is: the bead leaves that memory rung. It still knows the bead exists,
+but no rung it holds can place the bead. The next replan reads the app's
+memory again, so the plan only has to move the actor the right way; a drive
+that persists picks the pursuit up again when perception shows the item.
+
+`Node::believe` keeps the root coherent. It refuses a belief whose entity or
+target is dead, or whose target closes a cycle in an acyclic relation, such as
+a bag remembered in a box that is now in the bag; the request skips these as
+stale. It refuses liveness, the identity and link components, Controls, and
+Focus, and the request reports those as a malformed belief. A belief about an
+entity the actor perceives is skipped, because perception overrides memory.
+Beliefs hold for their rung alone, so a later rung, such as the truth, plans
+from the live world; the Known values still accumulate.
 
 ## Planning across rooms
 
@@ -126,11 +144,15 @@ The driver runs the route, walks included, one beat per tick, with no new
 rules:
 
 - Dispatch rechecks each `go` beat at the live world.
-- A refused beat excludes its grounding and requests a replan, and the next walk
-  avoids it. A door locked after planning costs one refusal.
-- Exclusions hold across rungs. A remembered store found out of stock refuses
-  `buy`, the replan on memory finds no other route, and the request climbs a
-  rung; the empty store is not tried again.
+- A refused beat requests a replan from the app's current knowledge. A door
+  locked after planning costs one refusal; the replan sees the lock and finds
+  another way or unlocks the door, then goes through it.
+- A guard refusal excludes nothing, so an item remembered in the wrong room is
+  still taken where it really is, once some rung places it there.
+- A remembered store found out of stock refuses `buy`. If the app's memory
+  records the empty store, the replan on memory finds no other route and the
+  request climbs a rung. If the memory never changes, the actor repeats the
+  refusal each beat until the driver's replan cap ends the pursuit.
 - On arrival the actor perceives the room's truth. If the remembered cucumber is
   gone, the replan after the refusal takes any cucumber that is there.
 - The commit check compares each beat with its modeled transition, as it does
@@ -145,17 +167,17 @@ so C1 and T6.1 apply to it unchanged.
 
 The [walks proof](../../proofs/affordance-planning/04-walks-proof.md) gives the
 search T4.7's soundness and completeness over routes of at most `H` levels
-(T4.9) and the request's route its soundness (T4.10). One obligation remains,
-with memory: a belief root must be coherent, as the live world is (C-D1.3).
-Remembered slots replace live ones one functional slot at a time, and a
-remembered containment must not close a cycle with the live ones.
+(T4.9) and the request's route its soundness (T4.10). Lemma R makes each
+belief root a coherent observation (C-D1.3), as the live world is, so both
+hold from it.
 
 ## Open decisions
 
 - **The shape of memory.** Each actor stores its sightings: a remembered value
-  per slot it saw, and persists them. The open choices are which slots it keeps,
-  how much an actor keeps before it forgets, and how a sighting persists across
-  thousands of actors.
+  per slot it saw, and persists them, and its knowledge policy turns them into
+  a rung's beliefs. The open choices are which slots it keeps, how much an
+  actor keeps before it forgets, and how a sighting persists across thousands
+  of actors.
 - **Who keeps common knowledge.** Authored content, a slot the zone derives from
   components such as a store's kind, or both.
 
@@ -165,11 +187,14 @@ remembered containment must not close a cycle with the live ones.
   the door that blocks a walk; unbarring is found by search, not guidance. For
   the same reason a step whose guard the actor can never meet, and which is
   cheaper in the relaxation than one that applies, becomes the only helpful
-  label. An addition when a map has enough doors to make that search costly,
-  or when content shows that cheaper dead step.
+  label. The reference vocabulary has no unlock step, so a locked exit is a
+  wall to planning. An addition when a synthetic bench of locked doors, each
+  with a key to fetch, shows that search costly, or when content shows that
+  cheaper dead step.
 - **A walk cache.** Each expansion that tries a travel step computes its walks
-  once. A cache across expansions waits for a measurement that shows walks
-  dominate.
+  once. In the magpie's fetch at 40 items, two walk searches cost 532 of the
+  11,178 units, so a cache saves at most 5%. It waits for a measurement that
+  shows walks dominate.
 - **Positions inside a room.** Grid cells and adjacency stay app state, like
   `Xyz`.
 

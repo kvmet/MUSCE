@@ -1,6 +1,7 @@
 # 4. Walks and travel steps
 
-> Status: written, pending review (planning rework register, "Travel steps").
+> Status: written, pending review (planning rework register, "Travel steps"
+> and "Belief roots").
 > Implemented ([correspondence map](implementation-correspondence.md)).
 
 A request plans one actor's goal across rooms. Its search is D4.11 over a
@@ -104,21 +105,39 @@ known, and its applicability is tested at each walk's end.
 - `paths(x, p)` is computed once per entry, when a travel step or arrival needs
   it.
 
-A *request* fixes everything of `Q` but its Known sets and witness domain, and
-carries the actor's perception `K0` and an ordered list of *rungs*, each a
-finite set `K_i` of identities. With `S0 = K0` and `S_i = S_(i-1) union K_i`,
-`Q[S]` is the request's query whose Known set for every Entity input role is
-`S` and whose witness domain is `LiveKnown(S)`.
+A *request* fixes everything of `Q` but its Known sets, witness domain, and
+initial observation, and carries the actor's perception `K0` and an ordered
+list of *rungs*. Rung `i` is a finite set `K_i` of identities and an ordered
+list `B_i` of *beliefs*, each a primitive slot of C-D1.3 with a reading. With
+`S0 = K0` and `S_i = S_(i-1) union K_i`, `Q[S, y]` is the request's query
+whose Known set for every Entity input role is `S`, whose witness domain is
+`LiveKnown(S)`, and whose initial observation is `y`.
+
+Rung `i`'s *root* `y_i` is the live observation `O` with the beliefs of `B_i`
+applied in order, and `y_0 = O`. A belief sets one relation target or one
+stored component's presence. It is skipped when its slot's entity is in `K0`,
+because what the actor perceives overrides what it remembers. It is skipped as
+*stale* when its entity, or the target it names, is not live at the root so
+far, or when the target closes a cycle in a relation the registry declares
+acyclic. A belief on liveness, the identity component, a relation's link
+component, Controls, or Focus, one that names unknown vocabulary, and one whose
+reading is of the other kind are *malformed*, and the request aborts with an
+Error. Only the Known sets accumulate across rungs: rung `i`'s root carries
+`B_i` alone, so a later rung such as the truth plans from the live world.
 
 ```text
 request(R, meter):
-    answer = travel(Q[S0], meter)
+    answer = travel(Q[S0, O], meter)
     if answer is Route: return answer
     for i = 1 .. the number of rungs:
-        answer = travel(Q[S_i], meter)
+        y_i = O with B_i applied
+        answer = travel(Q[S_i, y_i], meter)
         if answer is Route with at least one step: return answer
     return NoRoute
 ```
+
+Applying a belief charges one unit, and one for each entity the cycle check
+walks.
 
 The app supplies `K0` and the rungs. `K0` must hold every witness of a goal
 the actor can bring about, because the driver tests the goal at each beat with
@@ -129,13 +148,18 @@ treats it as no route.
 The request shares one meter across every query. An Error or exhaustion in
 any of them aborts the request, as D4.6 aborts.
 
-**Results.** `Route(trace, cost)` is a successful route of `Q[S_i]` for the
-first `i` that returned one, at its exact D4.3 cost, whose steps group into at
-most `H` levels (T4.9). `NoRoute` means that for each `i`, `Q[S_i]` has no
-successful route of at most `H` levels, where a level is one label that is not
+**Results.** `Route(trace, cost)` is a successful route of `Q[S_i, y_i]` for
+the first `i` that returned one, at its exact D4.3 cost, whose steps group into
+at most `H` levels (T4.9). `NoRoute` means that for each `i`, `Q[S_i, y_i]` has
+no successful route of at most `H` levels, where a level is one label that is not
 pure movement after a walk, or a walk alone. A door the actor must open first
 costs a level of its own: fetching a key, unlocking the door, and taking what
 lies behind it is three levels however far apart the rooms are.
+
+A belief may be wrong. Execution reads only the live observation (D5.3), so a
+step that a belief made applicable is refused at dispatch (D5.1). The refusal
+excludes nothing (D5.5 leaves exclusions optional): the replan reads the app's
+knowledge again, and the app decides what the failed belief teaches.
 
 ## Source correspondence
 
@@ -143,8 +167,13 @@ lies behind it is three levels however far apart the rooms are.
 travel edges.
 
 - `Request::plan` is `request`, with `S_i` built by `union` in order.
-- `Query::travel` is `travel`: validation, the named-identity check, the
-  relevance table, then `Query::guided` with `Edges::Travel`.
+  `Request::believed` builds `y_i` with `Node::believe`
+  ([belief.rs](../../../musce_action/src/state/belief.rs)), skipping a belief
+  about a perceived entity and each `BeliefError::stale`, and returning
+  `PlanError::Belief` for the rest.
+- `Query::travel` is `travel` from a given root: validation, the
+  named-identity check, the relevance table, then `Query::guided` with
+  `Edges::Travel`.
 - `Query::walks` is `paths`'s search, with a heap keyed by walk cost and
   filing number; `Query::paths` collects its walks by room.
 - `Query::travel_candidates` builds the travel step candidates with

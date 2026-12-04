@@ -1,0 +1,127 @@
+//! Belief over a node: a remembered slot replaces the live one, and the node
+//! stays coherent (C-D1.3), so a plan may start from it.
+
+use std::collections::HashSet;
+
+use musce_core::{Controls, EntityId, Focus, Relation};
+
+use super::{ComponentKind, EvaluationError, Node, Reading, Slot, StateReads, StateRegistry};
+use crate::meter::{Abort, Meter};
+use crate::schema::RelationId;
+
+/// Why a node refused a belief.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BeliefError {
+    /// The slot's entity, or the target the reading names, is not live at the
+    /// node.
+    NotLive(EntityId),
+    /// The target closes a cycle in a relation the world declares acyclic.
+    Cycle,
+    /// No belief may set this slot to this reading: liveness, the identity
+    /// component, a relation's link component, Controls, Focus, or a reading
+    /// of the other kind.
+    Unbelievable(Slot, Reading),
+    /// The slot names a relation or component the registry does not hold.
+    Evaluation(EvaluationError),
+}
+
+impl BeliefError {
+    /// Whether the belief is out of date with the node, as a memory may be,
+    /// rather than malformed.
+    pub fn stale(&self) -> bool {
+        matches!(self, BeliefError::NotLive(_) | BeliefError::Cycle)
+    }
+}
+
+impl Node<'_> {
+    /// Set `slot` to `reading`, keeping the node coherent. A relation slot
+    /// takes a target and a stored component a presence. Charges one unit,
+    /// and one per entity the cycle check walks.
+    pub fn believe(
+        &mut self,
+        state: &StateRegistry,
+        slot: Slot,
+        reading: Reading,
+        meter: &mut Meter,
+    ) -> Result<(), Abort<BeliefError>> {
+        meter.charge()?;
+        match (&slot, reading) {
+            (Slot::Relation(source, relation), Reading::Target(target)) => {
+                let (source, relation) = (*source, relation.clone());
+                self.relation_target(state, &relation, source)
+                    .map_err(|error| Abort::Error(BeliefError::Evaluation(error)))?;
+                let embodiment = [Controls::TARGET_TAG, Focus::TARGET_TAG];
+                if embodiment.contains(&relation.as_str()) {
+                    return Err(Abort::Error(BeliefError::Unbelievable(slot, reading)));
+                }
+                self.live_or_stale(source)?;
+                if let Some(target) = target {
+                    self.live_or_stale(target)?;
+                    if self.acyclic(&relation)?
+                        && self.cycles(state, &relation, source, target, meter)?
+                    {
+                        return Err(Abort::Error(BeliefError::Cycle));
+                    }
+                }
+                self.set_relation(source, relation, target);
+            }
+            (Slot::Component(entity, component), Reading::Present(present)) => {
+                let kind = state
+                    .component_kind(component)
+                    .map_err(|error| Abort::Error(BeliefError::Evaluation(error)))?;
+                if !matches!(kind, ComponentKind::Stored) {
+                    return Err(Abort::Error(BeliefError::Unbelievable(slot, reading)));
+                }
+                self.live_or_stale(*entity)?;
+                self.set_component(*entity, component.clone(), present);
+            }
+            _ => return Err(Abort::Error(BeliefError::Unbelievable(slot, reading))),
+        }
+        Ok(())
+    }
+
+    fn live_or_stale(&self, entity: EntityId) -> Result<(), Abort<BeliefError>> {
+        if self.contains(entity) {
+            Ok(())
+        } else {
+            Err(Abort::Error(BeliefError::NotLive(entity)))
+        }
+    }
+
+    fn acyclic(&self, relation: &RelationId) -> Result<bool, Abort<BeliefError>> {
+        self.world()
+            .relation_kinds()
+            .iter()
+            .find(|kind| kind.tag == relation.as_str())
+            .map(|kind| kind.acyclic)
+            .ok_or_else(|| {
+                Abort::Error(BeliefError::Evaluation(EvaluationError::UnknownRelation(
+                    relation.clone(),
+                )))
+            })
+    }
+
+    /// Whether the edge `source -> target` closes a cycle: the walk up from
+    /// `target` returns to `source` or repeats an entity.
+    fn cycles(
+        &self,
+        state: &StateRegistry,
+        relation: &RelationId,
+        source: EntityId,
+        target: EntityId,
+        meter: &mut Meter,
+    ) -> Result<bool, Abort<BeliefError>> {
+        let mut seen = HashSet::new();
+        let mut current = Some(target);
+        while let Some(entity) = current {
+            meter.charge()?;
+            if entity == source || !seen.insert(entity) {
+                return Ok(true);
+            }
+            current = self
+                .relation_target(state, relation, entity)
+                .map_err(|error| Abort::Error(BeliefError::Evaluation(error)))?;
+        }
+        Ok(false)
+    }
+}

@@ -1,6 +1,7 @@
 # 4. Walks proof
 
-> Status: written, pending review (planning rework register, "Travel steps").
+> Status: written, pending review (planning rework register, "Travel steps"
+> and "Belief roots").
 > Not machine checked: T4.9 and T4.10 are outside the Lean target
 > ([gate](README.md#lean-completion-gate), obligation P6), as T4.7 is, and a
 > request's route enters C1 as `c1_route`'s route premises for its query.
@@ -60,6 +61,26 @@ constant, a chosen input, or a local fixed from an unmoved slot names; that
 value is the same at `y`, where the condition holds, so the actor's locus or
 containment at `y` is `t`, and by Lemma P both are the walk's room. ∎
 
+## Lemma R (a belief root is coherent)
+
+**Statement.** Each root `y_i` of D4.13 is a coherent observation (C-D1.3)
+with the live observation's frontier.
+
+**Proof.** By induction over the beliefs applied, from `O`, which is coherent.
+An applied belief writes one primitive slot of a live entity and allocates
+nothing. A relation belief sets `R_r(s)` for a live `s` to None or to a live
+`t`, so endpoints stay live (invariant 1) and no dead identity gains a read
+(invariant 2). It is not Controls or Focus, and Focus validity reads only
+those two relations, so it still holds (invariant 5). If `r` is declared
+acyclic, a cycle after the write must use the new edge `s -> t`, so `t`
+reaches `s` along targets that do not leave `s`, which are targets before the
+write. The check walks those targets from `t` and refuses the belief when it
+meets `s` or repeats an entity, so no cycle is formed (invariant 4). A
+component belief sets a stored component of a live entity, which no invariant
+constrains beyond invariant 2. The identity component, the link components,
+and the locus are derived reads; a belief never sets them, and the node
+derives them from the primitive slots (invariant 3). ∎
+
 ## T4.9 Travel search
 
 **Statement.** Fix a valid query `Q` that meets C-T3.6's two premises. On
@@ -116,26 +137,30 @@ remainder, which takes every unexpanded candidate and makes the arrivals. ∎
 ## T4.10 Request soundness
 
 **Statement.** If D4.13's request returns `Route(trace, c)`, the trace is a
-leveled route within `H` of `Q[S_i]` for the first `i` whose search returned a
-route, and `c` is its exact D4.3 cost. If it returns NoRoute, then for each
-`i`, `Q[S_i]` has no leveled route within `H`, or `i` is at least one and the
-goal holds at the root under `LiveKnown(S_i)`.
+leveled route within `H` of `Q[S_i, y_i]` for the first `i` whose search
+returned a route, and `c` is its exact D4.3 cost. If it returns NoRoute, then
+for each `i`, `Q[S_i, y_i]` has no leveled route within `H`, or `i` is at least
+one and the goal holds at `y_i` under `LiveKnown(S_i)`.
 
-**Proof.** Each `Q[S_i]` is validated and premise 1 decided by `travel`, and
-premise 2 is the registry's declaration. T4.9(1) gives the first clause.
+**Proof.** By Lemma R each `y_i` is a coherent observation with `O`'s
+frontier, so `Q[S_i, y_i]` is a query of D4.1. Each is validated and premise 1
+decided by `travel`, and premise 2 is the registry's declaration. T4.9(1) gives the first clause.
 For the second, each search returned NoRoute, and T4.9(2) applies, or a rung's
 search returned the empty route, which D4.11 returns only when the goal holds
 at the root. ∎
 
 A route the request returns is a route of one query within its horizon at its
-exact cost, so `c1_route` and T6.1 apply to it with that query.
+exact cost, so `c1_route` and T6.1 apply to it with that query. Execution
+never trusts the root: D5.3 dispatches each step at the live observation, so a
+belief the world contradicts costs a refusal, not a success claim.
 
 ## Evidence
 
 Run `python3 docs/proofs/affordance-planning/checks/walks.py` and
 `python3 docs/proofs/affordance-planning/checks/relaxation.py` from the
-repository root, and `cargo test -p musce_agency plan::tests::walk` and
-`cargo test -p musce_action guards`.
+repository root, and `cargo test -p musce_agency plan::tests::walk`,
+`cargo test -p musce_action state::tests`, and
+`cargo test -p musce_ref agency::tests`.
 
 | Check | Domain | Result |
 | --- | --- | --- |
@@ -144,7 +169,10 @@ repository root, and `cargo test -p musce_agency plan::tests::walk` and
 | [relaxation.py](checks/relaxation.py): E1 over levels | 4,000 sampled extended queries of six schemas, every route of at most two steps, each step after a walk of up to two pure movement steps | Every atom outside the free list that holds after `n` levels has `max <= n`; binding the actor's containment, or only one of its two reads, is detected |
 | [travel.rs](../../../musce_agency/src/plan/tests/walk/travel.rs): T4.9 in production | 1,000 drawn maps of three or four rooms with drawn exits, bars, a box, items, and schemas that take, stow, drop, mark, polish in a marked room, and unbar; eight goal kinds; horizons 1 and 2; unit and prefix-reading weights | `Query::travel` finds a route exactly when a search over every label finds a leveled route, and each route replays label by label at its cost |
 | [guards.rs](../../../musce_action/src/state/tests/guards.rs): Lemma S in production | 6,000 drawn worlds and guards, the actor moved directly into each room | Every value the guard allows there is bound under `Free`, and the room is a station whenever `stations` names any |
-| Production broken variants | Travel bound at the node; stations read the actor's place; only the actor's own locus moved; no widening; carried items fix locals; no arrival, or arrival only on the actor's locus, for a local's or the constant actor's containment; no station fallback; applicability untested at the walk's end; the step renumbering kept; pure movement as an edge; no remainder; rungs not cumulative; a rung's empty route accepted; helpful from the first tied alternative | Each fails a test |
+| [belief.rs](../../../musce_action/src/state/tests/belief.rs): Lemma R in production | 2,000 drawn worlds, one entity dead half the time, six drawn beliefs each on containment, a cyclic relation, the locus marker, or a malformed slot; each belief also applied to a copy of the world through its own mutators | The node accepts exactly what the copy accepts, refuses a cycle exactly where the copy does, and then reads as the copy on every slot; 6,922 accepted, 986 cycles, 1,147 dead endpoints |
+| travel.rs: T4.9 from belief roots | The same 1,000 drawn maps, half of them from up to three drawn beliefs on the actor's, an item's, or the box's place, or a mark | The travel search and the search over every label agree from the root, and each route replays from it; 260 routes start from a belief |
+| [walk/belief.rs](../../../musce_agency/src/plan/tests/walk/belief.rs) and [agency.rs](../../../musce_ref/src/agency.rs): D4.13's beliefs | A rung that believes an item elsewhere; a belief that makes the goal hold, then a truth rung; a belief about a perceived entity; stale and malformed beliefs; the reference magpie remembering its one bead where it is not, with and without a wider rung | The route follows the belief, the next rung plans from the live world, perceived and stale beliefs are skipped, a malformed one is an Error, and the magpie is refused once, forgets where the bead is, and stows that bead from the wider rung or abandons the pursuit without one |
+| Production broken variants | Travel bound at the node; stations read the actor's place; only the actor's own locus moved; no widening; carried items fix locals; no arrival, or arrival only on the actor's locus, for a local's or the constant actor's containment; no station fallback; applicability untested at the walk's end; the step renumbering kept; pure movement as an edge; no remainder; rungs not cumulative; a rung's empty route accepted; helpful from the first tied alternative; no cycle check, or no liveness check on the source or the target, of a belief; a derived component or Controls believed; the root ignored; beliefs carried to later rungs; a belief about a perceived entity applied; a stale belief an Error; a malformed belief skipped | Each fails a test |
 
 walks.py and relaxation.py are finite checks over abstract or small models and
 do not run production code. travel.rs and guards.rs run production code over

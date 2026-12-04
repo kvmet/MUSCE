@@ -19,12 +19,14 @@ use crate::schema::{
 };
 use crate::{GaugeId, GaugeLevel, GaugeTarget};
 
+mod belief;
 mod binding;
 mod fixed;
 mod observation;
 mod reads;
 mod successor;
 mod validation;
+pub use belief::BeliefError;
 pub use binding::{ActorPlace, bind_by_guards, stations};
 pub use observation::{Baseline, Expected, Reading, Slot};
 pub use reads::{Node, StateReads};

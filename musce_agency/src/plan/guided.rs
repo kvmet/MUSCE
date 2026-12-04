@@ -150,15 +150,15 @@ impl<'q> Query<'q> {
             .collect())
     }
 
-    /// D4.11 from the world over `edges`, returning at the first goal
-    /// popped.
+    /// D4.11 from `root` over `edges`, returning at the first goal popped.
     pub(super) fn guided(
         &self,
         table: &Table,
         edges: Edges,
+        root: Node<'q>,
         meter: &mut Meter,
     ) -> Planned<Option<Route>> {
-        let walk = Walk::root(self.world);
+        let walk = Walk::root(root);
         let estimate = self.estimate(table, &walk.node, self.horizon, meter)?;
         if estimate.dead {
             return Ok(None);
