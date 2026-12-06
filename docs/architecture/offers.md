@@ -60,9 +60,10 @@ Refused(reason)
 - `Available` means every input is ground and every declarative guard holds.
 - `Needs` lists the unbound inputs the client must ask the user or solver to
   fill.
-- `Refused` means at least one fully ground guard is false. Its reason comes from
-  the earliest declared guard currently proven false; an earlier unground guard
-  may later replace that reason.
+- `Refused` means the caller's verdict fails the gate, or at least one fully
+  ground guard is false. A guard refusal's reason comes from the earliest
+  declared guard currently proven false; an earlier unground guard may later
+  replace that reason.
 
 `Available` means the attempt is applicable. It guarantees commitment for a
 deterministic affordance; a contested affordance may still resolve as failure.

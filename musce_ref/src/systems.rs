@@ -1,5 +1,5 @@
 //! The reference game's tick-loop systems: simulation that runs on its own,
-//! without a command driving it. Where a verb handler is "a player did X", a
+//! without a command driving it. Where a verb is "a player did X", a
 //! system is "the world does X every tick". Each is `fn(&mut SystemCtx)`, mutating
 //! through `execute` and emitting third-person narration, which the runtime
 //! resolves to connections the same way it does a verb's output. See

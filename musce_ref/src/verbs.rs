@@ -1,11 +1,8 @@
-//! The reference game's in-game verb handlers: the meaning layer over the
-//! engine's structural executor. Each is shaped validate -> mutate -> emit.
-//! Fallible rule checks (reach, "you don't see that") run first and produce
-//! player-facing feedback (a Rejection); only then does the handler commit
-//! through `execute`, which cannot fail because the checks already ruled the
-//! structural error out. Output is emitted through the engine's `Ctx` emit API;
-//! the dispatcher resolves audiences afterward. See
-//! `docs/architecture/actions.md`.
+//! The reference game's in-game verbs. Each parses its command's arguments. A
+//! gameplay verb then performs an affordance, whose guards refuse with
+//! player-facing feedback; other verbs emit output directly. Output goes through
+//! the engine's `Ctx` emit API, and the dispatcher resolves audiences afterward.
+//! See `docs/architecture/actions.md`.
 //!
 //! The handlers are grouped by concern into submodules (`observe`, `movement`,
 //! `manipulate`, `control`, `social`); this root owns the command table that

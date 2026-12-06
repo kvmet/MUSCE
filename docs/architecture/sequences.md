@@ -170,7 +170,7 @@ would reimplement identically and get wrong the first time, so the skeleton
 candidate into an engine crate.
 
 What keeps it in the app today is that it is welded to `Intent`, which is pure
-app vocabulary (`Move { dir }` routes through the app's `can_traverse` lock refusal;
+app vocabulary (`Move { dir }` routes through the `go` affordance's `Locked` guard;
 `Destroy`). Cleaving the loop from the intents needs a generic `Sweep<I>`
 parameterized over an app-supplied intent type plus an app `fire` callback, and
 because `Intent` is a **serialized** component that ripples into the persistence

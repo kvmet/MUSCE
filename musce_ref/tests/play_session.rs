@@ -1,5 +1,5 @@
 //! End-to-end ground truth for the action slice: a real TCP client drives a real
-//! sim through the full path (transport -> dispatcher -> verb handlers -> audience
+//! sim through the full path (transport -> dispatcher -> verbs -> audience
 //! resolver -> rendered output). connect -> @play -> look -> go north -> take, with
 //! the reference game (`musce_ref`) driven through the real engine runtime.
 

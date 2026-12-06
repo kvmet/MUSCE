@@ -2,7 +2,7 @@
 //! typed `Action` to the world and enforces only the invariants that hold for
 //! every source (the entity exists, the containment graph stays acyclic). It runs
 //! no gameplay rules and emits no perception events; those live one layer up in
-//! the verb handlers. See `docs/architecture/actions.md`.
+//! the affordance handlers. See `docs/architecture/actions.md`.
 
 use std::fmt;
 

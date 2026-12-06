@@ -37,10 +37,10 @@ pub fn go(ctx: &mut Ctx, dir: &str) {
 }
 
 /// Marks an exit that cannot be traversed: the minimal door/lock primitive and the
-/// state [`can_traverse`] vetoes on. Zero-sized on purpose, it is the simple
+/// state the `go` affordance's guard refuses on. Zero-sized on purpose, it is the simple
 /// always-impassable case (a sealed or one-way passage). Data-carrying locks (a
 /// required key, a difficulty for a skill check) are a later design that adds its
-/// own components `can_traverse` also reads, not fields bolted on here. Registered
+/// own components that guard also reads, not fields bolted on here. Registered
 /// (see [`crate::systems::register`]) so a locked exit survives a reload.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 pub(crate) struct Locked;
