@@ -1,7 +1,9 @@
 //! What a creature remembers seeing, and the knowledge rung built from it. A
 //! creature records where it sees each entity, and forgets a sighting when it
 //! looks into that place and the entity is gone. It still knows the entity
-//! exists, but no memory places it. See `docs/architecture/agency/movement.md`.
+//! exists, but no memory places it. It also orders the rooms it has searched,
+//! so a creature that has lost track of what it wants can look in the room it
+//! searched longest ago. See `docs/architecture/agency/movement.md`.
 
 use musce::action::SystemCtx;
 use musce::action::schema::RelationId;
@@ -10,7 +12,8 @@ use musce::agency::plan::Rung;
 use musce::world::{Containment, EntityId, Id, NamedComponent, Relation, World};
 use serde::{Deserialize, Serialize};
 
-use crate::agency::{known, map, watched};
+use crate::agency::{known, map, rooms, watched};
+use crate::hoard::Nest;
 
 /// That `entity` was directly inside `place` when the creature last saw it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,6 +28,17 @@ pub struct Sighting {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Memory {
     pub sightings: Vec<Sighting>,
+    /// The rooms the creature has entered or found no way to, least recent
+    /// first.
+    pub searched: Vec<EntityId>,
+}
+
+impl Memory {
+    /// Make `room` the most recently searched.
+    fn search(&mut self, room: EntityId) {
+        self.searched.retain(|&searched| searched != room);
+        self.searched.push(room);
+    }
 }
 
 impl NamedComponent for Memory {
@@ -53,8 +67,9 @@ pub fn remember(ctx: &mut SystemCtx) {
 
 /// Update `creature`'s memory from what it perceives now. It records where it
 /// sees each entity, forgets an entity missing from a place it sees into, and
-/// drops a sighting whose entity or place is dead. Writes only on a change, so
-/// an unchanged memory does not dirty the next save.
+/// drops a sighting whose entity or place is dead. A room it has just entered
+/// becomes the most recently searched. Writes only on a change, so an
+/// unchanged memory does not dirty the next save.
 pub(crate) fn look(world: &mut World, creature: EntityId) {
     let Some(before) = world
         .get::<Memory>(creature)
@@ -75,6 +90,11 @@ pub(crate) fn look(world: &mut World, creature: EntityId) {
         let place = world.target_of::<Containment>(entity)?;
         Some(Sighting { entity, place })
     }));
+    if let Some(room) = world.enclosing_locus(creature)
+        && after.searched.last() != Some(&room)
+    {
+        after.search(room);
+    }
     if after != before {
         world
             .insert(creature, after)
@@ -82,13 +102,42 @@ pub(crate) fn look(world: &mut World, creature: EntityId) {
     }
 }
 
-/// The rung `creature` plans from memory: the map, each remembered entity and
-/// its place, and a belief that each entity is where it was last seen. `None`
-/// for a creature with no [`Memory`].
+/// Make `room` the one `creature` searched most recently, as when it finds no
+/// way there.
+pub(crate) fn give_up(world: &mut World, creature: EntityId, room: EntityId) {
+    let Some(mut memory) = world
+        .get::<Memory>(creature)
+        .map(|memory| Memory::clone(&memory))
+    else {
+        return;
+    };
+    memory.search(room);
+    world
+        .insert(creature, memory)
+        .expect("a read Memory belongs to a live creature");
+}
+
+/// The room other than its own that `creature` searched longest ago: one it
+/// never searched first, then the earliest in [`Memory::searched`]. Ties go to
+/// the lowest id. `None` for a creature with no [`Memory`] or no other room.
+pub fn least_searched(world: &World, creature: EntityId) -> Option<EntityId> {
+    let memory = world.get::<Memory>(creature)?;
+    let here = world.enclosing_locus(creature);
+    let rank = |room: &EntityId| memory.searched.iter().position(|searched| searched == room);
+    rooms(world)
+        .into_iter()
+        .filter(|&room| Some(room) != here)
+        .min_by_key(|room| (rank(room), *room))
+}
+
+/// The rung `creature` plans from memory: the map, its nest, each remembered
+/// entity and its place, and a belief that each entity is where it was last
+/// seen. `None` for a creature with no [`Memory`].
 pub fn remembered(world: &World, creature: EntityId) -> Option<Rung> {
     let memory = world.get::<Memory>(creature)?;
     let contained = RelationId::new(Containment::TARGET_TAG).expect("static relation id");
     let mut known = map(world);
+    known.extend(world.target_of::<Nest>(creature));
     let mut beliefs = Vec::new();
     for sighting in &memory.sightings {
         known.extend([sighting.entity, sighting.place]);
@@ -188,6 +237,42 @@ mod tests {
                 place: den,
             }]
         );
+    }
+
+    /// Entering a room makes it the most recently searched.
+    #[test]
+    fn entering_a_room_makes_it_the_most_recently_searched() {
+        let mut scene = scene();
+        let [loft, _, den] = scene.rooms;
+        look(&mut scene.world, scene.magpie);
+        scene.world.move_entity(scene.magpie, den).unwrap();
+        look(&mut scene.world, scene.magpie);
+        scene.world.move_entity(scene.magpie, loft).unwrap();
+        look(&mut scene.world, scene.magpie);
+        let searched = scene
+            .world
+            .get::<Memory>(scene.magpie)
+            .unwrap()
+            .searched
+            .clone();
+        assert_eq!(searched, [den, loft]);
+    }
+
+    /// A room never searched comes first, then the one searched longest ago;
+    /// giving a room up puts it last.
+    #[test]
+    fn the_least_searched_room_is_unsearched_then_oldest() {
+        let mut scene = scene();
+        let [loft, roost, den] = scene.rooms;
+        look(&mut scene.world, scene.magpie);
+        assert_eq!(least_searched(&scene.world, scene.magpie), Some(roost));
+        for room in [roost, den] {
+            scene.world.move_entity(scene.magpie, room).unwrap();
+            look(&mut scene.world, scene.magpie);
+        }
+        assert_eq!(least_searched(&scene.world, scene.magpie), Some(loft));
+        give_up(&mut scene.world, scene.magpie, loft);
+        assert_eq!(least_searched(&scene.world, scene.magpie), Some(roost));
     }
 
     /// A sighting of a destroyed entity is dropped, even from a place the

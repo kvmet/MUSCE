@@ -207,8 +207,8 @@ not a second semantic model.
 - [planning-manager.md](planning-manager.md): when actors replan and where
   planning runs.
 - [movement.md](movement.md): walks found by graph search, with a plan per room
-  (built; the reference memory built, common knowledge and the truth rung
-  proposed).
+  (built; the reference memory and search built, common knowledge and the
+  truth rung proposed).
 - [../affordances.md](../affordances.md): engine-owned canonical representation.
 - [../affordance-authoring.md](../affordance-authoring.md): Rust macro syntax and
   generated typed handler interface.

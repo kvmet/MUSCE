@@ -66,21 +66,40 @@ pub fn known(world: &World, actor: EntityId) -> Vec<EntityId> {
     known
 }
 
-/// Every room and exit. Every creature knows the whole map, which holds
-/// while the world is a few rooms.
-pub fn map(world: &World) -> Vec<EntityId> {
-    let mut map: Vec<EntityId> = world
+/// Every room.
+pub fn rooms(world: &World) -> Vec<EntityId> {
+    world
         .query::<(&Id, &Locus)>()
         .iter()
         .map(|(id, _)| id.0)
-        .collect();
+        .collect()
+}
+
+/// Every room and exit. Every creature knows the whole map, which holds
+/// while the world is a few rooms.
+pub fn map(world: &World) -> Vec<EntityId> {
+    let mut map = rooms(world);
     map.extend(world.query::<(&Id, &Exit)>().iter().map(|(id, _)| id.0));
     map
 }
 
+/// The map and what each room holds directly: a rung for a creature that
+/// keeps no memory.
+pub fn contents(world: &World) -> Rung {
+    let mut known = map(world);
+    for room in rooms(world) {
+        known.extend_from_slice(world.contents(room));
+    }
+    Rung {
+        known,
+        beliefs: Vec::new(),
+    }
+}
+
 /// A creature's knowledge: what it perceives ([`known`]), then its
-/// [memory](crate::memory::remembered) if it keeps one, then a rung that
-/// knows the map and what each room holds directly.
+/// [memory](crate::memory::remembered) if it keeps one, else what every room
+/// holds ([`contents`]). A creature with a memory finds what it has not seen
+/// only by going to look.
 pub struct Perception;
 
 impl KnowledgePolicy for Perception {
@@ -89,23 +108,7 @@ impl KnowledgePolicy for Perception {
     }
 
     fn rungs(&self, world: &World, actor: EntityId) -> Vec<Rung> {
-        let mut known = map(world);
-        let rooms: Vec<EntityId> = world
-            .query::<(&Id, &Locus)>()
-            .iter()
-            .map(|(id, _)| id.0)
-            .collect();
-        for room in rooms {
-            known.extend_from_slice(world.contents(room));
-        }
-        let everything = Rung {
-            known,
-            beliefs: Vec::new(),
-        };
-        crate::memory::remembered(world, actor)
-            .into_iter()
-            .chain([everything])
-            .collect()
+        vec![crate::memory::remembered(world, actor).unwrap_or_else(|| contents(world))]
     }
 }
 
@@ -124,7 +127,8 @@ pub fn pursue(ctx: &mut SystemCtx) {
     Manager::run(ctx, &Verdict::guest(), &Unit, &Perception);
 }
 
-/// Run [`pursue`] at each of `ticks` ticks from `from`, returning the output.
+/// Run [`remember`](crate::memory::remember) then [`pursue`] at each of
+/// `ticks` ticks from `from`, as the app orders them, returning the output.
 #[cfg(test)]
 pub(crate) fn pursue_for(
     world: &mut World,
@@ -142,6 +146,7 @@ pub(crate) fn pursue_for(
             &[],
             &mut out,
         );
+        crate::memory::remember(&mut ctx);
         pursue(&mut ctx);
     }
     out
@@ -242,6 +247,7 @@ mod tests {
                 scene.magpie,
                 Memory {
                     sightings: sightings.to_vec(),
+                    searched: Vec::new(),
                 },
             )
             .unwrap();
@@ -296,8 +302,12 @@ mod tests {
     fn a_wrong_memory_costs_one_refusal_then_the_plan_climbs() {
         let mut scene = scene();
         misremember(&mut scene);
-        let (progress, refused, entered) =
-            pursue_from(&mut scene, |world, actor| Perception.rungs(world, actor));
+        let (progress, refused, entered) = pursue_from(&mut scene, |world, actor| {
+            remembered(world, actor)
+                .into_iter()
+                .chain([contents(world)])
+                .collect()
+        });
         let [loft, roost, den] = [scene.map[0], scene.map[1], scene.map[2]];
         assert_eq!(progress, Progress::Achieved);
         assert_eq!(refused, 1);
@@ -305,6 +315,18 @@ mod tests {
         assert_eq!(
             scene.world.target_of::<Containment>(scene.bead),
             Some(scene.nest)
+        );
+    }
+
+    /// A creature that keeps a memory plans from it alone, so it does not know
+    /// what a room it never saw holds.
+    #[test]
+    fn a_creature_with_a_memory_plans_from_it_alone() {
+        let mut scene = scene();
+        misremember(&mut scene);
+        assert_eq!(
+            Perception.rungs(&scene.world, scene.magpie),
+            [remembered(&scene.world, scene.magpie).unwrap()]
         );
     }
 

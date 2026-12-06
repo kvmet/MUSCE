@@ -11,7 +11,8 @@
 //! needs and, past a threshold, emit a `Goal`; the **arbiter**, resumed from the
 //! bird's persisted commitment, picks one under hysteresis; the planning **manager**
 //! plans it and runs it a beat per tick through the same `perform` a player's verb
-//! hits. Nothing here is engine
+//! hits. A magpie with a memory that holds no shiny thing **seeks** one instead: it
+//! flies to the room it searched longest ago. Nothing here is engine
 //! machinery: the needs, their curves, the drives, and the serializable record of
 //! what the bird is committed to are all game content over `musce_agency`'s generic
 //! mechanism.
@@ -25,6 +26,7 @@ use musce::world::{Cascade, Containment, Controls, EntityId, Id, NamedComponent,
 use serde::{Deserialize, Serialize};
 
 use crate::kinds::Shiny;
+use crate::memory::{Memory, give_up, least_searched};
 
 /// A creature that hoards, carrying its current urge to do so. Its presence opts a
 /// creature into the [`hoard_drive`], exactly as [`Wander`](crate::systems::Wander)
@@ -61,6 +63,7 @@ impl NamedComponent for Curiosity {
 pub enum Drive {
     Hoard,
     Admire,
+    Seek,
 }
 
 /// The drive a bird has committed to, if any. A one-field component so it persists,
@@ -140,7 +143,7 @@ const HYSTERESIS: u32 = 2;
 /// question, not the drive's: an unreachable goal simply abandons.
 pub fn hoard_drive(world: &World, bird: EntityId) -> Option<Goal> {
     let urge = world.get::<Hoarder>(bird)?.urge;
-    if urge < THRESHOLD {
+    if urge < THRESHOLD || lost(world, bird) {
         return None;
     }
     let nest = world.target_of::<Nest>(bird)?;
@@ -177,7 +180,7 @@ pub fn hoard_drive(world: &World, bird: EntityId) -> Option<Goal> {
 /// unambiguously by predicate.
 pub fn admire_drive(world: &World, bird: EntityId) -> Option<Goal> {
     let itch = world.get::<Curiosity>(bird)?.itch;
-    if itch < THRESHOLD {
+    if itch < THRESHOLD || lost(world, bird) {
         return None;
     }
     let x = LocalId::new("x").expect("static local id");
@@ -202,7 +205,58 @@ pub fn admire_drive(world: &World, bird: EntityId) -> Option<Goal> {
     })
 }
 
-/// Both drives' current goals, each labeled with which drive emitted it, in a fixed
+/// The seeking drive: while the bird wants a shiny thing and remembers none,
+/// turn its stronger want into a goal to be in the room it searched longest
+/// ago. Once it sees a shiny thing, the drive that wants it takes over.
+pub fn seek_drive(world: &World, bird: EntityId) -> Option<Goal> {
+    if !lost(world, bird) {
+        return None;
+    }
+    let urge = world.get::<Hoarder>(bird).map(|hoarder| hoarder.urge);
+    let itch = world.get::<Curiosity>(bird).map(|curiosity| curiosity.itch);
+    let want = urge.max(itch)?;
+    if want < THRESHOLD {
+        return None;
+    }
+    Some(Goal {
+        predicate: searching(least_searched(world, bird)?),
+        urgency: want,
+    })
+}
+
+/// The bird is in `room`.
+fn searching(room: EntityId) -> Formula {
+    Formula::all(vec![Condition::LocusOf {
+        entity: Term::Actor,
+        locus: OptionalEntity::Is(Term::Constant(room.into())),
+    }])
+}
+
+/// Whether the bird keeps a memory that holds no shiny thing. A bird with no
+/// memory is never lost: it knows what every room holds.
+fn lost(world: &World, bird: EntityId) -> bool {
+    world.get::<Memory>(bird).is_some_and(|memory| {
+        !memory
+            .sightings
+            .iter()
+            .any(|sighting| is_shiny(world, sighting.entity))
+    })
+}
+
+/// When the last plan for the bird's search found no route, mark the room
+/// searched, so the seek drive picks another instead of waiting on a room it
+/// cannot reach.
+fn give_up_unreachable(world: &mut World, bird: EntityId) {
+    let Some(room) = least_searched(world, bird) else {
+        return;
+    };
+    let goal = searching(room);
+    if Manager::scoped(world, |manager, _| manager.abandoned(bird) == Some(&goal)) {
+        give_up(world, bird, room);
+    }
+}
+
+/// Every drive's current goal, each labeled with which drive emitted it, in a fixed
 /// order. A drive that is content contributes nothing. The label is what lets the loop
 /// map the persisted commitment tag to *this tick's* goal and back.
 fn drive_goals(world: &World, bird: EntityId) -> Vec<(Drive, Goal)> {
@@ -212,6 +266,9 @@ fn drive_goals(world: &World, bird: EntityId) -> Vec<(Drive, Goal)> {
     }
     if let Some(g) = admire_drive(world, bird) {
         goals.push((Drive::Admire, g));
+    }
+    if let Some(g) = seek_drive(world, bird) {
+        goals.push((Drive::Seek, g));
     }
     goals
 }
@@ -283,6 +340,7 @@ pub fn hoard(ctx: &mut SystemCtx) {
         // unmet and falls while met, so relief is a property of the world (a shiny in
         // the nest, a shiny in hand), read here, never of the arbiter or the driver.
         metabolize(ctx.world, bird);
+        give_up_unreachable(ctx.world, bird);
 
         // Drives -> arbiter (resumed from the persisted commitment) -> manager ->
         // perform. Commitment is what stops the two drives thrashing the bead.
@@ -354,6 +412,7 @@ mod tests {
     use super::*;
     use crate::exits::{LeadsFrom, LeadsTo};
     use crate::kinds::{Container, Creature, Exit, Item, Shiny};
+    use crate::memory::Sighting;
     use musce::action::{Audience, Outbound};
     use musce::world::EntityBuilder;
     use musce::world::{Description, Locus, Name};
@@ -612,6 +671,66 @@ mod tests {
             .unwrap();
 
         tick_until_stowed(&mut f, 8);
+        assert_eq!(f.world.enclosing_locus(f.magpie), Some(roost));
+    }
+
+    /// A magpie that remembers the bead in the roost flies there, finds it
+    /// gone, and forgets it. Remembering no shiny thing, it searches the room
+    /// it has not been to, sees the bead in the den, and stows it.
+    #[test]
+    fn a_magpie_that_lost_its_bead_goes_looking() {
+        let mut f = fixture();
+        let roost = room(&mut f.world, "a draughty roost");
+        let den = room(&mut f.world, "a dusty den");
+        exit(&mut f.world, "up", f.room, roost);
+        exit(&mut f.world, "down", roost, f.room);
+        exit(&mut f.world, "east", f.room, den);
+        exit(&mut f.world, "west", den, f.room);
+        f.world.move_entity(f.nest, roost).unwrap();
+        f.world.move_entity(f.bead, den).unwrap();
+        let sightings = [f.nest, f.bead].map(|entity| Sighting {
+            entity,
+            place: roost,
+        });
+        f.world
+            .insert(
+                f.magpie,
+                Memory {
+                    sightings: sightings.to_vec(),
+                    searched: Vec::new(),
+                },
+            )
+            .unwrap();
+        f.world
+            .insert(f.magpie, Hoarder { urge: THRESHOLD })
+            .unwrap();
+
+        tick_until_stowed(&mut f, 6);
+        assert_eq!(f.world.enclosing_locus(f.magpie), Some(roost));
+    }
+
+    /// A magpie that remembers nothing searches the vault first, which no exit
+    /// reaches. The search finds no route, so the magpie gives the vault up
+    /// and searches the den, where the bead is. It knows its own nest without
+    /// having seen the roost.
+    #[test]
+    fn a_magpie_gives_up_a_room_it_cannot_reach() {
+        let mut f = fixture();
+        let vault = room(&mut f.world, "a sealed vault");
+        let den = room(&mut f.world, "a dusty den");
+        let roost = room(&mut f.world, "a draughty roost");
+        exit(&mut f.world, "east", f.room, den);
+        exit(&mut f.world, "west", den, f.room);
+        exit(&mut f.world, "up", f.room, roost);
+        f.world.move_entity(f.bead, den).unwrap();
+        f.world.move_entity(f.nest, roost).unwrap();
+        f.world.insert(f.magpie, Memory::default()).unwrap();
+        f.world
+            .insert(f.magpie, Hoarder { urge: THRESHOLD })
+            .unwrap();
+        assert_eq!(least_searched(&f.world, f.magpie), Some(vault));
+
+        tick_until_stowed(&mut f, 6);
         assert_eq!(f.world.enclosing_locus(f.magpie), Some(roost));
     }
 

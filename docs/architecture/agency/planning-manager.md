@@ -84,7 +84,9 @@ tick, and puts it back:
    planned this tick runs from the next.
 
 The app commits, requests, and releases through `Manager::scoped`, which puts
-the manager back when its closure returns. The app passes the verdict, the
+the manager back when its closure returns. `Manager::abandoned` gives the goal
+of an actor whose last plan found no route, so a drive can give that goal up
+instead of waiting on the staleness retry. The app passes the verdict, the
 weights, and a `KnowledgePolicy` to each tick, so each plan and beat reads the
 actor's current knowledge. A beat reads only what the actor perceives; a plan
 also reads its rungs ([movement](movement.md)). The manager holds each actor's driver, keyed by

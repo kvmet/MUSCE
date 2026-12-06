@@ -426,7 +426,7 @@ fn a_guard_refused_grounding_commits_once_its_cause_is_fixed() {
     let mut fixture = execution_fixture(false, false);
     let known = [fixture.item, fixture.bad, fixture.good];
     let mut driver = Driver::new(fixture.actor, fixture.goal.clone(), 2, u64::MAX);
-    let mut next = |driver: &mut Driver, world: &World| {
+    let next = |driver: &mut Driver, world: &World| {
         let Next::Action(action) = driver.next(
             &fixture.registry,
             &Verdict::guest(),

@@ -134,6 +134,15 @@ impl Manager {
         }
     }
 
+    /// The goal of `actor`'s pursuit when its last plan found no route, so a
+    /// drive can give that goal up.
+    pub fn abandoned(&self, actor: EntityId) -> Option<&Formula> {
+        self.pursuits
+            .get(&actor)
+            .filter(|pursuit| pursuit.state == State::Abandoned)
+            .map(|pursuit| pursuit.driver.goal())
+    }
+
     /// Drop `actor`'s pursuit and any request it has queued.
     pub fn release(&mut self, actor: EntityId) {
         if self.pursuits.remove(&actor).is_some() {

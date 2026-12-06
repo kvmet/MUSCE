@@ -101,6 +101,7 @@ fn a_staleness_replan_retries_a_refused_grounding() {
         tick(&mut manager, &mut fixture, at, &some);
     }
     assert_eq!(state(&manager, fixture.actor), State::Abandoned);
+    assert_eq!(manager.abandoned(fixture.actor), Some(&fixture.goal));
     assert_eq!(manager.pursuits[&fixture.actor].planned_at, Some(4));
 
     // An abandoned pursuit does not replan every tick.
@@ -113,6 +114,7 @@ fn a_staleness_replan_retries_a_refused_grounding() {
     tick(&mut manager, &mut fixture, 14, &some);
     assert_eq!(manager.pursuits[&fixture.actor].planned_at, Some(14));
     assert_eq!(state(&manager, fixture.actor), State::Running);
+    assert_eq!(manager.abandoned(fixture.actor), None);
 }
 
 #[test]

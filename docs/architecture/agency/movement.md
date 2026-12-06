@@ -2,10 +2,11 @@
 
 > Status: travel steps, the request, and belief roots are built
 > (`musce_agency::plan::Request`, `Node::believe`) and specified (D4.12, D4.13,
-> T4.9, T4.10, Lemma R), pending review. The reference app plans from a
-> creature's memory, then from one flat rung: every room, every exit, and each
-> room's direct contents. Common knowledge, the truth rung, and near and far
-> rungs are proposed, not built.
+> T4.9, T4.10, Lemma R), pending review. In the reference app a creature with
+> a memory plans from it and goes to look for what it has lost; a creature
+> without one plans from one flat rung: every room, every exit, and each room's
+> direct contents. Common knowledge, the truth rung, and near and far rungs are
+> proposed, not built.
 
 A walk is found by graph search, not by planning. The planner plans steps; any
 step may first walk to the room where it applies, and the walk and the step
@@ -66,8 +67,8 @@ must hold every witness of a goal the actor can bring about: the driver checks
 the goal over it alone. A rung whose plan finds the goal already true finds no
 route, because the driver would not see that witness.
 
-The reference app builds two rungs: a creature's memory, when it keeps one
-(below), then a flat rung of every room, every exit, and each room's direct
+The reference app builds one rung: a creature's memory when it keeps one
+(below), else a flat rung of every room, every exit, and each room's direct
 contents. Near and far knowledge is a choice of rungs, not of search: a
 first rung of the rooms within a few exits and what lies in them, then a rung
 of everything else. The flat rung waits for a map large enough to tell them
@@ -122,8 +123,8 @@ system runs every tick before pursuit, so the replan after a refused beat reads
 the corrected memory. It records where the creature sees each entity. It
 forgets a sighting in a place the creature sees into (its room, itself, its
 nest) when the entity is not there, and drops a sighting whose entity or place
-is dead. The memory rung knows the map, each remembered entity and its place,
-and believes each entity is where it was last seen.
+is dead. The memory rung knows the map, the creature's nest, each remembered
+entity and its place, and believes each entity is where it was last seen.
 
 `Node::believe` keeps the root coherent. It refuses a belief whose entity or
 target is dead, or whose target closes a cycle in an acyclic relation, such as
@@ -133,6 +134,25 @@ Focus, and the request reports those as a malformed belief. A belief about an
 entity the actor perceives is skipped, because perception overrides memory.
 Beliefs hold for their rung alone, so a later rung, such as the truth, plans
 from the live world; the Known values still accumulate.
+
+## Go and look
+
+What a creature with a memory has not seen, or has forgotten the place of, it
+finds only by going to look. Searching is game policy, not a planner feature:
+the planner only walks to a room the drive names.
+
+The magpie's seek drive fires when hoarding or admiring is over its threshold
+and its memory holds no shiny thing. Hoarding and admiring stay quiet while it
+does, and its urgency is the stronger of the two wants, so the arbiter commits
+to the search. Its goal is to be in the room the magpie searched longest ago:
+one it never searched first, then the earliest in its memory's search order,
+ties to the lowest id. Entering a room makes it the most recently searched.
+Once the magpie sees a shiny thing, the drive that wants it takes over.
+
+The target cannot change during a trip: passing through other rooms makes them
+more recent than the target. A room no route reaches would hold the target
+forever, so when the manager reports the search's goal abandoned
+(`Manager::abandoned`), the drive marks that room searched and picks the next.
 
 ## Planning across rooms
 
@@ -193,13 +213,10 @@ hold from it.
   forgets, and how sightings persist across thousands of actors.
 - **Who keeps common knowledge.** Authored content, a slot the zone derives from
   components such as a store's kind, or both.
-- **Go and look.** An item the actor forgot the place of, or never saw, is found
-  again only by perception, so searching is game policy: an explore drive that
-  proposes going to a room, not an engine planner feature. The reference app
-  will want one, so a magpie that lost track of a bead goes looking for it.
-  The open choices are which room the drive proposes (one not seen recently,
-  the one where the item was last seen, the nearest unvisited one) and how it
-  ranks against the drive that wants the item.
+- **Where to look.** The reference search takes the room searched longest ago.
+  The room where the item was last seen needs memory to keep a forgotten
+  sighting's place; the nearest unsearched room needs a distance search in the
+  drive.
 
 ## Deferred
 
