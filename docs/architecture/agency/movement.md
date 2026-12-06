@@ -57,14 +57,14 @@ rooms are.
 ## Knowledge rungs
 
 A request carries an ordered list of knowledge rungs, each a set of Known
-values. The first plan uses what the actor perceives; each later plan adds the
-next rung to everything before it, and runs only when every earlier plan finds
-no route. The app supplies the rungs through its `KnowledgePolicy`, which also
-gives what the actor perceives at each beat; the engine sees only the list.
+values. The first query uses what the actor perceives; each later query adds
+the next rung to everything before it, and runs only when every earlier query
+finds no route. The app supplies the rungs through its `KnowledgePolicy`, which
+also gives what the actor perceives at each turn; the engine sees only the list.
 
-What the actor perceives is also the goal's witness domain at each beat, so it
+What the actor perceives is also the goal's witness domain at each turn, so it
 must hold every witness of a goal the actor can bring about: the driver checks
-the goal over it alone. A rung whose plan finds the goal already true finds no
+the goal over it alone. A rung whose query finds the goal already true finds no
 route, because the driver would not see that witness.
 
 The reference app builds one rung: a creature's memory when it keeps one
@@ -75,7 +75,7 @@ of everything else. The flat rung waits for a map large enough to tell them
 apart. The design for the reference app:
 
 1. **Memory.** The rooms where the actor saw an entity that could serve the
-   goal, and what it saw there. The plan starts from that memory as belief
+   goal, and what it saw there. The query starts from that memory as belief
    (below).
 2. **Common knowledge.** Places any actor would know, such as stores and
    landmarks, held once per zone and shared.
@@ -101,25 +101,25 @@ actor never saw enters the route as the result of the step that produces it
 
 ## Memory as belief
 
-The plan on a memory rung starts from the actor's belief, not from the truth. A
+The query on a memory rung starts from the actor's belief, not from the truth. A
 rung carries beliefs, each a remembered slot such as "cucumber X is contained
 in room N": a relation target or a stored component. Each replaces the live
 value at that rung's root, in order, so the root is a modeled node over the
 live world, as every later node of the search already is. The planner never
 needs to know whether a memory is still true, because dispatch reads the
-truth: a wrong memory costs a refused beat.
+truth: a wrong memory costs a refused action.
 
 The engine has no model of a wrong memory. The app keeps the actor's memory and
 decides what a failed belief teaches. In the reference app, a magpie that
 reaches the roost and does not see the bead it remembered there forgets where
 the bead is: the bead leaves that memory rung. It still knows the bead exists,
 but no rung it holds can place the bead. The next replan reads the app's
-memory again, so the plan only has to move the actor the right way; a drive
+memory again, so the route only has to move the actor the right way; a drive
 that persists picks the pursuit up again when perception shows the item.
 
 The reference app's memory is a `Memory` component on a creature: a list of
 sightings, each an entity and the place it was directly inside. A `remember`
-system runs every tick before pursuit, so the replan after a refused beat reads
+system runs every tick before pursuit, so the replan after a refused action reads
 the corrected memory. It records where the creature sees each entity. It
 forgets a sighting in a place the creature sees into (its room, itself, its
 nest) when the entity is not there, and drops a sighting whose entity or place
@@ -143,8 +143,8 @@ the planner only walks to a room the drive names.
 
 The magpie's seek drive fires when hoarding or admiring is over its threshold
 and its memory holds no shiny thing. Hoarding and admiring stay quiet while it
-does, and its urgency is the stronger of the two wants, so the arbiter commits
-to the search. Its goal is to be in the room the magpie searched longest ago:
+does, and its urgency is the stronger of the two wants, so the arbiter selects
+the search. Its goal is to be in the room the magpie searched longest ago:
 one it never searched first, then the earliest in its memory's search order,
 ties to the lowest id. Entering a room makes it the most recently searched.
 Once the magpie sees a shiny thing, the drive that wants it takes over.
@@ -160,23 +160,23 @@ One request runs one search per rung, starting with what the actor perceives:
 
 1. Plan over the rung's Known values, added to every earlier rung's. Any step
    may walk first; the horizon counts levels.
-2. If the plan finds a route, return it. Otherwise take the next rung.
+2. If the query finds a route, return it. Otherwise take the next rung.
 
 The search returns its first route, as the guided search does: not the
 cheapest route overall. The helpful labels of the estimate pick which step to
 try first, and equal witnesses, such as two beads in different rooms, are tried
-in order of walk cost. Every plan charges the request's one meter, and the
+in order of walk cost. Every query charges the request's one meter, and the
 [planning manager](planning-manager.md)'s per-tick budget charges the whole
 request. A rung where the goal is out of reach costs its table and one
 estimate, because the root is a dead end.
 
 ## Execution
 
-The driver runs the route, walks included, one beat per tick, with no new
+The driver runs the route, walks included, one turn per tick, with no new
 rules:
 
-- Dispatch rechecks each `go` beat at the live world.
-- A refused beat requests a replan from the app's current knowledge. A door
+- Dispatch rechecks each `go` step at the live world.
+- A refused action requests a replan from the app's current knowledge. A door
   locked after planning costs one refusal; the replan sees the lock and finds
   another way or unlocks the door, then goes through it.
 - A guard refusal excludes nothing, so an item remembered in the wrong room is
@@ -184,11 +184,11 @@ rules:
 - A remembered store found out of stock refuses `buy`. If the app's memory
   records the empty store, the replan on memory finds no other route and the
   request climbs a rung. If the memory never changes, the actor repeats the
-  refusal each beat until the driver's replan cap ends the pursuit.
+  refusal each turn until the driver's replan cap ends the pursuit.
 - On arrival the actor perceives the room's truth. If the remembered cucumber is
   gone, the replan after the refusal takes any cucumber that is there.
-- The commit check compares each beat with its modeled transition, as it does
-  for any beat.
+- The commit check compares each step's commit with its modeled transition, as
+  it does for any step.
 
 ## Specification
 
@@ -237,8 +237,8 @@ hold from it.
 
 ## Relation to the other docs
 
-- [planner.md](planner.md): the search each room's plan runs.
-- [execution.md](execution.md): the driver that runs the walk and the plan.
+- [planner.md](planner.md): the search each query runs.
+- [execution.md](execution.md): the driver that runs the route, walks included.
 - [planning-manager.md](planning-manager.md): the budget a request charges.
 - [drives.md](drives.md): goals that name no object, and knowledge as app
   policy.

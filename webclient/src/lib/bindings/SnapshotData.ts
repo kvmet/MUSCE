@@ -5,6 +5,6 @@ import type { WireId } from "./WireId";
 /**
  * The snapshot reply payload: the tree root (the actor's room), the actor, and
  * every perceivable entity. `entities[actor].contents` is the actor's inventory,
- * so it needs no separate query.
+ * so it needs no separate lookup.
  */
 export type SnapshotData = { root: WireId, actor: WireId, entities: Array<Entity>, };

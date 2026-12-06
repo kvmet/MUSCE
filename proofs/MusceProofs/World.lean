@@ -1,9 +1,9 @@
 /-
-  The cold model of the `World` that the executor rules quantify over, standing
+  The cold model of the `World` that the mutation rules quantify over, standing
   for `musce_core::World`. Deliberately minimal: identities, containment, a
   kind-indexed relation registry, a component store, and the registry facts a
   mutator can observe (reserved tags, acyclicity, exhausted id space).
-  Components are an opaque tag->value store because the executor treats them
+  Components are an opaque tag->value store because `apply` treats them
   type-erased, as `SetComponent` does.
 
   Core-only, so membership is a `Prop`-valued predicate and a relation's target

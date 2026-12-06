@@ -1,5 +1,5 @@
 /-
-  The affordance layer above the structural executor, per
+  The affordance layer above the structural mutations, per
   `docs/architecture/affordances.md` and the performer's validate -> mutate ->
   narrate shape. Deliberately a SEPARATE judgment from `Exec`: a contested
   affordance may resolve a valid attempt as failure before the first mutation,

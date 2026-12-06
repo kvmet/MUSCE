@@ -4,28 +4,29 @@
 > forward from the world over relation, component, locus, and existence state
 > for a bounded route to the goal, guided by a delete relaxation. It binds
 > Entity inputs from app-supplied Known values and earlier created results,
-> validates each query before reading the goal, and excludes groundings a handler refused
+> validates each query before reading the goal, and excludes actions a handler refused
 > during pursuit. The driver checks each commit against the world's write
 > journal and binds each committed result for the later steps that use it. The
 > planning manager holds each actor's pursuit across ticks,
-> one beat per tick, and plans queued replans within a per-tick budget. A
+> one turn per tick, and plans queued replans within a per-tick budget. A
 > request plans over what the actor perceives, then over each wider rung of
 > knowledge, and any step may walk to the room where it applies. Gauge
 > vocabulary does not plan.
 
-Agency lets an entity pursue a world-state goal through the same gameplay acts a
+Agency lets an entity pursue a world-state goal through the same affordances a
 player uses. It adds selection and planning, not a second mutation or rule path.
 
 ## The stack
 
 1. **Drives** read an actor's internal state and propose goals with urgency.
-2. **The arbiter** chooses among goals and maintains commitment with hysteresis.
+2. **The arbiter** chooses among goals and holds the incumbent goal with
+   hysteresis.
 3. **The planner** searches forward from the world through registered
    affordance effects to a state where the chosen goal holds.
 4. **The execution driver** runs steps and replans around contested outcomes,
-   and the planning manager schedules each actor's beats and replans.
+   and the planning manager schedules each actor's turns and replans.
 5. **Affordance implementations** honor their resolution contract and commit through the
-   structural action executor.
+   mutation path.
 
 An imperative goal may enter at the arbiter, and a hand-authored sequence may enter
 at execution. These are intentional bypass seams for behavior that does not need
@@ -35,8 +36,8 @@ planning.
 
 The non-optional engine layer owns:
 
-- `Actor` and typed action-local inputs/results;
-- terms, substitutions, grounded actions, and result bindings;
+- `Actor` and typed affordance-local inputs/results;
+- terms, substitutions, actions, and result bindings;
 - the closed functional state-slot algebra and derived locus slot;
 - guards with refusal reasons;
 - deterministic, contested, and opaque resolution modes;
@@ -81,7 +82,7 @@ reference to the live entity before the later step runs.
 
 Categorical facts use functional relations or component presence. Spatial scope
 uses the derived `LocusOf` slot. Ordered values use registered gauge regions and
-QSIM direction. A rule outside that algebra makes an act opaque and non-plannable;
+QSIM direction. A rule outside that algebra makes an affordance opaque and non-plannable;
 soft preferences belong in cost.
 
 ## Action identity
@@ -101,14 +102,14 @@ canonical runtime representation assigns them compact ids. Conditions and effect
 refer to those ids, so repeating a parameter preserves entity identity across the
 whole transition.
 
-A grounded action and outcome are:
+An action and its results are:
 
 ```text
 (affordance id, actor, typed input values) -> typed result values
 ```
 
 Text syntax, clicked controls, scripts, and planning each produce partial
-substitutions and converge on this one ground form.
+actions and converge on this one form.
 
 ## Knowledge and binding
 
@@ -140,14 +141,14 @@ Execution calls the same app implementation as a player command or pointing
 action. It first revalidates that every entity input is live, then rechecks the
 gate and declarative guards before following the declared resolution mode. A
 stale input is a refusal and triggers replanning. Live inputs, an admitting gate,
-and true guards require a deterministic act to commit; refusal after that point is
+and true guards require a deterministic affordance to commit; refusal after that point is
 a contract violation, reported as an error. A contested failure triggers
 replanning from live state. A perform error stops the pursuit without replanning.
-Opaque acts do not enter planning.
+Opaque affordances do not enter planning.
 
 Planning is single-actor. A step always names the planning `Actor`; it never
-silently schedules another entity's action. Cooperation is modeled as an act the
-actor can attempt, such as `ask_to_give(item, holder)`, with structural conditions
+silently schedules another entity's action. Cooperation is modeled as an affordance
+the actor can attempt, such as `ask_to_give(item, holder)`, with structural conditions
 such as an `Obeys` relation and `Contested` resolution for the other entity's
 choice. This keeps authority and causal responsibility explicit.
 
@@ -164,15 +165,15 @@ State about a relationship is represented on a reified relationship entity. For
 example, an attitude entity relates an owner to a subject and carries an
 `Affinity` gauge. This keeps gauges unary while supporting dyadic social state.
 
-## Plans are transient
+## Routes are transient
 
-Synthesized plans, affordance steps, and result bindings are runtime values. They do not
-embed in persisted `Intent` or `Steps` components. The app lowers each step
+Routes, steps, and result bindings are runtime values. They do not embed in
+persisted `Intent` or `Program` components. The app lowers each step
 directly through its affordance implementation.
 
 This keeps the dependency direction clean:
 
-- `musce_action` owns the shared representation and structural executor;
+- `musce_action` owns the shared representation and the mutation path;
 - `musce_agency` depends on it for generic planning;
 - the app depends on both and supplies concrete content and execution.
 
@@ -195,18 +196,18 @@ not a second semantic model.
 
 ## Documents
 
-- [affordances.md](affordances.md): concrete signatures, effects, and grounded
+- [affordances.md](affordances.md): concrete signatures, effects, and
   execution.
 - [preconditions.md](preconditions.md): terms, the condition algebra, and input
   binding.
 - [planner.md](planner.md): admission, query validation, labels, and the
   bounded forward search.
-- [arbiter.md](arbiter.md): goal selection and commitment.
+- [arbiter.md](arbiter.md): goal selection and the incumbent goal.
 - [execution.md](execution.md): result-aware execution and contested replanning.
 - [drives.md](drives.md): urgency-producing app policy.
 - [planning-manager.md](planning-manager.md): when actors replan and where
   planning runs.
-- [movement.md](movement.md): walks found by graph search, with a plan per room
+- [movement.md](movement.md): walks found by graph search, and knowledge rungs
   (built; the reference memory and search built, common knowledge and the
   truth rung proposed).
 - [../affordances.md](../affordances.md): engine-owned canonical representation.
@@ -222,17 +223,17 @@ not a second semantic model.
 > through [command dispatch](../command-dispatch.md).
 
 A session that controls an actor becomes that actor's top-priority drive. The
-player's command enters the actor's queue as an intent, the
-[arbiter](arbiter.md) commits it over every other drive as an imperative goal,
-and the same planner and driver run it. A player and an NPC then share one
-execution path: the queue, the arbiter, the planner, and the driver.
+player's command enters the actor's queue, the [arbiter](arbiter.md) selects it
+over every other drive as an imperative goal, and the same planner and driver
+run it. A player and an NPC then share one execution path: the queue, the
+arbiter, the planner, and the driver.
 
-The queue stores intents, not plans. Each intent is planned when it runs, from
-the world as it is then, so a plan never goes stale while it waits.
+The queue stores commands, not routes. Each command is planned when it runs,
+from the world as it is then, so a route never goes stale while it waits.
 
-Rendering reads two seams: the intent, which is what the actor set out to do,
-and the outcome, which is the event a commit emits. Event payloads stay domain
-data, so the text renderer projects them.
+Rendering reads two seams: the command, which is what the actor set out to do,
+and the event a commit emits. Event payloads stay domain data, so the text
+renderer projects them.
 
 ## Deferred
 

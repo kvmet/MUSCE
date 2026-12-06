@@ -9,12 +9,12 @@ use musce::world::{Controls, EntityId, Id, Locus, World};
 use crate::hoard::Nest;
 use crate::kinds::Exit;
 
-/// The most actions one replan searches: a take, then a put or an eat.
+/// The most actions one route holds: a take, then a put or an eat.
 pub const HORIZON: usize = 2;
 
-/// The meter units one replan may spend. A replan over the reference
-/// vocabulary spends about 950 units at 5 items and 5,700 at 40; a unit
-/// costs about 100 ns in a release build.
+/// The meter units one planning run may spend. A planning run over the
+/// reference vocabulary spends about 950 units at 5 items and 5,700 at 40; a
+/// unit costs about 100 ns in a release build.
 pub const BUDGET: u64 = 100_000;
 
 /// Planning spends about 20 ms of each 100 ms tick, and a route goes stale
@@ -118,7 +118,7 @@ pub fn register(world: &mut World) {
     world.insert_resource(Manager::new(CONFIG));
 }
 
-/// Run each committed creature's pursuit one beat, and plan the queued
+/// Run each pursuing creature's pursuit one turn, and run the queued
 /// replans. A controller halts a creature mid-route, as it halts a wanderer.
 pub fn pursue(ctx: &mut SystemCtx) {
     Manager::scoped(ctx.world, |manager, world| {
@@ -135,7 +135,7 @@ pub(crate) fn pursue_for(
     affordances: &musce::action::AffordanceRegistry,
     from: u64,
     ticks: u64,
-) -> Vec<musce::action::Outbound> {
+) -> Vec<musce::action::StagedEvent> {
     let mut out = Vec::new();
     for tick in from..from + ticks {
         let mut ctx = SystemCtx::new(
@@ -163,7 +163,7 @@ mod tests {
     };
     use musce::agency::plan::Knowledge;
     use musce::agency::{Driver, Next, Progress};
-    use musce::world::{Containment, EntityBuilder, Relation, Value};
+    use musce::world::{Containment, EntityBuilder, Json, Relation};
 
     use super::*;
     use crate::memory::{Memory, Sighting, look, remembered};
@@ -171,7 +171,7 @@ mod tests {
     fn tagged(world: &mut World, tags: &[&str]) -> EntityId {
         let entity = world.spawn(EntityBuilder::new()).unwrap();
         for tag in tags {
-            world.set_component(entity, tag, Value::Null).unwrap();
+            world.set_component(entity, tag, Json::Null).unwrap();
         }
         entity
     }
@@ -254,7 +254,7 @@ mod tests {
     }
 
     /// Run the magpie's pursuit of a stowed bead to its end, looking around
-    /// before each beat and planning from `rungs`: the progress, the
+    /// before each turn and planning from `rungs`: the progress, the
     /// refusals, and the rooms it entered.
     fn pursue_from(
         scene: &mut Scene,

@@ -1,5 +1,5 @@
 //! Microbenchmarks for the core world's hot paths: containment lookups, the
-//! move/relate path, the enclosing-locus walk, and full-world snapshot
+//! move/relate path, the enclosing-locus traversal, and full-world snapshot
 //! serialization. These measure the in-memory ECS layer in isolation, with no
 //! app content and no persistence I/O; the persistence crate benches the DB
 //! round-trip separately. The scaling cases (`contents`, `snapshot`) sweep world
@@ -37,7 +37,7 @@ fn room_with_items(n: usize) -> (World, EntityId, Vec<EntityId>) {
 }
 
 /// A chain of nested containers `depth` deep, rooted in a locus; returns the
-/// world and the innermost entity, whose `enclosing_locus` must walk the whole
+/// world and the innermost entity, whose `enclosing_locus` must traverse the whole
 /// chain to reach the locus.
 fn nested_chain(depth: usize) -> (World, EntityId) {
     let mut world = World::new();

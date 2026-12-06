@@ -1,14 +1,14 @@
 //! The reference game's tick-loop systems: simulation that runs on its own,
 //! without a command driving it. Where a verb is "a player did X", a
 //! system is "the world does X every tick". Each is `fn(&mut SystemCtx)`, mutating
-//! through `execute` and emitting third-person narration, which the runtime
+//! through `apply` or `perform` and emitting third-person narration, which the runtime
 //! resolves to connections the same way it does a verb's output. See
 //! `docs/architecture/concurrency.md` and `docs/architecture/engine-and-app.md`.
 
-use musce::action::{Action, PerformOutcome, SystemCtx, Verdict};
+use musce::action::{Mutation, PerformOutcome, SystemCtx, Verdict};
 use musce::world::{Controls, DestroyCause, EntityId, Fact, Id, NamedComponent, World};
 
-use crate::commit_or_log;
+use crate::apply_or_log;
 use crate::exits::ExitQueries;
 use crate::verbs::{Health, Locked, Special};
 use musce::wire::EventKind;
@@ -114,9 +114,9 @@ pub fn reap_depleted(ctx: &mut SystemCtx) {
         .map(|(id, _)| id.0)
         .collect();
     for entity in depleted {
-        commit_or_log(
+        apply_or_log(
             ctx.world,
-            Action::Destroy { entity },
+            Mutation::Destroy { entity },
             "health: destroy depleted entity",
         );
     }
@@ -154,7 +154,7 @@ mod tests {
     use super::*;
     use crate::exits::{LeadsFrom, LeadsTo};
     use crate::kinds::{Creature, Exit, Player};
-    use musce::action::{Audience, Outbound};
+    use musce::action::{Audience, StagedEvent};
     use musce::world::EntityBuilder;
     use musce::world::{Description, DestroyCause, Fact, Locus, Name};
     use std::time::SystemTime;
@@ -206,8 +206,8 @@ mod tests {
         w.relate::<LeadsTo>(exit, to).unwrap();
     }
 
-    /// Run `wander` at an explicit tick, returning its emitted outbound buffer.
-    fn tick(world: &mut World, tick: u64) -> Vec<Outbound> {
+    /// Run `wander` at an explicit tick, returning its staged events.
+    fn tick(world: &mut World, tick: u64) -> Vec<StagedEvent> {
         let affordances =
             crate::affordances::build(world, &musce::action::CapRegistry::new()).unwrap();
         let mut out = Vec::new();
@@ -223,8 +223,8 @@ mod tests {
         out
     }
 
-    /// Run `death_cry` against a given fact batch, returning its outbound buffer.
-    fn cry(world: &mut World, facts: &[Fact]) -> Vec<Outbound> {
+    /// Run `death_cry` against a given fact batch, returning its staged events.
+    fn cry(world: &mut World, facts: &[Fact]) -> Vec<StagedEvent> {
         let affordances =
             crate::affordances::build(world, &musce::action::CapRegistry::new()).unwrap();
         let mut out = Vec::new();
@@ -240,7 +240,7 @@ mod tests {
         out
     }
 
-    fn room_narration(out: &[Outbound]) -> Vec<String> {
+    fn room_narration(out: &[StagedEvent]) -> Vec<String> {
         out.iter()
             .filter(|o| matches!(o.event.to, Audience::Locus(_)))
             .map(|o| o.event.text.clone())
@@ -323,7 +323,7 @@ mod tests {
         let mut f = fixture();
         let north = f.world.exits_of(f.a)[0]; // the single A->B exit
         f.world
-            .set_component(north, "locked", musce::world::Value::Null)
+            .set_component(north, "locked", musce::world::Json::Null)
             .unwrap();
 
         let out = tick(&mut f.world, WANDER_EVERY);

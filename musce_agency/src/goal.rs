@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use musce_action::schema::{AffordanceId, AffordanceSchema, Formula, GroundAction, Resolution};
+use musce_action::schema::{Action, AffordanceId, AffordanceSchema, Formula, Resolution};
 use musce_action::state::{EvaluationError, StateReads, WitnessDomain};
 use musce_action::{Abort, AffordanceRegistry, Gate, Meter};
 use musce_core::{EntityId, World};
@@ -68,7 +68,7 @@ pub(crate) fn goal_holds<S: StateReads + ?Sized>(
     meter: &mut Meter,
 ) -> Result<bool, Abort<EvaluationError>> {
     let schema = goal_schema();
-    let action = GroundAction::new(schema.id().clone(), actor, Vec::new());
+    let action = Action::new(schema.id().clone(), actor, Vec::new());
     registry
         .state()
         .evaluate_metered(goal, &schema, &action, None, reads, domain, meter)

@@ -4,18 +4,18 @@
 //! and lookup resolves abbreviations (`n` -> `north`, `dr` -> `drop`) so adding a
 //! verb is a local change. The table, registration, and lookup are engine
 //! mechanism; the verbs themselves are app content. See
-//! `docs/architecture/actions.md`.
+//! `docs/architecture/mutations.md`.
 
 use crate::event::Delivery;
 use musce_core::World;
 
-use crate::audience::{self, Outbound};
+use crate::audience::{self, StagedEvent};
 use crate::bindings::Actors;
 use crate::caps::{CapId, Verdict};
 use crate::ctx::{Caller, ColdOp, Ctx};
 use crate::perform::AffordanceRegistry;
 use crate::perform::{PerformError, PerformOutcome};
-use crate::schema::GroundAction;
+use crate::schema::Action;
 
 /// A verb's parse-and-act function. Receives the command context and the
 /// argument tail (everything after the verb word). An app writes these and
@@ -30,8 +30,8 @@ pub type VerbFn = fn(&mut Ctx, &str);
 /// `docs/architecture/authorization.md`.
 ///
 /// A gate reads only the account `Verdict`: `permits` takes no world, actor, or
-/// inputs, so its answer is the same at every node of a plan and the planner may
-/// check it once per query. A variant that reads anything else breaks that
+/// inputs, so its answer is the same at every node the planner searches, and the
+/// planner may check it once per query. A variant that reads anything else breaks that
 /// premise (GateBlind in the planning proofs) and must change this signature.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gate {
@@ -135,7 +135,7 @@ pub fn dispatch_command(
         return Vec::new();
     }
 
-    let mut out: Vec<Outbound> = Vec::new();
+    let mut out: Vec<StagedEvent> = Vec::new();
     // The block scopes `ctx` so its `&mut out` borrow ends before `out` is resolved;
     // its tail hands back the cold-store requests the verb queued (a plain move,
     // since a cold op needs no world/actor resolution).
@@ -157,17 +157,17 @@ pub fn dispatch_command(
 }
 
 /// Perform one complete canonical action and audience-resolve its post-commit
-/// narration. Front ends ground named typed inputs before entering this function;
-/// no app callback or fixed role vocabulary participates in execution.
+/// narration. Front ends bind named typed inputs before entering this function;
+/// no app callback or fixed role vocabulary takes part in the perform.
 pub fn dispatch_perform(
     world: &mut World,
     affordances: &AffordanceRegistry,
     actors: &Actors,
     caller: Caller,
-    action: &GroundAction,
+    action: &Action,
     emit: &mut impl FnMut(Delivery),
 ) -> Result<PerformOutcome, PerformError> {
-    let mut out: Vec<Outbound> = Vec::new();
+    let mut out: Vec<StagedEvent> = Vec::new();
     let outcome = {
         let mut ctx = Ctx::new(world, affordances, caller, &mut out);
         ctx.perform(action)

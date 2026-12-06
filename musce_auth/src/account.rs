@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 
-use musce_core::{Map, Value};
+use musce_core::{Json, Map};
 use uuid::Uuid;
 
 use crate::{Credential, Username};
@@ -102,7 +102,7 @@ pub struct Account {
     pub su: bool,
     pub status: AccountStatus,
     /// App-owned data. The engine stores and returns it and never reads it.
-    pub app_data: Value,
+    pub app_data: Json,
 }
 
 impl Account {
@@ -116,7 +116,7 @@ impl Account {
             caps: BTreeSet::new(),
             su: false,
             status: AccountStatus::Active,
-            app_data: Value::Object(Map::new()),
+            app_data: Json::Object(Map::new()),
         }
     }
 }
@@ -134,7 +134,7 @@ mod tests {
         assert!(!a.su);
         assert!(a.credential.is_none());
         assert!(a.caps.is_empty());
-        assert_eq!(a.app_data, Value::Object(Map::new()));
+        assert_eq!(a.app_data, Json::Object(Map::new()));
         assert_ne!(a.id, Account::new(name).id);
     }
 

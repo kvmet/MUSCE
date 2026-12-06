@@ -29,7 +29,7 @@ channels, original error propagation, and draining accepted background operation
 Begin this work only when a deployment chooses the acceptable crash-loss window,
 backend, representative workload, and what player-visible success promises.
 The current snapshot includes command, system, sequence, and reaction mutations;
-load restores state without executing game handlers. Account and cold-store writes
+load restores state without running game handlers. Account and cold-store writes
 already use separate directly durable paths.
 
 Benchmark the existing delta save at the required cadence, including every tick,

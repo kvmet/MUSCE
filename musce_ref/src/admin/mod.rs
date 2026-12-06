@@ -1,24 +1,24 @@
 //! The reference game's admin (builder) verbs: the `@`-namespace,
 //! capability-gated, rule-bypassing commands that compile straight to the
-//! structural action set, skipping the gameplay rules a player command runs. They
+//! mutation set, skipping the gameplay rules a player command runs. They
 //! are game content (which verbs exist, how they parse, their prose, which
 //! capability gates each) over the engine's admin frame (`CommandTable` +
 //! `Gate::Cap` + dispatch); the engine owns that mechanism.
-//! See `docs/architecture/actions.md` (the three buckets) and
+//! See `docs/architecture/mutations.md` (the three buckets) and
 //! `docs/architecture/engine-and-app.md`.
 //!
 //! Entities are referenced by id, written `#7` (the form `@create`/`@dig` hand
 //! back and a future `@find` will resolve names to). The creation verbs report the
 //! new id so a builder can chain commands.
 
-use musce::action::{Action, CommandTable, Ctx, Gate, execute};
-use musce::world::{ComponentBlob, Controls, Description, EntityId, Locus, Name, Value, World};
+use musce::action::{CommandTable, Ctx, Gate, Mutation, apply};
+use musce::world::{ComponentBlob, Controls, Description, EntityId, Json, Locus, Name, World};
 
 use crate::exits::ExitQueries;
 use musce::action::CapRegistry;
 use musce::wire::EventKind;
 
-use crate::commit_or_log;
+use crate::apply_or_log;
 use crate::consume::Hunger;
 use crate::kinds::{Container, Creature, Edible, Exit, GiftRecipient, Item};
 use crate::names::display_name;
@@ -71,9 +71,9 @@ pub fn tel(ctx: &mut Ctx, args: &str) {
         return;
     };
 
-    if execute(
+    if apply(
         ctx.world,
-        Action::Move {
+        Mutation::Move {
             entity: target,
             into: dest,
         },
@@ -108,9 +108,9 @@ pub fn goto(ctx: &mut Ctx, args: &str) {
     };
     // The destination is the room enclosing `target`, never an ancestor of the
     // acting being, so moving the actor into it cannot cycle: a fire is a bug.
-    if !commit_or_log(
+    if !apply_or_log(
         ctx.world,
-        Action::Move {
+        Mutation::Move {
             entity: ctx.actor(),
             into: room,
         },
@@ -132,9 +132,9 @@ pub fn summon(ctx: &mut Ctx, args: &str) {
         ctx.emit_self(EventKind::Feedback, "You are nowhere to summon it to.");
         return;
     };
-    if execute(
+    if apply(
         ctx.world,
-        Action::Move {
+        Mutation::Move {
             entity: target,
             into: dest,
         },
@@ -163,7 +163,7 @@ pub fn create(ctx: &mut Ctx, args: &str) {
         return;
     };
 
-    let id = match execute(ctx.world, Action::Create { components: blob }) {
+    let id = match apply(ctx.world, Mutation::Create { components: blob }) {
         Ok(id) => id,
         Err(e) => {
             ctx.emit_self(EventKind::Feedback, format!("Couldn't create that: {e}."));
@@ -172,9 +172,9 @@ pub fn create(ctx: &mut Ctx, args: &str) {
     };
     // A fresh, location-less entity moving into a room cannot cycle: a fire here
     // is a bug, not the builder's mistake.
-    if !commit_or_log(
+    if !apply_or_log(
         ctx.world,
-        Action::Move {
+        Mutation::Move {
             entity: id,
             into: room,
         },
@@ -226,9 +226,9 @@ pub fn dig(ctx: &mut Ctx, args: &str) {
         return;
     }
 
-    let new = match execute(
+    let new = match apply(
         ctx.world,
-        Action::Create {
+        Mutation::Create {
             components: room_blob(name),
         },
     ) {
@@ -281,7 +281,7 @@ pub fn set(ctx: &mut Ctx, args: &str) {
         );
         return;
     }
-    let Ok(value) = json.parse::<Value>() else {
+    let Ok(value) = json.parse::<Json>() else {
         ctx.emit_self(
             EventKind::Feedback,
             "Value must be JSON; quote strings, e.g. @set #7.description \"a torch\".",
@@ -289,9 +289,9 @@ pub fn set(ctx: &mut Ctx, args: &str) {
         return;
     };
 
-    match execute(
+    match apply(
         ctx.world,
-        Action::SetComponent {
+        Mutation::SetComponent {
             entity: id,
             tag: component.to_string(),
             value,
@@ -337,9 +337,9 @@ pub fn possess(ctx: &mut Ctx, args: &str) {
         }
         None => {}
     }
-    match execute(
+    match apply(
         ctx.world,
-        Action::Relate {
+        Mutation::Relate {
             source: target,
             target: ctx.actor(),
             kind: "controlled_by".into(),
@@ -378,11 +378,11 @@ pub fn unpossess(ctx: &mut Ctx, args: &str) {
         }
     }
     // `Unrelate` of a registered, hardcoded kind only fails on an unknown kind,
-    // so this cannot fail; report success, and let `commit_or_log` shout if the
+    // so this cannot fail; report success, and let `apply_or_log` shout if the
     // registry ever regresses.
-    if commit_or_log(
+    if apply_or_log(
         ctx.world,
-        Action::Unrelate {
+        Mutation::Unrelate {
             source: target,
             kind: "controlled_by".into(),
         },
@@ -408,7 +408,7 @@ pub fn destroy(ctx: &mut Ctx, args: &str) {
         ctx.emit_self(EventKind::Feedback, "You can't destroy yourself.");
         return;
     }
-    execute(ctx.world, Action::Destroy { entity: target })
+    apply(ctx.world, Mutation::Destroy { entity: target })
         .expect("validated destroy target must remain live through execution");
     ctx.emit_self(
         EventKind::Feedback,
@@ -461,7 +461,7 @@ fn purge_entity(world: &mut World, e: EntityId) {
         if !world.contains(candidate) {
             continue;
         }
-        execute(world, Action::Destroy { entity: candidate })
+        apply(world, Mutation::Destroy { entity: candidate })
             .expect("live purge candidate must remain valid through execution");
     }
 }
@@ -599,7 +599,7 @@ fn bad_ref() -> &'static str {
 /// components and `ComponentBlob` derives the tags; a kind can carry several
 /// markers (a `rat` is a creature that wanders). The `Wander` tag only round-trips
 /// because the game registered it (see `systems::register`).
-fn kind_blob(kind: &str) -> Option<Value> {
+fn kind_blob(kind: &str) -> Option<Json> {
     let blob = ComponentBlob::new();
     let blob = match kind {
         "torch" => blob
@@ -640,7 +640,7 @@ fn kind_blob(kind: &str) -> Option<Value> {
     Some(blob.build())
 }
 
-fn room_blob(name: &str) -> Value {
+fn room_blob(name: &str) -> Json {
     ComponentBlob::new()
         .with(Locus)
         .with(Description(name.into()))
@@ -669,14 +669,14 @@ fn has_exit(world: &World, room: EntityId, dir: &str) -> bool {
         .any(|e| world.name_of(e).as_deref() == Some(dir))
 }
 
-/// Spawn one exit entity from `from` to `to`, labeled `label`, through the
-/// executor (Create the exit, then Relate it both endpoints) so the wiring
-/// rides the action path like every other mutation. Returns whether it
+/// Spawn one exit entity from `from` to `to`, labeled `label`, through
+/// `apply` (Create the exit, then Relate it both endpoints) so the wiring
+/// rides the same mutation path as every other structural change. Returns whether it
 /// committed.
 fn dig_exit(world: &mut World, from: EntityId, to: EntityId, label: &str) -> bool {
-    let exit = match execute(
+    let exit = match apply(
         world,
-        Action::Create {
+        Mutation::Create {
             components: exit_blob(label),
         },
     ) {
@@ -690,17 +690,17 @@ fn dig_exit(world: &mut World, from: EntityId, to: EntityId, label: &str) -> boo
     };
     // A fresh exit pointing at existing rooms cannot cycle, and the kinds are
     // hardcoded registered literals, so both wires should always commit.
-    commit_or_log(
+    apply_or_log(
         world,
-        Action::Relate {
+        Mutation::Relate {
             source: exit,
             target: from,
             kind: "leads_from".into(),
         },
         "@dig: wire the exit's leads_from",
-    ) && commit_or_log(
+    ) && apply_or_log(
         world,
-        Action::Relate {
+        Mutation::Relate {
             source: exit,
             target: to,
             kind: "leads_to".into(),
@@ -709,7 +709,7 @@ fn dig_exit(world: &mut World, from: EntityId, to: EntityId, label: &str) -> boo
     )
 }
 
-fn exit_blob(name: &str) -> Value {
+fn exit_blob(name: &str) -> Json {
     ComponentBlob::new()
         .with(Exit)
         .with(Name(name.to_string()))

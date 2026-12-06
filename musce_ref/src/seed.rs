@@ -20,7 +20,7 @@ use crate::verbs::{Health, Readable, Special, book_key};
 
 /// Ticks between the patrolling sentry's beats, and the torch's burn-out lifetime.
 /// Sized against the e2e harness rather than arbitrarily small: at its 10ms tick
-/// rate a 40-tick patrol step is 400ms, longer than the 300ms read gap the e2e
+/// rate a 40-tick patrol beat is 400ms, longer than the 300ms read gap the e2e
 /// uses to delimit a response burst, so the sentry's ambient narration never
 /// starves that gap and hangs an unrelated test. The torch outlives the `@play`
 /// handshake so its burn-out cry has a connected listener.
@@ -111,7 +111,7 @@ pub fn seed(world: &mut World) {
     // A live autonomous agent: a magpie in the garden with two competing drives. It
     // hoards (stow a shiny in its nest) and it admires (hold a shiny to turn over), so
     // the glass bead is pulled toward the nest and toward its claws at once; the
-    // arbiter's commitment is what makes it finish one before the other rather than
+    // arbiter's incumbent goal is what makes it finish one before the other rather than
     // yo-yoing the bead. This exercises the whole agency stack (drives -> arbiter ->
     // planner -> driver) on the sim tick. The nest is a container it owns via a `Nest`
     // edge. See `docs/architecture/agency/drives.md`.
@@ -156,7 +156,7 @@ pub fn seed(world: &mut World) {
     // A second live agent sharing the garden: a hungry field mouse with a crust of
     // bread. Its single drive is hunger, and it exercises the planner's mid-search
     // binding: the consume goal is `fed(actor)`, about the mouse, so the food it
-    // must find never appears in the goal; the planner grounds it in `eat`'s guard
+    // must find never appears in the goal; the planner binds it in `eat`'s guard
     // against what the mouse knows, then plans `take -> eat`. Once it eats, the crust
     // is spent and the mouse rests fed. See `docs/architecture/agency/drives.md`.
     let bread = spawn(world, |b| {
@@ -197,7 +197,7 @@ pub fn seed(world: &mut World) {
 
     // The two sequence demonstrators on one skeleton: a clockwork sentry that
     // patrols hall <-> garden forever (a repeating movement program, its "wait"
-    // beats expressed as the inter-step delays), and a torch that burns out (a
+    // beats expressed as the inter-beat delays), and a torch that burns out (a
     // finite program whose terminal beat destroys the carrier, which the
     // `death_cry` reaction then narrates). See `docs/architecture/sequences.md`.
     let patrol = program(

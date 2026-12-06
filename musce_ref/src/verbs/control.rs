@@ -27,7 +27,7 @@ pub fn pilot(ctx: &mut Ctx, args: &str) {
     let room = ctx.world.enclosing_locus(character);
 
     // The control rule lives in `set_focus`: the cursor may only land on something
-    // the character controls (transitively, so deep chains pilot too). A reject is
+    // the character controls (transitively, so deep chains pilot too). A refusal is
     // "you don't control that", surfaced to the player.
     if ctx.world.set_focus(character, target).is_err() {
         ctx.emit_self(EventKind::Feedback, "You can't pilot that.");

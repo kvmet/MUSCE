@@ -1,48 +1,48 @@
 # Execution and Replanning
 
 > Status: **canonical pursuit state machine built.** It owns no world or registry
-> borrow, yields one grounded canonical action at a time, checks each commit
-> against the step's modeled successors, binds each committed result for the
-> later steps that use it, detects a goal reached ahead of a conservative plan
-> tail, classifies each perform result, excludes groundings a handler refused,
-> replans from live state, and stops on a perform error, a mismatch, or a goal it cannot
-> decide. Each replan is one bounded [planner](planner.md) query. The
+> borrow, yields one canonical action at a time, checks each commit against the
+> step's modeled successors, binds each committed result for the later steps
+> that use it, detects a goal reached ahead of a conservative route tail,
+> classifies each perform result, excludes actions a handler refused, replans
+> from live state, and stops on a perform error, a mismatch, or a goal it cannot
+> decide. Each replan is one bounded [planner](planner.md) request. The
 > [planning manager](planning-manager.md) holds drivers across ticks and runs
-> one beat per tick. The support check reads only the slots the commit wrote
+> one turn per tick. The support check reads only the slots the commit wrote
 > (see [Checking a commit](#checking-a-commit)).
 
-The driver is the executing half of agency. Given a committed goal, it asks the
-planner for a transient plan, runs its steps through the app's shared affordance
-implementation, and replans when a contested step fails or live state invalidates
-the remaining plan. A perform error stops the pursuit instead.
+The driver is the executing half of agency. Given the goal an actor pursues, it
+asks the planner for a transient route, runs its steps through the app's shared
+affordance implementation, and replans when a contested step fails or live state
+invalidates the rest of the route. A perform error stops the pursuit instead.
 
-## Planning a beat
+## Planning a route
 
-When the plan tail is empty and the goal is false, `Driver::next` builds one
+When the route tail is empty and the goal is false, `Driver::next` builds one
 `Request` and calls `Request::plan` with the caller's `Knowledge`. Its `here`
 list, what the actor perceives, is the Known values of every Entity input of
 every schema and the witness domain (`LiveKnown(here)`) of the goal and of
 every guard, so a guard local such as `same_locus`'s shared locus needs its
 witness in `here`, and so does any goal the actor can bring about. Any step may
-walk to the room where it applies; when the plan over `here` finds no route,
+walk to the room where it applies; when the query over `here` finds no route,
 the request plans again over each knowledge rung added to `here`
 ([movement](movement.md)). The query plans
 Deterministic and Contested schemas, checks gates against the verdict the caller
-performs with, excludes every grounding a handler refused so far, and spends at most the
+performs with, excludes every action a handler refused so far, and spends at most the
 `horizon` and `budget` given to `Driver::new`.
 
-| Plan result | Driver |
+| Request result | Driver |
 |---|---|
-| a route | its steps' `PlannedAction`s become the plan tail, with an empty result store |
+| a route | its steps' `PlannedAction`s become the route tail, with an empty result store |
 | no route, or the budget runs out | `Progress::Abandoned` |
 | `PlanError` | `Progress::PlanError`; the next `next` returns `Progress::Failed` |
 
 The planner admits no gauge vocabulary, so a gauge goal is
 `PlanError::InvalidGoal`.
 
-## Grounded beats
+## Resolving a step
 
-The plan tail holds the route's `PlannedAction`s. Each input is a Known entity or
+The route tail holds the route's `PlannedAction`s. Each input is a Known entity or
 a reference to a result an earlier step of the same route declares:
 
 ```rust
@@ -53,10 +53,10 @@ enum PlanArgument {
 ```
 
 When a step commits, the driver binds each of its declared results from the
-actual outcome into the route's store (`Bindings`). Before a step runs, the
+actual results into the route's store (`Bindings`). Before a step runs, the
 driver resolves each reference through the store, so a later step takes the
 entity the earlier step actually created, which need not be the one the planner
-modeled. The resolved `GroundAction` is the beat:
+modeled. The resolved `Action` is what the turn performs:
 
 | Resolution | Driver |
 |---|---|
@@ -66,7 +66,7 @@ modeled. The resolved `GroundAction` is the beat:
 | the action has no modeled successor at the live world | not performed; drops the tail and replans |
 
 `perform` then validates the inputs against the signature, and a missing or
-destroyed entity blocks the beat before gate or guard evaluation; execution
+destroyed entity blocks the action before gate or guard evaluation; execution
 performs no grammar interpretation or entity name resolution.
 
 The caller passes the perform result to `Driver::record` unchanged, with the
@@ -74,24 +74,24 @@ world right after the commit, so the classification lives in one place:
 
 | Perform result | Driver |
 |---|---|
-| `Ok(Committed(_))` matching a modeled successor | binds the step's results and keeps the plan tail |
+| `Ok(Committed(_))` matching a modeled successor | binds the step's results and keeps the route tail |
 | `Ok(Committed(_))` matching none | binds nothing; `Progress::Mismatch(step)`, then `Progress::Failed` |
 | `Ok(Refused(_))`: dead actor or input, gate, guard | drops the tail, replans |
-| `Ok(Refused(Resolution))`: a contested handler declined | excludes the exact grounding, drops the tail, replans |
+| `Ok(Refused(Resolution))`: a contested handler declined | excludes the exact action, drops the tail, replans |
 | `Err(PerformError)` | drops the tail without exclusion; the next `next` returns `Progress::Failed` |
 
 A deterministic refusal or a handler's reported commit failure after live
 inputs, an admitting gate, and true guards is a `PerformError`, never a refusal.
-An error says nothing about whether the grounding applies, so it excludes
+An error says nothing about whether the action applies, so it excludes
 nothing.
 
 Only a handler's refusal excludes. The planner reads liveness, the gate against
 the same verdict, and every guard, and each reads true under the actor's
 knowledge only if it reads true in the live world. So any other refusal means
 the actor's picture was wrong: a belief, or a world that changed after the
-plan. A replan from the app's current knowledge either avoids the step or, once
-the cause is fixed, takes the same grounding again. A handler's reason is
-invisible to the planner, which would propose the grounding again.
+request. A replan from the app's current knowledge either avoids the step or,
+once the cause is fixed, takes the same action again. A handler's reason is
+invisible to the planner, which would propose the action again.
 
 ## Checking a commit
 
@@ -112,11 +112,11 @@ successors (an unpinned relation target) is supported by any one of them.
 
 The witness node of each step is the live world at its dispatch: D5.3's
 witness, the previous step's supported successor rebased onto the world the
-step reads. When another actor commits between beats, the check still asks
+step reads. When another actor commits between turns, the check still asks
 whether this step's commit is a modeled transition from the world it started
 in, so other actors' work never invalidates a pursuit. A step with no successor
 at its witness is `Stale` (D5.6): the driver does not perform it, clears the
-plan tail, and replans. The commit interval (dispatch, handler, `record`) admits no other
+route tail, and replans. The commit interval (dispatch, handler, `record`) admits no other
 commit, so a mismatch always means the handler committed something its
 declared effects do not describe. The driver therefore stops instead of
 replanning, which would run the broken handler again.
@@ -136,23 +136,23 @@ step's dispatch and `record` run in the same tick.
 
 ## Replan on a refusal
 
-The planner is a proposer. A symbolic plan may be invalidated by:
+The planner is a proposer. A symbolic route may be invalidated by:
 
 - another actor changing the world;
-- a grounded entity input being destroyed before its beat;
+- an entity input being destroyed before its turn;
 - a stochastic or contested outcome;
 - stale or incomplete beliefs.
 
-The planner and structural executor share relation invariants such as acyclicity.
+The planner and the mutation path share relation invariants such as acyclicity.
 An opaque execution-only rule is permitted only on an `Opaque` affordance, which
 never plans.
 
 On a refusal, the driver:
 
-1. records the exact grounded step in an exclusion set, if a handler refused it;
+1. records the step's exact action in an exclusion set, if a handler refused it;
 2. reads the current live world and the app's current knowledge;
 3. asks the planner for another route to the same goal;
-4. executes the replacement plan or abandons the pursuit.
+4. runs the replacement route or abandons the pursuit.
 
 An exclusion key is:
 
@@ -160,8 +160,8 @@ An exclusion key is:
 (affordance id, actor, resolved typed input values)
 ```
 
-A grounding a handler refused is not proposed again during that pursuit. Another
-grounding of the same affordance remains available.
+An action a handler refused is not proposed again during that pursuit. Another
+action of the same affordance remains available.
 
 The engine has no model of a wrong belief. The app's knowledge policy decides
 what the actor believes after a refusal; the manager asks it again at each
@@ -169,16 +169,16 @@ replan. A belief the app never corrects repeats the refusal until the replan
 cap ends the pursuit.
 
 Committed earlier steps are not rolled back. Their effects are already part of
-world truth, so the replacement plan begins from the partial result.
+world truth, so the replacement route begins from the partial result.
 
 ## Termination
 
-Each handler refusal adds a distinct resolved input grounding to the exclusion
-set. Known values are finite and knowledge-scoped, and each replan is bounded by
-its horizon and budget. `MAX_REPLANS` (64) bounds the rest: a refusal that
-excludes nothing, and a step with no successor at the live world. `Driver::refresh`
-clears the exclusions and the replan count; the planning manager calls it only
-for a staleness replan, so each refresh starts a new bounded run.
+Each handler refusal adds a distinct action to the exclusion set. Known values
+are finite and knowledge-scoped, and each replan is bounded by its horizon and
+budget. `MAX_REPLANS` (64) bounds the rest: a refusal that excludes nothing,
+and a step with no successor at the live world. `Driver::refresh` clears the
+exclusions and the replan count; the planning manager calls it only for a
+staleness replan, so each refresh starts a new bounded run.
 
 The driver therefore reports:
 
@@ -187,29 +187,29 @@ Progress = Achieved | Abandoned | Failed | GoalError(GoalError)
          | PlanError(PlanError) | Mismatch(StepId)
 ```
 
-Before each beat the driver checks the goal with `evaluate_goal`: it validates the
+Before each turn the driver checks the goal with `evaluate_goal`: it validates the
 whole goal with the check registration runs on guards, then evaluates it with its
 Entity locals ranging over the live known entities. An already-satisfied goal
-produces an empty plan and `Achieved`. Exhausting every route produces
+produces an empty route and `Achieved`. Exhausting every route produces
 `Abandoned`. A perform error produces `Failed`. A goal that fails validation or a
 read produces `GoalError`, never a false goal. A failed pursuit stays failed: every
-later beat request returns `Failed`.
+later turn returns `Failed`.
 
 ## Tick integration
 
 The logical driver is independent of scheduling. `Driver::next` plans whenever
 the pursuit has no route, so a loop over it runs a short pursuit in one call.
-`Driver::beat` and `Driver::plan` are its two halves, for a scheduler that
+`Driver::turn` and `Driver::plan` are its two halves, for a scheduler that
 plans on its own budget. The [planning manager](planning-manager.md) is that
-scheduler: it holds each actor's driver across ticks, runs one beat per actor
+scheduler: it holds each actor's driver across ticks, runs one turn per actor
 per tick, and plans queued requests within a per-tick budget.
 
-A beat's request, perform, and `record` run back to back. The commit check
+A turn's dispatch, perform, and `record` run back to back. The commit check
 reads the world as dispatch saw it, so a commit between them reads as a
 mismatch. Drivers live in memory only; persisting a pursuit is a separate
 decision requiring a restart-continuity consumer. Retained pursuit state stays
-separate from scripted `Steps`. Before each beat, the driver revalidates action
-inputs and guards against the live world.
+separate from a sequence's `Program`. Before each turn, the driver revalidates
+action inputs and guards against the live world.
 
 ## Gauge steps
 
@@ -227,13 +227,14 @@ progress.
 
 ## Duration
 
-Duration is represented by state and repeated beats, not by an effect scheduled to
-become true later. A long activity establishes a categorical marker such as
-`Sleeping` or `Cooking`; a system or repeated affordance performs one guaranteed
-per-beat change; only a beat that guarantees crossing a qualitative region may
-advertise `ShiftGauge`. A completion reaction removes the marker or establishes the
-final categorical state at its modeled threshold. Every planner-visible effect
-therefore describes the immediate successful commit.
+Duration is represented by state and repeated actions, not by an effect scheduled
+to become true later. A long activity establishes a categorical marker such as
+`Sleeping` or `Cooking`; a system or repeated affordance makes one guaranteed
+change each time it runs; only an affordance that guarantees crossing a
+qualitative region on every run may advertise `ShiftGauge`. A completion
+reaction removes the marker or establishes the final categorical state at its
+modeled threshold. Every planner-visible effect therefore describes the
+immediate successful commit.
 
 ## API shape
 
@@ -253,11 +254,11 @@ loop {
 }
 ```
 
-A scheduler splits each `next` into `beat`, which returns `None` when the
-pursuit needs a plan, and `plan`, which charges the meter the scheduler passes.
+A scheduler splits each `next` into `turn`, which returns `None` when the
+pursuit needs a route, and `plan`, which charges the meter the scheduler passes.
 
 The caller owns scheduling and execution authority. The generic pursuit sees the
-canonical registry and world only while proposing a beat; it never receives an
+canonical registry and world only while proposing a turn; it never receives an
 app handler callback or a narration override. Knowledge candidates are supplied
 for each `next` decision rather than stored in the pursuit, so a replan observes
 the app's current perception policy after movement or intervening world changes.
@@ -266,17 +267,17 @@ the app's current perception policy after movement or intervening world changes.
 
 Tests must prove:
 
-- a generated plan commits through real affordance implementations;
-- an already-true goal executes zero beats;
-- a stale or destroyed entity input invalidates a beat and replans without being
+- a generated route commits through real affordance implementations;
+- an already-true goal performs no action;
+- a stale or destroyed entity input invalidates a step and replans without being
   reported as deterministic contract drift;
-- a contested failed grounding is not retried during the pursuit;
-- a guard-refused grounding commits once its cause is fixed, and a belief the
+- a contested failed action is not retried during the pursuit;
+- a guard-refused action commits once its cause is fixed, and a belief the
   app never corrects ends the pursuit at the replan cap;
-- another grounding of the same affordance may recover;
+- another action of the same affordance may recover;
 - replanning observes effects committed before the contested failure;
 - an unreachable goal terminates as `Abandoned`;
-- a perform error stops the pursuit as `Failed` without excluding the grounding
+- a perform error stops the pursuit as `Failed` without excluding the action
   or attempting another;
 - deterministic applicable steps commit and bind well-typed results;
 - a later step takes the live created result, even when it differs from the
@@ -284,14 +285,14 @@ Tests must prove:
 - a result that resolves to an excluded action is never performed;
 - a commit outside the step's modeled successors stops the pursuit as a
   mismatch, and a commit matching any one successor is supported;
-- another actor's commit between beats leaves the next step supported;
+- another actor's commit between turns leaves the next step supported;
 - gauge effects cross a qualitative region strictly in their advertised direction.
 
 ## Relation to the other docs
 
 - [planner.md](planner.md): the proposer and its exclusion-aware search.
-- [affordances.md](affordances.md): concrete grounded implementations.
+- [affordances.md](affordances.md): concrete affordance implementations.
 - [../affordance-contracts.md](../affordance-contracts.md): deterministic and
   contested execution guarantees.
-- [arbiter.md](arbiter.md): committed goal selection above the driver.
-- [../actions.md](../actions.md): structural commit-time authority.
+- [arbiter.md](arbiter.md): goal selection above the driver.
+- [../mutations.md](../mutations.md): structural commit-time authority.

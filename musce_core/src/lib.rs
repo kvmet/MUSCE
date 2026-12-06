@@ -13,7 +13,7 @@ pub mod world;
 
 // Re-export serde_json's JSON types so the action layer names them without its own
 // serde_json dependency.
-pub use serde_json::{Map, Value};
+pub use serde_json::{Map, Value as Json};
 
 pub use component::{
     Component, ComponentBlob, ComponentRole, Description, EntityBuilder, Id, Locus, Name,
@@ -1082,8 +1082,8 @@ mod tests {
             /// A test kind.
             Kind, "kind"
         );
-        assert_eq!(serde_json::to_value(Kind).unwrap(), Value::Null);
-        assert!(serde_json::from_value::<Kind>(Value::Null).is_ok());
+        assert_eq!(serde_json::to_value(Kind).unwrap(), Json::Null);
+        assert!(serde_json::from_value::<Kind>(Json::Null).is_ok());
         assert!(serde_json::from_value::<Kind>(serde_json::json!(1)).is_err());
 
         let mut w = World::new();

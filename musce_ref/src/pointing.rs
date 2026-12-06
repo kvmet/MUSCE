@@ -1,6 +1,6 @@
 //! The reference app's generic pointing policy. [`snapshot`] projects the
 //! perceivable world; [`offers`] exposes app-selected partial canonical actions;
-//! [`validate`] narrows complete client groundings before shared execution. The
+//! [`validate`] narrows complete client actions before they are performed. The
 //! host owns routing and canonical validation but no game vocabulary.
 //!
 //! An actor sees its enclosing room up to nested locus boundaries. The room's
@@ -11,7 +11,7 @@
 
 use musce::InteractionCtx;
 use musce::action::schema::{
-    AffordanceId, GroundAction, ParameterBinding, ParameterId, PartialGrounding, Value,
+    Action, AffordanceId, ParameterBinding, ParameterId, PartialAction, Value,
 };
 use musce::action::{InputCandidates, OfferProposal};
 use musce::wire::{Entity, SnapshotData, WireId};
@@ -98,7 +98,7 @@ fn kinds_of(world: &World, id: EntityId) -> Vec<String> {
     .collect()
 }
 
-/// Expose the reference app's canonical `give` action with the clicked entity
+/// Expose the reference app's canonical `give` affordance with the clicked entity
 /// bound as `recipient`. The actor's current inventory supplies presentation
 /// candidates for the missing `item`; the engine classifies the proposal.
 pub fn offers(ctx: &InteractionCtx<'_>, clicked: EntityId) -> Vec<OfferProposal> {
@@ -115,7 +115,7 @@ pub fn offers(ctx: &InteractionCtx<'_>, clicked: EntityId) -> Vec<OfferProposal>
         .map(Value::Entity)
         .collect::<Vec<_>>();
     vec![OfferProposal::new(
-        PartialGrounding::new(
+        PartialAction::new(
             AffordanceId::new(crate::affordances::GIVE).expect("static affordance id"),
             vec![ParameterBinding::new(recipient, Value::Entity(clicked))],
         ),
@@ -123,9 +123,9 @@ pub fn offers(ctx: &InteractionCtx<'_>, clicked: EntityId) -> Vec<OfferProposal>
     )]
 }
 
-/// Narrow a complete, untrusted pointing grounding using reference-app exposure
+/// Narrow a complete, untrusted pointing action using reference-app exposure
 /// policy. Canonical liveness, authority, and guards are enforced afterward.
-pub fn validate(ctx: &InteractionCtx<'_>, action: &GroundAction) -> Result<(), String> {
+pub fn validate(ctx: &InteractionCtx<'_>, action: &Action) -> Result<(), String> {
     if action.affordance().as_str() != crate::affordances::GIVE {
         return Err("You can't do that.".into());
     }
@@ -451,7 +451,7 @@ mod tests {
     }
 
     #[test]
-    fn app_validation_accepts_only_exposed_reachable_groundings() {
+    fn app_validation_accepts_only_exposed_reachable_actions() {
         let mut fixture = fixture();
         let caps = CapRegistry::new();
         let registry = crate::affordances::build(&fixture.world, &caps).unwrap();

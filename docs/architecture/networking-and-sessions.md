@@ -2,7 +2,7 @@
 
 > Status: built for raw TCP and WebSocket transport, the authenticated session
 > floor, durable embodiment, structured reads, canonical pointing actions, typed
-> local browser credentials, Origin enforcement, resource limits, and command
+> local browser credentials, Origin enforcement, resource limits, and inbox
 > fairness. Acceptor-owned security facts keep inline credential commands on
 > local raw TCP and reject secrets on plain remote connections. SSH, input-mode
 > switching, protected remote authentication, resumable sessions, multi-puppet
@@ -40,13 +40,13 @@ affordances never branch on transport.
   strings): each transport owns its own framing and parsing, and the sim only
   ever sees typed values. A line transport uses the same two message types and
   only their text variants (`ClientMsg::Line`, `ServerMsg::Event`). Carries text commands, the structured read
-  pair, and canonical perform requests carrying typed named inputs. An entity id
+  pair, and canonical `Perform` messages carrying typed named inputs. An entity id
   crosses as a `WireId`, a decimal string with one codec in `musce_proto`, so a
   malformed id fails when the frame is parsed. The envelope types generate the client's TypeScript via `ts-rs` (see
-  the status blockquote). Sim dispatch grounds those bindings against the app's
-  immutable schema registry, applies app exposure policy and canonical checks, and
-  returns typed result bindings after commitment. It also carries typed login and
-  password-change requests whose secret fields redact in diagnostics.
+  the status blockquote). Sim dispatch completes those bindings into an action against the app's
+  immutable schema registry, runs app exposure policy and canonical checks, and
+  returns typed results after the commit. It also carries typed login and
+  password-change messages whose secret fields redact in diagnostics.
 - **SSH** — first-class for terminal clients, preferred over telnet for the control it gives: a real PTY with raw mode, terminal size, resize events, and auth/encryption for free. Enables TUIs, in-app VI, WASD movement. (`russh` for an in-process server.)
 - **Telnet** — the classic, but the cruftiest (IAC option negotiation). Optional/later behind the same abstraction.
 
@@ -57,7 +57,7 @@ local browser can POST to the raw TCP port, so the line reader closes a connecti
 whose first line is an HTTP request line (`<METHOD> <target> HTTP/<version>`). A
 browser always sends that line first and the page cannot change it, so no body line
 runs as a command. Local WebSocket
-accepts typed secret requests and rejects inline credential commands. Plain nonloopback connections
+accepts typed secret messages and rejects inline credential commands. Plain nonloopback connections
 cannot carry secrets. Remote password authentication remains unavailable until a
 protected acceptor and hostile-load verifier controls ship together.
 
@@ -88,12 +88,12 @@ The **input stack is never empty**: its bottom frame is always the account/sessi
 Input handling, top to bottom:
 
 1. **Modal overlay** (menu/editor) if open. Captures input, offers an exit.
-2. **Embodiment** if puppeting. Bare in-app commands act through the focused entity (a verb parses the command into an action and performs it; see [actions.md](actions.md)).
+2. **Embodiment** if puppeting. Bare in-app commands act through the focused entity (a verb parses the command into an action and performs it; see [mutations.md](mutations.md)).
 3. **Account/session floor**, always present once authenticated: `@quit`, `@who`, character list, `@play <char>`, `@create`, staff puppet management.
 
 The `@`-namespace always routes to the floor regardless of what's on top; bare commands go to the active frame. So `@quit` works whether you're a fresh login, deep in a possessed drone, or mid-edit.
 
-One sim-side **dispatcher** implements this routing and is the single entry point the tick loop calls as it drains the command inbox. The runtime hands it each `Incoming` message plus the world and an event sink; it selects the frame, emits output events, and (for in-app frames) runs the matched verb (see [actions.md](actions.md)). The tick loop itself holds no command knowledge.
+One sim-side **dispatcher** implements this routing and is the single entry point the tick loop calls as it drains the inbox. The runtime hands it each `Incoming` message plus the world and an event sink; it selects the frame, emits output events, and (for in-app frames) runs the matched verb (see [mutations.md](mutations.md)). The tick loop itself holds no command knowledge.
 
 ### Two kinds of control state (different homes, different durability)
 
@@ -103,7 +103,7 @@ The distinction that matters: embodied control is a *fact about the world*, not 
   - **`Controls` is the capability wiring**: which entities a character is plugged into and *may* drive. A relation, with **source = the controlled entity** (it has one controller) and **target = the controller** (it has many sources); `ACYCLIC` (chains, never loops); cascade `Detach`, so a controller's death reverts each controlled entity to its own AI rather than destroying or reparenting it. A chain is just edges: character → mech → drone. This is a persistent capability: it holds whether or not you are currently driving any of them.
   - **`Focus` is the cursor**: a relation whose source is the controller and whose target is the single node in that chain your keystrokes are live on *right now*. One per controller (a source has one target), stored as the forward link on the character, persisted. Absence of `Focus` means "drive yourself" (the character); a present `Focus` means you are piloting that entity. Lowering `Focus` back to yourself tears down no `Controls` edge, so you step out of the mech and back in without re-establishing control. Making it a relation rather than a lone component is what lets a focused entity's despawn clear the cursor through the ordinary `Detach` cascade: the engine tracks focus -> target directly and never has to infer the focuser from the control wiring.
 
-  Both persist, so a character piloting a robot survives a reboot still piloting it. The distinction only becomes *visible* with nested control (a cursor needs a chain to walk) or with stepping out of a puppet while keeping the ability to re-enter; in the flat single-puppet case the two look identical, which is why they are worth naming apart before that case arrives.
+  Both persist, so a character piloting a robot survives a reboot still piloting it. The distinction only becomes *visible* with nested control (a cursor needs a chain to traverse) or with stepping out of a puppet while keeping the ability to re-enter; in the flat single-puppet case the two look identical, which is why they are worth naming apart before that case arrives.
 - **Modal UI overlay is session state, ephemeral.** Menus, an editor's cursor and undo buffer, the input mode. Even in-app VI splits this way: the *file* is a world entity (persisted), the *editing session* is the overlay (ephemeral).
 
 Core enforces focus membership on every relation write and on load. A control
@@ -136,7 +136,7 @@ So there are two roots of two different trees, split exactly on the world / non-
 
 ### Resolving a command to an actor
 
-Putting the layers together, a bare command on a connection resolves to the entity it drives by walking from the ephemeral edge down into persisted world state:
+Putting the layers together, a bare command on a connection resolves to the entity it drives by traversing from the ephemeral edge down into persisted world state:
 
 ```
 connection  →  session  →  character  →  Focus  →  actor
@@ -150,11 +150,11 @@ connection  →  session  →  character  →  Focus  →  actor
    Connection-scoped session state: rebuilt after login or future token resumption.
 3. **character → `Focus` → actor**: `actor = focus_of(character).unwrap_or(character)`. World state, read live, so a `pilot` command that changes `Focus` redirects subsequent commands at once.
 
-The reverse walk, from a driven puppet back up to its character, is `World::control_root` (app verbs like `pilot`/`release` act on the character, not the puppet, so they walk up from the resolved actor). The two compose safely because `set_focus` refuses a cursor outside the controller's `Controls` chain (`FocusError::NotControlled`): a character's `Focus` is always within its own control subtree, so down-then-up returns where it started. Establishing the `Controls` edge is app/admin policy; constraining where the cursor may point is structure, enforced at the single `set_focus` mutator.
+The reverse traversal, from a driven puppet back up to its character, is `World::control_root` (app verbs like `pilot`/`release` act on the character, not the puppet, so they traverse up from the resolved actor). The two compose safely because `set_focus` refuses a cursor outside the controller's `Controls` chain (`FocusError::NotControlled`): a character's `Focus` is always within its own control subtree, so down-then-up returns where it started. Establishing the `Controls` edge is app/admin policy; constraining where the cursor may point is structure, enforced at the single `set_focus` mutator.
 
 The audience resolver derives actor-to-connection bindings from session attachments and live `Focus`. Each nonempty system output buffer refreshes this mapping once; events and exclusions use that system's final embodiment before the next system runs.
 
-**Invalidation when the puppet dies.** Destroying the focused entity commits like any other action; nothing un-commits it. Because `Focus` is a relation with the focused entity as its target, that despawn clears the focuser's cursor through the ordinary `Detach` cascade, the same machinery that reverts a dead controller's puppets: the structural reset is automatic, and the relation layer already keeps the reverse index it needs, so there is no bespoke despawn path and no inference from the `Controls` wiring. Per the standing rule that reactions respond rather than veto (see [actions.md](actions.md)), the *prose* ("your puppet collapses; you are yourself again") belongs to a reaction on that despawn; the cursor reset itself is the cascade. The reaction layer is now built: structural mutations emit typed facts (`Fact::Destroyed`) that a `System` reads from `SystemCtx::facts` (see [facts.md](facts.md)), so this collapse narration is a reaction the app can add, written exactly like the reference app's `death_cry`. The cascade keeps world state consistent regardless; an app that adds no such reaction simply leaves the player back in their own body without narration. A resolution-time guard that refuses to hand a verb a dead actor stays as a **defensive backstop only**, and logs if it ever fires: load now rejects a dangling `Focus`, so with the cascade in place one aimed at a despawned entity means an engine invariant violation, not ordinary play. It is not the mechanism, and it must not silently paper over the dangling pointer.
+**Invalidation when the puppet dies.** Destroying the focused entity commits like any other action; nothing un-commits it. Because `Focus` is a relation with the focused entity as its target, that despawn clears the focuser's cursor through the ordinary `Detach` cascade, the same machinery that reverts a dead controller's puppets: the structural reset is automatic, and the relation layer already keeps the reverse index it needs, so there is no bespoke despawn path and no inference from the `Controls` wiring. Per the standing rule that reactions respond rather than refuse (see [mutations.md](mutations.md)), the *prose* ("your puppet collapses; you are yourself again") belongs to a reaction on that despawn; the cursor reset itself is the cascade. The reaction layer is now built: structural mutations emit typed facts (`Fact::Destroyed`) that a `System` reads from `SystemCtx::facts` (see [facts.md](facts.md)), so this collapse narration is a reaction the app can add, written exactly like the reference app's `death_cry`. The cascade keeps world state consistent regardless; an app that adds no such reaction simply leaves the player back in their own body without narration. A resolution-time guard that refuses to hand a verb a dead actor stays as a **defensive backstop only**, and logs if it ever fires: load now rejects a dangling `Focus`, so with the cascade in place one aimed at a despawned entity means an engine invariant violation, not ordinary play. It is not the mechanism, and it must not silently paper over the dangling pointer.
 
 ### Establishing control: the target design and the first slice
 
@@ -167,7 +167,7 @@ The audience resolver derives actor-to-connection bindings from session attachme
 
 Creating a `Controls` edge at runtime is a staff `@possess <target>` /
 `@unpossess <target>` pair in the admin table (the rule-bypassing admin bucket of
-[actions.md](actions.md)). `@possess` establishes the `Controls` edge **only**: it
+[mutations.md](mutations.md)). `@possess` establishes the `Controls` edge **only**: it
 grants the capability to pilot the target and stops there. Aiming the control
 cursor is the player `pilot` verb's job, which keeps "may drive" and "is driving"
 separate (the `Controls` / `Focus` split above) so possessing a thing does not
@@ -206,11 +206,11 @@ Connect needs an identity-provider integration. None is a mandatory next step.
 
 ## Built features and conditional extensions
 
-1. **Built.** Raw TCP line-mode transport, to make the loop interactive (feeds the command inbox; events out to the connection).
+1. **Built.** Raw TCP line-mode transport, to make the loop interactive (feeds the inbox; events out to the connection).
 2. **WebSocket built; SSH proposed.** Both behind the same `Connection`
    abstraction. WebSocket also carries the structured JSON envelope, the
-   snapshot/offers read pair, and canonical perform requests with typed named
-   bindings. Complete groundings reach `dispatch_perform`, then route through the
+   snapshot/offers read pair, and canonical `Perform` messages with typed named
+   bindings. Complete actions reach `dispatch_perform`, then route through the
    shared narrating performer.
 3. **Account/session floor and local password authentication built.** Account
    creation, typed browser login and self-service password changes, raw TCP
@@ -257,7 +257,7 @@ Connect needs an identity-provider integration. None is a mandatory next step.
   authoring form (`Event`/`Audience`) lives in `musce_action` next to the resolver.
   Net is the producer of `Incoming` messages and consumer of `Outgoing`; it holds only
   per-connection presentation state.
-- Connection lifecycle rides the command channel as `Input::Connected` /
+- Connection lifecycle rides the inbox as `Input::Connected` /
   `Client` / `Disconnected`, so the sim has one entry point for allocating, driving,
   and tearing down a session.
 - Net routes an `Outgoing`, which names a single connection.
@@ -275,7 +275,7 @@ Connect needs an identity-provider integration. None is a mandatory next step.
   routing above and takes `&mut World`. The `@`-namespace and connection lifecycle
   land on the session floor (`session.rs`); a bare command routes to the
   embodiment frame, which this slice realizes as the connection's session
-  attachment plus the injected app's command table ([actions.md](actions.md)).
+  attachment plus the injected app's command table ([mutations.md](mutations.md)).
   Built `Controls`/`Focus` relations resolve that attachment to the driven actor
   behind the same entry point.
 

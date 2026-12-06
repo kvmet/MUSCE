@@ -1,5 +1,5 @@
 /-
-  The executor's evaluation rules, mirroring `musce_action::executor::execute`.
+  The evaluation rules of `apply`, mirroring `musce_action::mutation::apply`.
   Shape of the semantics, per the architecture's atomicity rule ("all permitted
   failures precede the first mutation, and the mutate phase is infallible by
   construction"):
@@ -29,7 +29,7 @@ the capacity check `World::create` performs (its `IdSpaceExhausted` error).
 def capacityOk (w : World) (fresh : Entity) : Prop :=
   ¬ w.live fresh ∧ w.capacityExhausted = false
 
-/-- The validation judgment: exactly the pairs an executor may commit. -/
+/-- The validation judgment: exactly the pairs `apply` may commit. -/
 inductive Ok : Action → World → Prop where
   /-- `move_entity` rejects a missing entity or container. -/
   | move {e into : Entity} {w : World} (he : w.live e) (hto : w.live into) :
@@ -104,7 +104,7 @@ inductive Exec : Action → World → Sum World (Error × World) → Prop where
   | fail {a : Action} {w : World} {e} (h : ¬ Ok a w) : Exec a w (.inr (e, w))
 
 /--
-The model is a faithful image of the Rust `execute`: the function and the
+The model is a faithful image of the Rust `apply`: the function and the
 judgment agree. Everything proven about `Exec` transfers to `execute` through
 this bridge.
 -/
@@ -150,7 +150,7 @@ theorem inv_preserved {a : Action} {w w' : World}
     (hw : World.Invariant w) (h : Exec a w (.inl w')) : World.Invariant w' := by
   cases h
   cases a
-  -- seven goals, one per executor primitive; each unfolds `commit` and the
+  -- seven goals, one per mutation primitive; each unfolds `commit` and the
   -- matching `Ok` premises.
   all_goals sorry
 

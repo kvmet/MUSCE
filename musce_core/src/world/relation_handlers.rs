@@ -91,7 +91,7 @@ pub(super) fn validate_relation<R: Relation>(world: &World) -> Result<(), LoadEr
         return Ok(());
     }
 
-    // A relation has at most one outgoing edge, so a color/path walk visits every
+    // A relation has at most one outgoing edge, so a color/path traversal visits every
     // source at most once overall. `positions` identifies the exact cycle suffix.
     let mut finished = HashSet::new();
     for start in edges.keys().copied() {

@@ -8,7 +8,7 @@
 
 ## Built local boundary
 
-The WebSocket protocol carries typed login and password-change requests. Secret fields have redacted diagnostics, replies are typed, and the web
+The WebSocket protocol carries typed login and password-change messages. Secret fields have redacted diagnostics, replies are typed, and the web
 client uses private password inputs. Full line input is redacted in diagnostics
 because local raw TCP compatibility commands can still contain passwords. Username
 and password byte limits apply before account work is queued.
@@ -19,11 +19,12 @@ five-second drain deadline. These lifecycle guarantees are built.
 
 Raw TCP lines, WebSocket frames and messages, pending handshakes, live connections,
 handshake time, writes, per-connection output, shared input and output queues,
-queued account work, and commands per tick all have configurable positive limits.
-A slow consumer is disconnected on mailbox overflow or write timeout. Shared output
-overflow stops the sim rather than hiding lost committed output. The command budget
-prevents continuous input from starving systems. A first-message timeout still
-depends on a deployment policy that forbids idle established clients.
+queued account work, and incoming messages per tick all have configurable positive
+limits. A slow consumer is disconnected on mailbox overflow or write timeout.
+Shared output overflow stops the sim rather than hiding lost committed output. The
+per-tick budget of incoming messages prevents continuous input from starving
+systems. A first-message timeout still depends on a deployment policy that forbids
+idle established clients.
 
 Browser WebSocket requests require an exact allowed Origin. Missing Origin is an
 explicit policy for nonbrowser clients, not identity or protection. The default
@@ -75,7 +76,7 @@ The common ingress resource boundaries are already built:
 - bounded WebSocket frames and messages plus raw TCP lines;
 - handshake timeout, plus a first-message timeout only if idle-client policy needs it;
 - bounded per-connection outbound mailboxes and a disconnect policy for slow consumers;
-- a bounded net-to-sim inbox and per-tick command budget;
+- a bounded net-to-sim inbox and a per-tick budget of incoming messages;
 - a configured WebSocket `Origin` allowlist for browser deployments. Origin is a
   browser cross-site defense, not proof of client identity, because non-browser
   clients can forge it.
@@ -97,7 +98,7 @@ generic command text as a secret channel or exposing an unbounded verifier.
 
 ### Typed secret boundary
 
-Explicit authentication and account-security request types are built in the
+Explicit authentication and account-security message types are built in the
 in-process and WebSocket vocabularies. Secret fields use a wrapper whose `Debug`
 form redacts the value. The web client submits login and password operations through
 these shapes, not `ClientMsg::Line`. Replies are typed results and never echo a secret.
@@ -111,7 +112,7 @@ counting identically for password establishment and verification.
 
 Inline forms such as `@login <username> <password>` are migration scaffolding, not
 the final remote API. A terminal transport eventually turns a no-echo credential
-prompt into the same typed request. The last transport that needs inline secrets
+prompt into the same typed message. The last transport that needs inline secrets
 blocks their removal. Remove them once every supported client has a typed private
 input path. They remain loopback-only until then and must never be accepted
 remotely.

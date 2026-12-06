@@ -35,7 +35,7 @@ impl World {
         self.target_of::<Containment>(entity)
     }
 
-    /// Nearest enclosing [`Locus`], walking up through any nested containers. The
+    /// Nearest enclosing [`Locus`], traversing up through any nested containers. The
     /// generic scope-boundary query: no room semantics, just the closest ancestor
     /// carrying the boundary marker.
     pub fn enclosing_locus(&self, entity: EntityId) -> Option<EntityId> {

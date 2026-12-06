@@ -41,20 +41,20 @@ pub const WS_LISTEN_ADDR: &str = "127.0.0.1:4001";
 
 #[derive(Debug, Clone)]
 pub struct RuntimeLimits {
-    pub command_capacity: usize,
+    pub inbox_capacity: usize,
     pub event_capacity: usize,
     pub account_capacity: usize,
-    pub max_commands_per_tick: usize,
+    pub max_incoming_per_tick: usize,
     pub max_password_bytes: usize,
 }
 
 impl Default for RuntimeLimits {
     fn default() -> Self {
         Self {
-            command_capacity: 1024,
+            inbox_capacity: 1024,
             event_capacity: 1024,
             account_capacity: 64,
-            max_commands_per_tick: 128,
+            max_incoming_per_tick: 128,
             max_password_bytes: 1024,
         }
     }
@@ -190,11 +190,11 @@ pub struct App {
     /// Project the world into a pointing client's containment snapshot for an
     /// actor: the perceivable tree rooted at its room, with each entity's name and
     /// kinds. App policy, because names and kinds are app vocabulary; the engine
-    /// only routes the read query to it. Returns the wire snapshot the reply
+    /// only routes the lookup to it. Returns the wire snapshot the reply
     /// carries. See `docs/architecture/networking-and-sessions.md`.
     pub snapshot: fn(&World, EntityId) -> musce_proto::SnapshotData,
-    /// App policy for the pointing front end. Concrete affordances and execution
-    /// live only in `affordances`; this chooses exposed partial groundings and
+    /// App policy for the pointing front end. Concrete affordances and their handlers
+    /// live only in `affordances`; this chooses exposed partial actions and
     /// candidates and validates untrusted client bindings.
     pub interactions: InteractionPolicy,
 }
@@ -246,8 +246,8 @@ pub async fn run(
     let (ack_tx, ack_rx) = crossbeam_channel::unbounded::<Ack>();
     let (done_tx, done_rx) = oneshot::channel::<Result<RunReport, String>>();
 
-    // The net <-> sim boundary: bounded commands in, bounded events out.
-    let (cmd_tx, cmd_rx) = mpsc::channel::<Incoming>(config.limits.command_capacity);
+    // The net <-> sim boundary: bounded incoming messages in, bounded events out.
+    let (inbox_tx, inbox_rx) = mpsc::channel::<Incoming>(config.limits.inbox_capacity);
     let (event_tx, event_rx) = mpsc::channel::<Outgoing>(config.limits.event_capacity);
 
     // The cold-store boundary: cold requests out (tokio mpsc, drained by the cold
@@ -266,7 +266,7 @@ pub async fn run(
     let account_caps = app.caps.clone();
     let login_veto = app.login_veto;
 
-    let network = musce_net::start(config.network.clone(), cmd_tx, event_rx).await?;
+    let network = musce_net::start(config.network.clone(), inbox_tx, event_rx).await?;
     tracing::info!(bound = ?network.bound(), "networking started");
 
     let persist = tokio::spawn(persistence_task(store.clone(), snap_rx, ack_tx));
@@ -291,7 +291,7 @@ pub async fn run(
                 loaded,
                 snap_tx,
                 ack_rx,
-                cmd_rx,
+                inbox_rx,
                 event_tx,
                 cold_tx,
                 account_op_tx,
@@ -335,10 +335,10 @@ fn validate_config(config: &Config) -> Result<(), std::io::Error> {
     let limits = &config.limits;
     if config.save_every == 0
         || config.tick_interval.is_zero()
-        || limits.command_capacity == 0
+        || limits.inbox_capacity == 0
         || limits.event_capacity == 0
         || limits.account_capacity == 0
-        || limits.max_commands_per_tick == 0
+        || limits.max_incoming_per_tick == 0
         || limits.max_password_bytes == 0
     {
         return Err(std::io::Error::new(
@@ -440,7 +440,7 @@ fn sim_loop(
     loaded: Loaded,
     snap_tx: UnboundedSender<Snapshot>,
     ack_rx: Receiver<Ack>,
-    mut cmd_rx: mpsc::Receiver<Incoming>,
+    mut inbox_rx: mpsc::Receiver<Incoming>,
     event_tx: mpsc::Sender<Outgoing>,
     cold_tx: UnboundedSender<ColdOp>,
     account_op_tx: mpsc::Sender<AccountOp>,
@@ -551,7 +551,7 @@ fn sim_loop(
             now: SystemTime::now(),
         };
 
-        // One emit sink for the whole tick, shared by command dispatch and the
+        // One emit sink for the whole tick, shared by the dispatcher and the
         // system pipeline: both route semantic output to the same outbox.
         let mut output_error = None;
         let mut emit = |out| {
@@ -568,22 +568,22 @@ fn sim_loop(
         };
 
         // Apply account outcomes from the off-thread task: each feeds a line back
-        // and may bind or refresh a session. Applied before draining commands so a
-        // login that completed last tick is in force for this tick's commands.
+        // and may bind or refresh a session. Applied before draining the inbox so a
+        // login that completed last tick is in force for this tick's messages.
         while let Ok(outcome) = account_result_rx.try_recv() {
             dispatch.apply_account_outcome(outcome, &mut emit);
         }
 
-        // Drain the command inbox: the only entry point for external mutation. The
-        // loop holds no command knowledge; it hands each command to the dispatcher
+        // Drain the inbox: the only entry point for external mutation. The loop
+        // holds no command knowledge; it hands each incoming message to the dispatcher
         // and routes the host ops that come back: a cold read/write to the cold
         // task, an account op to the account task, exactly as snapshots flow to the
         // persistence task.
-        for _ in 0..config.limits.max_commands_per_tick {
-            let Ok(cmd) = cmd_rx.try_recv() else {
+        for _ in 0..config.limits.max_incoming_per_tick {
+            let Ok(incoming) = inbox_rx.try_recv() else {
                 break;
             };
-            for op in dispatch.handle(cmd, &mut world, &mut emit) {
+            for op in dispatch.handle(incoming, &mut world, &mut emit) {
                 match op {
                     HostOp::Cold(c) => {
                         if cold_tx.send(c).is_err() {
@@ -753,7 +753,7 @@ mod tests {
         SYSTEM_RUNS.store(0, Ordering::Relaxed);
         let (snap_tx, mut snap_rx) = tokio::sync::mpsc::unbounded_channel::<Snapshot>();
         let (ack_tx, ack_rx) = crossbeam_channel::unbounded();
-        let (cmd_tx, cmd_rx) = tokio::sync::mpsc::channel(8);
+        let (inbox_tx, inbox_rx) = tokio::sync::mpsc::channel(8);
         let (event_tx, _event_rx) = tokio::sync::mpsc::channel(32);
         let (cold_tx, _cold_rx) = tokio::sync::mpsc::unbounded_channel();
         let (account_tx, _account_rx) = tokio::sync::mpsc::channel(8);
@@ -763,7 +763,7 @@ mod tests {
         let mut app = test_app();
         app.systems = vec![count_system];
         let mut config = headless_config(Duration::from_millis(1), 10_000);
-        config.limits.max_commands_per_tick = 1;
+        config.limits.max_incoming_per_tick = 1;
         let persistence = tokio::spawn(async move {
             while let Some(snapshot) = snap_rx.recv().await {
                 if ack_tx.send(Ack::Saved(snapshot.deletes)).is_err() {
@@ -773,7 +773,7 @@ mod tests {
         });
 
         let producer = tokio::spawn(async move {
-            while cmd_tx
+            while inbox_tx
                 .send(Incoming {
                     connection: musce_proto::ConnectionId(1),
                     input: musce_proto::Input::Disconnected,
@@ -792,7 +792,7 @@ mod tests {
                 },
                 snap_tx,
                 ack_rx,
-                cmd_rx,
+                inbox_rx,
                 event_tx,
                 cold_tx,
                 account_tx,
@@ -816,14 +816,14 @@ mod tests {
     async fn output_overflow_stops_the_sim_instead_of_hiding_loss() {
         let (snap_tx, _snap_rx) = tokio::sync::mpsc::unbounded_channel::<Snapshot>();
         let (_ack_tx, ack_rx) = crossbeam_channel::unbounded();
-        let (cmd_tx, cmd_rx) = tokio::sync::mpsc::channel(8);
+        let (inbox_tx, inbox_rx) = tokio::sync::mpsc::channel(8);
         let (event_tx, _event_rx) = tokio::sync::mpsc::channel(1);
         let (cold_tx, _cold_rx) = tokio::sync::mpsc::unbounded_channel();
         let (account_tx, _account_rx) = tokio::sync::mpsc::channel(8);
         let (_result_tx, result_rx) = crossbeam_channel::unbounded();
         let (done_tx, done_rx) = oneshot::channel();
         for connection in [1, 2] {
-            cmd_tx
+            inbox_tx
                 .send(Incoming {
                     connection: musce_proto::ConnectionId(connection),
                     input: musce_proto::Input::Connected {
@@ -841,7 +841,7 @@ mod tests {
                 .await
                 .unwrap();
         }
-        drop(cmd_tx);
+        drop(inbox_tx);
         let sim = tokio::task::spawn_blocking(move || {
             sim_loop(
                 Loaded {
@@ -851,7 +851,7 @@ mod tests {
                 },
                 snap_tx,
                 ack_rx,
-                cmd_rx,
+                inbox_rx,
                 event_tx,
                 cold_tx,
                 account_tx,
@@ -1109,7 +1109,7 @@ mod tests {
     /// intact.
     #[tokio::test]
     async fn refuses_to_boot_on_an_unreadable_world() {
-        use musce_core::{EntityBlob, EntityId, Map, Value};
+        use musce_core::{EntityBlob, EntityId, Json, Map};
 
         let store = WorldStore::connect("sqlite::memory:").await.unwrap();
         store.init().await.unwrap();
@@ -1120,13 +1120,13 @@ mod tests {
         // component tags. The `id` component keeps it structurally valid so
         // it is the *unknown tag*, not a missing Id, that refuses the boot.
         let mut data = Map::new();
-        data.insert("id".into(), Value::from(1u64));
-        data.insert("nonexistent_component".into(), Value::Null);
+        data.insert("id".into(), Json::from(1u64));
+        data.insert("nonexistent_component".into(), Json::Null);
         let snap = Snapshot {
             entities: vec![EntityBlob {
                 id: EntityId(1),
                 zone: None,
-                data: Value::Object(data),
+                data: Json::Object(data),
             }],
             deletes: vec![],
             next_id: 2,

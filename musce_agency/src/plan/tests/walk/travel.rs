@@ -370,7 +370,7 @@ fn reaches(
             .unwrap()
         {
             let mut after = bindings.clone();
-            after.record(label.planned.step, schema, &successor.outcome);
+            after.record(label.planned.step, schema, &successor.results);
             prefix.push(label.planned.clone());
             let found = if movement {
                 let mut rooms = walked.clone().unwrap_or_else(|| {
@@ -466,9 +466,9 @@ fn replays(query: &Query<'_>, root: &Node<'_>, route: &Route) {
             .successors(&node, schema, &step.action, &mut meter)
             .unwrap()
             .into_iter()
-            .find(|successor| successor.outcome == step.outcome)
+            .find(|successor| successor.results == step.results)
             .expect("the step's outcome is a successor");
-        bindings.record(step.planned.step, schema, &successor.outcome);
+        bindings.record(step.planned.step, schema, &successor.results);
         prefix.push(step.planned.clone());
         node = successor.node;
     }

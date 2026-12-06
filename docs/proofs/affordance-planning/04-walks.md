@@ -140,7 +140,7 @@ Applying a belief charges one unit, and one for each entity the cycle check
 walks.
 
 The app supplies `K0` and the rungs. `K0` must hold every witness of a goal
-the actor can bring about, because the driver tests the goal at each beat with
+the actor can bring about, because the driver tests the goal at each turn with
 `K0` as the witness domain. A rung's empty route means the goal holds now only
 under a witness outside `K0`, which the driver would not see, so the request
 treats it as no route.
@@ -188,7 +188,7 @@ travel edges.
   `ActorPlace::Free`: `Walked` reads the actor and everything it encloses at
   the node, and binding and `stations` skip and widen by it.
 - `Knowledge` holds `K0` and the rungs, and an app's `KnowledgePolicy` gives
-  them for each actor. The driver reads `K0` at every beat and the rungs only
+  them for each actor. The driver reads `K0` at every turn and the rungs only
   to plan.
 
 Differences that change no answer: `paths` charges one unit for each locus

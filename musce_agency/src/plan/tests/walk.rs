@@ -199,7 +199,7 @@ fn map_with(marked: [usize; 3], extra: Vec<AffordanceSchema>) -> Map {
     for schema in [go, take].into_iter().chain(extra) {
         builder
             .register(schema, |_, _| {
-                HandlerOutcome::committed(ActionOutcome::empty())
+                HandlerOutcome::committed(ActionResults::empty())
             })
             .unwrap();
     }
@@ -266,7 +266,7 @@ impl Map {
         &'q self,
         weights: &'q dyn Weights,
         verdict: &'q Verdict,
-        excluded: Vec<GroundAction>,
+        excluded: Vec<Action>,
     ) -> Request<'q> {
         Request {
             registry: &self.registry,
@@ -289,11 +289,11 @@ impl Map {
             .unwrap()
     }
 
-    fn go(&self, exit: EntityId, to: usize) -> GroundAction {
+    fn go(&self, exit: EntityId, to: usize) -> Action {
         ground("go", self.actor, &[exit, self.rooms[to]])
     }
 
-    fn take(&self, room: usize) -> GroundAction {
+    fn take(&self, room: usize) -> Action {
         let item = self
             .contents(self.rooms[room])
             .into_iter()
@@ -303,7 +303,7 @@ impl Map {
     }
 }
 
-fn route_actions(route: &Route) -> Vec<GroundAction> {
+fn route_actions(route: &Route) -> Vec<Action> {
     route.steps.iter().map(|step| step.action.clone()).collect()
 }
 
@@ -561,7 +561,7 @@ fn the_horizon_counts_the_steps_after_the_walk() {
 
 /// The rooms each walk from `start` reaches, in order, with the steps it adds
 /// to `start`.
-fn walked(query: &Query<'_>, start: Walk<'_>) -> Vec<(EntityId, Vec<GroundAction>)> {
+fn walked(query: &Query<'_>, start: Walk<'_>) -> Vec<(EntityId, Vec<Action>)> {
     let from = start.steps.len();
     let mut rooms = Vec::new();
     query
@@ -659,7 +659,7 @@ fn a_walk_from_a_modeled_node_reads_its_doors() {
         steps: vec![RouteStep {
             planned,
             action: opened,
-            outcome: node.outcome,
+            results: node.results,
         }],
         cost: 1,
     };

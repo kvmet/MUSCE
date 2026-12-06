@@ -1,13 +1,13 @@
-//! Verb handler tests, split by concern to mirror the source module layout
+//! Verb tests, split by concern to mirror the source module layout
 //! (`observe`, `manipulate`, `movement`, `social`, `control`) plus the agency
 //! `perform`/affordance-guard tests. The shared world fixture and the
-//! outbound-buffer readers live here; each submodule pulls them in with
+//! staged-event readers live here; each submodule pulls them in with
 //! `use super::*`.
 
 use super::help;
 use crate::exits::{LeadsFrom, LeadsTo};
 use crate::kinds::{Exit, Item, Player};
-use musce::action::{Audience, Caller, Ctx, Outbound, Verdict};
+use musce::action::{Audience, Caller, Ctx, StagedEvent, Verdict};
 use musce::wire::ConnectionId;
 use musce::world::EntityBuilder;
 use musce::world::{Description, EntityId, Locus, Name, World};
@@ -79,8 +79,8 @@ fn link(w: &mut World, from: EntityId, to: EntityId, dir: &str) {
     w.relate::<LeadsTo>(exit, to).unwrap();
 }
 
-/// Run a handler and return its emitted (pre-resolution) outbound buffer.
-fn run(world: &mut World, actor: EntityId, f: impl FnOnce(&mut Ctx)) -> Vec<Outbound> {
+/// Run a verb and return its emitted (pre-resolution) staged events.
+fn run(world: &mut World, actor: EntityId, f: impl FnOnce(&mut Ctx)) -> Vec<StagedEvent> {
     let affordances = crate::affordances::build(world, &musce::action::CapRegistry::new()).unwrap();
     let mut out = Vec::new();
     let verdict = Verdict::guest();
@@ -94,19 +94,19 @@ fn run(world: &mut World, actor: EntityId, f: impl FnOnce(&mut Ctx)) -> Vec<Outb
     out
 }
 
-/// The lines directed at a specific party, not broadcast to a locus. A handler's
+/// The lines directed at a specific party, not broadcast to a locus. A verb's
 /// first-person feedback is entity-addressed now (the narrating perform emits
 /// `to_entity(actor)` so an NPC's self-line reaches no one), so both a
 /// connection-addressed reply and an entity-addressed one count as directed
 /// output here.
-fn self_feedback(out: &[Outbound]) -> Vec<String> {
+fn self_feedback(out: &[StagedEvent]) -> Vec<String> {
     out.iter()
         .filter(|o| matches!(o.event.to, Audience::Connection(_) | Audience::Entity(_)))
         .map(|o| o.event.text.clone())
         .collect()
 }
 
-fn room_narration(out: &[Outbound]) -> Vec<String> {
+fn room_narration(out: &[StagedEvent]) -> Vec<String> {
     out.iter()
         .filter(|o| matches!(o.event.to, Audience::Locus(_)))
         .map(|o| o.event.text.clone())

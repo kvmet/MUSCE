@@ -2,8 +2,9 @@
 import type { ParameterBinding } from "./ParameterBinding";
 
 /**
- * A complete canonical act request. Bindings name app-defined input parameters;
- * there are no engine-defined roles or fixed arity. Actor identity comes from the
- * authenticated session and results are server-produced only.
+ * A client message that performs one complete canonical action. Bindings name
+ * app-defined input parameters; there are no engine-defined roles or fixed
+ * arity. Actor identity comes from the authenticated session and results are
+ * server-produced only.
  */
 export type Perform = { affordance: string, inputs: Array<ParameterBinding>, };

@@ -44,7 +44,7 @@ Only the cursor lives on the acting entity.
 struct Program(Vec<Beat>);
 struct Beat {
     delay: u32,     // ticks to wait before THIS beat fires
-    intent: Intent, // a rule-checked intent, not a raw Action (see below)
+    intent: Intent, // a rule-checked intent, not a raw Mutation (see below)
 }
 
 // Instance: a component on the acting entity. Persisted; resumes mid-play.
@@ -63,10 +63,10 @@ a reload, so `Instance.program` still resolves after a restart. Keeping programs
 in the world (rather than a runtime registry a bare-`fn` system could not close
 over) is what lets the sweep stay a pure `System` while "World is truth" holds.
 
-## Intents, not raw Actions
+## Intents, not raw mutations
 
-A beat holds an **intent**, not a raw `Action`, so a scripted actor runs the same
-gameplay rules a player command does. `execute` is rule-free (see actions.md), so
+A beat holds an **intent**, not a raw `Mutation`, so a scripted actor runs the same
+gameplay rules a player command does. `apply` is rule-free (see mutations.md), so
 a beat emitting a bare `Move` would skip the locked-door check; going through the
 shared rule helper keeps a scripted mover subject to the same rules as a player.
 
@@ -115,7 +115,7 @@ hecs is one-component-per-type, so concurrent sequences are a
 fires due instances, and retains the unfinished ones. Each instance has its own
 cursor / `next_at` / `repeat`, so one entity can run an effect and a patrol at
 once (the case the moment effects exist). When two instances act on the same
-entity in one tick, they resolve by execution order (later overrides earlier),
+entity in one tick, they resolve in firing order (later overrides earlier),
 which is fine until real contention appears. Addressing a single running sequence
 independently would mean promoting it to its own entity related to the actor; that
 is heavier than the current need.
@@ -137,7 +137,7 @@ varies-per-entity behavior is a sequence.
 
 ## Delay, tick resolution, and the attach guard
 
-A beat applies inline in the sweep, so 0-delay beats resolve in the same tick. The
+A beat fires inline in the sweep, so 0-delay beats resolve in the same tick. The
 infinite-loop hazard (a repeating all-zero-delay cycle) is made structurally
 impossible at **attach**, not caught by a per-tick fuse: `attach` requires a
 repeating sequence to have positive total cycle delay (the sum of beat delays). A

@@ -337,7 +337,7 @@ def PlanQuery.stepOf (x : PNode R C Prm A)
 /-- The tests D4.2 applies to a label at a node: its mode is admitted, its
 inputs resolve through the node's store, the actor and inputs are live, the
 gate holds at the query's fixed authority context (through `Q.reg`), the
-guards hold, and the resolved GroundAction is not excluded. -/
+guards hold, and the resolved Action is not excluded. -/
 def PlanQuery.appTest (x : PNode R C Prm A) (a : PlannedAction A Prm) : Prop :=
   Q.reg.modeAdmitted a.affordance = true ∧
     ∃ vs, resolveAction a (Q.bnd x) = some vs ∧
@@ -1484,7 +1484,7 @@ theorem PlanQuery.bnd_rebaseNode (O : Observation R C) (F : Entity) (x : PNode R
   rw [rebaseNode_snoc, Q.bnd_snoc, Q.bnd_snoc]
 
 /-- D5.3's rebase laws over the model, against a world whose reads keep the
-store, which is the executor's: a successor rebased onto a read has that read
+store, which is what `apply` writes: a successor rebased onto a read has that read
 as its state, and a node rebased onto its own state is kept. -/
 theorem PlanQuery.rebases
     {w : World Au (PlanState R C Prm) (PlannedAction A Prm) (RawCommit R C) BlockReason

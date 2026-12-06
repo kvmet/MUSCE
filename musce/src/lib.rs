@@ -18,7 +18,7 @@ pub use musce_macros::affordance;
 /// layer an app builds its entities and rules on.
 pub mod world {
     pub use musce_core::marker;
-    pub use musce_core::{Map, Value};
+    pub use musce_core::{Json, Map};
 
     pub use musce_core::{
         AcyclicRelation, Cascade, Containment, RelTarget, Relation, RelationError, RelationRole,
@@ -40,15 +40,15 @@ pub mod world {
 pub mod action {
     pub use musce_action::actor_name;
     pub use musce_action::{Abort, Exhausted, Meter};
-    pub use musce_action::{Action, ActionKind, ExecError, execute};
-    pub use musce_action::{Actors, Audience, Event, Outbound, resolve};
+    pub use musce_action::{Actors, Audience, Event, StagedEvent, resolve};
     pub use musce_action::{
         AdapterError, AffordanceDefinition, AffordanceHandler, AffordanceRegistry,
-        AffordanceRegistryBuilder, ClassifiedOffer, EffectContractError, EffectOracle,
-        GroundingError, HandlerOutcome, InputCandidates, NarrationCtx, OfferProposal, OfferStatus,
+        AffordanceRegistryBuilder, BindingError, ClassifiedOffer, EffectContractError,
+        EffectOracle, HandlerOutcome, InputCandidates, NarrationCtx, OfferProposal, OfferStatus,
         PerformCtx, PerformError, PerformOutcome, Refusal, RegistryError, SchemaError,
         TypedHandlerOutcome,
     };
+    pub use musce_action::{ApplyError, Mutation, MutationKind, apply};
     pub use musce_action::{
         Caller, CommandTable, Gate, VerbFn, dispatch_command, dispatch_perform,
     };
@@ -56,7 +56,7 @@ pub mod action {
     pub use musce_action::{ColdOp, Ctx, System, SystemCtx, run_systems};
     pub use musce_action::{GaugeDirection, GaugeId, GaugeLevel, GaugeTarget};
 
-    /// Canonical typed affordance schemas and grounded values.
+    /// Canonical typed affordance schemas and action values.
     pub mod schema {
         pub use musce_action::schema::*;
     }
@@ -123,8 +123,8 @@ pub use musce_host::{
 /// handle, the command context, the mutation path, the common components), so the
 /// canonical grouped paths stay available without forcing dozens of imports.
 pub mod prelude {
-    pub use crate::action::{Action, Ctx, SystemCtx, execute};
+    pub use crate::action::{Ctx, Mutation, SystemCtx, apply};
     pub use crate::world::EntityBuilder;
-    pub use crate::world::{Description, EntityId, Locus, Name, NamedComponent, Value, World};
+    pub use crate::world::{Description, EntityId, Json, Locus, Name, NamedComponent, World};
     pub use crate::{App, Config, run};
 }

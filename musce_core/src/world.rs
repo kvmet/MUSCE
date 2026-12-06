@@ -754,7 +754,7 @@ impl World {
 
     /// Type-erased relate: dispatch to the relation registered under `tag` (its
     /// forward-link TARGET_TAG). The runtime face of relate, used by the Relate
-    /// action so wiring rides the executor like every other mutation.
+    /// mutation so wiring rides `apply` like every other mutation.
     pub fn relate_tag(
         &mut self,
         source: EntityId,
@@ -771,10 +771,10 @@ impl World {
     }
 
     /// Type-erased unrelate: clear the forward link of the relation registered
-    /// under `tag`. The runtime face of unrelate, used by the Unrelate action.
+    /// under `tag`. The runtime face of unrelate, used by the Unrelate mutation.
     /// Clearing a link that is not set is a no-op `Ok`, matching the typed
-    /// `unrelate`. The type-erased executor-facing path still rejects a missing
-    /// source so every action names a live subject.
+    /// `unrelate`. The type-erased path `apply` uses still rejects a missing
+    /// source so every mutation names a live subject.
     pub fn unrelate_tag(&mut self, source: EntityId, tag: &str) -> Result<(), RelationError> {
         let f = self
             .relations
@@ -863,9 +863,9 @@ impl World {
         })
     }
 
-    /// Walk every descendant of `root` in an acyclic relation. `visit` sees each
+    /// Traverse every descendant of `root` in an acyclic relation. `visit` sees each
     /// descendant once and controls traversal with [`Walk`]: descend into that
-    /// entity, prune its subtree, or stop the whole walk. The root itself is not
+    /// entity, prune its subtree, or stop the whole traversal. The root itself is not
     /// visited. Order is unspecified because reverse relation lists are unordered.
     ///
     /// The traversal owns its DFS stack; the underlying [`World::sources_of`]
@@ -1005,7 +1005,7 @@ impl World {
     /// The zone an entity belongs to, extracted into the snapshot row for future
     /// shard-scoped loading. Unassigned until sharding exists, so every entity is
     /// `None` today. This is the **one place** a zone is derived, so when zones
-    /// become real the choice is forced here: derive it (e.g. walk containment to a
+    /// become real the choice is forced here: derive it (e.g. traverse containment to a
     /// zone-root) or read it from a zone relation. It must **never** become a raw
     /// `EntityId` kept as authoritative component data in the blob, which would be a
     /// cross-reference the despawn cascade cannot see (see sharding.md).

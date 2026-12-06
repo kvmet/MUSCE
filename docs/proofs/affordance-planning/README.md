@@ -234,7 +234,7 @@ T6.1 stands on the approved rework for `Optimal`; its `Route` case rests on
 T4.7 and T4.8.
 Section 5's continuation is revised, pending review: each step's witness is
 the last supporting successor rebased onto the world the step reads, so other
-actors may commit between beats, and a step with no successor at its witness
+actors may commit between turns, and a step with no successor at its witness
 is `Stale`. T6.1(2) then concludes a rebased route at the returned cost, and a
 route from the root when nothing commits between steps
 ([rework register](rework-register.md)).

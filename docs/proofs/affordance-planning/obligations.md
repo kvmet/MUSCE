@@ -71,7 +71,7 @@ No universal absent reading or gauge-dependency metadata is assumed.
 C-D3.8 defines the agreed weight interface on Known values and producer references
 in a fixed query context. The app owns the assignment method and defaults;
 affordance macros and schemas carry no weight hints. Production must extend the
-current concrete GroundAction cost interface to accept planned arguments.
+current concrete Action cost interface to accept planned arguments.
 
 ## Evidence discipline
 
@@ -167,7 +167,7 @@ step changed an approved theorem.
 | SetRelation, ClearRelation, SetComponent, RemoveComponent | C-D1.7 syntax; C-D2.3 clauses and C-D2.6 to C-D2.10 construction |
 | SetLocus, ClearLocus, ShiftGauge, Create, Destroy | C-D1.7 core effects (Create, Destroy, SetLocus, ClearLocus); ShiftGauge is Extension 1; fresh-allocation certification remains R3 |
 | Min/Max and availability postconditions | Extension 1 (measure endpoints); old D2.3/D2.5 and T2.4 are pre-rewrite |
-| PartialGrounding, GroundAction, ActionOutcome, PlanArgument | Concrete Entity values and scope here; binding and execution proofs owed by Sections 3 and 5 |
+| PartialAction, Action, ActionResults, PlanArgument | Concrete Entity values and scope here; binding and execution proofs owed by Sections 3 and 5 |
 | Gate and Deterministic, Contested, Opaque resolution | Applicability and outcome contracts owed by Sections 4 and 5 |
 
 Repository anchors are [schema.rs](../../../musce_action/src/schema.rs),

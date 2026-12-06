@@ -10,7 +10,7 @@
 //! The loop, once per scheduled tick per uncontrolled hungry creature: a
 //! **metabolism** moves the pang (up while unmet, down while fed); the **drive**
 //! reads the pang and, past a threshold, emits the `fed(actor)` goal; the planning
-//! **manager** plans `take -> eat` and runs it a beat per tick through the same
+//! **manager** plans `take -> eat` and runs it a turn per tick through the same
 //! `perform` a player's verb hits. There is no arbiter here: one drive has nothing to contend with (the
 //! arbiter earns its keep on the magpie's two competing drives). Everything is game
 //! content over `musce_agency`'s generic mechanism; the mid-search binding it leans
@@ -111,7 +111,7 @@ pub fn consume(ctx: &mut SystemCtx) {
         return;
     }
 
-    // Collect first: pursuing a plan below mutates the same world we would otherwise
+    // Collect first: pursuing a goal below mutates the same world we would otherwise
     // be iterating.
     let eaters: Vec<EntityId> = ctx
         .world
@@ -136,7 +136,7 @@ pub fn consume(ctx: &mut SystemCtx) {
             continue;
         };
         Manager::scoped(ctx.world, |manager, _| {
-            manager.commit(eater, goal.predicate)
+            manager.pursue(eater, goal.predicate)
         });
     }
 }
@@ -172,7 +172,7 @@ fn step_need(level: u32, satisfied: bool) -> u32 {
 mod tests {
     use super::*;
     use crate::kinds::{Creature, Edible, Item};
-    use musce::action::{Audience, Outbound};
+    use musce::action::{Audience, StagedEvent};
     use musce::world::EntityBuilder;
     use musce::world::{Description, Locus, Name};
     use std::time::SystemTime;
@@ -225,7 +225,7 @@ mod tests {
 
     /// Run `consume` at `tick`, then the pursuits through the cadence period it
     /// starts, returning the output.
-    fn tick(world: &mut World, tick: u64) -> Vec<Outbound> {
+    fn tick(world: &mut World, tick: u64) -> Vec<StagedEvent> {
         let affordances =
             crate::affordances::build(world, &musce::action::CapRegistry::new()).unwrap();
         let mut out = Vec::new();
@@ -251,7 +251,7 @@ mod tests {
         w.get::<Hunger>(eater).map(|h| h.pang).unwrap_or(0)
     }
 
-    fn room_narration(out: &[Outbound]) -> Vec<String> {
+    fn room_narration(out: &[StagedEvent]) -> Vec<String> {
         out.iter()
             .filter(|o| matches!(o.event.to, Audience::Locus(_)))
             .map(|o| o.event.text.clone())
@@ -259,8 +259,8 @@ mod tests {
     }
 
     /// The consume drive, live and exercising mid-search binding: an idle mouse grows
-    /// hungry over scheduled ticks, then at the threshold the planner grounds the
-    /// unnamed food in `eat`'s guard against what the mouse knows and runs
+    /// hungry over scheduled ticks, then at the threshold the planner binds the
+    /// unnamed food by `eat`'s guard against what the mouse knows and runs
     /// `take -> eat` through the real `perform`. The mouse ends fed, the bread ends
     /// eaten (no longer edible), and the pang is relieved as it rests fed.
     #[test]
@@ -311,12 +311,12 @@ mod tests {
         );
     }
 
-    /// The room hears *every* beat, not just the last. The mouse must take the loose
-    /// crust before it can eat it, so the two-beat plan narrates the take and the eat
-    /// in turn, the same lines a player would produce. Both beats are the canonical
+    /// The room hears *every* turn, not just the last. The mouse must take the loose
+    /// crust before it can eat it, so the two-step route narrates the take and the eat
+    /// in order, the same lines a player would produce. Both steps are the canonical
     /// affordance prose.
     #[test]
-    fn the_room_hears_each_beat_of_the_meal() {
+    fn the_room_hears_each_turn_of_the_meal() {
         let mut f = fixture();
 
         let mut out = Vec::new();

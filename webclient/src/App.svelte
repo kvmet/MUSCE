@@ -73,7 +73,7 @@
   conn.onOpen(() => {
     // Embody (a bare `@play` seats a guest), then read the world.
     conn.send({ t: "line", line: "@play" });
-    conn.send({ t: "query", q: "snapshot" });
+    conn.send({ t: "lookup", q: "snapshot" });
   });
   conn.onClose(() => {
     authenticated = false;
@@ -82,15 +82,15 @@
 
   // Re-read after a mutation: the tree, and the offers for the current selection.
   function refresh() {
-    conn.send({ t: "query", q: "snapshot" });
-    if (selected !== null) conn.send({ t: "query", q: "offers", clicked: selected });
+    conn.send({ t: "lookup", q: "snapshot" });
+    if (selected !== null) conn.send({ t: "lookup", q: "offers", clicked: selected });
   }
 
   function select(id: string) {
     selected = id;
     pending = null;
     textInput = "";
-    conn.send({ t: "query", q: "offers", clicked: id });
+    conn.send({ t: "lookup", q: "offers", clicked: id });
   }
 
   function act(offer: Offer) {

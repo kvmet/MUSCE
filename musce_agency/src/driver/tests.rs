@@ -1,12 +1,12 @@
 use super::*;
 use musce_action::schema::{
-    ActionOutcome, AffordanceId, AffordanceSchema, ComponentId, Condition, Effect, Guard, Local,
+    ActionResults, AffordanceId, AffordanceSchema, ComponentId, Condition, Effect, Guard, Local,
     LocalId, OptionalEntity, Parameter, ParameterId, ParameterMode, Resolution, Term, Value,
     ValueSort,
 };
 use musce_action::state::StateRegistry;
 use musce_action::{
-    AffordanceRegistryBuilder, Gate, HandlerOutcome, Outbound, Refusal, SystemCtx, Verdict,
+    AffordanceRegistryBuilder, Gate, HandlerOutcome, Refusal, StagedEvent, SystemCtx, Verdict,
 };
 use musce_core::EntityBuilder;
 use musce_core::{Containment, Description, Locus, NamedComponent, Relation};
@@ -15,17 +15,17 @@ use std::time::SystemTime;
 use crate::plan::Unit;
 use musce_action::CapRegistry;
 
-fn action(name: &str, input: EntityId) -> GroundAction {
-    GroundAction::new(
+fn action(name: &str, input: EntityId) -> Action {
+    Action::new(
         AffordanceId::new(name).unwrap(),
         EntityId(1),
         vec![Value::Entity(input)],
     )
 }
 
-/// A beat dispatched at `world` whose one modeled successor writes nothing
+/// A turn dispatched at `world` whose one modeled successor writes nothing
 /// and returns `results`.
-fn pending(world: &World, action: GroundAction, results: Vec<Value>) -> Pending {
+fn pending(world: &World, action: Action, results: Vec<Value>) -> Pending {
     let state = StateRegistry::new();
     Pending {
         step: StepId(0),
@@ -33,7 +33,7 @@ fn pending(world: &World, action: GroundAction, results: Vec<Value>) -> Pending 
         results: Vec::new(),
         baseline: state.baseline(world),
         successors: vec![(
-            ActionOutcome::new(results),
+            ActionResults::new(results),
             Node::new(world).expected(&state).unwrap(),
         )],
     }
@@ -48,7 +48,7 @@ fn planned(name: &str, step: usize, input: PlanArgument) -> PlannedAction {
 }
 
 #[test]
-fn a_handler_refusal_excludes_the_exact_pending_grounding_and_discards_the_stale_tail() {
+fn a_handler_refusal_excludes_the_exact_pending_action_and_discards_the_stale_tail() {
     let world = World::new();
     let registry = AffordanceRegistry::empty(&world).unwrap();
     let refused = action("try", EntityId(2));
@@ -102,7 +102,7 @@ fn a_refusal_the_planner_can_read_replans_without_excluding() {
 }
 
 #[test]
-fn commitment_preserves_the_remaining_plan() {
+fn a_commit_preserves_the_remaining_route() {
     let world = World::new();
     let registry = AffordanceRegistry::empty(&world).unwrap();
     let next = planned("finish", 1, PlanArgument::Known(EntityId(3)));
@@ -113,7 +113,7 @@ fn commitment_preserves_the_remaining_plan() {
     pursuit.record(
         &registry,
         &world,
-        &Ok(PerformOutcome::Committed(ActionOutcome::empty())),
+        &Ok(PerformOutcome::Committed(ActionResults::empty())),
     );
 
     assert!(pursuit.excluded.is_empty());
@@ -121,7 +121,7 @@ fn commitment_preserves_the_remaining_plan() {
 }
 
 #[test]
-fn an_error_stops_the_pursuit_without_excluding_the_grounding() {
+fn an_error_stops_the_pursuit_without_excluding_the_action() {
     let world = World::new();
     let registry = AffordanceRegistry::empty(&world).unwrap();
     let failing = action("try", EntityId(2));
@@ -226,7 +226,7 @@ pub(crate) fn execution_fixture(with_take: bool, refuse_bad: bool) -> ExecutionF
                     .as_entity()
                     .expect("the performer validates the entity input");
                 ctx.world.move_entity(item, ctx.actor()).unwrap();
-                HandlerOutcome::committed(ActionOutcome::empty())
+                HandlerOutcome::committed(ActionResults::empty())
             })
             .unwrap();
     }
@@ -278,7 +278,7 @@ pub(crate) fn execution_fixture(with_take: bool, refuse_bad: bool) -> ExecutionF
                 return HandlerOutcome::refused("bad tool refused");
             }
             ctx.world.insert(ctx.actor(), Locus).unwrap();
-            HandlerOutcome::committed(ActionOutcome::empty())
+            HandlerOutcome::committed(ActionResults::empty())
         })
         .unwrap();
     let registry = builder.build(&world).unwrap();
@@ -301,9 +301,9 @@ pub(crate) fn execution_fixture(with_take: bool, refuse_bad: bool) -> ExecutionF
 fn perform(
     world: &mut World,
     registry: &AffordanceRegistry,
-    action: &GroundAction,
+    action: &Action,
 ) -> Result<PerformOutcome, PerformError> {
-    let mut out: Vec<Outbound> = Vec::new();
+    let mut out: Vec<StagedEvent> = Vec::new();
     let mut ctx = SystemCtx::new(world, registry, 0, SystemTime::UNIX_EPOCH, &[], &mut out);
     ctx.perform(&Verdict::guest(), action)
 }
@@ -373,7 +373,7 @@ fn real_refusal_replans_from_committed_partial_progress() {
 }
 
 #[test]
-fn stale_grounding_is_refused_then_replanned_to_a_live_entity() {
+fn a_stale_action_is_refused_then_replanned_to_a_live_entity() {
     let mut fixture = execution_fixture(false, false);
     let known = [fixture.item, fixture.bad, fixture.good];
     let mut driver = Driver::new(fixture.actor, fixture.goal.clone(), 2, u64::MAX);
@@ -422,7 +422,7 @@ fn stale_grounding_is_refused_then_replanned_to_a_live_entity() {
 }
 
 #[test]
-fn a_guard_refused_grounding_commits_once_its_cause_is_fixed() {
+fn a_guard_refused_action_commits_once_its_cause_is_fixed() {
     let mut fixture = execution_fixture(false, false);
     let known = [fixture.item, fixture.bad, fixture.good];
     let mut driver = Driver::new(fixture.actor, fixture.goal.clone(), 2, u64::MAX);
@@ -597,8 +597,8 @@ fn the_gate_reads_the_callers_verdict() {
     }
 }
 
-fn action_by(actor: EntityId, name: &str, input: EntityId) -> GroundAction {
-    GroundAction::new(
+fn action_by(actor: EntityId, name: &str, input: EntityId) -> Action {
+    Action::new(
         AffordanceId::new(name).unwrap(),
         actor,
         vec![Value::Entity(input)],

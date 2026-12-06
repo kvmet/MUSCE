@@ -5,7 +5,7 @@
 > built; `StateRegistry` registers point evaluators and total ordered
 > `GaugeRegion`s, maps readings into regions, and evaluates canonical one-sided
 > thresholds, and `EffectOracle` verifies strict post-commit region movement. The
-> reference app exercises evaluation, guards, and execution with its app-owned
+> reference app exercises evaluation, guards, and perform with its app-owned
 > health gauge and `attack` affordance. The planner admits no gauge condition or
 > effect until Extension 1; the planning rules below are that extension's design.
 
@@ -23,12 +23,12 @@ truth and returns a qualitative position:
 read(entity, GaugeId) -> Option<GaugeLevel>
 ```
 
-A gauge has no independently settable storage. Changing it means executing an
+A gauge has no independently settable storage. Changing it means performing an
 action that mutates the backing world state. Most evaluators will read one
 component, but they may combine several. `None` means the gauge does not apply to
 that entity.
 
-The point read is the execution and evaluation primitive. Defer batch evaluation
+The point read is the primitive for perform and evaluation. Defer batch evaluation
 until repeated reads measure hot. Gauge indexing needs a concrete candidate/range
 query and source-invalidation contract; it does not follow from point reads alone.
 
@@ -106,8 +106,8 @@ choose desirable targets.
 Raw targets are not canonical planner conditions. They cannot appear in
 affordance `requires` or `effects`, or planner goals. A
 deterministic handler may query one while calculating its guaranteed transition,
-but cannot use it as an undeclared refusal rule; a commitment decision that cannot
-be expressed through registered qualitative guards makes the affordance opaque.
+but cannot use it as an undeclared refusal rule; a commit-or-refuse decision that
+cannot be expressed through registered qualitative guards makes the affordance opaque.
 
 Goal and guard targets are one-sided qualitative thresholds:
 
@@ -203,7 +203,7 @@ other gauges such as trust or fear. This follows the relation layer's general
 approach to richer many-to-many state: the relationship becomes an entity with
 ordinary relations and components.
 
-An action that praises Bob grounds the same `attitude` parameter and advertises:
+An action that praises Bob binds the same `attitude` parameter and advertises:
 
 ```text
 ShiftGauge(attitude, Affinity, Up)
@@ -225,8 +225,8 @@ attacks to reach `GaugeAtMost(target, health, depleted)` without knowing hit poi
 arithmetic.
 
 Reaching `depleted` sets hit points to zero as part of the strike. A separate app
-system reacts to that threshold and destroys the entity through the structural
-executor. This keeps the attack's advertised effect unconditional: ordinary
+system reacts to that threshold and destroys the entity with a `Destroy`
+mutation through `apply`. This keeps the attack's advertised effect unconditional: ordinary
 attacks do not falsely promise that every hit destroys its target.
 
 ## Component values and thresholds
@@ -261,9 +261,9 @@ duplicate region declarations and requires a total cover from `GaugeLevel::MIN` 
 `GaugeLevel::MAX`. A registered evaluator returning `None` means the gauge does not
 apply to that entity; an unknown gauge or region is an evaluation error.
 
-## Planner and execution obligations
+## Planner and perform obligations
 
-The planning obligations are Extension 1 design; the execution obligations are
+The planning obligations are Extension 1 design; the perform obligations are
 built.
 
 - Planning compares only matching gauge ids and terms.
@@ -272,8 +272,8 @@ built.
   in that direction.
 - Search bounds repetition by the finite registered region order and its own lower
   budgets.
-- A grounded step rechecks any gauge guard before committing.
-- After execution, an oracle verifies that the registered region moved strictly in
+- Perform rechecks any gauge guard before the action commits.
+- After the action commits, an oracle verifies that the registered region moved strictly in
   the advertised direction for the selected entity, requiring both readings.
 - Staying in the same region or moving oppositely is metadata drift and fails the
   oracle.

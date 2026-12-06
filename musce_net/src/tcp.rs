@@ -105,8 +105,8 @@ pub struct TcpWriter(OwnedWriteHalf);
 impl MessageWriter for TcpWriter {
     async fn write(&mut self, message: &ServerMsg) -> io::Result<()> {
         let ServerMsg::Event { text, .. } = message else {
-            // A line-mode client never sends a typed request, so a structured
-            // message routed here is an upstream bug, not content to render.
+            // A line-mode client never sends a typed message, so a structured
+            // server message routed here is an upstream bug, not content to render.
             tracing::debug!("dropping a structured message bound for a line-mode connection");
             return Ok(());
         };

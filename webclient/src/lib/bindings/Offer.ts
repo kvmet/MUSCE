@@ -5,6 +5,6 @@ import type { ParameterBinding } from "./ParameterBinding";
 import type { ParameterDecl } from "./ParameterDecl";
 
 /**
- * One app-exposed partial canonical grounding and its engine classification.
+ * One app-exposed partial canonical action and its engine classification.
  */
 export type Offer = { affordance: string, display_name: string, parameters: Array<ParameterDecl>, bindings: Array<ParameterBinding>, candidates: Array<InputCandidates>, status: OfferStatus, };

@@ -1,5 +1,5 @@
 use super::*;
-use musce_action::{Event, Outbound, SystemCtx};
+use musce_action::{Event, StagedEvent, SystemCtx};
 use musce_core::Controls;
 use std::time::SystemTime;
 
@@ -47,11 +47,13 @@ fn system_destruction_restores_character_audience_in_the_same_tick() {
     }
     fn narrate_to_character(ctx: &mut SystemCtx) {
         let bodies = *ctx.world.resource::<Bodies>().unwrap();
-        ctx.world_and_out().1.push(Outbound::new(Event::to_entity(
-            bodies.character,
-            EventKind::Narration,
-            "You are yourself again.",
-        )));
+        ctx.world_and_out()
+            .1
+            .push(StagedEvent::new(Event::to_entity(
+                bodies.character,
+                EventKind::Narration,
+                "You are yourself again.",
+            )));
     }
 
     let (mut world, dispatch, bodies) = focused_session(vec![destroy_puppet, narrate_to_character]);
@@ -83,43 +85,43 @@ fn system_output_uses_final_focus_and_world_before_the_next_system_runs() {
         let change = *ctx.world.resource::<FocusChange>().unwrap();
         let (world, out) = ctx.world_and_out();
         out.extend([
-            Outbound::new(Event::to_entity(
+            StagedEvent::new(Event::to_entity(
                 change.body,
                 EventKind::Narration,
                 "entity",
             )),
-            Outbound::new(Event::to_locus(change.room, EventKind::Narration, "locus")),
-            Outbound::excluding(
+            StagedEvent::new(Event::to_locus(change.room, EventKind::Narration, "locus")),
+            StagedEvent::excluding(
                 Event::to_locus(change.room, EventKind::Narration, "old exclusion"),
                 vec![bodies.puppet],
             ),
-            Outbound::excluding(
+            StagedEvent::excluding(
                 Event::to_locus(change.room, EventKind::Narration, "excluded locus"),
                 vec![change.body],
             ),
-            Outbound::excluding(
+            StagedEvent::excluding(
                 Event::to_entity(change.body, EventKind::Narration, "excluded entity"),
                 vec![change.body],
             ),
-            Outbound::excluding(
+            StagedEvent::excluding(
                 Event::to_connection(ConnectionId(1), EventKind::Feedback, "direct"),
                 vec![bodies.puppet],
             ),
-            Outbound::excluding(
+            StagedEvent::excluding(
                 Event::to_connection(ConnectionId(2), EventKind::Feedback, "excluded direct"),
                 vec![change.body],
             ),
-            Outbound::new(Event::to_connection(
+            StagedEvent::new(Event::to_connection(
                 ConnectionId(3),
                 EventKind::System,
                 "unbound",
             )),
-            Outbound::new(Event::to_entity(
+            StagedEvent::new(Event::to_entity(
                 bodies.puppet,
                 EventKind::Narration,
                 "old entity",
             )),
-            Outbound::new(Event::to_locus(
+            StagedEvent::new(Event::to_locus(
                 change.old_room,
                 EventKind::Narration,
                 "old locus",
@@ -135,17 +137,17 @@ fn system_output_uses_final_focus_and_world_before_the_next_system_runs() {
             .set_focus(bodies.character, bodies.puppet)
             .unwrap();
         ctx.world_and_out().1.extend([
-            Outbound::new(Event::to_entity(
+            StagedEvent::new(Event::to_entity(
                 bodies.puppet,
                 EventKind::Narration,
                 "later puppet",
             )),
-            Outbound::new(Event::to_entity(
+            StagedEvent::new(Event::to_entity(
                 change.body,
                 EventKind::Narration,
                 "abandoned body",
             )),
-            Outbound::new(Event::to_connection(
+            StagedEvent::new(Event::to_connection(
                 ConnectionId(3),
                 EventKind::System,
                 "end",

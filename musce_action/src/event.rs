@@ -1,4 +1,4 @@
-//! The semantic, world-addressed output vocabulary handlers author against. An
+//! The semantic, world-addressed output vocabulary verbs and handlers author against. An
 //! `Event` names *what* to say and *who* should perceive it (an `Audience`); the
 //! resolver turns that into per-connection [`Delivery`]s. This lives in
 //! the action layer, not `musce_proto`, because `Audience::Entity`/`Locus` address
@@ -65,7 +65,7 @@ impl Event {
 
 /// An event resolved to one connection: the only output the action layer hands
 /// the host. It has no form for closing a connection or answering a typed
-/// request, so a handler cannot do either.
+/// client message, so a verb or handler cannot do either.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Delivery {
     pub to: musce_proto::ConnectionId,

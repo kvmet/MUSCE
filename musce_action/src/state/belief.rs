@@ -1,5 +1,5 @@
 //! Belief over a node: a remembered slot replaces the live one, and the node
-//! stays coherent (C-D1.3), so a plan may start from it.
+//! stays coherent (C-D1.3), so planning may start from it.
 
 use std::collections::HashSet;
 
@@ -36,7 +36,7 @@ impl BeliefError {
 impl Node<'_> {
     /// Set `slot` to `reading`, keeping the node coherent. A relation slot
     /// takes a target and a stored component a presence. Charges one unit,
-    /// and one per entity the cycle check walks.
+    /// and one per entity the cycle check traverses.
     pub fn believe(
         &mut self,
         state: &StateRegistry,
@@ -101,7 +101,7 @@ impl Node<'_> {
             })
     }
 
-    /// Whether the edge `source -> target` closes a cycle: the walk up from
+    /// Whether the edge `source -> target` closes a cycle: the traversal up from
     /// `target` returns to `source` or repeats an entity.
     fn cycles(
         &self,

@@ -228,9 +228,9 @@ knowledge-scoped `live ∩ K`) and refusal reason, and its effect list. A
 refusal reason is opaque data: no applicability, dispatch, or transition rule
 reads it.
 
-The gate is C-D1.7's `gate(auth, actor, GroundAction)`: it takes an authority
+The gate is C-D1.7's `gate(auth, actor, Action)`: it takes an authority
 context of the app's opaque type `Au`, the actor, and the resolved inputs (the
-GroundAction is this schema's affordance with those inputs). The model never
+Action is this schema's affordance with those inputs). The model never
 inspects an `Au` value. A Lean function is total and deterministic, so the gate
 terminates and is stable, and it takes no observation, store, or frontier, so
 it reads no state. -/

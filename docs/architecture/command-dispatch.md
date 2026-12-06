@@ -5,34 +5,35 @@
 > resolution all ship in `musce_action`, which also owns the world-addressed
 > `Event`/`Audience` authoring vocabulary and the connection-bound `Delivery` a
 > resolved event becomes. The channel envelopes (`Incoming`/`Input` in,
-> `Outgoing`/`Output` out) are `musce_proto`. This document covers the input edge (a command becoming a verb
-> call) and the output edge (verbs emitting `Event`s); the action vocabulary and
-> the executor those verbs drive are in [actions.md](actions.md).
+> `Outgoing`/`Output` out) are `musce_proto`. This document covers the input edge (a command
+> becoming a verb call) and the output edge (verbs emitting `Event`s); the
+> mutation vocabulary and `apply`, which those verbs drive, are in
+> [mutations.md](mutations.md).
 
 ## Command, action, and mutation
 
 The thread boundary is unchanged from `concurrency.md`: the net thread speaks
 `Incoming` in and a connection-bound `Outgoing` out (the host wraps each resolved
-`Delivery` as one; net never sees the world-addressed `Event`/`Audience`). The
-structural `Action` is internal to the sim and never crosses the channel.
+`Delivery` as one; net never sees the world-addressed `Event`/`Audience`). A
+`Mutation` is internal to the sim and never crosses the channel.
 
 - A **command** is what a player tells their actor to do: a typed line or a
   pointed `Perform`. It may be refused.
-- An **action** (`GroundAction`) is one actor running one affordance with every
+- An **action** (`Action`) is one actor running one affordance with every
   input bound. A gameplay verb parses a command into an action and performs it.
-- A **mutation** (the structural `Action`) is one change to the world, made by
+- A **mutation** (`Mutation`) is one change to the world, made by
   the affordance's handler.
 
 Two distinct error channels. A refusal (a verb's parse failure, or the
 performer's `Refusal`) changes nothing, and the reference app renders it as a
-`Feedback` event. `execute` produces a structural `ExecError`, which a correct
+`Feedback` event. `apply` produces a structural `ApplyError`, which a correct
 handler has already ruled out, so it signals a bug rather than ordinary play.
 
 Scripted behavior reaches the same rules by performing the same affordances a
 player command does, not by applying raw mutations. A sequence beat holds an
 **intent**, which the app lowers to an action through the same `go` affordance a
 player uses, so a scripted NPC walking into a now-locked door fails exactly as a
-player would. A raw `Action` skips the gameplay rule and is reserved for the
+player would. A raw `Mutation` skips the gameplay rule and is reserved for the
 rule-bypassing admin path and a beat's rule-free self-`Destroy`. (See
 `sequences.md`.)
 
@@ -58,24 +59,24 @@ tie-break makes them deliberate.
 Two things keep a large command surface cheap:
 
 - **N verbs are not N mutation paths.** Most verbs are thin parse functions over
-  the tiny action set (the sugar table in [actions.md](actions.md)):
+  the tiny mutation set (the sugar table in [mutations.md](mutations.md)):
   `take`/`drop`/`give`/`put`/`@tel`/`@goto`/`@summon` are all one `Move` with a
   different computed destination and rule. What grows with the app is parse
-  rules, not the executor, which stays small and central.
+  rules, not `apply`, which stays small and central.
 - **Dispatch is a library layer the runtime invokes, not part of it.** The sim
   thread (`musce_host`) drains the inbox and calls one dispatch entry point with
-  the world and an event sink; the command table, parse rules, and `execute` live
+  the world and an event sink; the command table, parse rules, and `apply` live
   in the action layer. The runtime holds no command knowledge.
 
 Which table a command hits is the active input-stack frame (see
 [networking-and-sessions.md](networking-and-sessions.md)): the `@`-namespace
 routes to the account/admin table, bare commands to the active in-app frame.
 
-## Output is the Event channel, not an action
+## Output is the Event channel, not a mutation
 
-Communication mutates nothing, so it is not in the action vocabulary. The
-primitive is the **Event**: the output side of the commands-in / events-out
-boundary, addressed and typed.
+Communication mutates nothing, so it is not in the mutation vocabulary. The
+primitive is the **Event**: the output side of the boundary that takes incoming
+messages in and sends events out, addressed and typed.
 
 ```
 Event { to: Audience, kind: EventKind, .. }
@@ -86,7 +87,7 @@ EventKind = System | Feedback | Narration
 `EventKind` is a **closed set of engine-intrinsic delivery tiers** and stays that
 way: `System` (out-of-band server messages: the connect banner, shutdown),
 `Feedback` (a solicited reply to the actor's own command, including the
-dispatcher's rejections), and `Narration` (in-world description). These are what
+dispatcher's refusals), and `Narration` (in-world description). These are what
 engine mechanism itself emits, so the engine owns the set and an app never extends
 the enum.
 
@@ -101,7 +102,7 @@ no channel, which is correct until then. When the need lands, add the field and 
 `"speech"` value, touching no existing variant.
 
 - Showing text to a player is just emitting an Event addressed to them
-  (`to: Entity(player), kind: Narration`). No actor, no action. **Audience
+  (`to: Entity(player), kind: Narration`). No actor, no mutation. **Audience
   resolution is sim-side:** turning `Locus`/`Entity` into the connections that
   should see it needs world state (who is in the locus) and the
   connection-to-entity map, so the sim expands those audiences into
@@ -113,18 +114,18 @@ no channel, which is correct until then. When the need lands, add the field and 
   addressed only to the connection that issued the command.
 - `Say`/`Emote`/`look` are verbs that emit Events and mutate nothing.
   Just as take/drop/give collapse to one `Move`, speech/emote/narrate collapse to
-  one emit. The difference: `Move` is an action (it mutates) and emit is not (it
-  reports).
-- Gating (a silence effect blocks speech) is a rule check in the Say command
-  handler, where a take's reachability check also lives, not a property of an
-  action.
+  one emit. The difference: `Move` is a mutation (it changes the world) and emit is
+  not (it reports).
+- Gating (a silence effect blocks speech) is a rule check in the `say` verb,
+  as a take's reachability check is a guard on the `take` affordance. Gating is
+  not a property of a mutation.
 - An NPC overhearing speech is the perception layer reading Events off the bus
-  (deferred sense-propagation), not a dependency on speech being an action.
+  (deferred sense-propagation), not a dependency on speech being a mutation.
 
-So mutation funnels through `execute` (which emits nothing); output flows out as
+So mutation funnels through `apply` (which emits nothing); output flows out as
 Events from verbs and affordance narrators; the sim resolves their audiences to
 connections on the way out. The same path carries a `System`'s output and a
-reaction's narration (see [actions.md](actions.md)).
+reaction's narration (see [mutations.md](mutations.md)).
 
 Each system's nonempty output buffer calls a host-supplied `&World -> Actors`
 provider once after the system returns. The host derives these resolved bindings

@@ -67,7 +67,7 @@ The fields:
   the engine enforces itself: a `Disabled` account cannot authenticate. No
   operation writes it; disabling an account is a manual database edit, and it does
   not end that account's live sessions.
-- **`app_data: Value`**: an opaque JSON value the engine stores and hands back but
+- **`app_data: Json`**: an opaque JSON value the engine stores and hands back but
   never reads, reserved for the app's own account machinery (subscriber tiers,
   approval flags, ban reasons). `Account::new` sets an empty object and nothing an
   app can reach writes it; the login veto reads it.

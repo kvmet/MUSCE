@@ -1,6 +1,6 @@
 //! Agency cost over the reference vocabulary: one replan of a hungry mouse as
 //! its room fills with items, one replan of a magpie fetching a bead across
-//! rooms as the rooms fill, and one executed pursuit as the world around the
+//! rooms as the rooms fill, and one whole pursuit as the world around the
 //! room grows. The reference schemas, guards, and knowledge policy are the real
 //! ones, so this shows the branching a game sees; `plan_search` in
 //! `musce_agency` isolates each axis on a synthetic vocabulary.
@@ -13,10 +13,10 @@ use musce::action::schema::{
     ComponentId, Condition, Formula, Local, LocalId, OptionalEntity, RelationId, Term, ValueSort,
 };
 use musce::action::state::WitnessDomain;
-use musce::action::{AffordanceRegistry, Meter, Outbound, SystemCtx, Verdict};
-use musce::agency::plan::{Knowledge, KnowledgePolicy, Policy, Query, Request, Unit};
+use musce::action::{AffordanceRegistry, Meter, StagedEvent, SystemCtx, Verdict};
+use musce::agency::plan::{Knowledge, KnowledgePolicy, Query, Request, ResolutionPolicy, Unit};
 use musce::agency::{Driver, Next, Progress};
-use musce::world::{Containment, EntityBuilder, EntityId, Locus, Relation, Value, World};
+use musce::world::{Containment, EntityBuilder, EntityId, Json, Locus, Relation, World};
 use musce_ref::agency::{BUDGET, HORIZON, Perception, known_here};
 
 /// A registered reference world with a room holding a mouse, one crust of
@@ -30,7 +30,7 @@ struct Scene {
 fn tagged(world: &mut World, tags: &[&str]) -> EntityId {
     let entity = world.spawn(EntityBuilder::new()).unwrap();
     for tag in tags {
-        world.set_component(entity, tag, Value::Null).unwrap();
+        world.set_component(entity, tag, Json::Null).unwrap();
     }
     entity
 }
@@ -79,7 +79,7 @@ fn known(world: &World, mouse: EntityId) -> Vec<EntityId> {
     known
 }
 
-/// The query the mouse's driver plans on the first beat of a fresh pursuit.
+/// The query the mouse's driver plans on the first turn of a fresh pursuit.
 fn query<'q>(
     scene: &'q Scene,
     goal: &'q Formula,
@@ -94,7 +94,7 @@ fn query<'q>(
         weights: &Unit,
         actor: scene.mouse,
         verdict,
-        policy: Policy {
+        policy: ResolutionPolicy {
             deterministic: true,
             contested: true,
         },
@@ -196,8 +196,8 @@ fn stowed(nest: EntityId) -> Formula {
     )
 }
 
-/// One full request as the magpie's three rooms fill: the plan over what it
-/// perceives finds no route, and the plan over the flat rung walks to the den,
+/// One full request as the magpie's three rooms fill: the query over what it
+/// perceives finds no route, and the query over the flat rung walks to the den,
 /// takes the bead, walks to the roost, and stows it. Units print as in
 /// [`replan`].
 fn fetch(c: &mut Criterion) {
@@ -216,7 +216,7 @@ fn fetch(c: &mut Criterion) {
             weights: &Unit,
             actor: scene.mouse,
             verdict: &verdict,
-            policy: Policy {
+            policy: ResolutionPolicy {
                 deterministic: true,
                 contested: true,
             },
@@ -235,7 +235,7 @@ fn fetch(c: &mut Criterion) {
     group.finish();
 }
 
-/// A whole `take -> eat` pursuit, planned and executed with every commit
+/// A whole `take -> eat` pursuit, planned and performed with every commit
 /// checked, in a world of `padding` entities beyond the room.
 fn pursuit(c: &mut Criterion) {
     let mut group = c.benchmark_group("pursuit");
@@ -260,7 +260,7 @@ fn pursuit(c: &mut Criterion) {
                             Next::Action(action) => action,
                             Next::Complete(progress) => break progress,
                         };
-                        let mut out: Vec<Outbound> = Vec::new();
+                        let mut out: Vec<StagedEvent> = Vec::new();
                         let result = SystemCtx::new(
                             &mut scene.world,
                             &scene.registry,

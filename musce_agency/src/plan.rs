@@ -5,8 +5,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use musce_action::schema::{
-    ActionOutcome, AffordanceId, AffordanceSchema, Condition, Effect, Formula, GroundAction,
-    ParameterId, ParameterMode, Resolution, Term, Value, ValueSort,
+    Action, ActionResults, AffordanceId, AffordanceSchema, Condition, Effect, Formula, ParameterId,
+    ParameterMode, Resolution, Term, Value, ValueSort,
 };
 use musce_action::state::{
     ActorPlace, BeliefError, ComponentKind, EvaluationError, Node, StateRegistry, SuccessorError,
@@ -63,7 +63,7 @@ impl Bindings {
 
     /// Add every declared result of `step`. An admitted schema declares only
     /// Entity results, and `successors` binds every one of them.
-    pub fn record(&mut self, step: StepId, schema: &AffordanceSchema, outcome: &ActionOutcome) {
+    pub fn record(&mut self, step: StepId, schema: &AffordanceSchema, outcome: &ActionResults) {
         for result in schema.results() {
             let value = outcome.results()[usize::from(result.slot())]
                 .as_entity()
@@ -75,7 +75,7 @@ impl Bindings {
 
 /// The resolution modes a query plans with. Opaque never plans.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Policy {
+pub struct ResolutionPolicy {
     pub deterministic: bool,
     pub contested: bool,
 }
@@ -107,20 +107,20 @@ pub struct Query<'q> {
     pub weights: &'q dyn Weights,
     pub actor: EntityId,
     pub verdict: &'q Verdict,
-    pub policy: Policy,
+    pub policy: ResolutionPolicy,
     /// The Known values of each input, by affordance and input parameter
     /// (C-D3.3). An input with no entry has no Known values.
     pub known: BTreeMap<(AffordanceId, ParameterId), Vec<EntityId>>,
     /// The domain of the Entity locals of every guard and of the goal (C-D1.5).
     pub witness: WitnessDomain<'q>,
-    pub excluded: Vec<GroundAction>,
+    pub excluded: Vec<Action>,
 }
 
-/// A planned action and the ground action its arguments resolve to.
+/// A planned action and the action its arguments resolve to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Label {
     pub planned: PlannedAction,
-    pub action: GroundAction,
+    pub action: Action,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -144,7 +144,7 @@ pub enum PlanError {
     },
     /// An exclusion is not a well-typed action of a registered affordance.
     InvalidExclusion {
-        action: GroundAction,
+        action: Action,
         reason: String,
     },
     /// The query names an identity at or above the world's frontier (C-T3.6
@@ -159,8 +159,8 @@ pub enum PlanError {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RouteStep {
     pub planned: PlannedAction,
-    pub action: GroundAction,
-    pub outcome: ActionOutcome,
+    pub action: Action,
+    pub results: ActionResults,
 }
 
 /// A successful route and its exact cost (D4.3).
@@ -176,7 +176,7 @@ type Planned<T> = Result<T, Abort<PlanError>>;
 /// (Section 1 preamble): its mode is in the policy, every parameter is an
 /// Entity, its guards and effects use only Layer 0 vocabulary, and a
 /// `SetRelation` pins each relation-presence constraint.
-fn admitted(state: &StateRegistry, schema: &AffordanceSchema, policy: Policy) -> bool {
+fn admitted(state: &StateRegistry, schema: &AffordanceSchema, policy: ResolutionPolicy) -> bool {
     let mode = match schema.resolution() {
         Resolution::Deterministic => policy.deterministic,
         Resolution::Contested => policy.contested,
@@ -339,7 +339,7 @@ impl Query<'_> {
                     .iter()
                     .map(|argument| resolve(argument, bindings).map(Value::Entity))
                     .collect::<Planned<Vec<_>>>()?;
-                let action = GroundAction::new(schema.id().clone(), self.actor, values);
+                let action = Action::new(schema.id().clone(), self.actor, values);
                 labels.push(Label { planned, action });
                 Ok(())
             };
@@ -466,7 +466,7 @@ impl Query<'_> {
                 .schema(action.affordance())
                 .ok_or_else(|| invalid("unknown affordance".into()))?;
             self.registry
-                .validate_grounding(schema, action)
+                .validate_action(schema, action)
                 .map_err(|error| invalid(error.to_string()))?;
         }
         Ok(())
@@ -583,13 +583,13 @@ impl Query<'_> {
             let next_prefix = [prefix, std::slice::from_ref(&label.planned)].concat();
             for successor in successors {
                 let mut next_bindings = bindings.clone();
-                next_bindings.record(label.planned.step, schema, &successor.outcome);
+                next_bindings.record(label.planned.step, schema, &successor.results);
                 let next_steps = [
                     steps,
                     &[RouteStep {
                         planned: label.planned.clone(),
                         action: label.action.clone(),
-                        outcome: successor.outcome,
+                        results: successor.results,
                     }],
                 ]
                 .concat();
@@ -611,7 +611,7 @@ impl Query<'_> {
     fn applies(
         &self,
         schema: &AffordanceSchema,
-        action: &GroundAction,
+        action: &Action,
         node: &Node<'_>,
         meter: &mut Meter,
     ) -> Planned<bool> {

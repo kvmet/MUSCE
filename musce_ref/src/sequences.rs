@@ -3,21 +3,21 @@
 //! referenced by id; an **instance** is a cursor over a program, carried on the
 //! acting entity as a `Sequences(Vec<Instance>)` component and advanced by the
 //! `sequence_sweep` system each tick. A beat holds an `Intent` (a rule-checked
-//! verb, not a raw `Action`), so a scripted actor runs the same gameplay rules a
+//! verb, not a raw `Mutation`), so a scripted actor runs the same gameplay rules a
 //! player does. This is game content, not engine mechanism: the engine provides
 //! only the generic persisted-component plumbing. See
 //! `docs/architecture/sequences.md`.
 
-use musce::action::{Action, PerformOutcome, SystemCtx, Verdict};
+use musce::action::{Mutation, PerformOutcome, SystemCtx, Verdict};
 use musce::world::{EntityId, Id, NamedComponent, World};
 use serde::{Deserialize, Serialize};
 
-use crate::commit_or_log;
+use crate::apply_or_log;
 use crate::exits::ExitQueries;
 use crate::names::{self, Scope};
 
 /// What a beat does when it fires. A rule-checked intent (resolved and refused the
-/// same way a player command is), not a raw structural `Action`. The MVP set is
+/// same way a player command is), not a raw structural `Mutation`. The MVP set is
 /// deliberately two: a rule-checked `Move` and a rule-free self-`Destroy`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Intent {
@@ -118,9 +118,9 @@ fn cycle_delay(beats: &[Beat]) -> u64 {
 }
 
 /// Append `inst` to the carrier's `Sequences`, starting the component if absent.
-/// Direct component access through `modify`/`insert`, not `execute(SetComponent)`:
-/// cursor bookkeeping is system-internal state, kept out of the action funnel (and
-/// out of a future action journal), the same way the sweep advances it. Both paths
+/// Direct component access through `modify`/`insert`, not `apply(SetComponent)`:
+/// cursor bookkeeping is system-internal state, kept out of the mutation path (and
+/// out of a future mutation journal), the same way the sweep advances it. Both paths
 /// mark the carrier dirty, so the append persists; a raw `ecs().get::<&mut
 /// Sequences>()` write would skip dirty-tracking and be dropped from the next delta
 /// snapshot.
@@ -236,7 +236,7 @@ fn advance(ctx: &mut SystemCtx, carrier: EntityId, mut inst: Instance) -> Advanc
     }
 }
 
-/// Run one beat's intent against the carrier. `Move` grounds the canonical `go`
+/// Run one beat's intent against the carrier. `Move` performs the canonical `go`
 /// affordance; `Destroy` remains a rule-free structural intent.
 fn fire(ctx: &mut SystemCtx, carrier: EntityId, intent: &Intent) {
     match intent {
@@ -256,9 +256,9 @@ fn fire(ctx: &mut SystemCtx, carrier: EntityId, intent: &Intent) {
         Intent::Destroy => {
             // Rule-free self-destruction. Cannot structurally fail for a live
             // entity; logged loud rather than swallowed if it ever does.
-            commit_or_log(
+            apply_or_log(
                 ctx.world,
-                Action::Destroy { entity: carrier },
+                Mutation::Destroy { entity: carrier },
                 "sequence: destroy beat",
             );
         }
@@ -290,7 +290,7 @@ mod tests {
     use super::*;
     use crate::exits::{LeadsFrom, LeadsTo};
     use crate::kinds::{Creature, Exit, Item};
-    use musce::action::{Audience, Outbound};
+    use musce::action::{Audience, StagedEvent};
     use musce::world::EntityBuilder;
     use musce::world::{Description, Locus, Name};
     use std::time::SystemTime;
@@ -375,7 +375,7 @@ mod tests {
         })
     }
 
-    fn sweep(world: &mut World, tick: u64) -> Vec<Outbound> {
+    fn sweep(world: &mut World, tick: u64) -> Vec<StagedEvent> {
         let affordances =
             crate::affordances::build(world, &musce::action::CapRegistry::new()).unwrap();
         let mut out = Vec::new();
@@ -397,7 +397,7 @@ mod tests {
             .and_then(|s| s.0.first().cloned())
     }
 
-    fn room_narration(out: &[Outbound]) -> Vec<String> {
+    fn room_narration(out: &[StagedEvent]) -> Vec<String> {
         out.iter()
             .filter(|o| matches!(o.event.to, Audience::Locus(_)))
             .map(|o| o.event.text.clone())

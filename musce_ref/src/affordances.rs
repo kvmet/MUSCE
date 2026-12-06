@@ -1,12 +1,12 @@
 //! The reference game's canonical affordance vocabulary. Definitions here own
-//! applicability, advertised effects, typed execution, and post-commit narration;
-//! callers only resolve app intent into typed inputs.
+//! applicability, advertised effects, typed handlers, and post-commit narration;
+//! callers only bind the typed inputs.
 
-use musce::action::schema::GroundAction;
+use musce::action::schema::Action;
 use musce::action::state::StateRegistry;
 use musce::action::{
-    Action, AffordanceRegistry, AffordanceRegistryBuilder, Ctx, ExecError, NarrationCtx,
-    PerformCtx, PerformOutcome, Refusal, RegistryError, TypedHandlerOutcome, execute,
+    AffordanceRegistry, AffordanceRegistryBuilder, ApplyError, Ctx, Mutation, NarrationCtx,
+    PerformCtx, PerformOutcome, Refusal, RegistryError, TypedHandlerOutcome, apply,
 };
 use musce::affordance;
 use musce::wire::EventKind;
@@ -47,10 +47,10 @@ pub(crate) fn build(
     builder.build(world)
 }
 
-/// Perform a command's already-grounded app affordance and turn ordinary
+/// Perform the action a command built, and turn ordinary
 /// refusals into player feedback. Contract errors remain loud and receive only a
 /// stable fallback line; callers cannot replace or suppress committed narration.
-pub(crate) fn perform_command(ctx: &mut Ctx<'_>, action: &GroundAction, fallback: &'static str) {
+pub(crate) fn perform_command(ctx: &mut Ctx<'_>, action: &Action, fallback: &'static str) {
     match ctx.perform(action) {
         Ok(PerformOutcome::Committed(_)) => {}
         Ok(PerformOutcome::Refused(Refusal::Guard { reason, .. }))
@@ -324,9 +324,9 @@ fn execute_move<R>(
     results: R,
     refusal: &'static str,
 ) -> TypedHandlerOutcome<R> {
-    match execute(ctx.world, Action::Move { entity, into }) {
+    match apply(ctx.world, Mutation::Move { entity, into }) {
         Ok(_) => TypedHandlerOutcome::committed(results),
-        Err(ExecError::Relation(RelationError::Cycle { .. })) => {
+        Err(ApplyError::Relation(RelationError::Cycle { .. })) => {
             TypedHandlerOutcome::refused(refusal)
         }
         Err(error) => TypedHandlerOutcome::failed(error.to_string()),
@@ -344,11 +344,11 @@ fn execute_take(ctx: &mut PerformCtx<'_>, inputs: &TakeInputs) -> TypedHandlerOu
 }
 
 fn execute_drop(ctx: &mut PerformCtx<'_>, inputs: &DropInputs) -> TypedHandlerOutcome<DropResults> {
-    let action = Action::Move {
+    let action = Mutation::Move {
         entity: inputs.item,
         into: inputs.destination,
     };
-    match execute(ctx.world, action) {
+    match apply(ctx.world, action) {
         Ok(_) => TypedHandlerOutcome::committed(DropResults {}),
         Err(error) => TypedHandlerOutcome::failed(error.to_string()),
     }
@@ -579,7 +579,7 @@ mod tests {
     use crate::consume::Fed;
     use crate::exits::{LeadsFrom, LeadsTo};
     use crate::kinds::{Container, Edible, Exit, GiftRecipient, Item, Player};
-    use musce::action::{EffectContractError, EffectOracle, Outbound, SystemCtx, Verdict};
+    use musce::action::{EffectContractError, EffectOracle, StagedEvent, SystemCtx, Verdict};
     use musce::world::EntityBuilder;
     use musce::world::{Description, Locus, Name};
     use std::time::SystemTime;
@@ -642,10 +642,10 @@ mod tests {
         }
     }
 
-    fn perform(world: &mut World, action: &GroundAction) -> PerformOutcome {
+    fn perform(world: &mut World, action: &Action) -> PerformOutcome {
         let registry = build(world, &musce::action::CapRegistry::new()).unwrap();
         let oracle = EffectOracle::capture(&registry, world, action).unwrap();
-        let mut out: Vec<Outbound> = Vec::new();
+        let mut out: Vec<StagedEvent> = Vec::new();
         let result = {
             let mut ctx =
                 SystemCtx::new(world, &registry, 1, SystemTime::UNIX_EPOCH, &[], &mut out);
@@ -780,7 +780,7 @@ mod tests {
             oracle.verify(
                 &registry,
                 &fixture.world,
-                &musce::action::schema::ActionOutcome::empty()
+                &musce::action::schema::ActionResults::empty()
             ),
             Err(EffectContractError::GaugeDirectionNotSatisfied { .. })
         ));

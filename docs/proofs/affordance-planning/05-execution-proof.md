@@ -30,7 +30,7 @@ applicability atoms (liveness of actor and inputs, and each guard under C-D1.3
 reads): equal observations make each atom's truth identical by C-D1.3's
 functionality (each read has one value per state), and C-D1.5 determines formula
 truth from the atoms over the recomputed live domain, which is identical for
-equal live sets. Item 5 compares the same resolved `GroundAction` identity
+equal live sets. Item 5 compares the same resolved `Action` identity
 against the same finite exclusion set by C-D3.8 Entity equality. Evaluation
 failure depends only on the formula, context, and reads, which are equal.
 Evaluation order fixes which failure is reported first. Therefore dispatch

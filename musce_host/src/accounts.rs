@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use musce_action::{CapRegistry, CapSet};
 use musce_auth::{Account, AccountId, AccountStatus, Credential, Username, generate_password};
-use musce_core::Value;
+use musce_core::Json;
 use musce_persistence::{AccountStore, WorldStore};
 use musce_proto::{ConnectionId, CredentialKind, Secret};
 use tokio::sync::mpsc::Receiver;
@@ -63,7 +63,7 @@ pub(crate) async fn seed_operator(
 pub struct AccountView<'a> {
     pub username: &'a str,
     pub status: AccountStatus,
-    pub app_data: &'a Value,
+    pub app_data: &'a Json,
 }
 
 /// The app's login veto: `Ok(())` admits, `Err(reason)` refuses (the reason is shown

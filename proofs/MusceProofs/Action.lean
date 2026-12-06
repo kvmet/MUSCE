@@ -1,10 +1,10 @@
 /-
-  The structural action vocabulary and its error, mirroring `Action`,
-  `ActionKind`, and `ExecError` in `musce_action/src/executor.rs`.
+  The structural mutation vocabulary and its error, mirroring `Mutation`,
+  `MutationKind`, and `ApplyError` in `musce_action/src/mutation.rs`.
 
   The model is pure, so `Create` carries the identity it will hand out as
   `fresh`, which the validator checks against capacity. The Rust signature
-  `execute(&mut World, Action) -> Result<EntityId, ExecError>` becomes
+  `apply(&mut World, Mutation) -> Result<EntityId, ApplyError>` becomes
   `Action → World → Result World` in `Execute.lean`; the returned subject
   identity is recoverable as `Action.subject`.
 -/
@@ -13,7 +13,7 @@ import MusceProofs.World
 
 /-! # Actions -/
 
-/-- One constructor per executor primitive, same shapes as the Rust enum. -/
+/-- One constructor per mutation primitive, same shapes as the Rust `Mutation`. -/
 inductive Action where
   | move (entity into : Entity)
   | create (fresh : Entity) (components : Value)
@@ -24,7 +24,7 @@ inductive Action where
   | unrelate (source : Entity) (kind : Kind)
   deriving Inhabited
 
-/-- Which executor arm ran, standing for `ActionKind`, tagged onto errors. -/
+/-- Which `apply` arm ran, standing for `MutationKind`, tagged onto errors. -/
 def Action.kind (a : Action) : String :=
   match a with
   | .move .. => "Move"
@@ -51,7 +51,7 @@ def Action.subject (a : Action) : Entity :=
   | .unrelate e _ => e
 
 /--
-A structural violation, standing for `ExecError`. The Rust error retains the
+A structural violation, standing for `ApplyError`. The Rust error retains the
 operation, the offending entity, and a reason (missing endpoint role, the pair
 closing a cycle, `UnknownKind`, `IdSpaceExhausted`, a reserved tag); the model
 keeps operation, entity, and the reason as a message. Distinguishing reasons

@@ -174,11 +174,11 @@ stops. T5.2(3) concludes a rebased route, each step an edge of the model from
 its witness, and T6.1(2) gives that route the label sequence's cost, since
 rebasing keeps the prefix that the weights read.
 
-- Rationale: the planning manager runs one beat per tick, so other actors
-  commit between beats, and before step 0 too, since a route planned this tick
+- Rationale: the planning manager runs one turn per tick, so other actors
+  commit between turns, and before step 0 too, since a route planned this tick
   runs from the next. A witness carried from the last commit then disagrees
   with the world the next step reads. A premise that nothing commits between
-  beats would make C1 vacuous for every pursuit the manager runs.
+  turns would make C1 vacuous for every pursuit the manager runs.
 - Cost: T5.2(3) and T6.1(2) claim a rebased route, not a route from the root.
   When nothing commits between steps, the rebased route is a route from the
   root and the old claims return as corollaries (`t6_1_quiet`, `c1_quiet`).
@@ -188,7 +188,7 @@ rebasing keeps the prefix that the weights read.
   rebasing reference `Success` and the carried-witness mutant `Mismatch`; a
   retarget before the terminal check gives `Mismatch`; quiet runs agree. The
   carried-witness mutant fails the check.
-- Rust: `a_commit_between_beats_leaves_the_route_supported`, which fails when
+- Rust: `a_commit_between_turns_leaves_the_route_supported`, which fails when
   the driver's baseline is carried from the last commit.
 - Lean: `World.read`, `Rebases`, `rebaseNode`, `PlanQuery.reroot`,
   `PlanQuery.rebases`, `RRoute`, and `c1` over the rerooted query

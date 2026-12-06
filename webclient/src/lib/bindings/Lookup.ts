@@ -3,6 +3,6 @@ import type { WireId } from "./WireId";
 
 /**
  * A read the client asks of the world, answered by a [`ServerMsg`]; it never
- * mutates. Performing an offered action is a command, not a query.
+ * mutates. Performing an offered action is a command, not a lookup.
  */
-export type Query = { "q": "snapshot" } | { "q": "offers", clicked: WireId, };
+export type Lookup = { "q": "snapshot" } | { "q": "offers", clicked: WireId, };

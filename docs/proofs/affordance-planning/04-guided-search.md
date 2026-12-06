@@ -81,7 +81,7 @@ estimate. A remainder files behind its own children, and its remaining
 labels are expanded only if it is popped again.
 
 Labels are compared as planned labels (affordance and PlanArgument tuple), not
-as resolved GroundActions: two labels that resolve to the same action can
+as resolved Actions: two labels that resolve to the same action can
 differ in provenance (C-D3.3) and weight (C-D3.8), and lead to different nodes.
 
 The applicability test, weights, successors, goal evaluation, and cost

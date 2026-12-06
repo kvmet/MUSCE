@@ -6,7 +6,7 @@
 //! excluded, or directed to a specific entity); the dispatcher resolves those
 //! audiences to connections
 //! afterward. See
-//! `docs/architecture/actions.md`.
+//! `docs/architecture/mutations.md`.
 
 use std::time::SystemTime;
 
@@ -15,12 +15,12 @@ use musce_proto::{ConnectionId, EventKind};
 
 use crate::event::Delivery;
 
-use crate::audience::{Outbound, resolve};
+use crate::audience::{StagedEvent, resolve};
 use crate::bindings::Actors;
 use crate::caps::{CapId, Verdict};
 use crate::event::Event;
 use crate::perform::{AffordanceRegistry, PerformError, PerformOutcome};
-use crate::schema::GroundAction;
+use crate::schema::Action;
 
 /// The acting principal a command runs under: the actor entity the connection
 /// drives, the connection that issued the command, and the account-scoped
@@ -58,7 +58,7 @@ impl<'a> Caller<'a> {
 /// A verb's request to the cold content store ([`musce_persistence::KvStore`]),
 /// recorded during a command and carried out afterward, off the sim thread. A verb
 /// cannot touch the store directly (the sim holds none, and the store is async), so
-/// it records the intent here exactly as it records perception output in `out`; the
+/// it records the operation here exactly as it records perception output in `out`; the
 /// runtime drains these and hands them to the cold task. A `Read` result is decoded
 /// by the app and delivered straight to `conn`; a `Write` overwrites the key's
 /// bytes and acks `conn`. See `docs/architecture/persistence.md`.
@@ -99,7 +99,7 @@ pub struct Ctx<'a> {
     pub world: &'a mut World,
     affordances: &'a AffordanceRegistry,
     caller: Caller<'a>,
-    out: &'a mut Vec<Outbound>,
+    out: &'a mut Vec<StagedEvent>,
     /// Cold-store requests the verb recorded. Owned (not a borrowed sink like
     /// `out`) because a cold op is self-contained and needs no world/actor
     /// resolution: the dispatcher moves this vec out after the verb and routes it
@@ -112,7 +112,7 @@ impl<'a> Ctx<'a> {
         world: &'a mut World,
         affordances: &'a AffordanceRegistry,
         caller: Caller<'a>,
-        out: &'a mut Vec<Outbound>,
+        out: &'a mut Vec<StagedEvent>,
     ) -> Self {
         Ctx {
             world,
@@ -158,13 +158,13 @@ impl<'a> Ctx<'a> {
     /// explicitly and each caller yields them from whatever context it holds. Split
     /// out as a pair because the routine mutates the world and emits at once, which a
     /// single `&mut self` accessor to either field alone could not satisfy.
-    pub fn world_and_out(&mut self) -> (&mut World, &mut Vec<Outbound>) {
+    pub fn world_and_out(&mut self) -> (&mut World, &mut Vec<StagedEvent>) {
         (self.world, self.out)
     }
 
     /// Run a canonical action through the shared performer under this command's
     /// account authority. The action cannot substitute a different actor body.
-    pub fn perform(&mut self, action: &GroundAction) -> Result<PerformOutcome, PerformError> {
+    pub fn perform(&mut self, action: &Action) -> Result<PerformOutcome, PerformError> {
         if action.actor() != self.actor() {
             return Err(PerformError::ActorMismatch {
                 caller: self.actor(),
@@ -178,8 +178,11 @@ impl<'a> Ctx<'a> {
 
     /// First-person output, straight to the acting connection.
     pub fn emit_self(&mut self, kind: EventKind, text: impl Into<String>) {
-        self.out
-            .push(Outbound::new(Event::to_connection(self.conn(), kind, text)));
+        self.out.push(StagedEvent::new(Event::to_connection(
+            self.conn(),
+            kind,
+            text,
+        )));
     }
 
     /// Plain feedback to the acting connection. The dispatcher uses this for
@@ -225,10 +228,10 @@ impl<'a> Ctx<'a> {
 
     /// Directed output to a specific entity, resolved to the connection(s) driving
     /// it at output time. If the entity drives no connection it reaches no one, the
-    /// same way narration to a locus of NPCs does; the in-world act still happened.
+    /// same way narration to a locus of NPCs does; the in-world action still happened.
     pub fn emit_entity(&mut self, target: EntityId, kind: EventKind, text: impl Into<String>) {
         self.out
-            .push(Outbound::new(Event::to_entity(target, kind, text)));
+            .push(StagedEvent::new(Event::to_entity(target, kind, text)));
     }
 
     /// Third-person output to everyone in `locus` except the actor, so the actor
@@ -244,7 +247,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// Third-person output to everyone in `locus` except the named entities. The
-    /// general form of [`Ctx::emit_locus_except_self`]: a directed act (A waves at B)
+    /// general form of [`Ctx::emit_locus_except_self`]: a directed action (A waves at B)
     /// gives the actor and the target each their own line, then this to the locus so
     /// neither party reads the bystander view a second time.
     pub fn emit_locus_except(
@@ -254,7 +257,7 @@ impl<'a> Ctx<'a> {
         text: impl Into<String>,
         exclude: &[EntityId],
     ) {
-        self.out.push(Outbound::excluding(
+        self.out.push(StagedEvent::excluding(
             Event::to_locus(locus, kind, text),
             exclude.to_vec(),
         ));
@@ -290,7 +293,7 @@ pub struct SystemCtx<'a> {
     pub tick: u64,
     pub now: SystemTime,
     pub facts: &'a [Fact],
-    out: &'a mut Vec<Outbound>,
+    out: &'a mut Vec<StagedEvent>,
 }
 
 impl<'a> SystemCtx<'a> {
@@ -300,7 +303,7 @@ impl<'a> SystemCtx<'a> {
         tick: u64,
         now: SystemTime,
         facts: &'a [Fact],
-        out: &'a mut Vec<Outbound>,
+        out: &'a mut Vec<StagedEvent>,
     ) -> Self {
         SystemCtx {
             world,
@@ -316,19 +319,19 @@ impl<'a> SystemCtx<'a> {
     /// unlike [`Ctx::emit_locus_except_self`] there is no actor to exclude.
     pub fn emit_locus(&mut self, locus: EntityId, kind: EventKind, text: impl Into<String>) {
         self.out
-            .push(Outbound::new(Event::to_locus(locus, kind, text)));
+            .push(StagedEvent::new(Event::to_locus(locus, kind, text)));
     }
 
     /// The world and the raw output buffer together, the [`Ctx::world_and_out`]
     /// analogue for the simulation half: a tick system driving an autonomous agent
     /// through the shared narrating perform hands the routine these two borrows, so
-    /// an NPC's act narrates to the room from the same code a player's does.
-    pub fn world_and_out(&mut self) -> (&mut World, &mut Vec<Outbound>) {
+    /// an NPC's action narrates to the room from the same code a player's does.
+    pub fn world_and_out(&mut self) -> (&mut World, &mut Vec<StagedEvent>) {
         (self.world, self.out)
     }
 
     /// Immutable planning inputs as one short-lived borrow. A pursuit can choose
-    /// its next grounded action, release this pair, then execute through
+    /// its next action, release this pair, then perform it through
     /// [`SystemCtx::perform`] without retaining a registry or world borrow.
     pub fn planning(&self) -> (&World, &AffordanceRegistry) {
         (self.world, self.affordances)
@@ -340,7 +343,7 @@ impl<'a> SystemCtx<'a> {
     pub fn perform(
         &mut self,
         verdict: &Verdict,
-        action: &GroundAction,
+        action: &Action,
     ) -> Result<PerformOutcome, PerformError> {
         self.affordances
             .perform(self.world, self.out, verdict, action)
@@ -371,7 +374,7 @@ pub fn run_systems(
     let facts = world.take_facts();
     world.clear_journal();
     for system in systems {
-        let mut out: Vec<Outbound> = Vec::new();
+        let mut out: Vec<StagedEvent> = Vec::new();
         {
             let mut sctx = SystemCtx::new(world, affordances, tick, now, &facts, &mut out);
             system(&mut sctx);

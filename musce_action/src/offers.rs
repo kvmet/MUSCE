@@ -1,8 +1,8 @@
-//! Partial grounding and offer classification for non-text front ends.
+//! Partial actions and offer classification for non-text front ends.
 //!
 //! The engine validates canonical ids, modes, sorts, liveness, gates, and every
-//! guard whose inputs are ground. The app supplies only exposure policy: which
-//! partial groundings to propose and which candidate values to present.
+//! guard whose inputs are bound. The app supplies only exposure policy: which
+//! partial actions to propose and which candidate values to present.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -12,13 +12,13 @@ use musce_core::{EntityId, World};
 use crate::caps::Verdict;
 use crate::perform::AffordanceRegistry;
 use crate::schema::{
-    AffordanceId, AffordanceSchema, Condition, Formula, GroundAction, ParameterId, ParameterMode,
-    PartialGrounding, Term, Value, ValueSort,
+    Action, AffordanceId, AffordanceSchema, Condition, Formula, ParameterId, ParameterMode,
+    PartialAction, Term, Value, ValueSort,
 };
 use crate::state::EvaluationError;
 
 /// App-supplied presentation candidates for one unbound input. These are hints,
-/// not authority: a perform request is independently validated by app policy and
+/// not authority: a `Perform` message is independently validated by app policy and
 /// by the canonical performer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InputCandidates {
@@ -43,24 +43,24 @@ impl InputCandidates {
     }
 }
 
-/// One app-selected affordance exposure: a canonical partial grounding plus
+/// One app-selected affordance exposure: a partial action plus
 /// optional candidate values for its missing inputs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OfferProposal {
-    grounding: PartialGrounding,
+    partial: PartialAction,
     candidates: Box<[InputCandidates]>,
 }
 
 impl OfferProposal {
-    pub fn new(grounding: PartialGrounding, candidates: impl Into<Box<[InputCandidates]>>) -> Self {
+    pub fn new(partial: PartialAction, candidates: impl Into<Box<[InputCandidates]>>) -> Self {
         Self {
-            grounding,
+            partial,
             candidates: candidates.into(),
         }
     }
 
-    pub fn grounding(&self) -> &PartialGrounding {
-        &self.grounding
+    pub fn partial(&self) -> &PartialAction {
+        &self.partial
     }
 
     pub fn candidates(&self) -> &[InputCandidates] {
@@ -94,10 +94,10 @@ impl ClassifiedOffer {
     }
 }
 
-/// Invalid app proposal or client grounding. This is structural input drift, not
+/// Invalid app proposal or client partial action. This is structural input drift, not
 /// an ordinary guard refusal.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum GroundingError {
+pub enum BindingError {
     UnknownAffordance(AffordanceId),
     DeadActor(EntityId),
     UnknownParameter(ParameterId),
@@ -119,7 +119,7 @@ pub enum GroundingError {
     Evaluation(EvaluationError),
 }
 
-impl fmt::Display for GroundingError {
+impl fmt::Display for BindingError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnknownAffordance(id) => write!(f, "unknown affordance {id}"),
@@ -141,7 +141,7 @@ impl fmt::Display for GroundingError {
             Self::UnknownSymbol(id) => write!(f, "input {id} names an unknown symbol"),
             Self::MissingInputs(ids) => write!(
                 f,
-                "grounding is missing inputs {}",
+                "partial action is missing inputs {}",
                 ids.iter()
                     .map(ToString::to_string)
                     .collect::<Vec<_>>()
@@ -158,7 +158,7 @@ impl fmt::Display for GroundingError {
     }
 }
 
-impl std::error::Error for GroundingError {
+impl std::error::Error for BindingError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Evaluation(error) => Some(error),
@@ -167,7 +167,7 @@ impl std::error::Error for GroundingError {
     }
 }
 
-impl From<EvaluationError> for GroundingError {
+impl From<EvaluationError> for BindingError {
     fn from(value: EvaluationError) -> Self {
         Self::Evaluation(value)
     }
@@ -181,7 +181,7 @@ struct ValidatedBindings<'a> {
 }
 
 impl AffordanceRegistry {
-    /// Validate and classify an app-selected partial grounding. The app controls
+    /// Validate and classify an app-selected partial action. The app controls
     /// exposure and candidates; the engine controls canonical interpretation.
     pub fn classify_offer(
         &self,
@@ -189,13 +189,13 @@ impl AffordanceRegistry {
         verdict: &Verdict,
         actor: EntityId,
         proposal: OfferProposal,
-    ) -> Result<ClassifiedOffer, GroundingError> {
+    ) -> Result<ClassifiedOffer, BindingError> {
         let ValidatedBindings {
             schema,
             slots,
             bound,
             missing,
-        } = self.validate_bindings(world, actor, proposal.grounding())?;
+        } = self.validate_bindings(world, actor, proposal.partial())?;
         validate_candidates(self, world, schema, &bound, proposal.candidates())?;
 
         let status = if !schema.gate().permits(verdict) {
@@ -208,7 +208,7 @@ impl AffordanceRegistry {
                 if !formula_is_ground(guard.formula(), &bound) {
                     continue;
                 }
-                let action = GroundAction::new(schema.id().clone(), actor, slots.clone());
+                let action = Action::new(schema.id().clone(), actor, slots.clone());
                 if !self
                     .state()
                     .evaluate(guard.formula(), schema, &action, None, world)?
@@ -229,49 +229,49 @@ impl AffordanceRegistry {
     /// Turn a complete named binding set into the canonical dense-slot action.
     /// This is shared by wire/script front ends; performer validation still runs
     /// afterward immediately before mutation.
-    pub fn ground_action(
+    pub fn complete_action(
         &self,
         world: &World,
         actor: EntityId,
-        grounding: &PartialGrounding,
-    ) -> Result<GroundAction, GroundingError> {
+        partial: &PartialAction,
+    ) -> Result<Action, BindingError> {
         let ValidatedBindings {
             schema,
             slots,
             missing,
             ..
-        } = self.validate_bindings(world, actor, grounding)?;
+        } = self.validate_bindings(world, actor, partial)?;
         if !missing.is_empty() {
-            return Err(GroundingError::MissingInputs(missing.into_boxed_slice()));
+            return Err(BindingError::MissingInputs(missing.into_boxed_slice()));
         }
-        Ok(GroundAction::new(schema.id().clone(), actor, slots))
+        Ok(Action::new(schema.id().clone(), actor, slots))
     }
 
     fn validate_bindings<'a>(
         &'a self,
         world: &World,
         actor: EntityId,
-        grounding: &PartialGrounding,
-    ) -> Result<ValidatedBindings<'a>, GroundingError> {
+        partial: &PartialAction,
+    ) -> Result<ValidatedBindings<'a>, BindingError> {
         if !world.contains(actor) {
-            return Err(GroundingError::DeadActor(actor));
+            return Err(BindingError::DeadActor(actor));
         }
         let schema = self
-            .schema(grounding.affordance())
-            .ok_or_else(|| GroundingError::UnknownAffordance(grounding.affordance().clone()))?;
+            .schema(partial.affordance())
+            .ok_or_else(|| BindingError::UnknownAffordance(partial.affordance().clone()))?;
         let input_count = schema.inputs().count();
         let mut values: Vec<Option<Value>> = vec![None; input_count];
         let mut bound = HashSet::new();
-        for binding in grounding.bindings() {
+        for binding in partial.bindings() {
             let id = binding.parameter();
             let parameter = schema
                 .parameter(id)
-                .ok_or_else(|| GroundingError::UnknownParameter(id.clone()))?;
+                .ok_or_else(|| BindingError::UnknownParameter(id.clone()))?;
             if parameter.mode() != ParameterMode::Input {
-                return Err(GroundingError::NotInput(id.clone()));
+                return Err(BindingError::NotInput(id.clone()));
             }
             if !bound.insert(id.clone()) {
-                return Err(GroundingError::DuplicateBinding(id.clone()));
+                return Err(BindingError::DuplicateBinding(id.clone()));
             }
             validate_value(self, world, id, parameter.sort(), binding.value())?;
             values[parameter.slot() as usize] = Some(binding.value().clone());
@@ -282,9 +282,10 @@ impl AffordanceRegistry {
             .filter(|parameter| values[parameter.slot() as usize].is_none())
             .map(|parameter| parameter.id().clone())
             .collect();
-        // A ground guard never reads an unbound parameter. Fill the unused dense
-        // slots with a sort-valid value so the existing evaluator can retain its
-        // single canonical action input. Dependency analysis below is the proof.
+        // A guard with bound inputs never reads an unbound parameter. Fill the
+        // unused dense slots with a sort-valid value so the existing evaluator can
+        // retain its single canonical action input. Dependency analysis below is
+        // the proof.
         let slots = (0..input_count)
             .map(|slot| {
                 values[slot].clone().unwrap_or_else(|| {
@@ -321,21 +322,21 @@ fn validate_candidates(
     schema: &AffordanceSchema,
     bound: &HashSet<ParameterId>,
     candidates: &[InputCandidates],
-) -> Result<(), GroundingError> {
+) -> Result<(), BindingError> {
     let mut seen = HashSet::new();
     for set in candidates {
         let id = set.parameter();
         let parameter = schema
             .parameter(id)
-            .ok_or_else(|| GroundingError::UnknownParameter(id.clone()))?;
+            .ok_or_else(|| BindingError::UnknownParameter(id.clone()))?;
         if parameter.mode() != ParameterMode::Input {
-            return Err(GroundingError::NotInput(id.clone()));
+            return Err(BindingError::NotInput(id.clone()));
         }
         if !seen.insert(id.clone()) {
-            return Err(GroundingError::DuplicateCandidates(id.clone()));
+            return Err(BindingError::DuplicateCandidates(id.clone()));
         }
         if bound.contains(id) {
-            return Err(GroundingError::CandidatesForBoundInput(id.clone()));
+            return Err(BindingError::CandidatesForBoundInput(id.clone()));
         }
         for value in set.values() {
             validate_value(registry, world, id, parameter.sort(), value)?;
@@ -350,22 +351,22 @@ fn validate_value(
     parameter: &ParameterId,
     expected: &ValueSort,
     value: &Value,
-) -> Result<(), GroundingError> {
+) -> Result<(), BindingError> {
     let actual = value.sort();
     if actual != *expected {
-        return Err(GroundingError::WrongSort {
+        return Err(BindingError::WrongSort {
             parameter: parameter.clone(),
             expected: expected.clone(),
             actual,
         });
     }
     match value {
-        Value::Entity(entity) if !world.contains(*entity) => Err(GroundingError::DeadEntity {
+        Value::Entity(entity) if !world.contains(*entity) => Err(BindingError::DeadEntity {
             parameter: parameter.clone(),
             entity: *entity,
         }),
         Value::Symbol(symbol) if !registry.state().has_symbol(symbol) => {
-            Err(GroundingError::UnknownSymbol(parameter.clone()))
+            Err(BindingError::UnknownSymbol(parameter.clone()))
         }
         _ => Ok(()),
     }

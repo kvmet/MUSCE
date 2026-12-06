@@ -12,10 +12,10 @@ A single thread owns the `World` and runs the tick loop. It is the only thing
 that mutates the world. Everything else runs on other threads:
 
 - **Networking** (tokio): accepts connections, one task per connection, parses
-  input into commands, routes events back to the right connection.
+  input into incoming messages, routes events back to the right connection.
 - **Persistence**: receives snapshots, writes them to the DB off the hot path.
 
-The boundary is a typed message channel: **commands in, events out**, addressed
+The boundary is a typed message channel: **incoming messages in, events out**, addressed
 by `EntityId`. This gives determinism and freedom from data races by
 construction, and it is the same boundary that keeps sharding reachable.
 
@@ -25,16 +25,16 @@ A fixed-order pipeline of phases:
 
 ```
 loop {
-    drain at most N commands   // the only entry point for external mutation
+    drain at most N messages   // the only entry point for external mutation
     run systems in fixed order // App.systems, flush each system's output to outbox
     every N ticks: snapshot    // hand to the persistence thread
 }
 ```
 
-The net-to-sim command channel is bounded. Each tick processes at most the configured
-command budget before systems run, so continuous clients cannot starve simulation
-or snapshot scheduling. The sim-to-net output channel is also bounded. Its overflow
-stops the sim because dropping a reply or narration after mutation would hide a
+The net-to-sim inbox is bounded. Each tick processes at most
+`max_incoming_per_tick` incoming messages before systems run, so continuous
+clients cannot starve simulation or snapshot scheduling. The sim-to-net output
+channel is also bounded. Its overflow stops the sim because dropping a reply or narration after mutation would hide a
 delivery failure. Per-connection output uses a separate bounded mailbox; a full
 mailbox or timed-out write closes only that slow consumer.
 
@@ -44,7 +44,7 @@ list); the runtime runs them in registration order each tick. Order is a contrac
 system can rely on: the reference app registers its index maintainer first (see
 indexes.md) so a later system in the same tick reads the updated index. A `SystemCtx`
 mirrors a verb's `Ctx` for the simulation half: it carries the world the system
-mutates (through the same `execute`) and an emit buffer addressed to rooms, which
+mutates (through the same `apply`) and an emit buffer addressed to rooms, which
 the runtime resolves to connections through the same audience resolver verbs use,
 so a system's narration reaches players exactly as a verb's does. It has no actor
 or connection, because a system acts for the world, not a player.

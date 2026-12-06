@@ -32,12 +32,12 @@ step is `Dispatchable` exactly when all of the following hold:
 
 1. Every input resolves to a value. A `Missing(i,p)` reference is a store error.
 2. The actor and every resolved Entity input are live in `O`.
-3. `gate(auth_j, actor, GroundAction)` holds, where `auth_j` is the current
+3. `gate(auth_j, actor, Action)` holds, where `auth_j` is the current
    authority context at step `j` (C-D1.7). It need not equal the query's fixed
    context: authority may change during execution.
 4. Every guard is true in `O` under its selected witness domain (C-D3.3, live
    domain recomputed in `O`).
-5. The resolved `GroundAction` identity is not excluded.
+5. The resolved `Action` identity is not excluded.
 
 Evaluation failure is an error, not a refusal and not falsehood (C-D1.6). A step
 that is not `Dispatchable` is `Blocked(reason)`, where `reason` names the first
@@ -70,7 +70,7 @@ detect one a later effect reverted or overwrote. Exactly one outcome occurs:
   keys only; it never changes an earlier binding.
   `F' >= F`: C-D3.4 models the frontier, and the single-writer/persistence
   contract keeps it monotone ([sharding](../../architecture/sharding.md),
-  [actions](../../architecture/actions.md)).
+  [mutations](../../architecture/mutations.md)).
 - `Refused(reason)`: a Contested or Opaque resolution declines the attempt before
   the first mutation. No world change is recorded and no store key is added for
   `j`. A Deterministic resolution has no such outcome: once Dispatchable (gate
@@ -212,7 +212,7 @@ sequence, and no claim about unobserved intermediate slots or future behavior.
 ## Source correspondence
 
 [perform.rs](../../../musce_action/src/perform.rs) `perform` is the single
-dispatch path. `validate_grounding` rejects a malformed grounding (arity, sort,
+dispatch path. `validate_action` rejects a malformed grounding (arity, sort,
 registered symbol domain) as an error; then actor and Entity-input liveness, the
 gate, and guards run per attempt, matching D5.1 items 2 to 4 in order, and the
 symbol-input check admits no planner grounding under the Section 1 preamble.
@@ -255,7 +255,7 @@ blocked; either way the driver replans. The retry cap (`MAX_REPLANS`) is app
 policy as D5.5 allows.
 
 The mutate phase is infallible once run
-([actions.md](../../architecture/actions.md)), but the handler mutates before
+([mutations.md](../../architecture/mutations.md)), but the handler mutates before
 validation, so refusal and error can follow mutation. A primitive create cannot
 leave a partial entity: `alloc_id` (world.rs) fails on `IdSpaceExhausted` before
 it advances the frontier or spawns. A compound handler can still leave an earlier

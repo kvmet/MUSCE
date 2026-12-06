@@ -100,13 +100,13 @@ it cannot be borrowed from the world it reads.
 The maintainer is registered **first** in `App.systems`, so a later system in the
 same tick reads the updated index. A command-phase reader (`@nearby`) runs before
 the system loop, so it sees last-boundary (one-tick-lagged) values, which is
-consistent with the rest of the reaction channel. Commands drain before systems, so
+consistent with the rest of the reaction channel. The inbox drains before systems, so
 a command in the first tick runs before the first build and gets the reader's error.
 A boot hook that builds indexes before the first command is deferred until a
 consumer needs indexed reads in that tick.
 
 Only components a consumer opts into emit the trigger, so the fact stream stays
-bounded. `Index::build` is that explicit consumer intent and performs the tracking;
+bounded. `Index::build` is that explicit consumer opt-in and performs the tracking;
 non-index consumers may still call `World::track_component` directly.
 
 A relation link cannot be a source: `build` is bounded by `NamedComponent`, which

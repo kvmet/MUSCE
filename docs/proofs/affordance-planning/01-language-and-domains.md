@@ -226,7 +226,7 @@ app. A guard's refusal reason is reported by D5.1 and read by nothing else;
 planning reads only guard truth.
 
 The authority context is an opaque value of a type `Auth` that the app supplies.
-The gate is a function `gate(auth, actor, GroundAction) -> Bool`. It is stable,
+The gate is a function `gate(auth, actor, Action) -> Bool`. It is stable,
 so equal arguments give equal answers, and it terminates. It reads no
 observation, store, or other state. Planning evaluates it at the query's fixed
 context (D4.1); dispatch evaluates it at the current context (D5.1). The Entity-only signature rule in the preamble of this document governs

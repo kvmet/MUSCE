@@ -1,9 +1,9 @@
 # MUSCE web client
 
 A thin, pointing client graybox: a containment tree, an offers panel driven by
-app-defined canonical partial groundings, typed missing-input picks, and a command
+app-defined canonical partial actions, typed missing-input picks, and a command
 bar, all in semantic DOM. Its account panel sends typed login and password-change
-requests from private password inputs; credential values never enter the command
+messages from private password inputs; credential values never enter the command
 log. By default it connects to the server's
 WebSocket (`ws://<host>:4001`, overridable with `VITE_WS_URL`) and drives the same
 command stream as the text MUD.
@@ -53,4 +53,4 @@ npx vite            # dev server; open the printed URL
 
 - Real detail rendering: the snapshot's passive detail bag is carried but not yet
   surfaced, so a room shows its kinds rather than its description.
-- Optimistic/pushed state deltas instead of the re-read after each act.
+- Optimistic/pushed state deltas instead of the re-read after each action.

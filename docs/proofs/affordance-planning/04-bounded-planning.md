@@ -31,7 +31,7 @@ when selecting input candidates, not to every supplied identity. An exclusion
 tuple, goal constant, or actor binding need not belong to any Known set, and an
 excluded action can later resolve through a result reference to a value no role
 currently Knows. Exclusions
-name valid typed GroundActions but need not have currently live Entity inputs.
+name valid typed Actions but need not have currently live Entity inputs.
 Likewise, nonlive Known Entity values are permitted. Satisfiability and liveness
 are not structural validation conditions. Validated registry certificates may be
 reused only for the same registry. Callback stability and termination are
@@ -53,9 +53,9 @@ identity information; nodes carry the exact unreduced representation.
 
 At `x`, an action label `a` has the next occurrence identifier `|p|` and typed
 input arguments from C-D3.3. It is applicable exactly when its resolved actor and
-Entity inputs are live, `gate(auth, actor, GroundAction)` holds at the query's
+Entity inputs are live, `gate(auth, actor, Action)` holds at the query's
 fixed `auth`, all guards
-hold in `O` with their selected witness domains, and its resolved GroundAction
+hold in `O` with their selected witness domains, and its resolved Action
 identity is not excluded. C-D3.8's exclusion comparison decides Entity equality
 outright.
 Each guard has its own locals. Evaluation failure is an error, not falsehood.

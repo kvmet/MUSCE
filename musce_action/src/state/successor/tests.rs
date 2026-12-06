@@ -314,7 +314,7 @@ fn schema_of(fx: &Fixture, effects: &[TestEffect]) -> AffordanceSchema {
 /// binds every created parameter as `binding` does.
 fn sparse(fx: &Fixture, effects: &[TestEffect]) -> Vec<Full> {
     let schema = schema_of(fx, effects);
-    let action = GroundAction::new(schema.id().clone(), fx.ids[0], Vec::new());
+    let action = Action::new(schema.id().clone(), fx.ids[0], Vec::new());
     let mut expected = binding(effects);
     expected.sort();
     let expected: Vec<Value> = expected
@@ -329,7 +329,7 @@ fn sparse(fx: &Fixture, effects: &[TestEffect]) -> Vec<Full> {
         .iter()
         .map(|successor| {
             assert_eq!(
-                successor.outcome.results(),
+                successor.results.results(),
                 &expected[..],
                 "effects {effects:?}"
             );
@@ -687,7 +687,7 @@ fn unmodeled_effects_are_errors() {
         Gate::Open,
         Resolution::Deterministic,
     );
-    let action = GroundAction::new(schema.id().clone(), fx.ids[0], Vec::new());
+    let action = Action::new(schema.id().clone(), fx.ids[0], Vec::new());
     assert_eq!(
         fx.state
             .successors(
@@ -713,7 +713,7 @@ fn a_budget_too_small_for_the_construction_is_exhausted() {
         Gate::Open,
         Resolution::Deterministic,
     );
-    let action = GroundAction::new(schema.id().clone(), fx.ids[0], Vec::new());
+    let action = Action::new(schema.id().clone(), fx.ids[0], Vec::new());
     let root = Node::new(&fx.world);
     let mut full = Meter::new(u64::MAX);
     let done = fx

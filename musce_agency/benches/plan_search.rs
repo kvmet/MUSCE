@@ -1,8 +1,8 @@
 //! Planner cost by axis. Each group moves one axis of the forward search (Known
 //! values, horizon, schemas the goal cannot use, independent subgoals) over a
 //! synthetic vocabulary, so the growth it shows belongs to that axis alone. The
-//! `support` group measures one executed beat as the world grows, which isolates
-//! the full-world commit check.
+//! `support` group measures one turn as the world grows, which isolates the
+//! full-world commit check.
 //!
 //! Each point prints its meter units once, outside the timer: units count
 //! search work exactly and do not depend on the machine. Throughput is set to
@@ -15,15 +15,15 @@ use std::time::SystemTime;
 
 use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use musce_action::schema::{
-    ActionOutcome, AffordanceId, AffordanceSchema, ComponentId, Condition, Effect, Formula, Guard,
+    ActionResults, AffordanceId, AffordanceSchema, ComponentId, Condition, Effect, Formula, Guard,
     OptionalEntity, Parameter, ParameterId, ParameterMode, RelationId, Resolution, Term, ValueSort,
 };
 use musce_action::state::{StateRegistry, WitnessDomain};
 use musce_action::{
-    AffordanceRegistry, AffordanceRegistryBuilder, Gate, HandlerOutcome, Meter, Outbound,
+    AffordanceRegistry, AffordanceRegistryBuilder, Gate, HandlerOutcome, Meter, StagedEvent,
     SystemCtx, Verdict,
 };
-use musce_agency::plan::{Knowledge, Policy, Query, Route, Unit};
+use musce_agency::plan::{Knowledge, Query, ResolutionPolicy, Route, Unit};
 use musce_agency::{Driver, Next};
 use musce_core::{Containment, EntityBuilder, EntityId, NamedComponent, Relation, World, marker};
 
@@ -134,7 +134,7 @@ fn registry(world: &World, vocab: &Vocab) -> AffordanceRegistry {
         .register(grab, |ctx, action| {
             let item = action.inputs()[0].as_entity().unwrap();
             ctx.world.move_entity(item, ctx.actor()).unwrap();
-            HandlerOutcome::committed(ActionOutcome::empty())
+            HandlerOutcome::committed(ActionResults::empty())
         })
         .unwrap();
     if vocab.binary {
@@ -173,7 +173,7 @@ fn registry(world: &World, vocab: &Vocab) -> AffordanceRegistry {
             .register(finish, move |ctx, _| {
                 let actor = ctx.actor();
                 insert_done(ctx.world, actor, subgoal);
-                HandlerOutcome::committed(ActionOutcome::empty())
+                HandlerOutcome::committed(ActionResults::empty())
             })
             .unwrap();
     }
@@ -270,7 +270,7 @@ impl Point {
             weights: &Unit,
             actor: self.scene.actor,
             verdict,
-            policy: Policy {
+            policy: ResolutionPolicy {
                 deterministic: true,
                 contested: true,
             },
@@ -298,7 +298,7 @@ fn known_inputs(
         .collect()
 }
 
-/// Time `point`'s plan under `name/label`, after printing its units and
+/// Time `point`'s planning run under `name/label`, after printing its units and
 /// checking it reaches the goal exactly when `reachable`.
 fn bench_point(
     group: &mut criterion::BenchmarkGroup<'_, criterion::measurement::WallTime>,
@@ -397,14 +397,14 @@ fn interleave(c: &mut Criterion) {
     group.finish();
 }
 
-/// One executed beat (`next`, `perform`, `record`) of a one-subgoal pursuit
+/// One turn (`next`, `perform`, `record`) of a one-subgoal pursuit
 /// that knows only the key, in a world of `padding` more entities.
 fn support(c: &mut Criterion) {
     let mut group = c.benchmark_group("support");
     group.sample_size(10);
     for padding in [100, 1_000, 10_000, 100_000] {
         group.throughput(Throughput::Elements(padding as u64));
-        group.bench_function(BenchmarkId::new("beat", padding), |b| {
+        group.bench_function(BenchmarkId::new("turn", padding), |b| {
             b.iter_batched(
                 || {
                     let scene = scene(1, true, padding);
@@ -424,7 +424,7 @@ fn support(c: &mut Criterion) {
                     ) else {
                         panic!("the key is in reach");
                     };
-                    let mut out: Vec<Outbound> = Vec::new();
+                    let mut out: Vec<StagedEvent> = Vec::new();
                     let result = SystemCtx::new(
                         &mut scene.world,
                         &registry,

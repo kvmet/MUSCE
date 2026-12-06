@@ -12,7 +12,7 @@ use musce_core::{Containment, EntityId, Id, Locus, Walk, World};
 
 use crate::perform::AffordanceRegistry;
 use crate::schema::{
-    ActionOutcome, AffordanceId, Condition, Effect, Formula, GroundAction, OptionalEntity, Term,
+    Action, ActionResults, AffordanceId, Condition, Effect, Formula, OptionalEntity, Term,
 };
 use crate::state::EvaluationError;
 use crate::{GaugeDirection, GaugeId};
@@ -124,7 +124,7 @@ struct GaugeBefore {
 /// a successful commit.
 #[derive(Clone, Debug)]
 pub struct EffectOracle {
-    action: GroundAction,
+    action: Action,
     effects: Box<[Effect]>,
     gauges: Box<[GaugeBefore]>,
     result_gauges: HashMap<GaugeId, HashMap<EntityId, usize>>,
@@ -135,7 +135,7 @@ impl EffectOracle {
     pub fn capture(
         registry: &AffordanceRegistry,
         world: &World,
-        action: &GroundAction,
+        action: &Action,
     ) -> Result<Self, EffectContractError> {
         let schema = registry
             .schema(action.affordance())
@@ -192,7 +192,7 @@ impl EffectOracle {
         &self,
         registry: &AffordanceRegistry,
         world: &World,
-        outcome: &ActionOutcome,
+        outcome: &ActionResults,
     ) -> Result<(), EffectContractError> {
         let schema = registry.schema(self.action.affordance()).ok_or_else(|| {
             EffectContractError::UnknownAffordance(self.action.affordance().clone())
@@ -263,7 +263,7 @@ impl EffectOracle {
         &self,
         registry: &AffordanceRegistry,
         world: &World,
-        outcome: &ActionOutcome,
+        outcome: &ActionResults,
         index: usize,
         effect: &Effect,
         condition: Condition,
@@ -289,7 +289,7 @@ impl EffectOracle {
         &self,
         registry: &AffordanceRegistry,
         world: &World,
-        outcome: &ActionOutcome,
+        outcome: &ActionResults,
         index: usize,
     ) -> Result<(), EffectContractError> {
         let Effect::ShiftGauge {
@@ -389,8 +389,8 @@ impl EffectOracle {
 fn entity_value(
     registry: &AffordanceRegistry,
     schema: &crate::schema::AffordanceSchema,
-    action: &GroundAction,
-    outcome: &ActionOutcome,
+    action: &Action,
+    outcome: &ActionResults,
     term: &Term,
 ) -> Result<EntityId, EffectContractError> {
     let value = registry
@@ -486,11 +486,11 @@ mod tests {
         let mut builder = AffordanceRegistryBuilder::new(StateRegistry::new());
         builder
             .register(schema, |_ctx, _action| {
-                HandlerOutcome::committed(ActionOutcome::empty())
+                HandlerOutcome::committed(ActionResults::empty())
             })
             .unwrap();
         let registry = builder.build(&world).unwrap();
-        let action = GroundAction::new(affordance, actor, Vec::new());
+        let action = Action::new(affordance, actor, Vec::new());
         let oracle = EffectOracle::capture(&registry, &world, &action).unwrap();
         let product = match result_kind {
             CreateResult::Actor => actor,
@@ -503,7 +503,7 @@ mod tests {
                 product
             }
         };
-        let outcome = ActionOutcome::new(vec![Value::Entity(product)]);
+        let outcome = ActionResults::new(vec![Value::Entity(product)]);
 
         oracle.verify(&registry, &world, &outcome)
     }
@@ -588,11 +588,11 @@ mod tests {
                         Gate::Open,
                         Resolution::Deterministic,
                     ),
-                    |_ctx, _action| HandlerOutcome::committed(ActionOutcome::empty()),
+                    |_ctx, _action| HandlerOutcome::committed(ActionResults::empty()),
                 )
                 .unwrap();
             let registry = builder.build(&world).unwrap();
-            let action = GroundAction::new(affordance, actor, Vec::new());
+            let action = Action::new(affordance, actor, Vec::new());
             let oracle = EffectOracle::capture(&registry, &world, &action).unwrap();
             let first = world.spawn(EntityBuilder::new()).unwrap();
             let second = if alias {
@@ -600,7 +600,7 @@ mod tests {
             } else {
                 world.spawn(EntityBuilder::new()).unwrap()
             };
-            let outcome = ActionOutcome::new(vec![Value::Entity(first), Value::Entity(second)]);
+            let outcome = ActionResults::new(vec![Value::Entity(first), Value::Entity(second)]);
             let expected = if alias {
                 Err(EffectContractError::EffectNotSatisfied {
                     index: 1,

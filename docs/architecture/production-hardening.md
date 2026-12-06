@@ -21,7 +21,7 @@ and world durability have separate completion gates.
   once at boot. Loopback raw TCP alone proves nothing, because a web page in a
   local browser can POST command lines to that port. A lost operator password is
   recovered by deleting the `operator` row; the next boot seeds a new one.
-- Browser password operations use typed requests, redacted secret wrappers, typed
+- Browser password operations use typed messages, redacted secret wrappers, typed
   replies, and private password inputs. Generic line diagnostics redact the full
   input because local raw TCP still supports migration forms with inline secrets.
 - Plain remote connections cannot carry secret operations. Local WebSocket can use
@@ -33,12 +33,12 @@ and world durability have separate completion gates.
   it grants no authority.
 - Limits cover TCP lines, WebSocket frames and messages, pending handshakes, live
   connections, handshake time, write time, per-connection output, net-to-sim input,
-  sim-to-net output, queued account work, credential byte length, and commands per
-  tick.
+  sim-to-net output, queued account work, credential byte length, and incoming
+  messages per tick.
 - A full or stalled connection mailbox closes that slow consumer. A full shared
   output queue stops the sim because silently losing committed narration or replies
-  would violate delivery semantics. A per-tick command budget keeps systems and
-  persistence scheduling live under continuous input.
+  would violate delivery semantics. A per-tick budget of incoming messages keeps
+  systems and persistence scheduling live under continuous input.
 - Argon2id hashing and verification run off the sim thread. The bounded serial
   account task permits one active password job and rejects excess queued work
   without leaving a session pending. If the account task or the cold task ends
@@ -56,8 +56,8 @@ and world durability have separate completion gates.
 
 The concrete transport defaults are 16 KiB TCP lines, 1 MiB WebSocket messages,
 256 KiB WebSocket frames, 64 pending handshakes, 1024 live connections, 256
-outbound messages per connection, 1024 inbound commands, 1024 shared outbound
-messages, 128 commands per tick, 64 account operations, 1024-byte passwords, and
+outbound messages per connection, 1024 incoming messages, 1024 shared outbound
+messages, 128 incoming messages per tick, 64 account operations, 1024-byte passwords, and
 10-second handshake and write deadlines. Applications may configure them, but zero
 values fail startup. The username rule (1 to 32 bytes of `a-z`, `0-9`, `_`, `-`) is
 fixed by the `Username` type, not configured.

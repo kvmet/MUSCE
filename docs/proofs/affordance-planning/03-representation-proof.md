@@ -13,7 +13,7 @@ completed trace (C-T3.4).
 ## C-T3.1 Typed resolution and stable provenance
 
 **Statement.** A validated planned action following a complete concrete-value
-prefix store resolves to exactly one GroundAction. Extending that store with
+prefix store resolves to exactly one Action. Extending that store with
 later results does not change the resolution of an earlier reference.
 
 **Assumptions.** C-D3.1 and C-D3.2 hold and the registry is fixed.
@@ -22,7 +22,7 @@ later results does not change the resolution of an earlier reference.
 earlier occurrence and one result parameter. Completeness of the store supplies
 exactly one validated value for that key. These cases exhaust PlanArgument.
 Applying them independently to the finite input tuple gives a unique typed
-GroundAction. Store extension preserves all earlier keys, hence all earlier
+Action. Store extension preserves all earlier keys, hence all earlier
 resolutions. Distinct keys need not hold distinct values; no step of this
 argument asserts otherwise.
 

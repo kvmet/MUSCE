@@ -13,15 +13,15 @@ These hold across every subsystem:
   its persisted form, written and read but never queried at runtime.
 - **One authoritative sim thread.** A single thread owns the world and the tick
   loop. Everything else (networking, persistence) runs on other threads and
-  communicates by message: commands in, events out.
-- **Atomic mutation, no rollback.** A mutation either passes all its checks and
-  commits, or it is rejected before changing anything; once it begins mutating it
+  communicates by message: incoming messages in, events out.
+- **Atomic mutation, no rollback.** An action either passes all its checks and
+  commits, or it is refused before changing anything; once it begins mutating it
   cannot fail. The single sim thread gives this for free, so the engine never
   needs transactions, rollback, or two-phase commit within a tick. Do not reach
   for that machinery: the absence of it is a design choice, not a gap. Validation
   is the only refusal point; reactions respond to what happened, they never unwind
   it.
-- **Explicit world ownership.** Actions and reads execute synchronously within
+- **Explicit world ownership.** Actions and reads run synchronously within
   one `World`. Stable `EntityId` values preserve identity; cross-shard routing
   and ownership transfer remain unbuilt.
 - **Global identity.** Every entity has a stable `EntityId` distinct from its
@@ -33,7 +33,7 @@ These hold across every subsystem:
 
 ## Documents
 
-- [glossary.md](glossary.md): one word per meaning for actions, commands, and plans.
+- [glossary.md](glossary.md): one word per meaning for actions, commands, and planning.
 - [Affordance planning proof](../proofs/affordance-planning/README.md): the intended
   predicate, planning, and execution specification, with section proofs and open
   obligations. *(Under construction; production correctness is not established.)*
@@ -50,9 +50,9 @@ These hold across every subsystem:
 - [concurrency.md](concurrency.md): the threading model, the tick pipeline, and
   why there is no auto-scheduler. *(Built: the sim thread, the tick loop, and the
   system pipeline carrying `App.systems`.)*
-- [actions.md](actions.md): the `Action` vocabulary as the single mutation path,
-  the structural-only executor, atomicity, and where rules and perception live.
-  *(Built: the executor; the core verbs and seed live in `musce_ref`.)*
+- [mutations.md](mutations.md): the `Mutation` vocabulary as the single mutation
+  path, the structural-only `apply`, atomicity, and where rules and perception
+  live. *(Built: `apply`; the core verbs and seed live in `musce_ref`.)*
 - [facts.md](facts.md): the structural-fact/reaction channel: the selection
   principle (a fact recovers only what a reaction cannot reconstruct), the
   `Destroyed`/`Moved`/`LocusChanged` facts, and the carried-subtree boundary.
@@ -64,7 +64,7 @@ These hold across every subsystem:
   `CommandTable` dispatch registry with prefix lookup, and the `Event` output
   channel with sim-side audience resolution. *(Built.)*
 - [admin-verbs.md](admin-verbs.md): the admin/builder `@`-verbs and the
-  type-erased reflection primitives they ride (the full structural `Action` set,
+  type-erased reflection primitives they ride (the full `Mutation` set,
   `SetComponent` granularity, the generic mutators and guards). *(Built.)*
 - [accounts.md](accounts.md): the `Account` row, the `Username` and `Credential`
   types that hold its invariants, and the columnar `accounts` table with its
@@ -84,10 +84,10 @@ These hold across every subsystem:
   a seeded patroller and burning torch.)*
 - [affordances.md](affordances.md): the engine-owned canonical affordance
   representation: actor plus typed inputs/results, functional state slots,
-  boundary-aware derived locus, grounding, guards, resolution contracts, gates,
+  boundary-aware derived locus, input binding, guards, resolution contracts, gates,
   and schema validation. *(Built: canonical identifiers, typed values and
-  input/result declarations, formulas/effects, partial bindings, grounded actions,
-  outcomes, typed state-reader registration, closed-condition evaluation, finite
+  input/result declarations, formulas/effects, partial bindings, actions,
+  results, typed state-reader registration, closed-condition evaluation, finite
   symbol domains, qualitative gauge regions, immutable schema/handler
   registration, structural schema validation, the shared
   performer, its typed execution/observation/narration boundary, and one boot-time
@@ -101,7 +101,7 @@ These hold across every subsystem:
 - [affordance-contracts.md](affordance-contracts.md): ordered applicability
   guards, deterministic/contested/opaque resolution, unconditional effects, and
   executable-oracle obligations. *(Built: structural registration checks, shared
-  grounding/gate/guard execution, resolution enforcement, result validation, and
+  binding/gate/guard checks, resolution enforcement, result validation, and
   post-commit typed narration, plus result-aware gauge and locus verification used
   by every reference affordance.)*
 - [gauges.md](gauges.md): the split between stored components and derived gauges,
@@ -114,7 +114,7 @@ These hold across every subsystem:
   missing-input picks, and the generic perform wire shape. *(Built.)*
 - [agency/](agency/README.md): autonomous behavior on the shared affordance layer:
   drives, goal arbitration, bounded forward planning over declared effects,
-  knowledge-scoped input binding, and grounded execution with replanning.
+  knowledge-scoped input binding, and performing routes with replanning.
   *(Categorical planner, arbiter, pursuit driver, planning manager, travel
   across rooms, belief roots, routes through created results, and the
   reference app's memory and search built; gauge planning deferred; a controlled session as a drive agreed, not built.)*
@@ -140,7 +140,7 @@ Built:
   `Controls` and `Focus` relations behind durable embodiment), general `Name`,
   relation cascade policies used by app-owned exit connectivity, the structural-fact channel
   (`Fact::Destroyed`/`Moved`/`LocusChanged`, emitted at the mutator layer; see
-  facts.md), compile-time acyclic ancestor/descendant walking with caller-controlled
+  facts.md), compile-time acyclic ancestor/descendant traversal with caller-controlled
   pruning, JSON snapshot, and a transient `World` resource store for derived,
   non-persisted singletons (type-keyed, snapshot-excluded; see indexes.md).
   (Permissions are
@@ -157,7 +157,7 @@ Built:
   carrying both clocks), boot load, periodic + graceful-shutdown persistence, the
   session floor (`@quit`/`@who`/`@help`/`@play`, the actor choice app-injected, plus
   the account-auth verbs `@login`/`@password`/`@account`/`@grant`/`@revoke`/`@quell`,
-  whose store-touching work runs off-thread on an account task), and a single command
+  whose store-touching work runs off-thread on an account task), and a single
   dispatcher draining the inbox each
   tick:
   lifecycle `@`-verbs to the floor, other `@`-verbs to the app's capability-gated
@@ -169,7 +169,7 @@ Built:
   authorization.md). It also runs a cold-content task that
   owns the `KvStore` and serves the app's cold reads/writes (`ColdOp`) off the sim
   thread, delivering results back through the event outbox, with an app-injected
-  `decode_cold` turning opaque cold bytes into deliverable text. After draining commands it runs the app's
+  `decode_cold` turning opaque cold bytes into deliverable text. After draining the inbox it runs the app's
   injected systems (`App.systems`) on the phase pipeline, resolving their output
   through the same audience resolver, and runs `App.register` against a fresh
   world before load so an app's own component types deserialize and persist. Holds
@@ -183,7 +183,7 @@ Built:
   capability vocabulary or verdict (that lives in `musce_action`). See
   accounts.md.
 - `musce_net`: bounded raw TCP and WebSocket transports behind one `Connection`,
-  plus the commands-in/events-out pipe and event router. An owned `Network`
+  plus the messages-in/events-out pipe and event router. An owned `Network`
   provides atomic listener startup, acceptor-owned security facts, Origin policy,
   connection and framing limits, bounded output mailboxes, and bounded shutdown.
   The authenticated session floor lives above it in `musce_host`.
@@ -194,30 +194,30 @@ Built:
   security facts, and the typed message payloads. The world-addressed authoring form
   (`Event`/`Audience`) lives in `musce_action`, since it never crosses to net.
 - `musce_action`: the engine's action layer, free of app content. The
-  structural executor (the full `Action` set:
+  mutation path (`apply` over the full `Mutation` set:
   `Move`/`Relate`/`Unrelate`/`Create`/`Destroy`/`SetComponent`/`RemoveComponent`,
-  returning the action's subject), the `CommandTable` lookup and public `register`,
+  returning the mutation's subject), the `CommandTable` lookup and public `register`,
   the `Gate` variants (`Open`/`Cap(CapId)`) with the account-scoped capability check
   (`CapId`/`CapSet`/`Verdict`/`permits`, the `CapRegistry` name->id interner, and
   `Verdict::resolved` carrying the quell rule, plus the verdict carried read-only on
   `Ctx`), the foundational gauge value algebra (`GaugeId`/`GaugeLevel`/
   `GaugeDirection`/`GaugeTarget`), and the additive canonical affordance schema
   substrate (`schema::{AffordanceId, Parameter, Value, Formula, Effect,
-  GroundAction, ActionOutcome, ...}`) with typed state readers and qualitative
+  Action, ActionResults, ...}`) with typed state readers and qualitative
   gauge evaluation (`state::StateRegistry`), plus immutable canonical
-  registration and execution (`AffordanceRegistryBuilder`/`AffordanceRegistry`,
+  registration and the shared performer (`AffordanceRegistryBuilder`/`AffordanceRegistry`,
   `Ctx::perform`, `SystemCtx::perform`) and the reusable post-commit
   `EffectOracle`,
   and `dispatch_command` (run by both the embodiment and
   admin frames), `Ctx` and its public emit API (the surface an app's verbs
   program against), `SystemCtx` and the `System` type (the tick-loop analogue of
-  `Ctx`/`VerbFn`: a system mutates through `execute` and emits room-addressed
+  `Ctx`/`VerbFn`: a system mutates through `apply` and emits room-addressed
   output, with both clocks and no actor), the conn->actor audience index
   (`Actors`, derived from the floor's session attachments resolved through
   `Focus`), and the sim-side audience resolver.
 - `musce_macros`: the dependency-light procedural authoring front end. It parses
   app `affordance!` declarations, rejects declaration-local errors at compile
-  time, and emits only the typed adapters and canonical `musce` action types.
+  time, and emits only the typed adapters and canonical `musce` affordance types.
 - `musce_ref`: the reference app and the worked example of standing an app up on
   the engine. Owns the bare verbs (`look`, `examine`/`x`, `read`, `inscribe`,
   `inventory`/`i`, `go`/bare direction, `take`, `drop`, `put`, `eat`, `give`,
@@ -250,7 +250,7 @@ Built:
   the `Fact` channel, and the sequence
   layer: the `Program`/`Sequences` components, the `sequence_sweep` system, and a
   seeded patrolling sentry and burning torch); the `offers` affordance-enumeration
-  query (the renderer-side "what can I do to this?" read over the refusal model, with a
+  lookup (the renderer-side "what can I do to this?" read over the refusal model, with a
   three-way `OfferStatus`; see offers.md); builds the `App`
   and has `main` plus the end-to-end test. A real app forks this crate.
 - `musce_index`: a typed secondary index over one component (`Index<C, K>`: one

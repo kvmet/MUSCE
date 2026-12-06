@@ -10,7 +10,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use musce_auth::{Account, AccountId, AccountStatus, Credential, Username};
-use musce_core::{EntityBlob, EntityId, Id, Map, Snapshot, Value};
+use musce_core::{EntityBlob, EntityId, Id, Json, Map, Snapshot};
 
 mod postgres;
 mod sqlite;
@@ -236,7 +236,7 @@ fn assemble_account(
     let status = status
         .parse::<AccountStatus>()
         .map_err(|e| malformed("status", &e))?;
-    let app_data: Value = serde_json::from_str(&app_data).map_err(|e| malformed("app_data", &e))?;
+    let app_data: Json = serde_json::from_str(&app_data).map_err(|e| malformed("app_data", &e))?;
     Ok(Account {
         id: account_id,
         username,
@@ -263,7 +263,7 @@ fn assemble(
     schema_version: Option<u32>,
 ) -> Result<Loaded> {
     // Group every component row by entity, rebuilding each `{tag: value}` object.
-    let mut groups: HashMap<i64, Map<String, Value>> = HashMap::new();
+    let mut groups: HashMap<i64, Map<String, Json>> = HashMap::new();
     for (id, tag, data) in comp_rows {
         groups
             .entry(id)
@@ -283,7 +283,7 @@ fn assemble(
         entities.push(EntityBlob {
             id: EntityId(*id as u64),
             zone: zone.map(|z| EntityId(z as u64)),
-            data: Value::Object(map),
+            data: Json::Object(map),
         });
     }
 

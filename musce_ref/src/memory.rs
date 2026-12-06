@@ -52,7 +52,7 @@ pub fn register(world: &mut World) {
 }
 
 /// Each creature with a [`Memory`] looks around. Runs every tick before
-/// pursuit, because a refused beat replans on the next tick from memory.
+/// pursuit, because a refused turn replans on the next tick from memory.
 pub fn remember(ctx: &mut SystemCtx) {
     let creatures: Vec<EntityId> = ctx
         .world
@@ -151,14 +151,14 @@ pub fn remembered(world: &World, creature: EntityId) -> Option<Rung> {
 
 #[cfg(test)]
 mod tests {
-    use musce::world::{EntityBuilder, Value};
+    use musce::world::{EntityBuilder, Json};
 
     use super::*;
 
     fn tagged(world: &mut World, tags: &[&str]) -> EntityId {
         let entity = world.spawn(EntityBuilder::new()).unwrap();
         for tag in tags {
-            world.set_component(entity, tag, Value::Null).unwrap();
+            world.set_component(entity, tag, Json::Null).unwrap();
         }
         entity
     }

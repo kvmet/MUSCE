@@ -3,17 +3,17 @@
 > Status: **built.** `musce_action::schema` provides stable symbolic affordance and
 > parameter ids, separate dense parameter slots, typed values, input/result
 > declarations, canonical terms, formulas, effects, resolution modes, partial
-> bindings, grounded actions, and outcomes. `musce_action::state` registers typed
+> actions, actions, and results. `musce_action::state` registers typed
 > relation/component readers, finite symbol domains, and qualitative gauge readers,
 > validates their world wiring, and evaluates the closed condition algebra with
 > explicit errors for unknown vocabulary. `AffordanceRegistryBuilder` validates and
 > freezes schemas with typed definitions; `Ctx` and `SystemCtx` lend actions to one
-> authority-, grounding-, guard-, result-, and post-commit-narration performer.
+> authority-, binding-, guard-, result-, and post-commit-narration performer.
 > The host builds the app registry once after world-type registration and injects
 > it into every command and system context. Generic offer classification, app
-> exposure policy, and the typed perform wire execute through that registry. The
+> exposure policy, and the typed perform wire run through that registry. The
 > `affordance!` macro authors the reference `take`, `drop`, `put`, `eat`, `give`,
-> `go`, and `attack` actions. Text, pointing, systems, sequences, and agency all
+> `go`, and `attack` affordances. Text, pointing, systems, sequences, and agency all
 > converge on the registry performer. `EffectOracle` verifies the advertised
 > post-commit effects of all seven reference affordances.
 
@@ -23,13 +23,13 @@ it advertises to planners, its authority requirement, and the app implementation
 that validates and commits it.
 
 The representation belongs in `musce_action`, not in the optional planner. Player
-commands, pointing clients, scripts, and autonomous agents all need to ground and
+commands, pointing clients, scripts, and autonomous agents all need to bind and
 validate the same action. GOAP is one consumer of that common representation.
 
 ## Actor and typed inputs/results
 
 Every affordance has one privileged participant, `Actor`, and a fixed signature of
-typed, action-local parameters:
+typed, affordance-local parameters:
 
 ```text
 delete(target: Entity)
@@ -40,13 +40,13 @@ go(exit: Entity, destination: Entity)
 craft(material: Entity) -> (product: Entity)
 ```
 
-`Actor` is supplied by the execution context. It is privileged because authority,
+`Actor` is supplied by the context that performs the action. It is privileged because authority,
 cost, agency, and first-person narration are all actor-relative. Parameters define
 the rest of one action occurrence.
 
 Input and result names are local identifiers, like Rust function parameter names.
-Inputs are bound before execution. Results are produced by successful execution
-and may be referenced by effects and later plan steps. Names
+Inputs are bound before perform. Results are produced by a successful commit
+and may be referenced by effects and later route steps. Names
 carry no engine-wide semantics: `target`, `item`, `recipient`, and `fastener` are
 not members of a universal role taxonomy. Parameter order provides a compact
 runtime index and a stable display order; the engine assigns no meaning such as
@@ -64,30 +64,30 @@ struct Parameter {
 }
 ```
 
-Conditions and effects refer to `Actor` or a parameter by id. A grounded action
-stores only its bound inputs. Successful execution returns result bindings:
+Conditions and effects refer to `Actor` or a parameter by id. An action
+stores only its bound inputs. A successful commit returns its results:
 
 ```rust
-struct GroundAction {
+struct Action {
     affordance: AffordanceId,
     actor: EntityId,
     inputs: Box<[Value]>,
 }
 
-struct ActionOutcome {
+struct ActionResults {
     results: Box<[Value]>,
 }
 ```
 
 `ParameterId` is the stable schema identity used by terms and the wire. `slot`
 indexes the dense input or result array for its mode, so result declarations do not
-leave holes in `GroundAction.inputs`.
+leave holes in `Action.inputs`.
 
 An input may also be affected; no separate `InOut` mode is needed. A result is
-absent from a perform request and from `Needs`, cannot appear in a requirement,
-and must be produced on every successful execution. A planned step carries a
+absent from a `Perform` message and from `Needs`, cannot appear in a requirement,
+and must be produced on every successful commit. A planned action carries a
 symbolic reference (`ResultRef`) to a prior step's result until that step
-executes.
+commits.
 
 The normal authoring surface is the Rust-embedded `affordance!` description
 language specified below. It assigns the compact ids and lowers its typed names
@@ -95,7 +95,7 @@ into this canonical representation. The canonical types remain directly
 constructible by engine internals and tests, but app content should not manually
 coordinate parameter ids or type-erased values.
 
-## Rust-embedded action description language
+## Rust-embedded affordance description language
 
 App content normally uses a procedural `affordance!` macro rather than manually
 assembling ids and type-erased values. It presents the canonical representation as
@@ -135,7 +135,7 @@ effects:
     Destroy(target)
 ```
 
-When `target` is grounded as `Photo42`, the requirements become `HasComponent(Photo42, Picture)` and
+When `target` is bound to `Photo42`, the requirements become `HasComponent(Photo42, Picture)` and
 `RelationTargetIs(Photo42, ControlledBy, Actor)`. Control of another picture does not
 satisfy them.
 
@@ -150,7 +150,7 @@ exists locus:
 
 `AtLocus` is evaluated through the engine's transitive `enclosing_locus` query, so
 nesting depth does not change its meaning. It is not a stored relation. If
-execution needs an existential witness, it becomes an input. A freshly produced
+the handler needs an existential witness, it becomes an input. A freshly produced
 identity becomes a result. Effects may refer only to `Actor`, inputs, results, and
 constants.
 
@@ -188,7 +188,7 @@ below it. A marked root shields its contents while its own enclosing locus chang
 `ClearLocus(root)` guarantees `None` over the same boundary-respecting area. Use
 resulting containment and marker state.
 
-Planner-eligible handlers declare every resulting containment and `Locus` marker
+Planner-eligible affordances declare every resulting containment and `Locus` marker
 change. Effects describe final state, not intermediate mutation order. Reference
 `Go` advertises both `SetRelation(Actor, Containment, destination)` and
 `SetLocus(Actor, destination)`. A locus guarantee does not identify an immediate
@@ -207,10 +207,10 @@ fixed at registration.
 
 `Create` binds a fresh entity result and establishes its existence. The planner
 allocates a modeled result at the world's frontier, and a later step may take it
-as an input; execution of such a route is deferred until it keeps a result store.
+as an input; the driver binds that result when the creating step commits.
 A positive `Exists(input)` requirement is rejected because an
 entity input must already be live; positive existence remains meaningful for
-goals, results, and plan validity.
+goals, results, and route validity.
 
 The slot kinds are closed; relation, component, gauge, and qualitative-region ids
 are open app vocabulary. A successor applies each effect to its state slot, and a
@@ -237,7 +237,7 @@ the cost model.
 
 Ordered guards pair applicability formulas with refusal prose. Every affordance
 also declares `Deterministic`, `Contested`, or `Opaque` resolution. For a
-deterministic affordance, ground inputs whose entity values are live plus an admitting
+deterministic affordance, bound inputs whose entity values are live plus an admitting
 gate plus true guards require a successful commit; contested failure is explicit,
 and opaque affordances do not enter planning. Advertised effects are unconditional
 promises of every successful commit. A perform ends as a commit, a refusal (a
@@ -267,7 +267,7 @@ verdict.
 
 ## Registration validation
 
-Registration rejects malformed schemas before grounding or indexing. The complete
+Registration rejects malformed schemas before binding or indexing. The complete
 validation and reverse-index construction rules live with the behavioral contract
 in [affordance-contracts.md](affordance-contracts.md#schema-registration).
 
@@ -278,12 +278,12 @@ in [affordance-contracts.md](affordance-contracts.md#schema-registration).
 - [affordance-contracts.md](affordance-contracts.md): applicability, resolution
   modes, unconditional effects, and behavioral oracles.
 - [agency/affordances.md](agency/affordances.md): how app verbs instantiate this
-  representation and lower grounded actions to handlers.
+  representation and lower actions to handlers.
 - [agency/preconditions.md](agency/preconditions.md): formula evaluation and input
   binding.
 - [agency/planner.md](agency/planner.md): the forward search over the
   condition/effect pairs.
-- [actions.md](actions.md): the structural mutations a successful grounded action
+- [mutations.md](mutations.md): the structural mutations a successful action
   ultimately commits.
 - [gauges.md](gauges.md): normalized readings, targets, and directional effects.
-- [offers.md](offers.md): partial grounding for pointing clients.
+- [offers.md](offers.md): partial actions for pointing clients.

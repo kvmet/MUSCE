@@ -27,7 +27,7 @@ Touch the doc when you touch the code:
 | world save/load, the delta snapshot, `musce_persistence` | `persistence.md` |
 | the cold content store (`KvStore`), the cold-op path | `cold-storage.md` |
 | sim thread, tick loop, scheduling | `concurrency.md` |
-| actions, the executor | `actions.md` |
+| mutations, `apply` and the mutation path | `mutations.md` |
 | the structural-fact/reaction channel (`Destroyed`/`Moved`/`LocusChanged`) | `facts.md` |
 | command dispatch, command tables, the `Event` output channel | `command-dispatch.md` |
 | admin/builder verbs, the reflection/`SetComponent` layer | `admin-verbs.md` |

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 use std::ops::ControlFlow;
 
 use musce_action::schema::{
-    AffordanceSchema, Condition, Effect, Formula, GroundAction, RelationId, Term,
+    Action, AffordanceSchema, Condition, Effect, Formula, RelationId, Term,
 };
 use musce_action::state::{ActorPlace, Node, Reading, Slot, StateReads, WitnessDomain, stations};
 use musce_action::{Abort, AffordanceRegistry, Meter, Verdict};
@@ -16,16 +16,16 @@ use musce_core::{Containment, EntityId, Relation, World};
 use super::estimate::{Estimate, Filter, Table};
 use super::guided::Edges;
 use super::{
-    Bindings, Label, PlanError, Planned, PlannedAction, Policy, Query, Route, RouteStep, Weights,
-    admitted, evaluation, known_inputs,
+    Bindings, Label, PlanError, Planned, PlannedAction, Query, ResolutionPolicy, Route, RouteStep,
+    Weights, admitted, evaluation, known_inputs,
 };
 
 /// What an actor knows for one request: what it perceives now, then rungs of
 /// wider knowledge, each tried only when every earlier one finds no route.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Knowledge {
-    /// The goal's witness domain at each beat, and the Known values of the
-    /// first plan. It must hold every witness of a goal the actor can bring
+    /// The goal's witness domain at each turn, and the Known values of the
+    /// first query. It must hold every witness of a goal the actor can bring
     /// about, because the driver checks the goal over it alone.
     pub here: Vec<EntityId>,
     pub rungs: Vec<Rung>,
@@ -45,16 +45,16 @@ impl Knowledge {
 /// A function from the world and the actor to what it perceives is a policy
 /// with no rungs.
 pub trait KnowledgePolicy {
-    /// What `actor` perceives: the goal's witness domain at each beat, and the
-    /// Known values of the first plan. Read at every beat.
+    /// What `actor` perceives: the goal's witness domain at each turn, and the
+    /// Known values of the first query. Read at every turn.
     fn here(&self, world: &World, actor: EntityId) -> Vec<EntityId>;
 
-    /// The rungs a plan climbs when `here` finds no route. Read only to plan.
+    /// The rungs a request climbs when `here` finds no route. Read only to plan.
     fn rungs(&self, _world: &World, _actor: EntityId) -> Vec<Rung> {
         Vec::new()
     }
 
-    /// Both parts, for one plan.
+    /// Both parts, for one request.
     fn knowledge(&self, world: &World, actor: EntityId) -> Knowledge {
         Knowledge {
             here: self.here(world, actor),
@@ -72,7 +72,7 @@ impl<F: Fn(&World, EntityId) -> Vec<EntityId>> KnowledgePolicy for F {
 /// One rung of a request's knowledge (D4.13): Known values added to what the
 /// actor perceives and to every earlier rung, such as the rooms and exits a
 /// walk may use and what the actor knows to be in them, and the beliefs this
-/// rung's plan starts from.
+/// rung's query starts from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Rung {
     pub known: Vec<EntityId>,
@@ -208,12 +208,12 @@ impl<'q> Query<'q> {
                 for successor in successors {
                     let mut next = walk.clone();
                     next.bindings
-                        .record(label.planned.step, schema, &successor.outcome);
+                        .record(label.planned.step, schema, &successor.results);
                     next.prefix.push(label.planned.clone());
                     next.steps.push(RouteStep {
                         planned: label.planned.clone(),
                         action: label.action.clone(),
-                        outcome: successor.outcome,
+                        results: successor.results,
                     });
                     next.node = successor.node;
                     next.cost = cost;
@@ -337,18 +337,18 @@ impl<'q> Query<'q> {
 }
 
 /// The fixed context of a request (D4.13): a [`Query`] without its Known
-/// values and witness domain, which each plan takes from the [`Knowledge`].
+/// values and witness domain, which each query takes from the [`Knowledge`].
 pub struct Request<'q> {
     pub registry: &'q AffordanceRegistry,
     pub world: &'q World,
     pub goal: &'q Formula,
-    /// The most levels one plan takes after its walk.
+    /// The most levels one query takes after its walk.
     pub horizon: usize,
     pub weights: &'q dyn Weights,
     pub actor: EntityId,
     pub verdict: &'q Verdict,
-    pub policy: Policy,
-    pub excluded: Vec<GroundAction>,
+    pub policy: ResolutionPolicy,
+    pub excluded: Vec<Action>,
 }
 
 impl<'q> Request<'q> {
@@ -372,10 +372,10 @@ impl<'q> Request<'q> {
     }
 
     /// D4.13: plan over what the actor perceives, then over each rung added
-    /// to everything before it, from the rung's beliefs. Each plan's steps
+    /// to everything before it, from the rung's beliefs. Each query's steps
     /// may walk to where they apply. The first route found is the answer. A
     /// rung's empty route is no route: the goal holds there only under
-    /// knowledge the driver does not check it with. `None` means no plan found
+    /// knowledge the driver does not check it with. `None` means no query found
     /// a route, not that no route exists.
     pub fn plan(&self, knowledge: &Knowledge, meter: &mut Meter) -> Planned<Option<Route>> {
         let root = Node::new(self.world);

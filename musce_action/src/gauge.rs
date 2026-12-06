@@ -73,7 +73,7 @@ impl From<GaugeLevel> for u8 {
 }
 
 /// Which way a gauge must move. Direction carries no magnitude or desirability;
-/// those belong to the action and goal that use it.
+/// those belong to the affordance and goal that use it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum GaugeDirection {
     Down,

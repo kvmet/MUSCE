@@ -91,7 +91,7 @@ mod tests {
     use super::*;
     use crate::kinds::{Container, Creature, GiftRecipient, Item, Player};
     use musce::action::schema::{AffordanceId, Effect, Resolution, Term};
-    use musce::action::{Audience, Ctx, Outbound, PerformError, PerformOutcome, Refusal};
+    use musce::action::{Audience, Ctx, PerformError, PerformOutcome, Refusal, StagedEvent};
     use musce::wire::ConnectionId;
     use musce::world::EntityBuilder;
     use musce::world::{Description, EntityId, Locus, Name, World};
@@ -155,7 +155,7 @@ mod tests {
         w.spawn(b).unwrap()
     }
 
-    fn run(world: &mut World, actor: EntityId, f: impl FnOnce(&mut Ctx)) -> Vec<Outbound> {
+    fn run(world: &mut World, actor: EntityId, f: impl FnOnce(&mut Ctx)) -> Vec<StagedEvent> {
         use musce::action::{Caller, Verdict};
 
         let mut out = Vec::new();
@@ -177,7 +177,7 @@ mod tests {
         actor: EntityId,
         item: EntityId,
         recipient: EntityId,
-    ) -> (Result<PerformOutcome, PerformError>, Vec<Outbound>) {
+    ) -> (Result<PerformOutcome, PerformError>, Vec<StagedEvent>) {
         use musce::action::{Caller, Verdict};
 
         let caps = musce::action::CapRegistry::new();
@@ -198,7 +198,7 @@ mod tests {
 
     // Directed lines, whether connection- or entity-addressed. Canonical
     // affordance narrators address first person to the actor entity.
-    fn feedback(out: &[Outbound]) -> Vec<String> {
+    fn feedback(out: &[StagedEvent]) -> Vec<String> {
         out.iter()
             .filter(|o| matches!(o.event.to, Audience::Connection(_) | Audience::Entity(_)))
             .map(|o| o.event.text.clone())
@@ -229,7 +229,7 @@ mod tests {
         let mut f = fixture();
         // A container the actor holds: putting it into itself would close a
         // containment cycle, the one reachable structural refusal `put` guards (and
-        // the reason it commits through `execute` rather than `commit_or_log`).
+        // the reason it commits through `apply` rather than `apply_or_log`).
         let bag = spawn(&mut f.world, |b| {
             b.add(Container);
             b.add(Name("a leather bag".into()));

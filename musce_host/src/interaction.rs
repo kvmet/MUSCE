@@ -3,8 +3,8 @@
 //! affordances.
 
 use musce_action::schema::{
-    AffordanceId, GroundAction, ParameterBinding as ActionBinding, ParameterId,
-    ParameterMode as ActionParameterMode, PartialGrounding, SymbolDomainId, SymbolId, SymbolValue,
+    Action, AffordanceId, ParameterBinding as ActionBinding, ParameterId,
+    ParameterMode as ActionParameterMode, PartialAction, SymbolDomainId, SymbolId, SymbolValue,
     Value, ValueSort,
 };
 use musce_action::{
@@ -21,7 +21,7 @@ use musce_proto::{
 /// Read-only app context for pointing interaction policy. The engine supplies the
 /// live actor, account verdict, world, and immutable canonical registry together;
 /// the app decides exposure, candidates, perception, and reachability without
-/// gaining a second execution path.
+/// gaining a second perform path.
 pub struct InteractionCtx<'a> {
     pub world: &'a World,
     pub affordances: &'a AffordanceRegistry,
@@ -54,13 +54,13 @@ impl<'a> InteractionCtx<'a> {
 }
 
 /// App-owned policy around the generic pointing front end. `offers` chooses which
-/// partial canonical groundings and candidates to expose. `validate` may only
-/// narrow a complete client grounding; registry gates and guards still run
+/// partial canonical actions and candidates to expose. `validate` may only
+/// narrow a complete client action; registry gates and guards still run
 /// afterward and cannot be bypassed.
 #[derive(Clone, Copy)]
 pub struct InteractionPolicy {
     pub offers: for<'a> fn(&InteractionCtx<'a>, EntityId) -> Vec<OfferProposal>,
-    pub validate: for<'a> fn(&InteractionCtx<'a>, &GroundAction) -> Result<(), String>,
+    pub validate: for<'a> fn(&InteractionCtx<'a>, &Action) -> Result<(), String>,
 }
 
 impl InteractionPolicy {
@@ -72,7 +72,7 @@ impl InteractionPolicy {
     }
 }
 
-pub(crate) fn grounding_from_wire(perform: Perform) -> Result<PartialGrounding, String> {
+pub(crate) fn partial_from_wire(perform: Perform) -> Result<PartialAction, String> {
     let affordance = AffordanceId::new(perform.affordance).map_err(|error| error.to_string())?;
     let bindings = perform
         .inputs
@@ -84,7 +84,7 @@ pub(crate) fn grounding_from_wire(perform: Perform) -> Result<PartialGrounding, 
             ))
         })
         .collect::<Result<Vec<_>, String>>()?;
-    Ok(PartialGrounding::new(affordance, bindings))
+    Ok(PartialAction::new(affordance, bindings))
 }
 
 fn value_from_wire(value: AffordanceValue) -> Result<Value, String> {
@@ -117,9 +117,9 @@ pub(crate) fn classified_to_wire(
     registry: &AffordanceRegistry,
     offer: ClassifiedOffer,
 ) -> WireOffer {
-    let grounding = offer.proposal().grounding();
+    let partial = offer.proposal().partial();
     let schema = registry
-        .schema(grounding.affordance())
+        .schema(partial.affordance())
         .expect("classified offer retains its registered schema");
     let parameters = schema
         .parameters()
@@ -140,7 +140,7 @@ pub(crate) fn classified_to_wire(
             },
         })
         .collect();
-    let bindings = grounding
+    let bindings = partial
         .bindings()
         .iter()
         .map(|binding| WireBinding {
@@ -178,8 +178,8 @@ pub(crate) fn classified_to_wire(
 
 pub(crate) fn performed_to_wire(
     registry: &AffordanceRegistry,
-    action: &GroundAction,
-    outcome: &musce_action::schema::ActionOutcome,
+    action: &Action,
+    outcome: &musce_action::schema::ActionResults,
 ) -> Performed {
     let schema = registry
         .schema(action.affordance())
@@ -210,14 +210,14 @@ pub(crate) fn refusal_text(refusal: Refusal) -> String {
 mod tests {
     use super::*;
     use musce_action::schema::{
-        ActionOutcome, AffordanceSchema, Parameter, ParameterMode, Resolution,
+        ActionResults, AffordanceSchema, Parameter, ParameterMode, Resolution,
     };
     use musce_action::state::StateRegistry;
     use musce_action::{AffordanceRegistryBuilder, Gate, HandlerOutcome};
 
     #[test]
-    fn wire_grounding_preserves_named_values_of_every_sort() {
-        let grounding = grounding_from_wire(Perform {
+    fn wire_partial_action_preserves_named_values_of_every_sort() {
+        let partial = partial_from_wire(Perform {
             affordance: "configure".into(),
             inputs: vec![
                 WireBinding {
@@ -243,13 +243,10 @@ mod tests {
         })
         .unwrap();
 
-        assert_eq!(grounding.affordance().as_str(), "configure");
-        assert_eq!(
-            grounding.bindings()[0].value(),
-            &Value::Entity(EntityId(42))
-        );
-        assert_eq!(grounding.bindings()[1].value(), &Value::text("hello"));
-        let Value::Symbol(symbol) = grounding.bindings()[2].value() else {
+        assert_eq!(partial.affordance().as_str(), "configure");
+        assert_eq!(partial.bindings()[0].value(), &Value::Entity(EntityId(42)));
+        assert_eq!(partial.bindings()[1].value(), &Value::text("hello"));
+        let Value::Symbol(symbol) = partial.bindings()[2].value() else {
             panic!("symbol binding changed sort");
         };
         assert_eq!(symbol.domain().as_str(), "modes");
@@ -280,16 +277,15 @@ mod tests {
                     Gate::Open,
                     Resolution::Deterministic,
                 ),
-                |_, _| HandlerOutcome::committed(ActionOutcome::new(vec![Value::text("hello")])),
+                |_, _| HandlerOutcome::committed(ActionResults::new(vec![Value::text("hello")])),
             )
             .unwrap();
         let registry = builder.build(&world).unwrap();
-        let action =
-            GroundAction::new(AffordanceId::new("speak").unwrap(), EntityId(1), Vec::new());
+        let action = Action::new(AffordanceId::new("speak").unwrap(), EntityId(1), Vec::new());
         let performed = performed_to_wire(
             &registry,
             &action,
-            &ActionOutcome::new(vec![Value::text("hello")]),
+            &ActionResults::new(vec![Value::text("hello")]),
         );
 
         assert_eq!(performed.affordance, "speak");

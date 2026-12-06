@@ -21,7 +21,7 @@ fn marking(world: &World, handler: Handler) -> AffordanceRegistry {
                 }
                 Handler::SkipsItsEffect => {}
             }
-            HandlerOutcome::committed(ActionOutcome::empty())
+            HandlerOutcome::committed(ActionResults::empty())
         })
         .unwrap();
     builder.build(world).unwrap()
@@ -90,7 +90,7 @@ fn stowing(world: &World, into: EntityId) -> AffordanceRegistry {
         .register(stow, move |ctx, action| {
             let item = action.inputs()[0].as_entity().unwrap();
             ctx.world.move_entity(item, into).unwrap();
-            HandlerOutcome::committed(ActionOutcome::empty())
+            HandlerOutcome::committed(ActionResults::empty())
         })
         .unwrap();
     builder.build(world).unwrap()
@@ -173,7 +173,7 @@ fn a_step_with_no_successor_at_dispatch_replans() {
             affordance: AffordanceId::new("put").unwrap(),
             inputs: Box::new([PlanArgument::Known(item), PlanArgument::Known(into)]),
         });
-        let put = GroundAction::new(
+        let put = Action::new(
             AffordanceId::new("put").unwrap(),
             actor,
             vec![Value::Entity(item), Value::Entity(into)],
@@ -197,17 +197,17 @@ fn a_step_with_no_successor_at_dispatch_replans() {
     }
 }
 
-/// Another commit between two beats moves a tool the route never touches.
+/// Another commit between two turns moves a tool the route never touches.
 /// Each step is checked against the world at its own dispatch, so the pursuit
 /// still succeeds (D5.3's rebased witness).
 #[test]
-fn a_commit_between_beats_leaves_the_route_supported() {
+fn a_commit_between_turns_leaves_the_route_supported() {
     let mut fixture = execution_fixture(true, false);
     let known = [fixture.item, fixture.bad, fixture.good];
     let mut driver = Driver::new(fixture.actor, fixture.goal.clone(), 2, u64::MAX);
     let mut performed = Vec::new();
-    for beat in 0.. {
-        if beat == 1 {
+    for turn in 0.. {
+        if turn == 1 {
             fixture
                 .world
                 .move_entity(fixture.bad, fixture.good)

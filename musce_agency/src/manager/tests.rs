@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::time::SystemTime;
 
-use musce_action::Outbound;
+use musce_action::StagedEvent;
 use musce_core::{EntityBuilder, Locus};
 
 use super::*;
@@ -22,7 +22,7 @@ fn tick(
     tick: u64,
     known: &dyn KnowledgePolicy,
 ) {
-    let mut out: Vec<Outbound> = Vec::new();
+    let mut out: Vec<StagedEvent> = Vec::new();
     let mut ctx = SystemCtx::new(
         &mut fixture.world,
         &fixture.registry,
@@ -43,12 +43,12 @@ fn routed(manager: &Manager, actor: EntityId) -> bool {
 }
 
 #[test]
-fn a_committed_route_runs_one_beat_per_tick_from_the_tick_after_its_plan() {
+fn a_pursued_route_runs_one_turn_per_tick_from_the_tick_after_its_request() {
     let mut fixture = execution_fixture(true, false);
     let known = [fixture.item, fixture.good];
     let all = |_: &World, _: EntityId| known.to_vec();
     let mut manager = Manager::new(ROOMY);
-    manager.commit(fixture.actor, fixture.goal.clone());
+    manager.pursue(fixture.actor, fixture.goal.clone());
 
     tick(&mut manager, &mut fixture, 1, &all);
     assert!(routed(&manager, fixture.actor));
@@ -72,21 +72,21 @@ fn a_refusal_requests_a_plan_that_keeps_the_exclusion() {
     let known = [fixture.item, fixture.bad, fixture.good];
     let all = |_: &World, _: EntityId| known.to_vec();
     let mut manager = Manager::new(ROOMY);
-    manager.commit(fixture.actor, fixture.goal.clone());
+    manager.pursue(fixture.actor, fixture.goal.clone());
 
     // Plan, take, then the refused finish with the bad tool.
     for at in 1..=3 {
         tick(&mut manager, &mut fixture, at, &all);
     }
     assert!(!fixture.world.has::<Locus>(fixture.actor));
-    // The beat finds no route and requests a plan, which avoids the bad tool.
+    // The turn finds no route and queues a replan, which avoids the bad tool.
     tick(&mut manager, &mut fixture, 4, &all);
     tick(&mut manager, &mut fixture, 5, &all);
     assert!(fixture.world.has::<Locus>(fixture.actor));
 }
 
 #[test]
-fn a_staleness_replan_retries_a_refused_grounding() {
+fn a_stale_replan_retries_a_refused_action() {
     let mut fixture = execution_fixture(true, true);
     let known = [fixture.item, fixture.bad];
     let some = |_: &World, _: EntityId| known.to_vec();
@@ -94,7 +94,7 @@ fn a_staleness_replan_retries_a_refused_grounding() {
         stale_after: 10,
         ..ROOMY
     });
-    manager.commit(fixture.actor, fixture.goal.clone());
+    manager.pursue(fixture.actor, fixture.goal.clone());
 
     // Plan, take, refused finish, then a replan that finds nothing.
     for at in 1..=4 {
@@ -124,8 +124,8 @@ fn the_budget_carries_an_overrun_into_later_ticks() {
     let known = [fixture.item, fixture.good];
     let all = |_: &World, _: EntityId| known.to_vec();
     let mut manager = Manager::new(Config { budget: 1, ..ROOMY });
-    manager.commit(fixture.actor, fixture.goal.clone());
-    manager.commit(other, fixture.goal.clone());
+    manager.pursue(fixture.actor, fixture.goal.clone());
+    manager.pursue(other, fixture.goal.clone());
 
     tick(&mut manager, &mut fixture, 1, &all);
     assert!(routed(&manager, fixture.actor));
@@ -148,10 +148,10 @@ fn a_newer_request_keeps_the_older_ones_place() {
     let fixture = execution_fixture(true, false);
     let other = EntityId(fixture.actor.0 + 100);
     let mut manager = Manager::new(ROOMY);
-    manager.commit(fixture.actor, fixture.goal.clone());
-    manager.commit(other, fixture.goal.clone());
-    manager.request(fixture.actor);
-    manager.commit(fixture.actor, fixture.goal.clone());
+    manager.pursue(fixture.actor, fixture.goal.clone());
+    manager.pursue(other, fixture.goal.clone());
+    manager.replan(fixture.actor);
+    manager.pursue(fixture.actor, fixture.goal.clone());
     assert_eq!(Vec::from(manager.queue.clone()), vec![fixture.actor, other]);
 }
 
@@ -159,12 +159,12 @@ fn a_newer_request_keeps_the_older_ones_place() {
 fn a_new_goal_replaces_the_pursuit_and_the_same_goal_changes_nothing() {
     let fixture = execution_fixture(true, false);
     let mut manager = Manager::new(ROOMY);
-    manager.commit(fixture.actor, fixture.goal.clone());
+    manager.pursue(fixture.actor, fixture.goal.clone());
     manager.pursuits.get_mut(&fixture.actor).unwrap().planned_at = Some(7);
-    manager.commit(fixture.actor, fixture.goal.clone());
+    manager.pursue(fixture.actor, fixture.goal.clone());
     assert_eq!(manager.pursuits[&fixture.actor].planned_at, Some(7));
 
-    manager.commit(fixture.actor, Formula::default());
+    manager.pursue(fixture.actor, Formula::default());
     assert_eq!(manager.pursuits[&fixture.actor].planned_at, None);
     assert_eq!(manager.queue.len(), 1);
 }
@@ -173,13 +173,13 @@ fn a_new_goal_replaces_the_pursuit_and_the_same_goal_changes_nothing() {
 fn a_stopped_pursuit_restarts_on_the_same_goal() {
     let fixture = execution_fixture(true, false);
     let mut manager = Manager::new(ROOMY);
-    manager.commit(fixture.actor, fixture.goal.clone());
-    manager.drop_request(fixture.actor);
+    manager.pursue(fixture.actor, fixture.goal.clone());
+    manager.drop_replan(fixture.actor);
     manager.pursuits.get_mut(&fixture.actor).unwrap().state = State::Stopped;
-    manager.request(fixture.actor);
+    manager.replan(fixture.actor);
     assert!(manager.queue.is_empty());
 
-    manager.commit(fixture.actor, fixture.goal.clone());
+    manager.pursue(fixture.actor, fixture.goal.clone());
     assert_eq!(state(&manager, fixture.actor), State::Running);
     assert_eq!(Vec::from(manager.queue.clone()), vec![fixture.actor]);
 }
@@ -190,7 +190,7 @@ fn a_destroyed_actor_loses_its_pursuit() {
     let known = [fixture.item, fixture.good];
     let all = |_: &World, _: EntityId| known.to_vec();
     let mut manager = Manager::new(ROOMY);
-    manager.commit(fixture.actor, fixture.goal.clone());
+    manager.pursue(fixture.actor, fixture.goal.clone());
     fixture.world.despawn(fixture.actor);
     tick(&mut manager, &mut fixture, 1, &all);
     assert!(manager.pursuits.is_empty());
@@ -211,12 +211,12 @@ fn knowledge_is_read_at_each_plan() {
         }
     };
     let mut manager = Manager::new(ROOMY);
-    manager.commit(fixture.actor, fixture.goal.clone());
+    manager.pursue(fixture.actor, fixture.goal.clone());
     tick(&mut manager, &mut fixture, 1, &known);
     assert_eq!(state(&manager, fixture.actor), State::Abandoned);
 
     sees_tool.set(true);
-    manager.request(fixture.actor);
+    manager.replan(fixture.actor);
     tick(&mut manager, &mut fixture, 2, &known);
     assert_eq!(state(&manager, fixture.actor), State::Running);
 }

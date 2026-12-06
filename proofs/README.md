@@ -1,8 +1,9 @@
 # proofs
 
-A Lean 4 model of the executor's evaluation rules: the validate/commit split,
-atomicity, and invariant preservation from `docs/architecture/actions.md`, as
-`inductive` judgments plus the theorems they exist to prove.
+A Lean 4 model of the mutation path's evaluation rules: the validate/commit
+split, atomicity, and invariant preservation from
+`docs/architecture/mutations.md`, as `inductive` judgments plus the theorems
+they exist to prove.
 
 The model is a *model*. Theorems are about these definitions, not about the
 Rust; `musce_core`/`musce_action` remain ground truth, and each file names the
@@ -43,8 +44,8 @@ anything for `destroy`.
 | File | Mirrors |
 |------|---------|
 | `MusceProofs/World.lean` | `musce_core::World` (cold model + `Invariant`) |
-| `MusceProofs/Action.lean` | `Action`, `ActionKind`, `ExecError` |
-| `MusceProofs/Execute.lean` | `execute`: `Ok`/`Fail` rules, total `commit`, `Exec`, theorems |
+| `MusceProofs/Action.lean` | `Mutation`, `MutationKind`, `ApplyError` |
+| `MusceProofs/Execute.lean` | `apply`: `Ok`/`Fail` rules, total `commit`, `Exec`, theorems |
 | `MusceProofs/Afford.lean` | affordance performer: gate/guards/contested judgment, separate from `Exec` |
 
 ## L0: the affordance-planning formalization

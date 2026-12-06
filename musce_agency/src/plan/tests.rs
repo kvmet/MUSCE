@@ -14,7 +14,7 @@ mod guided;
 mod search;
 mod walk;
 
-const BOTH: Policy = Policy {
+const BOTH: ResolutionPolicy = ResolutionPolicy {
     deterministic: true,
     contested: true,
 };
@@ -204,7 +204,7 @@ fn fixture_with(extra: Vec<AffordanceSchema>) -> Fixture {
     for schema in schemas {
         builder
             .register(schema, |_, _| {
-                HandlerOutcome::committed(ActionOutcome::empty())
+                HandlerOutcome::committed(ActionResults::empty())
             })
             .unwrap();
     }
@@ -245,15 +245,15 @@ fn query<'q>(fx: &'q Fixture, verdict: &'q Verdict) -> Query<'q> {
     }
 }
 
-fn ground(name: &str, actor: EntityId, inputs: &[EntityId]) -> GroundAction {
-    GroundAction::new(
+fn ground(name: &str, actor: EntityId, inputs: &[EntityId]) -> Action {
+    Action::new(
         id(name),
         actor,
         inputs.iter().map(|&e| Value::Entity(e)).collect::<Vec<_>>(),
     )
 }
 
-fn actions(labels: &[Label]) -> Vec<GroundAction> {
+fn actions(labels: &[Label]) -> Vec<Action> {
     labels.iter().map(|label| label.action.clone()).collect()
 }
 
@@ -321,7 +321,7 @@ fn unbound_labels(
                 .iter()
                 .map(|argument| Value::Entity(resolve(argument, bindings).unwrap()))
                 .collect();
-            let action = GroundAction::new(schema.id().clone(), query.actor, values);
+            let action = Action::new(schema.id().clone(), query.actor, values);
             if query.applies(schema, &action, node, &mut meter).unwrap() {
                 labels.push(Label {
                     planned: PlannedAction {
@@ -338,11 +338,7 @@ fn unbound_labels(
 }
 
 /// The one successor of `action` from `node`.
-fn step<'w>(
-    fx: &Fixture,
-    node: &Node<'w>,
-    action: &GroundAction,
-) -> musce_action::state::Successor<'w> {
+fn step<'w>(fx: &Fixture, node: &Node<'w>, action: &Action) -> musce_action::state::Successor<'w> {
     let schema = fx.registry.schema(action.affordance()).unwrap();
     let mut out = fx
         .registry
@@ -424,7 +420,7 @@ fn after_make(fx: &Fixture) -> (Node<'_>, Vec<PlannedAction>, Bindings, EntityId
     bindings.record(
         StepId(0),
         fx.registry.schema(&id("make")).unwrap(),
-        &made.outcome,
+        &made.results,
     );
     let value = bindings.get(StepId(0), &param("made")).unwrap();
     let prefix = vec![PlannedAction {
@@ -531,7 +527,7 @@ fn admission_follows_the_policy_and_the_layer0_vocabulary() {
         left: Term::Constant(Value::Text("a".into())),
         right: Term::Constant(Value::Text("b".into())),
     };
-    let only = |deterministic, contested| Policy {
+    let only = |deterministic, contested| ResolutionPolicy {
         deterministic,
         contested,
     };
@@ -682,7 +678,7 @@ fn a_bound_input_keeps_the_earlier_results() {
         affordance: id("take"),
         inputs: vec![reference.clone()].into(),
     });
-    bindings.record(StepId(1), take, &took.outcome);
+    bindings.record(StepId(1), take, &took.results);
     let labels = query
         .labels(&took.node, &prefix, &bindings, &mut Meter::new(u64::MAX))
         .unwrap();

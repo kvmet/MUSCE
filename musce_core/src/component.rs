@@ -161,7 +161,7 @@ crate::marker!(pub Locus, "locus");
 
 /// Builds a tag->value component blob from typed components, so statically-known
 /// content names Rust types and the tags fall out of `NamedComponent::TAG`. The
-/// finished `Value` is the same tag-keyed object `Action::Create`/`World::create`
+/// finished `Value` is the same tag-keyed object `Mutation::Create`/`World::create`
 /// already consume; only its construction is typed, so a tag typo is a type error
 /// rather than a runtime one. The raw tag->value path serves genuinely runtime
 /// input (e.g. `@set` from a user).
@@ -184,7 +184,7 @@ impl ComponentBlob {
         self
     }
 
-    /// The finished tag->value object, ready for `Action::Create { components }`.
+    /// The finished tag->value object, ready for `Mutation::Create { components }`.
     pub fn build(self) -> Value {
         Value::Object(self.map)
     }

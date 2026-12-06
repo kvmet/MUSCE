@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::kinds::{Container, Creature, Item, Player};
-use musce::action::{Audience, Caller, Outbound, Verdict};
+use musce::action::{Audience, Caller, StagedEvent, Verdict};
 use musce::wire::ConnectionId;
 use musce::world::EntityBuilder;
 use musce::world::{Description, Locus};
@@ -21,7 +21,7 @@ fn described(w: &mut World, marker: impl FnOnce(&mut EntityBuilder), desc: &str)
 }
 
 /// A world with a builder standing in a hall: (world, hall, builder). These tests
-/// call the admin handlers directly, past the capability gate, so the builder needs
+/// call the admin verbs directly, past the capability gate, so the builder needs
 /// no grant; the gate itself is covered in the dispatch layer.
 fn world_with_builder() -> (World, EntityId, EntityId) {
     let mut w = World::new();
@@ -43,7 +43,7 @@ fn world_with_builder() -> (World, EntityId, EntityId) {
     (w, hall, builder)
 }
 
-fn run(world: &mut World, actor: EntityId, f: impl FnOnce(&mut Ctx)) -> Vec<Outbound> {
+fn run(world: &mut World, actor: EntityId, f: impl FnOnce(&mut Ctx)) -> Vec<StagedEvent> {
     let affordances = musce::action::AffordanceRegistry::empty(world).unwrap();
     let mut out = Vec::new();
     let verdict = Verdict::guest();
@@ -57,7 +57,7 @@ fn run(world: &mut World, actor: EntityId, f: impl FnOnce(&mut Ctx)) -> Vec<Outb
     out
 }
 
-fn feedback(out: &[Outbound]) -> Vec<String> {
+fn feedback(out: &[StagedEvent]) -> Vec<String> {
     out.iter()
         .filter(|o| matches!(o.event.to, Audience::Connection(_)))
         .map(|o| o.event.text.clone())
@@ -276,7 +276,7 @@ fn set_overwrites_a_whole_component() {
 
     assert_eq!(
         w.component_value(gem, "description").unwrap(),
-        Some(Value::String("a gleaming gem".into()))
+        Some(Json::String("a gleaming gem".into()))
     );
 }
 
@@ -290,7 +290,7 @@ fn set_reserves_but_rejects_field_paths() {
     // The component was left untouched.
     assert_eq!(
         w.component_value(builder, "description").unwrap(),
-        Some(Value::String("a builder".into()))
+        Some(Json::String("a builder".into()))
     );
 }
 
@@ -567,7 +567,7 @@ fn unpossess_clears_a_dangling_focus() {
 fn unpossess_clears_a_focus_aimed_below_the_released_target() {
     // builder -> mech -> drone, with the cursor on the drone. Releasing the
     // mech detaches the whole subtree, so the drone-aimed focus, a descendant
-    // of the released target, must clear too (the ancestors-walk branch).
+    // of the released target, must clear too (the ancestor-traversal branch).
     let (mut w, _hall, builder) = world_with_builder();
     let mech = described(
         &mut w,

@@ -98,7 +98,7 @@ over `Containment` alone (see [facts.md](facts.md)).
 Two small registries are populated at world construction: a component registry
 (drives JSON serialization) and a relation registry (type-erased despawn,
 validation, rebuild, and tag-driven relate/unrelate hooks per relation, the last
-backing the `Relate` action). The relation registry also answers type-erased
+backing the `Relate` mutation). The relation registry also answers type-erased
 reads: `relation_kinds()` lists every registered kind's tag, `ACYCLIC`, and
 cascade in registration order, `target_by_tag` reads a source's target by tag,
 and `sources_by_tag` reads a target's sources by tag from the reverse index.
@@ -108,7 +108,7 @@ such as an exit's `LeadsFrom` can cascade without being in any planning
 vocabulary. A complete-world load validates every relation kind
 before rebuilding any reverse list: every target must exist, and an `ACYCLIC`
 relation is checked in O(V) for cycles. Cycles remain legal for relation kinds that
-explicitly declare `ACYCLIC = false`. Tree walks (`ancestors`, `walk_descendants`)
+explicitly declare `ACYCLIC = false`. Tree traversals (`ancestors`, `walk_descendants`)
 require the `AcyclicRelation` marker and check at compile time that its
 `ACYCLIC` is `true`.
 
@@ -149,12 +149,12 @@ Rooms, containers, and inventories are all containers. See
   contents to its own parent).
 - `move_entity` is the **single mutator** for containment. It enforces
   acyclicity and keeps both sides consistent. Because that invariant is enforced
-  at the one mutation point, every recursive reader is a simple, cycle-free walk.
+  at the one mutation point, every recursive reader is a simple, cycle-free traversal.
 - As the one spatial relation, a containment change emits the
   `Moved`/`LocusChanged` facts, for the moved entity alone, not its carried
   subtree (see [facts.md](facts.md)).
 - Helpers: `contents` (one level), `container_of` (immediate parent),
-  `enclosing_locus` (walk up to the nearest `Locus`, the perception boundary).
+  `enclosing_locus` (traverse up to the nearest `Locus`, the perception boundary).
   `contents` and the generic `sources_of` borrow their reverse-index slices, and
   `ancestors` streams immediate-parent-first, so read-only queries allocate
   nothing; mutation during traversal first collects/copies at that explicit
@@ -179,20 +179,20 @@ session resolves a driven actor (see
   cursor must stay *within* the control chain: `set_focus` rejects (with
   `FocusError::NotControlled`) a target the controller does not transitively
   control, since a `Focus` outside the `Controls` subtree is a structurally
-  invalid state, not rejected play. Typed and tag-driven `relate` enforce the same
+  invalid state, not a gameplay refusal. Typed and tag-driven `relate` enforce the same
   check; load rejects invalid focus after validating the control chains. Removing
   or reparenting a control link, including during a cascade, clears former
   ancestors' cursors that fall outside the resulting chain. Cursors still within
   the chain remain intact. Establishing control stays app policy.
 - Helpers: `focus_of`, `set_focus`, `clear_focus`, and `control_root` (the topmost
-  controller of an entity, walking `Controls` up; the inverse of resolving a
+  controller of an entity, traversing `Controls` up; the inverse of resolving a
   driven actor down through `Focus`).
 
 ## Exits
 
 > Status: **built.** Exits are relation-backed entities (an `Exit` marker plus a
 > general `Name` component, wired by `LeadsFrom` and `LeadsTo` with the
-> `DespawnSources` cascade) and are wired through the `Relate` action. The
+> `DespawnSources` cascade) and are wired through the `Relate` mutation. The
 > Portal/Through door layer remains deferred.
 
 The room graph is **app vocabulary**, not engine machinery: the connectivity
@@ -266,11 +266,11 @@ canonical `go`. Its shared guards check exit connectivity, destination, and the
 `Locked` marker before `Move` commits. Players, systems, sequences, and agency use
 that same contract. Richer lock rules remain deferred until content needs them.
 
-### Wiring exits: the `Relate` action
+### Wiring exits: the `Relate` mutation
 
-Exits are wired through the executor, not by hand. The `Relate` / `Unrelate`
-actions (in the [actions.md](actions.md) vocabulary) are the typed face of
-`World::relate_tag`/`unrelate_tag`, so wiring an exit goes through `execute` and
+Exits are wired through `apply`, not by hand. The `Relate` / `Unrelate`
+mutations (in the [mutations.md](mutations.md) vocabulary) are the typed face of
+`World::relate_tag`/`unrelate_tag`, so wiring an exit goes through `apply` and
 marks the affected world state dirty for persistence. `@dig` `Create`s the exit entity
 (marker + `Name`), then `Relate`s it `LeadsFrom` its room and `LeadsTo` the new
 room, with the reciprocal a second exit the other way.

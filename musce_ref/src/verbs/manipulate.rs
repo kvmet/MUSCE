@@ -7,8 +7,8 @@ use musce::wire::EventKind;
 use crate::names::{self, Scope};
 
 /// `take <item>`: pick a reachable thing up off the floor into the actor's hands.
-/// The verb owns the parse and the room-scoped name resolution; the act and its
-/// resulting grounding is performed through the same canonical registry used by
+/// The verb owns the parse and the room-scoped name resolution; the resulting
+/// action is performed through the same canonical registry used by
 /// pointing, systems, and agency.
 pub fn take(ctx: &mut Ctx, args: &str) {
     if args.trim().is_empty() {
@@ -26,7 +26,7 @@ pub fn take(ctx: &mut Ctx, args: &str) {
 
 /// `drop <item>`: put a held thing down into the current room. The verb owns the
 /// parse and inventory-scoped resolution. Its destination is explicit in the
-/// canonical grounding even though text derives it from the actor's locus.
+/// canonical action even though text derives it from the actor's locus.
 pub fn drop(ctx: &mut Ctx, args: &str) {
     if args.trim().is_empty() {
         ctx.emit_self(EventKind::Feedback, "Drop what?");

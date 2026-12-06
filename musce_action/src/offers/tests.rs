@@ -3,8 +3,8 @@ use musce_core::{Containment, EntityId, Locus, World};
 
 use crate::schema::{
     AffordanceId, AffordanceSchema, ComponentId, Condition, Formula, Guard, OptionalEntity,
-    Parameter, ParameterBinding, ParameterId, ParameterMode, PartialGrounding, RelationId,
-    Resolution, Term, Value, ValueSort,
+    Parameter, ParameterBinding, ParameterId, ParameterMode, PartialAction, RelationId, Resolution,
+    Term, Value, ValueSort,
 };
 use crate::state::StateRegistry;
 use crate::{
@@ -45,7 +45,7 @@ fn fixture(
         "Give",
         vec![
             // Declaration order is intentionally not dense-slot order. Generic
-            // grounding must key by slot, never positional declaration order.
+            // partial must key by slot, never positional declaration order.
             Parameter::new(
                 recipient_id.clone(),
                 "recipient",
@@ -88,15 +88,15 @@ fn fixture(
     let mut builder = AffordanceRegistryBuilder::new(state);
     builder
         .register(schema, |_, _| {
-            HandlerOutcome::committed(crate::schema::ActionOutcome::empty())
+            HandlerOutcome::committed(crate::schema::ActionResults::empty())
         })
         .unwrap();
     let registry = builder.build(&world).unwrap();
     (world, registry, actor, item, recipient)
 }
 
-fn partial(bindings: Vec<ParameterBinding>) -> crate::schema::PartialGrounding {
-    PartialGrounding::new(AffordanceId::new("give").unwrap(), bindings)
+fn partial(bindings: Vec<ParameterBinding>) -> crate::schema::PartialAction {
+    PartialAction::new(AffordanceId::new("give").unwrap(), bindings)
 }
 
 #[test]
@@ -144,9 +144,9 @@ fn a_ground_guard_can_refuse_while_an_earlier_guard_is_unbound() {
 }
 
 #[test]
-fn complete_grounding_is_dense_and_available() {
+fn complete_action_is_dense_and_available() {
     let (world, registry, actor, item, recipient) = fixture(Gate::Open);
-    let grounding = partial(vec![
+    let partial = partial(vec![
         ParameterBinding::new(id("recipient"), Value::Entity(recipient)),
         ParameterBinding::new(id("item"), Value::Entity(item)),
     ]);
@@ -155,12 +155,12 @@ fn complete_grounding_is_dense_and_available() {
             &world,
             &Verdict::guest(),
             actor,
-            OfferProposal::new(grounding.clone(), Vec::new()),
+            OfferProposal::new(partial.clone(), Vec::new()),
         )
         .unwrap();
     assert_eq!(offer.status(), &OfferStatus::Available);
 
-    let action = registry.ground_action(&world, actor, &grounding).unwrap();
+    let action = registry.complete_action(&world, actor, &partial).unwrap();
     assert_eq!(
         action.inputs(),
         &[Value::Entity(item), Value::Entity(recipient)]
@@ -172,13 +172,13 @@ fn candidate_sets_are_typed_live_and_only_for_missing_inputs() {
     let (mut world, registry, actor, item, recipient) = fixture(Gate::Open);
     let dead = world.spawn(EntityBuilder::new()).unwrap();
     world.despawn(dead);
-    let grounding = partial(vec![ParameterBinding::new(
+    let partial = partial(vec![ParameterBinding::new(
         id("recipient"),
         Value::Entity(recipient),
     )]);
 
     let valid = OfferProposal::new(
-        grounding.clone(),
+        partial.clone(),
         vec![InputCandidates::new(id("item"), vec![Value::Entity(item)])],
     );
     assert!(
@@ -188,7 +188,7 @@ fn candidate_sets_are_typed_live_and_only_for_missing_inputs() {
     );
 
     let bound_candidates = OfferProposal::new(
-        grounding.clone(),
+        partial.clone(),
         vec![InputCandidates::new(
             id("recipient"),
             vec![Value::Entity(recipient)],
@@ -196,16 +196,16 @@ fn candidate_sets_are_typed_live_and_only_for_missing_inputs() {
     );
     assert!(matches!(
         registry.classify_offer(&world, &Verdict::guest(), actor, bound_candidates),
-        Err(super::GroundingError::CandidatesForBoundInput(_))
+        Err(super::BindingError::CandidatesForBoundInput(_))
     ));
 
     let dead_candidates = OfferProposal::new(
-        grounding,
+        partial,
         vec![InputCandidates::new(id("item"), vec![Value::Entity(dead)])],
     );
     assert!(matches!(
         registry.classify_offer(&world, &Verdict::guest(), actor, dead_candidates),
-        Err(super::GroundingError::DeadEntity { .. })
+        Err(super::BindingError::DeadEntity { .. })
     ));
 }
 

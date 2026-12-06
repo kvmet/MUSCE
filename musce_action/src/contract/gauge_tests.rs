@@ -62,7 +62,7 @@ fn registry(
     parameters: Vec<Parameter>,
     effects: Vec<Effect>,
     gauges: &[(&str, Arc<AtomicUsize>)],
-    handler: impl Fn(&mut World) -> ActionOutcome + Send + Sync + 'static,
+    handler: impl Fn(&mut World) -> ActionResults + Send + Sync + 'static,
 ) -> AffordanceRegistry {
     let mut state = StateRegistry::new();
     for (name, count) in gauges {
@@ -111,11 +111,7 @@ fn registry(
     builder.build(world).unwrap()
 }
 
-fn perform(
-    registry: &AffordanceRegistry,
-    world: &mut World,
-    action: &GroundAction,
-) -> ActionOutcome {
+fn perform(registry: &AffordanceRegistry, world: &mut World, action: &Action) -> ActionResults {
     let PerformOutcome::Committed(outcome) = registry
         .perform(world, &mut Vec::new(), &Verdict::guest(), action)
         .unwrap()
@@ -125,8 +121,8 @@ fn perform(
     outcome
 }
 
-fn action(actor: EntityId) -> GroundAction {
-    GroundAction::new(AffordanceId::new("shift").unwrap(), actor, Vec::new())
+fn action(actor: EntityId) -> Action {
+    Action::new(AffordanceId::new("shift").unwrap(), actor, Vec::new())
 }
 
 #[test]
@@ -153,7 +149,7 @@ fn result_gauge_compares_the_returned_existing_identity() {
             move |world| {
                 set_level(world, selected, Some(after));
                 set_level(world, unrelated, Some(25));
-                ActionOutcome::new(vec![Value::Entity(selected)])
+                ActionResults::new(vec![Value::Entity(selected)])
             },
         );
         let action = action(actor);
@@ -203,7 +199,7 @@ fn result_gauge_requires_selected_readings_before_and_after() {
                     set_level(world, existing, after);
                     existing
                 };
-                ActionOutcome::new(vec![Value::Entity(selected)])
+                ActionResults::new(vec![Value::Entity(selected)])
             },
         );
         let action = action(actor);
@@ -251,7 +247,7 @@ fn result_slots_share_each_gauge_scan_for_distinct_and_aliased_entities() {
             move |world| {
                 set_level(world, first, Some(25));
                 set_level(world, second, Some(25));
-                ActionOutcome::new(vec![Value::Entity(first), Value::Entity(second)])
+                ActionResults::new(vec![Value::Entity(first), Value::Entity(second)])
             },
         );
         let action = action(actor);
@@ -297,10 +293,10 @@ fn direct_gauge_subjects_keep_single_entity_snapshots() {
             for entity in [actor, input, constant] {
                 set_level(world, entity, Some(25));
             }
-            ActionOutcome::empty()
+            ActionResults::empty()
         },
     );
-    let action = GroundAction::new(
+    let action = Action::new(
         AffordanceId::new("shift").unwrap(),
         actor,
         vec![Value::Entity(input)],
@@ -321,11 +317,11 @@ fn result_gauge_reports_missing_and_wrong_sort_results() {
         vec![parameter("selected", ParameterMode::Result, 0)],
         vec![shift(result("selected"), "health", GaugeDirection::Up)],
         &[("health", Arc::new(AtomicUsize::new(0)))],
-        move |_world| ActionOutcome::new(vec![Value::Entity(actor)]),
+        move |_world| ActionResults::new(vec![Value::Entity(actor)]),
     );
     let oracle = EffectOracle::capture(&registry, &world, &action(actor)).unwrap();
     assert_eq!(
-        oracle.verify(&registry, &world, &ActionOutcome::empty()),
+        oracle.verify(&registry, &world, &ActionResults::empty()),
         Err(EffectContractError::Evaluation(
             EvaluationError::MissingParameterValue {
                 parameter: ParameterId::new("selected").unwrap(),
@@ -338,7 +334,7 @@ fn result_gauge_reports_missing_and_wrong_sort_results() {
         oracle.verify(
             &registry,
             &world,
-            &ActionOutcome::new(vec![Value::Text("wrong".into())])
+            &ActionResults::new(vec![Value::Text("wrong".into())])
         ),
         Err(EffectContractError::Evaluation(
             EvaluationError::WrongValueSort {
@@ -369,7 +365,7 @@ fn mixed_direct_and_result_shifts_report_the_failing_result_index() {
             move |world| {
                 set_level(world, actor, Some(25));
                 set_level(world, selected, after);
-                ActionOutcome::new(vec![Value::Entity(selected)])
+                ActionResults::new(vec![Value::Entity(selected)])
             },
         );
         let action = action(actor);
@@ -411,7 +407,7 @@ fn direct_subjects_still_require_readings_before_and_after() {
             &[("health", Arc::new(AtomicUsize::new(0)))],
             move |world| {
                 set_level(world, actor, None);
-                ActionOutcome::empty()
+                ActionResults::empty()
             },
         );
         let action = action(actor);

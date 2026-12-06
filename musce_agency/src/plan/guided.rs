@@ -130,14 +130,14 @@ impl<'q> Query<'q> {
             .into_iter()
             .map(|successor| {
                 let mut bindings: Bindings = from.bindings.clone();
-                bindings.record(label.planned.step, schema, &successor.outcome);
+                bindings.record(label.planned.step, schema, &successor.results);
                 let mut prefix = from.prefix.clone();
                 prefix.push(label.planned.clone());
                 let mut steps = from.steps.clone();
                 steps.push(RouteStep {
                     planned: label.planned.clone(),
                     action: label.action.clone(),
-                    outcome: successor.outcome,
+                    results: successor.results,
                 });
                 Walk {
                     node: successor.node,

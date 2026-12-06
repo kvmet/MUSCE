@@ -215,7 +215,7 @@ def resolveArg (bnd : Bnd P) : PlanArgument P → Resolved P
       | some v => .value v
       | none => .missing i p
 
-/-- The ordinary GroundAction input tuple of a planned action: `none` exactly
+/-- The ordinary Action input tuple of a planned action: `none` exactly
 when some input is missing. -/
 def resolveAction {A : Type} (act : PlannedAction A P) (bnd : Bnd P) :
     Option (List Entity) :=

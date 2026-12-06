@@ -1,5 +1,5 @@
 /-
-  Root module for the executor-rules model. Import this to get the whole model;
+  Root module for the mutation-rules model. Import this to get the whole model;
   see the per-file headers for what each mirrors in the Rust.
 -/
 

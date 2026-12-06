@@ -1,10 +1,10 @@
-//! The single command entry point the tick loop calls as it drains the inbox.
+//! The single entry point the tick loop calls for each incoming message in the inbox.
 //! It owns input-stack routing: the `@`-namespace always goes to the account
 //! floor; a bare command goes to the active in-app frame (the embodiment frame),
 //! which this slice realizes as the connection's session attachment plus the
 //! injected app's command table. Keeping this seam means the loop holds no
 //! command knowledge: it drains the inbox and calls `handle`. See
-//! `docs/architecture/actions.md` and `docs/architecture/engine-and-app.md`.
+//! `docs/architecture/mutations.md` and `docs/architecture/engine-and-app.md`.
 
 use musce_action::{
     AffordanceRegistry, Caller, ColdOp, CommandTable, PerformOutcome, RegistryError,
@@ -12,13 +12,11 @@ use musce_action::{
 };
 use musce_core::World;
 use musce_proto::{
-    ClientMsg, ConnectionId, EventKind, Incoming, Input, Outgoing, Perform, Query, ServerMsg,
+    ClientMsg, ConnectionId, EventKind, Incoming, Input, Lookup, Outgoing, Perform, ServerMsg,
 };
 
 use crate::accounts::{AccountEffect, AccountOp, AccountOutcome, AccountResponse};
-use crate::interaction::{
-    classified_to_wire, grounding_from_wire, performed_to_wire, refusal_text,
-};
+use crate::interaction::{classified_to_wire, partial_from_wire, performed_to_wire, refusal_text};
 use crate::session::{CredentialLimits, Sessions, resolve_actor};
 use crate::{App, InteractionCtx, TickCtx};
 
@@ -40,7 +38,7 @@ pub struct Dispatch {
     /// `choose_actor` policy backs the floor's `@play`. The runtime holds no app
     /// content beyond this value.
     app: App,
-    /// The app's canonical action vocabulary, activated once at boot and shared
+    /// The app's canonical affordance vocabulary, activated once at boot and shared
     /// read-only by every command, click, and tick-system context.
     affordances: AffordanceRegistry,
 }
@@ -70,18 +68,18 @@ impl Dispatch {
         })
     }
 
-    /// Route one inbound command, pushing output through `emit` and returning any
-    /// host ops the handler queued: a cold-store request, or an account op the floor
-    /// raised. Lifecycle and the `@`-namespace land on the floor; a bare command
+    /// Route one incoming message, pushing output through `emit` and returning any
+    /// host ops it raised: a cold-store request a verb queued, or an account op the
+    /// floor raised. Lifecycle and the `@`-namespace land on the floor; a bare command
     /// acts through the connection's attached actor, or reports having none.
     pub fn handle(
         &mut self,
-        cmd: Incoming,
+        incoming: Incoming,
         world: &mut World,
         emit: &mut impl FnMut(Outgoing),
     ) -> Vec<HostOp> {
-        let id = cmd.connection;
-        match cmd.input {
+        let id = incoming.connection;
+        match incoming.input {
             Input::Connected { security, .. } => {
                 self.floor.connect(id, security, emit);
                 Vec::new()
@@ -93,8 +91,8 @@ impl Dispatch {
             Input::Client(ClientMsg::Line { line }) => {
                 self.handle_line(id, line.trim(), world, emit)
             }
-            Input::Client(ClientMsg::Query(query)) => {
-                self.handle_query(id, query, world, emit);
+            Input::Client(ClientMsg::Lookup(lookup)) => {
+                self.handle_lookup(id, lookup, world, emit);
                 Vec::new()
             }
             Input::Client(ClientMsg::Credentials(request)) => {
@@ -171,14 +169,14 @@ impl Dispatch {
         );
     }
 
-    /// Answer a read query for the connection's actor. A pure read: it runs the
+    /// Answer a lookup for the connection's actor. A pure read: it runs the
     /// app's projection seams and emits a structured `Reply`, never mutating the
     /// world, entering the verb/action path, or resolving an audience. A connection
     /// with no character yet has no actor to read from and is told to `@play`.
-    fn handle_query(
+    fn handle_lookup(
         &self,
         id: ConnectionId,
-        query: Query,
+        lookup: Lookup,
         world: &World,
         emit: &mut impl FnMut(Outgoing),
     ) {
@@ -194,9 +192,9 @@ impl Dispatch {
             return;
         };
         let actor = resolve_actor(world, character);
-        let reply = match query {
-            Query::Snapshot => ServerMsg::Snapshot((self.app.snapshot)(world, actor)),
-            Query::Offers { clicked } => {
+        let reply = match lookup {
+            Lookup::Snapshot => ServerMsg::Snapshot((self.app.snapshot)(world, actor)),
+            Lookup::Offers { clicked } => {
                 let target = musce_core::EntityId(clicked.0);
                 if !world.contains(target) {
                     emit(Outgoing::event(id, EventKind::Feedback, "No such thing."));
@@ -225,9 +223,9 @@ impl Dispatch {
         emit(Outgoing::server(id, reply));
     }
 
-    /// Perform a grounded act for the connection's actor: decode and validate the
-    /// app-defined input bindings, apply the app's exposure policy, then execute
-    /// through the shared canonical performer. A connection with no character is
+    /// Perform an action for the connection's actor: decode and validate the
+    /// app-defined input bindings, apply the app's exposure policy, then run the
+    /// action through the shared canonical performer. A connection with no character is
     /// told to `@play`, exactly as a bare command is. The verdict is the
     /// connection's cached authorization, never the resolved body.
     fn handle_perform(
@@ -241,7 +239,7 @@ impl Dispatch {
             return Vec::new();
         }
         // A connection waiting on an authentication result acts through nothing else,
-        // exactly as a line does mid-auth (the read queries are harmless and skip
+        // exactly as a line does mid-auth (lookups are harmless and skip
         // this; a perform mutates, so it holds).
         if self.floor.is_pending(id) {
             emit(Outgoing::event(
@@ -259,10 +257,10 @@ impl Dispatch {
             ));
             return Vec::new();
         };
-        let grounding = match grounding_from_wire(perform) {
-            Ok(grounding) => grounding,
+        let partial = match partial_from_wire(perform) {
+            Ok(partial) => partial,
             Err(error) => {
-                tracing::warn!(%error, "client sent a malformed affordance grounding");
+                tracing::warn!(%error, "client sent a malformed partial action");
                 emit(Outgoing::event(
                     id,
                     EventKind::Feedback,
@@ -272,10 +270,10 @@ impl Dispatch {
             }
         };
         let actor = resolve_actor(world, character);
-        let action = match self.affordances.ground_action(world, actor, &grounding) {
+        let action = match self.affordances.complete_action(world, actor, &partial) {
             Ok(action) => action,
             Err(error) => {
-                tracing::warn!(%error, "client grounding did not match the affordance schema");
+                tracing::warn!(%error, "client partial action did not match the affordance schema");
                 emit(Outgoing::event(
                     id,
                     EventKind::Feedback,
@@ -439,7 +437,7 @@ mod tests {
     use super::*;
     use crate::accounts::Authorization;
     use musce_action::schema::{
-        ActionOutcome, AffordanceId, AffordanceSchema, GroundAction, PartialGrounding, Resolution,
+        Action, ActionResults, AffordanceId, AffordanceSchema, PartialAction, Resolution,
     };
     use musce_action::state::StateRegistry;
     use musce_action::{
@@ -522,7 +520,7 @@ mod tests {
                     Gate::Open,
                     Resolution::Deterministic,
                 ),
-                |_, _| HandlerOutcome::committed(ActionOutcome::empty()),
+                |_, _| HandlerOutcome::committed(ActionResults::empty()),
             )?;
             builder.register(
                 AffordanceSchema::new(
@@ -534,14 +532,14 @@ mod tests {
                     Gate::Open,
                     Resolution::Deterministic,
                 ),
-                |_, _| HandlerOutcome::committed(ActionOutcome::empty()),
+                |_, _| HandlerOutcome::committed(ActionResults::empty()),
             )?;
             builder.build(world)
         }
 
         fn offers(_ctx: &InteractionCtx<'_>, _clicked: EntityId) -> Vec<OfferProposal> {
             vec![OfferProposal::new(
-                PartialGrounding::new(
+                PartialAction::new(
                     AffordanceId::new("ping").expect("static affordance id"),
                     Vec::new(),
                 ),
@@ -549,7 +547,7 @@ mod tests {
             )]
         }
 
-        fn validate(_ctx: &InteractionCtx<'_>, action: &GroundAction) -> Result<(), String> {
+        fn validate(_ctx: &InteractionCtx<'_>, action: &Action) -> Result<(), String> {
             (action.affordance().as_str() == "ping")
                 .then_some(())
                 .ok_or_else(|| "not exposed".into())
@@ -572,7 +570,7 @@ mod tests {
             caps: Arc::new(caps),
             login_veto: |_| Ok(()),
             decode_cold: |_| Ok(String::new()),
-            // Echo the resolved actor so a query test can assert `@play` resolution.
+            // Echo the resolved actor so a lookup test can assert `@play` resolution.
             snapshot: |_, actor| musce_proto::SnapshotData {
                 root: WireId(0),
                 actor: WireId(actor.0),
@@ -634,13 +632,13 @@ mod tests {
         out
     }
 
-    /// Drive one read query and collect the connection-facing output.
-    fn query(d: &mut Dispatch, world: &mut World, id: ConnectionId, q: Query) -> Vec<Outgoing> {
+    /// Drive one lookup and collect the connection-facing output.
+    fn lookup(d: &mut Dispatch, world: &mut World, id: ConnectionId, q: Lookup) -> Vec<Outgoing> {
         let mut out = Vec::new();
         d.handle(
             Incoming {
                 connection: id,
-                input: Input::Client(ClientMsg::Query(q)),
+                input: Input::Client(ClientMsg::Lookup(q)),
             },
             world,
             &mut |o| out.push(o),
@@ -648,7 +646,7 @@ mod tests {
         out
     }
 
-    /// Drive one canonical perform request and collect connection-facing output.
+    /// Drive one `Perform` message and collect connection-facing output.
     fn perform(d: &mut Dispatch, world: &mut World, id: ConnectionId, p: Perform) -> Vec<Outgoing> {
         let mut out = Vec::new();
         d.handle(
@@ -767,16 +765,16 @@ mod tests {
         );
     }
 
-    /// A read query before `@play` has no actor to read from: no reply, and the
+    /// A lookup before `@play` has no actor to read from: no reply, and the
     /// same `@play` hint a bare command gets.
     #[test]
-    fn a_query_without_a_character_is_refused_with_a_play_hint() {
+    fn a_lookup_without_a_character_is_refused_with_a_play_hint() {
         let mut world = test_world();
         let mut d = Dispatch::new(test_app(), &world).unwrap();
         let id = ConnectionId(1);
         connect(&mut d, &mut world, id);
 
-        let out = query(&mut d, &mut world, id, Query::Snapshot);
+        let out = lookup(&mut d, &mut world, id, Lookup::Snapshot);
         assert!(
             out.iter().all(|o| !matches!(
                 o,
@@ -790,11 +788,11 @@ mod tests {
         assert!(conn_texts(&out).iter().any(|t| t.contains("@play")));
     }
 
-    /// A snapshot query after `@play` replies for the resolved actor: the router
+    /// A snapshot lookup after `@play` replies for the resolved actor: the router
     /// resolved the connection's character to its avatar and handed it to the app's
     /// snapshot seam.
     #[test]
-    fn a_snapshot_query_replies_for_the_played_actor() {
+    fn a_snapshot_lookup_replies_for_the_played_actor() {
         let app = test_app();
         let mut world = test_world();
         (app.seed)(&mut world);
@@ -803,7 +801,7 @@ mod tests {
         connect(&mut d, &mut world, id);
         line(&mut d, &mut world, id, "@play");
 
-        let out = query(&mut d, &mut world, id, Query::Snapshot);
+        let out = lookup(&mut d, &mut world, id, Lookup::Snapshot);
         let avatar = world
             .query::<(&Id, &Avatar)>()
             .iter()
@@ -823,10 +821,10 @@ mod tests {
         assert_eq!(reply.actor, WireId(avatar.0));
     }
 
-    /// An offers query echoes the clicked id (host-set, so the client can match the
-    /// reply to its request) and carries the app policy's offers.
+    /// An offers lookup echoes the clicked id (host-set, so the client can match the
+    /// reply to its lookup) and carries the app policy's offers.
     #[test]
-    fn an_offers_query_echoes_the_clicked_id_and_carries_the_offers() {
+    fn an_offers_lookup_echoes_the_clicked_id_and_carries_the_offers() {
         let app = test_app();
         let mut world = test_world();
         (app.seed)(&mut world);
@@ -841,11 +839,11 @@ mod tests {
             .map(|(id, _)| WireId(id.0.0))
             .unwrap();
 
-        let out = query(
+        let out = lookup(
             &mut d,
             &mut world,
             id,
-            Query::Offers {
+            Lookup::Offers {
                 clicked: clicked_id,
             },
         );
@@ -865,7 +863,7 @@ mod tests {
         assert!(matches!(offers[0].status, WireOfferStatus::Available));
     }
 
-    /// A perform request before `@play` has no actor to act through: the same `@play`
+    /// A `Perform` message before `@play` has no actor to act through: the same `@play`
     /// hint a bare command gets, and nothing routed to the seam.
     #[test]
     fn a_perform_without_a_character_is_refused_with_a_play_hint() {
@@ -886,7 +884,7 @@ mod tests {
         assert!(conn_texts(&out).iter().any(|t| t.contains("@play")));
     }
 
-    /// A perform request after `@play` is validated by the app policy, executed by
+    /// A `Perform` message after `@play` is validated by the app policy, run by
     /// the canonical performer, and acknowledged with typed results.
     #[test]
     fn a_perform_executes_through_the_canonical_registry() {

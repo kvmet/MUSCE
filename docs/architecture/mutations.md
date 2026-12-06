@@ -1,11 +1,11 @@
-# Actions and the Executor
+# Mutations and `apply`
 
-> Status: **built.** The structural vocabulary, canonical grounded-action
+> Status: **built.** The structural vocabulary, canonical action
 > performer, typed narration, runtime registry injection, and reference consumer
 > migration are complete. The engine
-> owns the structural executor
-> (`Action::Move`/`Relate`/`Unrelate`/`Create`/`Destroy`/`SetComponent`/`RemoveComponent` +
-> `execute` + `ExecError`), the `CommandTable` lookup and registration, `Ctx` and
+> owns the mutation path
+> (`Mutation::Move`/`Relate`/`Unrelate`/`Create`/`Destroy`/`SetComponent`/`RemoveComponent` +
+> `apply` + `ApplyError`), the `CommandTable` lookup and registration, `Ctx` and
 > its emit API, and the sim-side audience resolver (`musce_action`), plus the
 > shared vocabulary (`musce_proto`). The app content (the verbs `look`, `go`/bare
 > direction, `take`, `drop`, `put`, `eat`, `give`, `attack`, `say`, `help`, name
@@ -13,8 +13,8 @@
 > takeable rule, and the `@play` actor policy) lives in the reference app
 > `musce_ref`,
 > which builds the `App` the runtime is parameterized over (see
-> [engine-and-app.md](engine-and-app.md)). This document covers the core
-> executor, the action vocabulary, and atomicity; the structural-fact/reaction
+> [engine-and-app.md](engine-and-app.md)). This document covers `apply`,
+> the mutation vocabulary, and atomicity; the structural-fact/reaction
 > channel is in [facts.md](facts.md); the
 > command/action boundary, the dispatch registry, and the `Event` output channel
 > are in [command-dispatch.md](command-dispatch.md), and the type-erased reflection
@@ -22,10 +22,10 @@
 > (`@tel`/`@goto`/`@summon`/`@create`/`@dig`/`@set`/`@destroy`/`@purge`/`@possess`/
 > `@unpossess`) are in [admin-verbs.md](admin-verbs.md).
 
-## Action is the only thing that mutates the world
+## Mutation is the only thing that changes the world
 
-`Action` is the single vocabulary of world mutation. Several *sources* produce
-actions; one *executor* applies them:
+`Mutation` is the single vocabulary of world change. Several *sources* produce
+mutations; one function, `apply`, writes them:
 
 - an affordance handler, run when a player's command, a pointed `Perform`, a
   sequence beat, or an agent performs an action
@@ -33,34 +33,34 @@ actions; one *executor* applies them:
 - a system or an admin verb
 
 ```
-execute(world, action) -> Result<EntityId, ExecError>
+apply(world, mutation) -> Result<EntityId, ApplyError>
 ```
 
-`execute` is **structural only**: it applies the typed mutator and enforces only
+`apply` is **structural only**: it calls the typed mutator and enforces only
 the invariants that hold for every source (the entity exists, the relation stays
-acyclic), returning the action's subject `EntityId`, or `ExecError` on a
+acyclic), returning the mutation's subject `EntityId`, or `ApplyError` on a
 structural violation. It runs no gameplay rules and emits no perception events;
-the action set is just the typed reflection of the `World` mutators.
+the mutation set is just the typed reflection of the `World` mutators.
 
 ### The structural-fact channel
 
 Structural mutations emit typed **facts** (`Destroyed`, `Moved`, `LocusChanged`) for
 app logic to react to, drained once per tick into `SystemCtx::facts`. A fact is an
-*observation* of a mutation, not a mutation, so the rule that an action is the only
-thing that mutates still holds: a reaction reads facts and may produce its own
-actions, but the fact stream changes nothing on its own. The channel, its selection
-principle (a fact recovers only what a reaction cannot reconstruct by querying the
-post-mutation world), each fact's shape, and why most mutations emit none are in
-[facts.md](facts.md).
+*observation* of a mutation, not a mutation, so the rule that a mutation is the only
+thing that changes the world still holds: a reaction reads facts and may produce
+its own mutations, but the fact stream changes nothing on its own. The channel,
+its selection principle (a fact recovers only what a reaction cannot reconstruct
+by querying the post-mutation world), each fact's shape, and why most mutations
+emit none are in [facts.md](facts.md).
 
 Gameplay rules and perception prose live one layer up, in affordance
-implementations. A **grounded action** is an affordance id, actor, and complete
-typed input array. Text parsing, pointing, scripting, and planning all produce
-that same form; successful execution returns typed result bindings. The shared
+implementations. An **action** (`Action`) is an affordance id, actor, and
+complete typed input array. Text parsing, pointing, scripting, and planning all produce
+that same form; a committed action returns typed results. The shared
 performer checks the gate and declarative guards before calling the implementation.
 A deterministic affordance must then commit; contested resolution is the explicit
 failure mode, and an opaque affordance is excluded from planning. Rules do not move
-into `execute`: each primitive stays atomic and free of intent, `execute` owns
+into `apply`: each primitive stays atomic and rule-free, `apply` owns
 structural truth, and affordance contracts own gameplay meaning.
 
 **Narration is shared too, one layer higher.** An affordance's typed narrator
@@ -69,7 +69,7 @@ does not depend on universal participant roles. The canonical performer invokes
 that narrator after every successful commit, so a text command, clicked control,
 script, and autonomous agent narrate the same affordance identically. A verb owns
 only parsing and name resolution; a planner or system supplies the same typed
-grounding through `SystemCtx::perform`. First-person is **entity-addressed** (`to_entity(actor)`, not
+action through `SystemCtx::perform`. First-person is **entity-addressed** (`to_entity(actor)`, not
 `to_connection`), so it follows embodiment: it reaches a self-acting player, a
 piloting player through the body they drive, and no one for a connless NPC, while
 the room line reaches bystanders in every case. Callers cannot suppress or replace
@@ -80,12 +80,12 @@ so `go` can address departure and arrival loci without hiding location state in 
 caller-owned side channel or recomputing the vanished source after movement.
 
 A **command** is what a player tells their actor to do, and it may be refused. A
-verb parses it into an action (`GroundAction`) and performs it; the affordance's
-handler makes the structural `Action`s. The command/action boundary,
+verb parses it into an action (`Action`) and performs it; the affordance's
+handler makes the `Mutation`s. The command/action boundary,
 the `CommandTable` registry that dispatches a parsed command to a verb, and the
 `Event` output channel verbs emit into are covered in
-[command-dispatch.md](command-dispatch.md). This document is the action set the
-verbs resolve to.
+[command-dispatch.md](command-dispatch.md). This document covers the mutations
+those handlers make.
 
 ## Three buckets
 
@@ -102,14 +102,14 @@ Sorting everything into three buckets keeps the layering clear:
    mutators, directly, skipping gameplay rules. A builder spawning a sword should
    not run through "can you reach and take this."
 
-Both verb buckets resolve to actions; the split is rule-checked vs
+Both verb buckets end in mutations; the split is rule-checked vs
 permission-gated, not two mechanisms. `@set`/`SetComponent` lives in bucket 3,
 mapping straight to the component-insert mutator the way `@tel` maps to
 `move_entity`. Gameplay never calls the generic setter.
 
-## The action set, and verbs as sugar over it
+## The mutation set, and verbs as sugar over it
 
-The executor vocabulary is small and is pure world-mutation:
+The mutation vocabulary is small and purely structural:
 
 - `Move(entity, into)` — all containment movement
 - `Relate(source, target, kind)` / `Unrelate(source, kind)` — functional
@@ -118,20 +118,20 @@ The executor vocabulary is small and is pure world-mutation:
 - `Create` / `Destroy`
 - `SetComponent / RemoveComponent`
 
-Every executor action names a live subject. `Destroy` returns
-`ExecError::NoSuchEntity { operation: Destroy, entity }` instead of inheriting the
+Every mutation names a live subject. `Destroy` returns
+`ApplyError::NoSuchEntity { operation: Destroy, entity }` instead of inheriting the
 typed despawn mutator's idempotent no-op; type-erased `Unrelate` likewise rejects a
 missing source after resolving its relation kind. Relation errors retain the kind,
 the missing endpoint role, or the source/target that would close a cycle, so a
 structural failure says what operation and identity need correction.
 
-Most verbs are parse-layer sugar that resolve to one action by computing a
+Most verbs are parse-layer sugar that resolve to one mutation by computing a
 destination and applying a rule predicate. Containment movement is the clearest
 case: a room is just another container, so drop is give-to-the-room. All of these
 are one `Move`:
 
-| Verb | Action | Destination it computes | Rule |
-|------|--------|------------------------|------|
+| Verb | Mutation | Destination it computes | Rule |
+|------|----------|------------------------|------|
 | `take <i>` | `Move` | into me | reachable and takeable |
 | `drop <i>` | `Move` | into my container (room) | I hold it |
 | `give <i> <who>` | `Move` | into `who` | recipient accepts |
@@ -145,19 +145,19 @@ are one `Move`:
 
 The reference `take`, `drop`, `put`, `eat`, `give`, and `go` rows are app-defined
 canonical affordances. Admin rows intentionally remain direct privileged uses of
-the structural executor.
+`apply`.
 
-Communication mutates nothing, so it is not in the action vocabulary: mutation
-funnels through `execute` (which emits no perception events), while output flows
-out as `Event`s from the verb and system handlers, audience-resolved sim-side. The
+Communication mutates nothing, so it is not in the mutation vocabulary: mutation
+funnels through `apply` (which emits no perception events), while output flows
+out as `Event`s from verbs and systems, audience-resolved sim-side. The
 Event channel and its audience model are covered in
 [command-dispatch.md](command-dispatch.md).
 
 ## Atomicity: validate, then commit
 
-Every affordance execution is shaped validate -> mutate -> narrate. The shared
+Every action is shaped validate -> mutate -> narrate. The shared
 performer evaluates gate and guards, the typed handler mutates and returns results,
-and the typed narrator emits only after commitment. The boundary between validate
+and the typed narrator emits only after the commit. The boundary between validate
 and mutate is the commit point. **All permitted failures precede the first
 mutation, and the mutate phase is infallible by construction.** On the single sim
 thread with exclusive `&mut World` this makes an action atomic for free: no
@@ -190,7 +190,7 @@ Two consequences:
   issuing a new Move to throw it back out. "You cannot enter" must be a pre-commit
   rule, not a post-event reaction. The refuse/react split is exactly the
   validate/mutate line.
-- **Compound actions front-load every check.** `@dig` creates a room and two exit
+- **Compound verbs front-load every check.** `@dig` creates a room and two exit
   entities. No concurrency can split it, but exhausted identity capacity after the
   room exists would leave a partial result. It checks capacity for all three new
   identities before the first mutation, then the mutation sequence runs clean.
@@ -200,8 +200,8 @@ Two consequences:
 ECS command buffers (Bevy `Commands`, flecs deferred mode) are exactly the mutator
 set, buffered and flushed at a sync point because structural changes are illegal
 during parallel system iteration. With no auto-scheduler (see `concurrency.md`),
-the sim thread runs ordered systems with exclusive `&mut World`, so an action
-mutates the world directly and immediately inside `execute`. The deferral
+the sim thread runs ordered systems with exclusive `&mut World`, so a mutation
+changes the world directly and immediately inside `apply`. The deferral
 machinery those engines need does not arise here.
 
 ## Recovery and event history
@@ -210,7 +210,7 @@ Recovery restores stored world state. Delta snapshots capture mutations from
 commands, systems, and reactions through the `World` dirty tracking boundary.
 The [durability investigation](production-hardening-durability.md) will compare
 save cadence with a state-delta journal only if measurements justify one. Recovery
-must not execute action handlers or repeat narration and external operations.
+must not rerun affordance handlers or repeat narration and external operations.
 
 A durable chat/experience log would be a separate consumer of the Event stream.
 Defer it until an application needs durable history. Choose a versioned log format
@@ -222,15 +222,15 @@ migration.
 The verbs, the seed world, and name resolution are app content and live in the
 reference app crate `musce_ref`, over the world queries and the public command
 surface the engine exposes. `musce_action` is pure engine mechanism: the
-executor, the `CommandTable` lookup and registration, `Ctx` and its emit API, and
+mutation path, the `CommandTable` lookup and registration, `Ctx` and its emit API, and
 the audience resolver. See [engine-and-app.md](engine-and-app.md).
 
 `Ctx` is constructed from one `Caller` carrying actor, connection, and the
 account-scoped `Verdict`. The command table checks that verdict before invoking the
-handler; the handler retains read-only `verdict`, `permits`, and `is_su` access for
+verb; the verb retains read-only `verdict`, `permits`, and `is_su` access for
 scoped rules a flat command gate cannot express. Authority therefore follows the
-account, never the actor body, through both dispatch and handler code. `Caller`
-remains private inside `Ctx`; handlers read `actor()`/`conn()`/`verdict()` but cannot
+account, never the actor body, through both dispatch and verb code. `Caller`
+remains private inside `Ctx`; verbs read `actor()`/`conn()`/`verdict()` but cannot
 rewrite one principal field independently of the others.
 
 The action layer is its own crate, `musce_action`, depending on `musce_core` and
@@ -242,18 +242,18 @@ test. The wire vocabulary (`Incoming`/`Input` in, `Outgoing`/`Output` out,
 it references world entities and never crosses to net. The resolver turns it into
 `Delivery`s, also defined in `musce_action`. A `Delivery` is the action layer's
 only output: it has no form for closing a connection or answering a typed
-request, so a handler can do neither. `musce_host` wraps each `Delivery` as an
-`Outgoing` event. The action layer never depends on the transport. `musce_host` invokes the dispatcher and holds
+client message, so no verb, handler, or narrator can do either. `musce_host`
+wraps each `Delivery` as an `Outgoing` event. The action layer never depends on the transport. `musce_host` invokes the dispatcher and holds
 no command knowledge.
 
 ## MVP starting set
 
-Engine mutators are already built; they stay `World` methods. The `Action` enum
+Engine mutators are already built; they stay `World` methods. The `Mutation` enum
 is only as large as the verbs need. The first slice (built) is deliberately
 minimal:
 
-- `Action::Move { entity, into }` only, with `execute` and `ExecError`. (The
-  action set has since grown to the full structural vocabulary, and the
+- `Mutation::Move { entity, into }` only, with `apply` and `ApplyError`. (The
+  mutation set has since grown to the full structural vocabulary, and the
   structural-fact channel is now live; see "The structural-fact channel" above.)
 - Verbs `look`, `go <dir>` / bare direction, `take`, `drop`, `say`, and `help`
   (the app documents its own in-world surface), in a `CommandTable` looked up by
@@ -264,7 +264,7 @@ minimal:
   floor (session state), so bare commands have an actor; the audience resolver
   reads a conn->actor index derived from those attachments
   (`musce_action::Actors`). Built durable `Controls` and `Focus` relations
-  resolve the attachment to its live actor. Handlers take that actor explicitly.
+  resolve the attachment to its live actor. Verbs take that actor explicitly.
 - A code-seeded world (a hall, a garden, a cellar linked by exit entities; a
   takeable key; a player avatar), built with `World::spawn` when the DB loads empty,
   as ground truth for tests and play.
@@ -282,7 +282,7 @@ the excluded entities' connections and produces connection-bound `Delivery`s
 before anything reaches net. Net is left a pure pipe that can never receive an
 unresolved audience.
 
-The full structural action set (`Create`/`Destroy`/`SetComponent`/
+The full mutation set (`Create`/`Destroy`/`SetComponent`/
 `RemoveComponent`), the type-erased reflection primitives it rides
 (`World::create`/`set_component`/`component_value`, the guards, the registry
 extensions), and the admin/builder `@`-verbs built over them

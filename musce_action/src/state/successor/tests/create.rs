@@ -57,7 +57,7 @@ fn create_schema(fx: &Fixture, count: usize) -> AffordanceSchema {
 fn a_child_allocates_from_its_advanced_frontier() {
     let fx = fixture([None; 3], [None; 3], false);
     let schema = create_schema(&fx, 1);
-    let action = GroundAction::new(schema.id().clone(), fx.ids[0], Vec::new());
+    let action = Action::new(schema.id().clone(), fx.ids[0], Vec::new());
     fn only<'w>(out: Vec<Successor<'w>>) -> Successor<'w> {
         assert_eq!(out.len(), 1);
         out.into_iter().next().unwrap()
@@ -69,10 +69,10 @@ fn a_child_allocates_from_its_advanced_frontier() {
     };
     let root = Node::new(&fx.world);
     let child = only(step(&root));
-    assert_eq!(child.outcome.results(), [Value::Entity(fx.ids[WORLD])]);
+    assert_eq!(child.results.results(), [Value::Entity(fx.ids[WORLD])]);
     let grandchild = only(step(&child.node));
     assert_eq!(
-        grandchild.outcome.results(),
+        grandchild.results.results(),
         [Value::Entity(fx.ids[WORLD + 1])]
     );
     assert_eq!(
@@ -88,17 +88,17 @@ fn the_identity_space_bounds_allocation() {
     node.frontier = u64::MAX - 1;
     let count = |creates: usize| {
         let schema = create_schema(&fx, creates);
-        let action = GroundAction::new(schema.id().clone(), fx.ids[0], Vec::new());
+        let action = Action::new(schema.id().clone(), fx.ids[0], Vec::new());
         fx.state
             .successors(&node, &schema, &action, &mut Meter::new(u64::MAX))
             .unwrap()
             .iter()
-            .map(|successor| successor.outcome.clone())
+            .map(|successor| successor.results.clone())
             .collect::<Vec<_>>()
     };
     assert_eq!(
         count(1),
-        [ActionOutcome::new(vec![Value::Entity(EntityId(
+        [ActionResults::new(vec![Value::Entity(EntityId(
             u64::MAX - 1
         ))])]
     );
@@ -119,7 +119,7 @@ fn a_result_no_create_binds_is_an_error() {
         Gate::Open,
         Resolution::Deterministic,
     );
-    let action = GroundAction::new(schema.id().clone(), fx.ids[0], Vec::new());
+    let action = Action::new(schema.id().clone(), fx.ids[0], Vec::new());
     assert_eq!(
         fx.state
             .successors(

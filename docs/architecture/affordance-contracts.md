@@ -1,12 +1,13 @@
 # Affordance Execution Contracts
 
-> Status: **registration, shared execution, and reusable effect verification
+> Status: **registration, shared perform, and reusable effect verification
 > built.**
 > The immutable registry validates the structural and assembled-vocabulary rules
-> and runs grounding, liveness, authority, ordered guards, handlers, and result
+> and runs binding, liveness, authority, ordered guards, handlers, and result
 > validation through one performer. The typed adapter boundary enforces
-> mutation-only execution followed by read-only post-commit narration. `EffectOracle` captures the pre-execution identity
-> allocation frontier and gauge state. After a commit, it requires every `Create`
+> mutation-only execution followed by read-only post-commit narration.
+> `EffectOracle` captures the identity allocation frontier and gauge state before
+> perform. After a commit, it requires every `Create`
 > result to be a fresh, live identity distinct from the other created results and
 > verifies every advertised categorical, existence, boundary-aware locus, and
 > directional gauge effect. All seven reference affordances run successful paths
@@ -31,10 +32,10 @@ struct Guard {
 The first unsatisfied guard supplies the refusal reason. The planner reads the same
 formula and ignores the prose.
 
-Input grounding and entity-liveness validation precede guard evaluation. A text
-handler resolves noun phrases into a partial input substitution; a pointing
+Input binding and entity-liveness validation precede guard evaluation. A text
+verb resolves noun phrases into a partial input substitution; a pointing
 client supplies typed values; a planner draws each input from known entities and
-earlier results. Once all inputs are ground and live, the shared performer
+earlier results. Once all inputs are bound and live, the shared performer
 evaluates the gate and guards immediately before resolution. A stale or destroyed
 input blocks the proposed action before the deterministic contract's antecedent
 is established; it is a refusal that triggers replanning, not contract drift.
@@ -51,7 +52,7 @@ hidden refusal in a deterministic handler.
 allows exactly `n` single charges; `charge_n(k)` charges `k` at once. A charge the
 budget cannot cover returns `Exhausted`, and metered work stops with
 `Abort::Exhausted` or, for a real failure, `Abort::Error`. `Exhausted` says only
-that the budget ran out: it never makes a guard false or a plan absent. The
+that the budget ran out: it never makes a guard false or a route absent. The
 charge per unit of work is Rust's own; the planning proofs fix only that a
 completed answer is the specified answer.
 
@@ -68,7 +69,7 @@ no call can spend, so every guard check runs one function.
 `AffordanceRegistry::blocked` is the performer's pre-handler check: actor and
 Entity-input liveness, then the gate, then the guards in order, returning the
 first `Refusal` or none. It reads any `StateReads` under a witness domain and a
-meter. Execution runs it on the world over `Live`, and the planner's labels run
+meter. Perform runs it on the world over `Live`, and the planner's labels run
 it at a modeled node, so the two cannot disagree on applicability.
 
 ## Modeled state
@@ -81,7 +82,7 @@ step copies only what it changes. A dead entity reads as absent, with no relatio
 targets and no components. A node also carries an allocation frontier, which
 starts at `World::next_id`, and the identities it has allocated, which start
 live and empty. Id and relation-link presence derive from liveness and
-the relation target, and locus walks the node's own containment. A gauge reader
+the relation target, and locus traverses the node's own containment. A gauge reader
 computes from the live world, so a gauge read at a node is the error
 `GaugeAtModeledState`, never a reading. Outside `musce_action` a node can only
 be built empty, by `StateRegistry::successors`, or by `Node::believe`, which
@@ -90,7 +91,7 @@ refuses a dead endpoint, a cycle in an acyclic relation, liveness, the identity
 and link components, and Controls and Focus.
 
 `successors(node, schema, action, meter)` returns every successor of one
-grounded action (C-D2.4 to C-D2.9), each with the result binding that reaches it.
+action (C-D2.4 to C-D2.9), each with the result binding that reaches it.
 Create results take canonical identities (D4.8): each Create parameter, in the
 order of its last Create effect, gets the next identity from the frontier, and
 the successor's frontier advances past them. A frontier past `u64::MAX` gives
@@ -121,19 +122,19 @@ effect returns `SuccessorError::UnmodeledEffect`.
 
 Every affordance declares one mode:
 
-- **Deterministic:** ground inputs whose entity values are live, an admitting
+- **Deterministic:** bound inputs whose entity values are live, an admitting
   gate, and true guards require the handler to commit. An ordinary refusal
   afterward is contract drift.
 - **Contested:** the same facts establish that an attempt is valid, but resolution
   may fail without committing. The planner may attempt it and replan from live
   state.
-- **Opaque:** execution depends on unmodeled rules. The affordance remains available to
+- **Opaque:** the outcome depends on unmodeled rules. The affordance remains available to
   commands or scripts but never plans.
 
 A deterministic, planner-relevant refusal must therefore be a guard. A
-deterministic handler contains calculations, structural commits, and result
+deterministic handler contains calculations, mutations, and result
 construction, not another applicability policy. Contested resolution is the
-explicit exception to guaranteed commitment, not a general handler-refusal hatch.
+explicit exception to a guaranteed commit, not a general handler-refusal hatch.
 
 `Committed` means the action completed successfully; it need not imply a persistent
 world mutation. Speech can commit with empty effects and shared narration while
@@ -146,7 +147,7 @@ non-commit; an error is never reported as one.
 
 | Check or handler result | Outcome |
 |---|---|
-| unknown affordance, or malformed grounding: arity, sort, symbol domain | `Err` |
+| unknown affordance, or malformed action: arity, sort, symbol domain | `Err` |
 | dead actor, then dead Entity input | `Refused(DeadActor)`, `Refused(DeadInput)` |
 | gate, then guards in order | `Refused(Gate)`, `Refused(Guard)` |
 | guard evaluation failure | `Err(Evaluation)` |
@@ -160,8 +161,8 @@ A contested or opaque handler may refuse only before its first write. The
 performer does not detect a later refusal; the handler owns that duty.
 
 The structural transition model rejects invalid assignments such as cycles in an
-acyclic relation. The planner must reject the same invalid successor; the
-structural executor is the commit-time backstop. An executor error in an applicable
+acyclic relation. The planner must reject the same invalid successor; `apply`
+is the commit-time backstop. An `ApplyError` in an applicable
 deterministic action is a schema, planner, or implementation bug.
 
 ## Unconditional effects
@@ -177,7 +178,7 @@ root changes its own enclosing locus but blocks propagation to its contents.
 The oracle uses the resulting containment tree and locus markers, including
 changes made in the same commit.
 
-Planner-eligible handlers must declare every resulting containment and locus
+Planner-eligible affordances must declare every resulting containment and locus
 marker assignment, including changes made through helpers. Effects describe final
 state. A locus guarantee does not specify a direct containment parent: moving
 into an ordinary container within the destination satisfies the same guarantee.
@@ -212,7 +213,7 @@ Affordance registration rejects malformed schemas:
 - incompatible assignments to the same state slot;
 - both gauge directions on the same gauge slot;
 - an effect whose declared state id is not registered;
-- a positive `Exists` condition on an entity input whose grounding already proves
+- a positive `Exists` condition on an entity input whose binding already proves
   liveness;
 - an implementation missing for an executable affordance.
 
@@ -222,10 +223,10 @@ the same registration call makes a missing implementation unrepresentable.
 and `Locus` component readers. Typed re-registration is idempotent; another type
 using either stable id is a collision. App vocabulary still needs registration.
 Non-enumerable inputs are valid. A text command or script may supply them; a
-planner simply cannot form a grounding while one remains unbound. Registration
+planner simply cannot form an action while one remains unbound. Registration
 rejects incompatible assignments; an effect already implied by a guard is allowed.
 
-Validation happens once at registration. Grounding then uses compact ids and typed
+Validation happens once at registration. Binding then uses compact ids and typed
 values without repeating schema checks. The authoring macro catches structural
 and sort errors knowable during Rust compilation; registration handles errors that
 depend on the assembled app vocabulary, such as unknown ids or duplicate
@@ -241,14 +242,14 @@ cannot retroactively roll the mutation back.
 Registration validates the schema but cannot inspect arbitrary Rust behavior.
 Executable affordance tests use the reusable oracle to:
 
-1. grounds live inputs across representative applicable states;
+1. binds live inputs across representative applicable states;
 2. proves refusal when each declared guard is false;
 3. proves an applicable deterministic affordance commits;
 4. validates every returned result sort and required result binding;
 5. requires every `Create` result to be live, distinct from the other created
    results, and at or beyond the identity allocation frontier captured before
-   execution;
-6. verifies every advertised state-slot assignment after commitment, including
+   perform;
+6. verifies every advertised state-slot assignment after the commit, including
    the root and its descendants through ordinary containers, stopping below each
    locus boundary, for a `SetLocus` or `ClearLocus` effect;
 7. verifies movement to a strictly different registered region for every
@@ -262,7 +263,7 @@ the intended completeness and soundness obligations executable, reviewable, and
 fail-fast when content changes.
 
 Gauge capture reads actor, input, and constant subjects directly. Result subjects
-are unknown until commit, so the oracle captures sparse pre-execution readings by
+are unknown until commit, so the oracle captures sparse readings before perform by
 entity identity across live entities once per distinct result gauge. Verification
 resolves the returned identity and requires both its before and after readings.
 Unrelated unreadable entities are skipped during capture; evaluator errors
@@ -278,4 +279,4 @@ retain their existing capture cost.
   guards, resolution, handlers, and narrators.
 - [agency/planner.md](agency/planner.md): the forward search that relies on these
   contracts.
-- [actions.md](actions.md): atomic structural commit below the handler.
+- [mutations.md](mutations.md): atomic structural commit below the handler.

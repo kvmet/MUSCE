@@ -1,7 +1,7 @@
 //! A work budget for bounded evaluation and planning. Each unit of work charges
 //! one unit; when the budget cannot cover a charge, the work stops with
 //! `Exhausted`, which says only that the budget ran out and never decides a
-//! guard or a plan. See `docs/architecture/affordance-contracts.md`.
+//! guard or a planning run. See `docs/architecture/affordance-contracts.md`.
 
 /// The remaining work budget. A budget of `n` allows exactly `n` single charges.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

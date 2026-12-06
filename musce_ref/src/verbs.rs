@@ -2,9 +2,9 @@
 //! gameplay verb then performs an affordance, whose guards refuse with
 //! player-facing feedback; other verbs emit output directly. Output goes through
 //! the engine's `Ctx` emit API, and the dispatcher resolves audiences afterward.
-//! See `docs/architecture/actions.md`.
+//! See `docs/architecture/mutations.md`.
 //!
-//! The handlers are grouped by concern into submodules (`observe`, `movement`,
+//! The verbs are grouped by concern into submodules (`observe`, `movement`,
 //! `manipulate`, `control`, `social`); this root owns the command table that
 //! registers them and the `help` verb that lists them.
 

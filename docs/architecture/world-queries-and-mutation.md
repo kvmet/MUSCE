@@ -123,9 +123,9 @@ This is an additive performance seam, not permission to expose raw mutation.
 ## Relation traversal
 
 Relations promising acyclicity implement `AcyclicRelation`; ancestor and descendant
-walks require that marker, so a cyclic relation cannot enter a tree walk. A
-marker on a relation whose `ACYCLIC` is `false` is a compile error at the walk's
-instantiation, not a runtime panic.
+traversals require that marker, so a cyclic relation cannot enter a tree
+traversal. A marker on a relation whose `ACYCLIC` is `false` is a compile error at
+the traversal's instantiation, not a runtime panic.
 `ancestors` is an allocation-free iterator, immediate target first, letting
 `find`/`any`/`last` terminate without materializing the chain. A caller needing
 ownership across mutation explicitly collects. `walk_descendants` owns only its DFS
@@ -133,4 +133,4 @@ stack and gives the consumer `Walk::{Descend, Prune, Stop}` control. Descendant
 order is unspecified because reverse lists are unordered.
 
 Proximity queries are different: they need an app-defined secondary index rather
-than a relation walk. See [indexes.md](indexes.md).
+than a relation traversal. See [indexes.md](indexes.md).

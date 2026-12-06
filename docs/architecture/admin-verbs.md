@@ -1,16 +1,16 @@
 # Admin verbs and the reflection layer
 
-> Status: **built.** The structural action set and the reflection operation it
+> Status: **built.** The mutation set and the reflection operation it
 > needs exist in `musce_core`/`musce_action` (engine); the admin builder verbs
 > (`@tel`/`@goto`/`@summon`/`@create`/`@dig`/`@set`/`@destroy`/`@purge`/`@possess`/`@unpossess`)
 > are built in `musce_ref` over the engine's admin frame (a `Gate::Cap`
 > `CommandTable` reached through the `@`-namespace).
 
 This is the building half of the action layer: the admin/builder `@`-verbs and the
-type-erased reflection primitives they compile to. The core executor, the action
-vocabulary, command dispatch, and atomicity live in [actions.md](actions.md); the
-admin verbs are sugar over that executor, just permission-gated and routed through
-the `@`-namespace (see actions.md's "Dispatch" and "Three buckets" sections).
+type-erased reflection primitives they compile to. `apply`, the mutation
+vocabulary, command dispatch, and atomicity live in [mutations.md](mutations.md); the
+admin verbs are sugar over `apply`, just permission-gated and routed through
+the `@`-namespace (see mutations.md's "Dispatch" and "Three buckets" sections).
 
 ## The admin verbs
 
@@ -20,8 +20,8 @@ lifecycle verbs vs the admin table vs the embodiment frame; `Gate::Cap` checks t
 command's account verdict, and su bypasses it, see
 [authorization.md](authorization.md)); the verbs themselves are app content in
 `musce_ref`, which gates them on its own `build`/`possess` capabilities. Each compiles
-straight to the structural action set, skipping the gameplay rules a player command
-runs (see the sugar table in [actions.md](actions.md) for the per-verb action):
+straight to the mutation set, skipping the gameplay rules a player command
+runs (see the sugar table in [mutations.md](mutations.md) for the per-verb mutation):
 
 - `@tel #<thing> #<dest>`, `@goto #<thing>`, `@summon #<thing>` move entities.
   `@goto` travels to a thing's enclosing room (refusing a location-less target,
@@ -29,7 +29,7 @@ runs (see the sugar table in [actions.md](actions.md) for the per-verb action):
 - `@create <kind>` spawns from a kind table into your room; `@dig <dir> [name]`
   digs a room, then creates an exit entity each way (wired by `Relate`, hardcoded
   opposites n/s, e/w, u/d). `@dig` checks capacity for all three new identities
-  before creating the room. Both report the new entity's id. The `Action::Create`
+  before creating the room. Both report the new entity's id. The `Mutation::Create`
   payload is a tag->value blob; this
   statically-known content builds it with `ComponentBlob`, naming Rust components
   (`Item`, `Description`, `Wander`, ...) so the tags come from `NamedComponent::TAG`
@@ -63,7 +63,7 @@ and remains unbuilt.
 ## SetComponent granularity
 
 Typed code changes fields through `World::modify`, which marks the entity dirty
-and emits the tracked change. The type-erased `SetComponent` action replaces a
+and emits the tracked change. The type-erased `SetComponent` mutation replaces a
 whole component through registered deserialization. `World::component_value`
 already supplies the JSON read side. Live reflection rejects identity and relation
 tags so these writes cannot bypass identity or relation invariants.
@@ -78,15 +78,15 @@ missing fields, non-object values, and invalid typed values without mutation.
 This consumer needs no generic merge/patch framework. A scalar newtype such as
 `Description` remains a whole-value edit.
 
-## The structural action set and reflection primitives
+## The mutation set and reflection primitives
 
-`Action` includes the full structural set, the typed reflection of the
+`Mutation` includes the full structural set, the typed reflection of the
 `World` mutators: `Create { components }`, `Destroy { entity }`,
 `SetComponent { entity, tag, value }`, `RemoveComponent { entity, tag }`. The
-payloads are type-erased JSON; `musce_core` re-exports `serde_json`'s `Value`/`Map`
+payloads are type-erased JSON; `musce_core` re-exports `serde_json`'s `Value` (as `Json`) and `Map`
 so the action layer names them without a `serde_json` dependency of its own.
 
-Each action is a thin `execute` arm over a `World` method, the way `Move` wraps
+Each mutation is a thin `apply` arm over a `World` method, the way `Move` wraps
 `move_entity`: the mutation needs the private registry and ecs, so it lives in
 `musce_core`.
 
@@ -103,12 +103,12 @@ Each action is a thin `execute` arm over a `World` method, the way `Move` wraps
   component, an error for an unregistered tag. The app can use this for field
   editing through the validated setter.
 
-`execute` returns the action's **subject** `EntityId` (`Result<EntityId,
-ExecError>`). `Create` allocates its id
+`apply` returns the mutation's **subject** `EntityId` (`Result<EntityId,
+ApplyError>`). `Create` allocates its id
 inside `spawn`, so returning it is the only way the caller learns the new id;
 returning the subject uniformly keeps the other arms consistent.
 
-Guards, enforced structurally (an `ExecError`, never player-facing):
+Guards, enforced structurally (an `ApplyError`, never player-facing):
 
 - **Relation tags are refused** on the live paths (`create`/`set`/`remove`):
   writing a forward-link raw skips the cycle check and the reverse-index
@@ -130,7 +130,7 @@ predicate for the guard above.
   contents up (Reparent cascade in `containment.rs`), so `@destroy bag` spills its
   contents to the floor: the safe, recoverable default, since a fat-fingered
   destroy leaves the contents standing where the container was. `@purge` is the
-  recursive opt-in that walks the containment subtree depth-first and takes
+  recursive opt-in that traverses the containment subtree depth-first and takes
   everything with it, for when a builder genuinely means "and all of it gone." A
   builder reaches for `@purge` only when they mean irreversible, so it refuses the
   actor and refuses a subtree the actor is standing inside.
@@ -141,5 +141,5 @@ predicate for the guard above.
 
 Prior art: Bevy/flecs command buffers (the mutator set at the engine layer);
 MOO/Diku `@`-commands (the admin-verb bucket). Mirror the Diku surface builders
-know, but resolve it to this action set over composable components plus the JSON
+know, but resolve it to this mutation set over composable components plus the JSON
 registry, not Diku's fixed struct fields.

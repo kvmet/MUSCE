@@ -1,5 +1,5 @@
 use super::*;
-use musce_core::Value;
+use musce_core::Json;
 use musce_proto::ConnectionId;
 
 #[tokio::test]
@@ -13,7 +13,7 @@ async fn failed_parent_stops_queued_dependent_saves() {
     builder.add(Locus);
     let parent = world.spawn(builder).unwrap();
     let mut failed = world.snapshot();
-    failed.entities[0].data = Value::Null;
+    failed.entities[0].data = Json::Null;
     let child = world.spawn(EntityBuilder::new()).unwrap();
     world.move_entity(child, parent).unwrap();
     let dependent = world.snapshot();
@@ -57,7 +57,7 @@ async fn writer_retains_save_cause_after_snapshot_channel_closes() {
         let mut world = World::new();
         let id = world.spawn(EntityBuilder::new()).unwrap();
         let mut failed = world.snapshot();
-        failed.entities[0].data = Value::Null;
+        failed.entities[0].data = Json::Null;
         let (snap_tx, snap_rx) = tokio::sync::mpsc::unbounded_channel();
         let (ack_tx, ack_rx) = crossbeam_channel::unbounded();
         assert!(matches!(ack_rx.try_recv(), Err(TryRecvError::Empty)));
@@ -118,7 +118,7 @@ async fn tick_loop_stops_on_failed_or_disconnected_ack() {
                 .unwrap();
         }
         drop(ack_tx);
-        let (_cmd_tx, cmd_rx) = tokio::sync::mpsc::channel(8);
+        let (_inbox_tx, inbox_rx) = tokio::sync::mpsc::channel(8);
         let (event_tx, _event_rx) = tokio::sync::mpsc::channel(8);
         let (cold_tx, _cold_rx) = tokio::sync::mpsc::unbounded_channel();
         let (account_tx, _account_rx) = tokio::sync::mpsc::channel(8);
@@ -135,7 +135,7 @@ async fn tick_loop_stops_on_failed_or_disconnected_ack() {
                 },
                 snap_tx,
                 ack_rx,
-                cmd_rx,
+                inbox_rx,
                 event_tx,
                 cold_tx,
                 account_tx,

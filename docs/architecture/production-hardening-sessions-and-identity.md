@@ -67,7 +67,7 @@ provides.
 ## Operator recovery: pair with operated accounts
 
 **Outcome.** An authorized operator can recover an account whose password is lost
-without database surgery, and the action leaves no old session credential valid.
+without database surgery, and the reset leaves no old session credential valid.
 
 Add an operator-only password reset operation through the typed secret boundary.
 Resolve the target to `AccountId` before mutation; verify the caller's live,

@@ -57,10 +57,10 @@ impl World {
     /// The root of an entity's control chain: the topmost controller, where
     /// `Focus` lives. For an unpuppeted entity that is the entity itself; for a
     /// puppet it is the controlling character at the top of the `Controls` chain.
-    /// Walks `Controls` upward, so it is correct at any chain depth.
+    /// Traverses `Controls` upward, so it is correct at any chain depth.
     ///
     /// This is the inverse of the session's actor resolution (`focus_of(root)`,
-    /// which walks back down): together they map a connection's character to the
+    /// which traverses back down): together they map a connection's character to the
     /// entity it drives and back. See
     /// `docs/architecture/networking-and-sessions.md`.
     pub fn control_root(&self, entity: EntityId) -> EntityId {
@@ -70,7 +70,7 @@ impl World {
     /// Point a controller's cursor at `target`. `Focus` is, by definition, the
     /// cursor *within the control chain*, so this enforces that `target` is
     /// something the controller controls (transitively, via `Controls`); a cursor
-    /// outside the chain is a structurally invalid state, not rejected play.
+    /// outside the chain is a structurally invalid state, not a refusal.
     /// Whether a controller may *establish* control over something in the first
     /// place stays app policy (the `pilot`/`@possess` gate); this governs only
     /// where an existing controller's cursor may land.

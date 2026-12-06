@@ -3,18 +3,18 @@
 > Status: **built.** `Destroyed`, `Moved`, `LocusChanged`, and `ComponentChanged`
 > are emitted at the `World` mutator layer and drained once per tick into
 > `SystemCtx::facts`; the reference app's `reap_depleted` threshold reaction
-> destroys entities through `Action::Destroy`, and `death_cry` consumes the
+> destroys entities through `Mutation::Destroy`, and `death_cry` consumes the
 > resulting `Destroyed` fact on the following system pass.
 > `ComponentChanged` is the bounded trigger a derived index rides; its first
 > consumer (`musce_index`) is built separately. See
 > [fact.rs](../../musce_core/src/fact.rs) and
-> [world.rs](../../musce_core/src/world.rs). The executor and action vocabulary that
-> sit above this channel are in [actions.md](actions.md).
+> [world.rs](../../musce_core/src/world.rs). `apply` and the mutation vocabulary
+> that sit above this channel are in [mutations.md](mutations.md).
 
 Structural mutations emit typed **facts** for app logic to react to. A fact is an
-*observation* of a mutation, not a mutation, so the rule that an action is the only
-thing that mutates still holds (see [actions.md](actions.md)): a reaction reads facts
-and may produce its own actions, but the fact stream changes nothing on its own.
+*observation* of a mutation, not a mutation, so the rule that a mutation is the only
+thing that changes the world still holds (see [mutations.md](mutations.md)): a reaction
+reads facts and may produce its own mutations, but the fact stream changes nothing on its own.
 
 ## Which mutations get a fact, and why most do not
 
@@ -24,7 +24,7 @@ fact for one of two reasons, and only these:
 1. **It carries unrecoverable state a reaction needs.** The post-mutation world can
    no longer answer the question: either the mutation *destroyed* the state (a
    destroyed entity's locus and name) or the change happened somewhere a system
-   cannot otherwise observe (a cascade removal below `execute`). This is the
+   cannot otherwise observe (a cascade removal below `apply`). This is the
    **payload-carrier** role; the fact ships exactly the vanished data and no more.
    `Destroyed`, `Moved`, and `LocusChanged` fill it.
 2. **It is a bounded trigger a per-tick maintainer cannot cheaply poll for.** A
@@ -53,11 +53,11 @@ baseline scan.
 
 ## Where facts are emitted, and when they are read
 
-Facts are emitted at the **`World` mutator layer, not `execute`**, and that placement
+Facts are emitted at the **`World` mutator layer, not `apply`**, and that placement
 is load-bearing. A single `@destroy` cascades through the relation layer *below*
-`execute` (a destroyed room takes its exits with it via `DespawnSources`); only the
-mutator recursion observes those cascade removals, so emitting from `execute` would
-catch the targeted entity and miss its collateral. `execute` and every verb call site
+`apply` (a destroyed room takes its exits with it via `DespawnSources`); only the
+mutator recursion observes those cascade removals, so emitting from `apply` would
+catch the targeted entity and miss its collateral. `apply` and every verb call site
 therefore stay untouched.
 
 Facts buffer on a transient `World` field, drained **once per tick** by
@@ -83,7 +83,7 @@ enrichment is deferred until a reaction needs to group a cascade by origin.
 
 `Destroyed` is the exemplar of the test: destruction annihilates the dying entity's
 locus and name (unrecoverable after the fact, hence the pre-removal snapshot) *and*
-its cascade removals happen below `execute` (otherwise unobservable). Both halves of
+its cascade removals happen below `apply` (otherwise unobservable). Both halves of
 the test at once, which is why it was the first fact.
 
 Destruction captures the name and locus before running any cascade handler. An
@@ -139,7 +139,7 @@ not each coin in the bag). The visitor chooses `Descend`, `Prune`, or `Stop`, so
 the app decides whether the subtree matters and where traversal terminates. To
 follow the mover's enclosing locus, include boundary shells and prune below them;
 a marked mover shields all its contents. The
-engine owns the relation walk and computes it cheaply on demand, whereas
+engine owns the relation traversal and computes it cheaply on demand, whereas
 the engine emitting it eagerly would pay that cost on every move for reactions that
 mostly do not want it. The rule (fire for the entity whose own link changed) is also
 exactly the rule the reparent cascade already obeys: a destroyed container's surviving
@@ -157,7 +157,7 @@ carries no value. A maintainer reconciles by **rereading** the current world: th
 value is present after a set (upsert it) and absent after a remove (drop it,
 recovering the old key from the maintainer's own `entity -> key` reverse map). Nothing
 here is unrecoverable, so on principle nothing is carried; and on cost, `Fact` is a
-non-generic enum, so any payload would be type-erased (`Value` or `Box<dyn Any>`) at a
+non-generic enum, so any payload would be type-erased (`Json` or `Box<dyn Any>`) at a
 serialization or heap cost per write that a free typed reread beats. The one variant
 also does not split set from remove: reread folds both into one reconcile step
 (present = upsert, absent = drop), so an add-vs-remove distinction would hand a

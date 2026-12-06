@@ -6,7 +6,7 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::Message;
-async fn cmd(rx: &mut tokio::sync::mpsc::Receiver<Incoming>) -> Incoming {
+async fn incoming(rx: &mut tokio::sync::mpsc::Receiver<Incoming>) -> Incoming {
     tokio::time::timeout(Duration::from_secs(2), rx.recv())
         .await
         .unwrap()
@@ -27,7 +27,7 @@ async fn partial_tcp_line_survives_outbound_event() {
         .unwrap();
     let addr = network.bound().tcp.unwrap();
     let mut client = TcpStream::connect(addr).await.unwrap();
-    let id = cmd(&mut ir).await.connection;
+    let id = incoming(&mut ir).await.connection;
     client.write_all(b"say hel").await.unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
     ot.send(Outgoing::event(id, EventKind::Narration, "tick"))
@@ -37,7 +37,7 @@ async fn partial_tcp_line_survives_outbound_event() {
     let mut event = String::new();
     reader.read_line(&mut event).await.unwrap();
     reader.get_mut().write_all(b"lo\n").await.unwrap();
-    let got = cmd(&mut ir).await;
+    let got = incoming(&mut ir).await;
     assert!(
         matches!(got.input,Input::Client(ClientMsg::Line { line: ref s }) if s=="say hello"),
         "{got:?}"
@@ -71,7 +71,7 @@ async fn closing_outbox_closes_live_socket() {
         .unwrap();
     let addr = network.bound().tcp.unwrap();
     let client = TcpStream::connect(addr).await.unwrap();
-    cmd(&mut ir).await;
+    incoming(&mut ir).await;
     drop(ot);
     let mut reader = BufReader::new(client);
     let mut line = String::new();
@@ -95,14 +95,14 @@ async fn websocket_server_close_sends_close_frame() {
     let (mut client, _) = tokio_tungstenite::client_async(format!("ws://{addr}/"), tcp)
         .await
         .unwrap();
-    let id = cmd(&mut ir).await.connection;
+    let id = incoming(&mut ir).await.connection;
     ot.send(Outgoing::close(id)).await.unwrap();
     let got = tokio::time::timeout(Duration::from_secs(1), client.next())
         .await
         .unwrap();
     assert!(matches!(got, Some(Ok(Message::Close(_)))), "{got:?}");
     client.flush().await.unwrap();
-    assert!(matches!(cmd(&mut ir).await.input, Input::Disconnected));
+    assert!(matches!(incoming(&mut ir).await.input, Input::Disconnected));
 }
 #[tokio::test]
 async fn websocket_client_close_receives_close_frame() {
@@ -116,14 +116,14 @@ async fn websocket_client_close_receives_close_frame() {
     let (mut client, _) = tokio_tungstenite::client_async(format!("ws://{addr}/"), tcp)
         .await
         .unwrap();
-    cmd(&mut ir).await;
+    incoming(&mut ir).await;
     client.send(Message::Close(None)).await.unwrap();
     let got = tokio::time::timeout(Duration::from_secs(1), client.next())
         .await
         .unwrap();
     assert!(matches!(got, Some(Ok(Message::Close(_)))), "{got:?}");
     client.flush().await.unwrap();
-    assert!(matches!(cmd(&mut ir).await.input, Input::Disconnected));
+    assert!(matches!(incoming(&mut ir).await.input, Input::Disconnected));
 }
 
 #[tokio::test]
@@ -142,7 +142,7 @@ async fn shutdown_drains_output_and_releases_listeners_and_handshakes() {
     .unwrap();
     let bound = network.bound();
     let client = TcpStream::connect(bound.tcp.unwrap()).await.unwrap();
-    let id = cmd(&mut ir).await.connection;
+    let id = incoming(&mut ir).await.connection;
     let mut handshake = TcpStream::connect(bound.ws.unwrap()).await.unwrap();
     handshake.write_all(b"GET / HTTP/1.1\r\n").await.unwrap();
     for text in ["first", "second", "last"] {
@@ -162,7 +162,7 @@ async fn shutdown_drains_output_and_releases_listeners_and_handshakes() {
         line.clear();
     }
     assert_eq!(reader.read_line(&mut line).await.unwrap(), 0);
-    assert!(matches!(cmd(&mut ir).await.input, Input::Disconnected));
+    assert!(matches!(incoming(&mut ir).await.input, Input::Disconnected));
     assert!(ir.try_recv().is_err());
     assert!(TcpListener::bind(bound.tcp.unwrap()).await.is_ok());
     assert!(TcpListener::bind(bound.ws.unwrap()).await.is_ok());
@@ -178,7 +178,7 @@ async fn dropping_network_aborts_live_connections() {
         .unwrap();
     let addr = network.bound().tcp.unwrap();
     let client = TcpStream::connect(addr).await.unwrap();
-    cmd(&mut ir).await;
+    incoming(&mut ir).await;
     drop(network);
     let mut reader = BufReader::new(client);
     let mut line = String::new();
@@ -204,7 +204,7 @@ async fn shutdown_bounds_an_unresponsive_websocket_close() {
     let (_client, _) = tokio_tungstenite::client_async(format!("ws://{addr}/"), tcp)
         .await
         .unwrap();
-    cmd(&mut ir).await;
+    incoming(&mut ir).await;
     let error = tokio::time::timeout(Duration::from_secs(7), network.shutdown())
         .await
         .unwrap()
@@ -248,7 +248,10 @@ async fn connection_limit_refuses_excess_sockets() {
     let network = musce_net::start(config, it, orr).await.unwrap();
     let addr = network.bound().tcp.unwrap();
     let _first = TcpStream::connect(addr).await.unwrap();
-    assert!(matches!(cmd(&mut ir).await.input, Input::Connected { .. }));
+    assert!(matches!(
+        incoming(&mut ir).await.input,
+        Input::Connected { .. }
+    ));
 
     let second = TcpStream::connect(addr).await.unwrap();
     let mut reader = BufReader::new(second);

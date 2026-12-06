@@ -108,11 +108,11 @@ below the action layer as a leaf rather than in a line above `musce_core`.
   is what wires its serialization and cascade. Transient per-world state that must
   not persist belongs in a `World` resource, not a component.
 - **`affordances: fn(&World, &CapRegistry) -> Result<AffordanceRegistry, _>`**
-  builds and activates the app's immutable canonical action vocabulary after
+  builds and activates the app's immutable canonical affordance vocabulary after
   world-type registration. Boot fails if its schemas or typed state readers do
   not match the registered world. The host owns the result and injects the same
   registry into every `Ctx` and `SystemCtx`, so verbs, clicks, scripts, and
-  autonomous systems cannot accidentally execute against different vocabularies.
+  autonomous systems cannot accidentally perform against different vocabularies.
 - **`caps: CapRegistry`** the app's capability vocabulary, interned to `CapId`s as
   it wires its `Gate::Cap` gates. The runtime resolves account grant strings against
   this same registry (see [authorization.md](authorization.md)); opaque ids carry
@@ -132,12 +132,12 @@ below the action layer as a leaf rather than in a line above `musce_core`.
   [offers.md](offers.md)). An app with no pointing client returns empty projections.
 - **`interactions: InteractionPolicy`** owns the pointing client's app-specific
   exposure boundary. Its read-only `offers` function maps a clicked entity to
-  partial canonical groundings and optional candidates. Its `validate` function
-  may narrow each complete, untrusted client grounding before execution. The host
+  partial canonical actions and optional candidates. Its `validate` function
+  may narrow each complete, untrusted client action before the perform. The host
   performs schema, sort, liveness, authority, and guard checks itself and invokes
   the same canonical performer used by commands and systems; the policy has no
   alternate mutation path. Actor identity comes from the authenticated session's
-  live embodiment and is never supplied by the request. An app with no pointing
+  live embodiment and is never supplied by the client message. An app with no pointing
   surface uses `InteractionPolicy::none()`.
 
 ### The component boundary
@@ -187,8 +187,8 @@ programs against. This is the real design work the split forces; the rest is
 moving files.
 
 - **`CommandTable` registration.** A public way to register a verb: a name, a
-  permission `Gate` (`Open` for in-app verbs, `Cap` for capability-gated verbs), a
-  handler. The lookup (exact name, then first registered prefix), the gate check,
+  permission `Gate` (`Open` for in-app verbs, `Cap` for capability-gated verbs), the
+  verb's function. The lookup (exact name, then first registered prefix), the gate check,
   and `dispatch_command` (which both the embodiment and admin frames run through)
   stay engine mechanism; the verbs and their parsing are the app's. Registration
   asserts that each startup declaration is a nonempty lowercase parser word and is
@@ -200,12 +200,12 @@ moving files.
   authority queries plus a small public emit surface: a first-person line to the
   actor, a third-person line to the room excluding a set of parties (the actor, or
   the actor and a directed target both), and a directed line to a specific entity
-  (resolved to its driving connections). Handlers are
-  `fn(&mut Ctx, &str)`. The exact method names are an open detail; the shape is
+  (resolved to its driving connections). Verbs are
+  `fn(&mut Ctx, &str)` (`VerbFn`). The exact method names are an open detail; the shape is
   fixed. `Ctx::perform` always uses that injected registry. `SystemCtx::perform`
   does the same for autonomous callers, with an explicit verdict.
-- **`execute` / `Action` / `ExecError`.** Already public: the structural mutation
-  path an app's rule-checked handlers commit through.
+- **`apply` / `Mutation` / `ApplyError`.** Already public: the structural mutation
+  path an app's affordance handlers commit through.
 - **The canonical affordance types and `affordance!` surface.** The engine-owned
   schema, state registry, immutable affordance registry, shared performer, and
   reusable post-commit `EffectOracle`, plus the app-facing procedural macro, are
@@ -214,7 +214,7 @@ moving files.
   and the Rust observer, handler, and narrator that implement the affordance. It generates
   typed values, adapters, and registration metadata, then lowers to the canonical AST; see
   [affordance-authoring.md](affordance-authoring.md).
-- **The audience resolver, `Outbound`, and `Actors`.** Engine mechanism the app
+- **The audience resolver, `StagedEvent`, and `Actors`.** Engine mechanism the app
   does not touch directly. `dispatch_bare` already takes the command table as a
   parameter, so it drives the app's table unchanged.
 
@@ -253,10 +253,10 @@ invisible to games that do not enable it.
 
 | Concern | Lands in |
 |---------|----------|
-| `Action`, `execute`, `ExecError` | `musce_action` (engine) |
+| `Mutation`, `apply`, `ApplyError` | `musce_action` (engine) |
 | `CommandTable` lookup + `register`, `Gate` | `musce_action` (engine) |
-| `Ctx` + public emit API, the handler type | `musce_action` (engine) |
-| audience resolver, `Outbound`, `Actors` | `musce_action` (engine) |
+| `Ctx` + public emit API, the verb type (`VerbFn`) | `musce_action` (engine) |
+| audience resolver, `StagedEvent`, `Actors` | `musce_action` (engine) |
 | `Locus` (perception boundary), `enclosing_locus`, containment, the relation layer | `musce_core` (engine) |
 | the runtime, `run`, the `App` type, the floor | `musce_host` (engine) |
 | exit connectivity (`LeadsFrom`/`LeadsTo`, `exits_of`) | `musce_ref` (app) |

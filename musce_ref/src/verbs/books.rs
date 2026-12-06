@@ -34,7 +34,7 @@ pub(crate) fn book_key(id: EntityId) -> String {
 }
 
 /// `read <thing>`: fetch a readable's cold text and show it. The fetch runs off the
-/// sim thread, so the text arrives a beat later, delivered straight to the reader.
+/// sim thread, so the text arrives later, delivered straight to the reader.
 pub fn read(ctx: &mut Ctx, args: &str) {
     let query = args.trim();
     if query.is_empty() {
@@ -83,7 +83,7 @@ fn key_of(ctx: &Ctx, entity: EntityId) -> Option<String> {
 mod tests {
     use super::*;
     use crate::kinds::Item;
-    use musce::action::{ColdOp, Outbound};
+    use musce::action::{ColdOp, StagedEvent};
     use musce::wire::ConnectionId;
     use musce::world::EntityBuilder;
     use musce::world::{Description, Locus, Name, World};
@@ -131,12 +131,12 @@ mod tests {
         (world, actor, book)
     }
 
-    /// Drive a handler and render the cold requests it queued into comparable
+    /// Drive a verb and render the cold requests it queued into comparable
     /// strings. Reads `cold_ops()` before the `Ctx` is dropped.
     fn cold_ops(world: &mut World, actor: EntityId, f: impl FnOnce(&mut Ctx)) -> Vec<String> {
         use musce::action::{Caller, Verdict};
 
-        let mut out: Vec<Outbound> = Vec::new();
+        let mut out: Vec<StagedEvent> = Vec::new();
         let verdict = Verdict::guest();
         let affordances = musce::action::AffordanceRegistry::empty(world).unwrap();
         let mut ctx = Ctx::new(

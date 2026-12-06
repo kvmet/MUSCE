@@ -184,7 +184,7 @@ fn literal<S: StateReads>(
     state: &StateRegistry,
     formula: &Formula,
     schema: &AffordanceSchema,
-    action: &GroundAction,
+    action: &Action,
     reads: &S,
     domain: WitnessDomain<'_>,
     assignment: &mut HashMap<LocalId, Value>,
@@ -283,7 +283,7 @@ fn a_fixed_local_gives_the_literal_truth() {
                 .collect::<Vec<_>>(),
             conditions,
         );
-        let action = GroundAction::new(
+        let action = Action::new(
             AffordanceId::new("test").unwrap(),
             draw.pick(&entities),
             vec![Value::Entity(draw.pick(&entities))],
@@ -346,7 +346,7 @@ fn a_fixed_local_charges_its_read_and_one_candidate() {
             locus: OptionalEntity::Is(Term::Local(here)),
         }],
     );
-    let action = GroundAction::new(AffordanceId::new("test").unwrap(), actor, Vec::new());
+    let action = Action::new(AffordanceId::new("test").unwrap(), actor, Vec::new());
     let run = |budget| {
         registered.state.evaluate_metered(
             &formula,
@@ -486,7 +486,7 @@ fn binding_keeps_every_value_the_guards_allow() {
             continue;
         };
         let holds = |left: EntityId, right: EntityId| {
-            let action = GroundAction::new(
+            let action = Action::new(
                 AffordanceId::new("test").unwrap(),
                 actor,
                 vec![Value::Entity(left), Value::Entity(right)],
@@ -593,7 +593,7 @@ fn free_binding_and_stations_cover_every_room_the_actor_can_reach() {
             let mut there = node.clone();
             there.set_relation(actor, registered.containment.clone(), Some(room));
             let holds = |left: EntityId, right: EntityId| {
-                let action = GroundAction::new(
+                let action = Action::new(
                     AffordanceId::new("test").unwrap(),
                     actor,
                     vec![Value::Entity(left), Value::Entity(right)],

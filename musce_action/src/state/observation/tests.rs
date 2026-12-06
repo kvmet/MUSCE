@@ -1,7 +1,7 @@
 use super::*;
 use musce_core::{
-    Cascade, Containment, Controls, Description, EntityBuilder, Id, Locus, Name, NamedComponent,
-    RelTarget, Relation, Value,
+    Cascade, Containment, Controls, Description, EntityBuilder, Id, Json, Locus, Name,
+    NamedComponent, RelTarget, Relation,
 };
 
 struct Fixture {
@@ -360,7 +360,7 @@ fn mutate(world: &mut World, rng: &mut Rng) {
             world.remove::<Locus>(a).unwrap();
         }
         10 => world
-            .set_component(a, Description::TAG, Value::from("seen"))
+            .set_component(a, Description::TAG, Json::from("seen"))
             .unwrap(),
         11 => {
             world.remove_component(a, Description::TAG).unwrap();

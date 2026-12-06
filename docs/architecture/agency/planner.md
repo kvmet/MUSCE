@@ -1,16 +1,16 @@
 # The Planner
 
 > Status: **built** through the D4.9 entry point (`Query::plan`), which runs
-> the guided search (D4.11), and the [driver](execution.md) plans every replan
-> through it. Gauge vocabulary does not plan (Extension 1), and no node merging
-> runs (D4.7).
+> the guided search (D4.11). The [driver](execution.md) plans every replan
+> through `Request::plan`, which runs one query per knowledge rung. Gauge
+> vocabulary does not plan (Extension 1), and no node merging runs (D4.7).
 
 The planner implements D4.8 through D4.11 of the
 [planning proofs](../../proofs/affordance-planning/README.md). `musce_agency::plan`
 holds its occurrences (`StepId`), planned inputs (`PlanArgument::Known` or
 `ResultRef`), and the result store (`Bindings`, filled from each successor's
-outcome). `admitted` applies the planning admission rule: a mode in the query's
-`Policy`, Entity parameters only, no gauge condition, gauge effect,
+results). `admitted` applies the planning admission rule: a mode in the query's
+`ResolutionPolicy`, Entity parameters only, no gauge condition, gauge effect,
 non-Entity local, or non-Entity `Distinct` constant, and a `SetRelation` on the
 same source term for each relation-presence constraint, whose target would
 otherwise branch over every live entity. `Query::labels` builds the
@@ -33,8 +33,8 @@ is `PlanError::MissingBinding`.
 before any goal truth is read: the goal must be a well-formed goal formula in
 the Layer 0 vocabulary (`PlanError::InvalidGoal`), each Known key must name an
 Entity input of a registered affordance (`InvalidKnown`), and each exclusion
-must be a well-typed grounding of a registered affordance, checked by
-`AffordanceRegistry::validate_grounding` (`InvalidExclusion`). A dead entity in
+must be a well-typed action of a registered affordance, checked by
+`AffordanceRegistry::validate_action` (`InvalidExclusion`). A dead entity in
 an exclusion is valid. Then every identity the query names must lie below the
 world's frontier (C-T3.6 premise 1), or the answer is `NamedAboveFrontier`: the
 actor, the Entity constants of the goal and of each admitted schema's guards and
@@ -83,7 +83,7 @@ route found to replay at its cost.
 ## Relation to the other docs
 
 - [preconditions.md](preconditions.md): the condition algebra and term scopes.
-- [affordances.md](affordances.md): concrete schemas and grounded execution.
+- [affordances.md](affordances.md): concrete schemas and execution.
 - [execution.md](execution.md): result-aware execution and contested replanning.
 - [../affordance-contracts.md](../affordance-contracts.md): applicability, the
   shared `blocked` check, and modeled state.

@@ -113,7 +113,7 @@ fn a_cheaper_longer_route_through_a_created_result_beats_a_shorter_one() {
         }]
     );
     assert_eq!(
-        route.steps[0].outcome.results(),
+        route.steps[0].results.results(),
         [Value::Entity(EntityId(fx.world.next_id()))]
     );
     assert_eq!(

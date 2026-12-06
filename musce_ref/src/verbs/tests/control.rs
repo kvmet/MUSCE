@@ -56,7 +56,7 @@ fn release_returns_focus_to_self() {
     f.world.set_focus(f.actor, drone).unwrap();
     assert_eq!(f.world.focus_of(f.actor), Some(drone));
 
-    // Released from inside the puppet: `character_of` walks back to the
+    // Released from inside the puppet: `character_of` traverses back to the
     // controller, so the cursor clears even though the acting actor is the
     // drone.
     let out = run(&mut f.world, drone, |c| release(c, ""));

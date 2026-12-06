@@ -4,7 +4,7 @@
 > multiple world owners. Paging may independently require zone-scoped loading.
 
 A sharded world gives each entity one owner at a time. The current engine runs one
-complete `World`; actions and component reads are synchronous within it.
+complete `World`; mutations and component reads are synchronous within it.
 
 ## Built seams
 

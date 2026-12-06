@@ -233,7 +233,7 @@ fn walked_goal(
         }
         let at = draw.below(successors.len());
         let successor = successors.into_iter().nth(at).unwrap();
-        bindings.record(label.planned.step, schema, &successor.outcome);
+        bindings.record(label.planned.step, schema, &successor.results);
         prefix.push(label.planned);
         earlier.push(std::mem::replace(&mut node, successor.node));
     }
@@ -468,7 +468,7 @@ fn relevance_agrees(query: &Query<'_>, draw: &mut Draw) -> Relevance {
         }
         let at = draw.below(successors.len());
         let successor = successors.into_iter().nth(at).unwrap();
-        bindings.record(label.planned.step, schema, &successor.outcome);
+        bindings.record(label.planned.step, schema, &successor.results);
         prefix.push(label.planned);
         node = successor.node;
     }

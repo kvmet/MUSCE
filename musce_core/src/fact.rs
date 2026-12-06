@@ -12,7 +12,7 @@
 //!    answer: either the mutation destroyed that state (destruction annihilates the
 //!    dying entity's locus and name, hence the pre-removal snapshot in `Destroyed`)
 //!    or the change happened somewhere unobservable (a cascade removal below
-//!    `execute`). This is the payload-carrier role; `Destroyed`/`Moved`/
+//!    `apply`). This is the payload-carrier role; `Destroyed`/`Moved`/
 //!    `LocusChanged` fill it.
 //! 2. It is a bounded trigger a per-tick maintainer cannot cheaply poll for. Some
 //!    consumers keep a derived read-model current and would otherwise rescan the
@@ -45,7 +45,7 @@ pub enum DestroyCause {
 }
 
 /// An observation of a structural world mutation. Captured at the mutator layer
-/// (so cascades, which happen below `execute`, are observed too) and read by a
+/// (so cascades, which happen below `apply`, are observed too) and read by a
 /// reaction after the mutation has committed.
 #[derive(Clone, Debug)]
 pub enum Fact {

@@ -320,8 +320,8 @@ mod tests {
     use musce_core::{Description, EntityBuilder, NamedComponent, RelTarget};
 
     use crate::schema::{
-        AffordanceId, AffordanceSchema, Condition, Formula, GroundAction, Local, LocalId,
-        OptionalEntity, Resolution, Term, Value, ValueSort,
+        Action, AffordanceId, AffordanceSchema, Condition, Formula, Local, LocalId, OptionalEntity,
+        Resolution, Term, Value, ValueSort,
     };
     use crate::state::{GaugeRegion, WitnessDomain};
     use crate::{Abort, Gate, GaugeLevel, GaugeTarget, Meter};
@@ -520,7 +520,7 @@ mod tests {
             Gate::Open,
             Resolution::Deterministic,
         );
-        let action = GroundAction::new(schema.id().clone(), fx.hero, Vec::new());
+        let action = Action::new(schema.id().clone(), fx.hero, Vec::new());
         let thing = LocalId::new("thing").unwrap();
         let something_in_cellar = Formula::new(
             vec![Local::new(thing.clone(), ValueSort::Entity)],

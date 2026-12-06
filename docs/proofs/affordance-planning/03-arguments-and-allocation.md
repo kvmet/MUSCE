@@ -49,7 +49,7 @@ resolve(ResultRef(i,p), Bnd) = Bnd(i,p), if present
                             = Missing(i,p), otherwise
 ```
 
-Resolve every planned input to construct the ordinary GroundAction. Missing
+Resolve every planned input to construct the ordinary Action. Missing
 producer results prevent dispatch. An Entity value can resolve successfully
 while its identity is nonlive. Applicability separately requires a live actor
 and live Entity inputs, then checks authority and guards. A stored result does
@@ -143,12 +143,12 @@ exists.
 ## Source correspondence
 
 [schema.rs](../../../musce_action/src/schema.rs) defines tagged Value, stable
-ParameterId, concrete GroundAction, and concrete ActionOutcome.
-[perform.rs](../../../musce_action/src/perform.rs), `validate_grounding` and
+ParameterId, concrete Action, and concrete ActionResults.
+[perform.rs](../../../musce_action/src/perform.rs), `validate_action` and
 `validate_results`, distinguishes live Entity inputs from ordinary typed results.
 The [driver](../../../musce_agency/src/driver.rs) keeps a route's
 `PlannedAction`s and an occurrence-keyed `Bindings` store, and resolves each
-`ResultRef` to a GroundAction before dispatch.
+`ResultRef` to an Action before dispatch.
 
 [World](../../../musce_core/src/world.rs), `alloc_id`, supplies C-D3.4's checked
 increment. [Snapshot loading](../../../musce_core/src/snapshot.rs), `load`,

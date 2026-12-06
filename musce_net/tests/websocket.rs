@@ -1,6 +1,6 @@
 //! The WebSocket transport speaks the JSON envelope both ways: a client text
-//! command (`{"t":"line",...}`), a read query (`{"t":"query",...}`), and a grounded
-//! act (`{"t":"perform",...}`) arrive as typed `Input` on the sim inbox, and a sim
+//! command (`{"t":"line",...}`), a lookup (`{"t":"lookup",...}`), and an
+//! action (`{"t":"perform",...}`) arrive as typed `Input` on the sim inbox, and a sim
 //! `ServerMsg` arrives as one `{"t":"event"|"snapshot",...}` frame. Connect
 //! and disconnect ride the same
 //! channel as `Input::Connected`/`Disconnected`. This exercises the real
@@ -12,8 +12,8 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use musce_net::{NetworkConfig, WebSocketListenerConfig};
 use musce_proto::{
-    ClientMsg, EventKind, Incoming, Input, Offer, OfferStatus, Outgoing, Perform, Query, ServerMsg,
-    TransportKind, TransportProtection, WireId,
+    ClientMsg, EventKind, Incoming, Input, Lookup, Offer, OfferStatus, Outgoing, Perform,
+    ServerMsg, TransportKind, TransportProtection, WireId,
 };
 use serde_json::Value;
 use tokio_tungstenite::tungstenite::Message;
@@ -21,8 +21,8 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::http::header::ORIGIN;
 
-/// Pull the next command off the bounded sim inbox with a test deadline.
-async fn next_cmd(rx: &mut tokio::sync::mpsc::Receiver<Incoming>) -> Incoming {
+/// Pull the next incoming message off the bounded sim inbox with a test deadline.
+async fn next_incoming(rx: &mut tokio::sync::mpsc::Receiver<Incoming>) -> Incoming {
     tokio::time::timeout(Duration::from_secs(2), rx.recv())
         .await
         .expect("a command within 2s")
@@ -39,7 +39,7 @@ async fn next_json(
 
 #[tokio::test]
 async fn websocket_speaks_the_json_envelope_both_ways() {
-    let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel::<Incoming>(32);
+    let (inbox_tx, mut inbox_rx) = tokio::sync::mpsc::channel::<Incoming>(32);
     let (event_tx, event_rx) = tokio::sync::mpsc::channel::<Outgoing>(32);
 
     let network = musce_net::start(
@@ -50,7 +50,7 @@ async fn websocket_speaks_the_json_envelope_both_ways() {
                 vec![],
             )),
         ),
-        cmd_tx,
+        inbox_tx,
         event_rx,
     )
     .await
@@ -68,7 +68,7 @@ async fn websocket_speaks_the_json_envelope_both_ways() {
         .expect("ws handshake");
 
     // The sim hears the connection first, and learns the id it must reply to.
-    let connected = next_cmd(&mut cmd_rx).await;
+    let connected = next_incoming(&mut inbox_rx).await;
     let Input::Connected { security, .. } = connected.input else {
         panic!("expected connected input");
     };
@@ -82,7 +82,7 @@ async fn websocket_speaks_the_json_envelope_both_ways() {
         .send(Message::text(r#"{"t":"line","line":"look"}"#))
         .await
         .unwrap();
-    let line = next_cmd(&mut cmd_rx).await;
+    let line = next_incoming(&mut inbox_rx).await;
     assert_eq!(line.connection, conn);
     assert!(matches!(line.input, Input::Client(ClientMsg::Line { line: l }) if l == "look"));
 
@@ -92,8 +92,8 @@ async fn websocket_speaks_the_json_envelope_both_ways() {
         ))
         .await
         .unwrap();
-    let credentials = next_cmd(&mut cmd_rx).await;
-    let Input::Client(ClientMsg::Credentials(musce_proto::CredentialRequest::Login {
+    let credentials = next_incoming(&mut inbox_rx).await;
+    let Input::Client(ClientMsg::Credentials(musce_proto::CredentialOp::Login {
         username,
         password,
     })) = credentials.input
@@ -103,20 +103,20 @@ async fn websocket_speaks_the_json_envelope_both_ways() {
     assert_eq!(username, "builder");
     assert_eq!(password.expose(), "  two words  ");
 
-    // A query envelope arrives as a typed `Input::Query`.
+    // A lookup envelope arrives as a typed `ClientMsg::Lookup`.
     client
         .send(Message::text(
-            r#"{"t":"query","q":"offers","clicked":"42"}"#,
+            r#"{"t":"lookup","q":"offers","clicked":"42"}"#,
         ))
         .await
         .unwrap();
-    let query = next_cmd(&mut cmd_rx).await;
+    let lookup = next_incoming(&mut inbox_rx).await;
     assert!(matches!(
-        query.input,
-        Input::Client(ClientMsg::Query(Query::Offers { clicked })) if clicked == WireId(42)
+        lookup.input,
+        Input::Client(ClientMsg::Lookup(Lookup::Offers { clicked })) if clicked == WireId(42)
     ));
 
-    // A perform envelope arrives as a typed `Input::Perform`; app-defined
+    // A perform envelope arrives as a typed `ClientMsg::Perform`; app-defined
     // parameter names and typed values survive the transport unchanged.
     client
         .send(Message::text(
@@ -124,7 +124,7 @@ async fn websocket_speaks_the_json_envelope_both_ways() {
         ))
         .await
         .unwrap();
-    let perform = next_cmd(&mut cmd_rx).await;
+    let perform = next_incoming(&mut inbox_rx).await;
     let Input::Client(ClientMsg::Perform(Perform { affordance, inputs })) = perform.input else {
         panic!("expected perform input");
     };
@@ -177,14 +177,14 @@ async fn websocket_speaks_the_json_envelope_both_ways() {
 
     // Closing the client surfaces as a disconnect on the same connection.
     client.close(None).await.unwrap();
-    let disconnected = next_cmd(&mut cmd_rx).await;
+    let disconnected = next_incoming(&mut inbox_rx).await;
     assert_eq!(disconnected.connection, conn);
     assert!(matches!(disconnected.input, Input::Disconnected));
 }
 
 #[tokio::test]
 async fn websocket_rejects_an_unapproved_browser_origin_before_connect() {
-    let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel::<Incoming>(8);
+    let (inbox_tx, mut inbox_rx) = tokio::sync::mpsc::channel::<Incoming>(8);
     let (_event_tx, event_rx) = tokio::sync::mpsc::channel::<Outgoing>(8);
     let network = musce_net::start(
         NetworkConfig::new(
@@ -194,7 +194,7 @@ async fn websocket_rejects_an_unapproved_browser_origin_before_connect() {
                 vec!["https://good.example".to_string()],
             )),
         ),
-        cmd_tx,
+        inbox_tx,
         event_rx,
     )
     .await
@@ -215,7 +215,7 @@ async fn websocket_rejects_an_unapproved_browser_origin_before_connect() {
             if response.status() == 403
     ));
     assert!(
-        tokio::time::timeout(Duration::from_millis(100), cmd_rx.recv())
+        tokio::time::timeout(Duration::from_millis(100), inbox_rx.recv())
             .await
             .is_err(),
         "a rejected handshake must not create a sim session"
@@ -224,7 +224,7 @@ async fn websocket_rejects_an_unapproved_browser_origin_before_connect() {
 
 #[tokio::test]
 async fn websocket_accepts_an_allowed_browser_origin() {
-    let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel::<Incoming>(8);
+    let (inbox_tx, mut inbox_rx) = tokio::sync::mpsc::channel::<Incoming>(8);
     let (_event_tx, event_rx) = tokio::sync::mpsc::channel::<Outgoing>(8);
     let network = musce_net::start(
         NetworkConfig::new(
@@ -234,7 +234,7 @@ async fn websocket_accepts_an_allowed_browser_origin() {
                 vec!["https://good.example".to_string()],
             )),
         ),
-        cmd_tx,
+        inbox_tx,
         event_rx,
     )
     .await
@@ -247,17 +247,17 @@ async fn websocket_accepts_an_allowed_browser_origin() {
         .insert(ORIGIN, HeaderValue::from_static("https://good.example"));
 
     let (_client, _response) = tokio_tungstenite::client_async(request, tcp).await.unwrap();
-    let connected = next_cmd(&mut cmd_rx).await;
+    let connected = next_incoming(&mut inbox_rx).await;
     assert!(matches!(connected.input, Input::Connected { .. }));
 }
 
 #[tokio::test]
 async fn websocket_missing_origin_follows_explicit_policy() {
-    let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel::<Incoming>(8);
+    let (inbox_tx, mut inbox_rx) = tokio::sync::mpsc::channel::<Incoming>(8);
     let (_event_tx, event_rx) = tokio::sync::mpsc::channel::<Outgoing>(8);
     let mut listener = WebSocketListenerConfig::new("127.0.0.1:0".parse().unwrap(), vec![]);
     listener.allow_missing_origin = false;
-    let network = musce_net::start(NetworkConfig::new(None, Some(listener)), cmd_tx, event_rx)
+    let network = musce_net::start(NetworkConfig::new(None, Some(listener)), inbox_tx, event_rx)
         .await
         .unwrap();
     let addr = network.bound().ws.unwrap();
@@ -272,7 +272,7 @@ async fn websocket_missing_origin_follows_explicit_policy() {
             if response.status() == 403
     ));
     assert!(
-        tokio::time::timeout(Duration::from_millis(100), cmd_rx.recv())
+        tokio::time::timeout(Duration::from_millis(100), inbox_rx.recv())
             .await
             .is_err()
     );
@@ -280,12 +280,12 @@ async fn websocket_missing_origin_follows_explicit_policy() {
 
 #[tokio::test]
 async fn websocket_input_limit_closes_the_connection() {
-    let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel::<Incoming>(8);
+    let (inbox_tx, mut inbox_rx) = tokio::sync::mpsc::channel::<Incoming>(8);
     let (_event_tx, event_rx) = tokio::sync::mpsc::channel::<Outgoing>(8);
     let mut listener = WebSocketListenerConfig::new("127.0.0.1:0".parse().unwrap(), vec![]);
     listener.max_message_bytes = 16;
     listener.max_frame_bytes = 16;
-    let network = musce_net::start(NetworkConfig::new(None, Some(listener)), cmd_tx, event_rx)
+    let network = musce_net::start(NetworkConfig::new(None, Some(listener)), inbox_tx, event_rx)
         .await
         .unwrap();
     let addr = network.bound().ws.unwrap();
@@ -293,10 +293,10 @@ async fn websocket_input_limit_closes_the_connection() {
     let (mut client, _) = tokio_tungstenite::client_async(format!("ws://{addr}/"), tcp)
         .await
         .unwrap();
-    let connected = next_cmd(&mut cmd_rx).await;
+    let connected = next_incoming(&mut inbox_rx).await;
 
     client.send(Message::text("x".repeat(17))).await.unwrap();
-    let disconnected = next_cmd(&mut cmd_rx).await;
+    let disconnected = next_incoming(&mut inbox_rx).await;
     assert_eq!(disconnected.connection, connected.connection);
     assert!(matches!(disconnected.input, Input::Disconnected));
 }

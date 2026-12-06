@@ -158,7 +158,7 @@ mod tests {
     use super::*;
     use crate::kinds::{Creature, Item, Player};
     use musce::action::schema::{Condition, Formula, Term, Value};
-    use musce::action::{Audience, Ctx, Outbound};
+    use musce::action::{Audience, Ctx, StagedEvent};
     use musce::agency::plan::Knowledge;
     use musce::agency::plan::{PlanError, Unit};
     use musce::agency::{Driver, Next, Progress};
@@ -215,7 +215,7 @@ mod tests {
         w.spawn(b).unwrap()
     }
 
-    fn run(world: &mut World, actor: EntityId, f: impl FnOnce(&mut Ctx)) -> Vec<Outbound> {
+    fn run(world: &mut World, actor: EntityId, f: impl FnOnce(&mut Ctx)) -> Vec<StagedEvent> {
         use musce::action::{Caller, Verdict};
 
         let mut out = Vec::new();
@@ -239,7 +239,7 @@ mod tests {
             .expect("has Health")
     }
 
-    fn feedback(out: &[Outbound]) -> Vec<String> {
+    fn feedback(out: &[StagedEvent]) -> Vec<String> {
         out.iter()
             .filter(|o| matches!(o.event.to, Audience::Connection(_) | Audience::Entity(_)))
             .map(|o| o.event.text.clone())

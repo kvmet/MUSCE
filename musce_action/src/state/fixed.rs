@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use super::{StateReads, StateRegistry, WitnessDomain};
 use crate::meter::{Abort, Meter};
 use crate::schema::{
-    ActionOutcome, AffordanceSchema, Condition, Formula, GroundAction, Local, LocalId,
-    OptionalEntity, Term, Value, ValueSort,
+    Action, ActionResults, AffordanceSchema, Condition, Formula, Local, LocalId, OptionalEntity,
+    Term, Value, ValueSort,
 };
 
 impl StateRegistry {
@@ -21,8 +21,8 @@ impl StateRegistry {
         local: &Local,
         formula: &Formula,
         schema: &AffordanceSchema,
-        action: &GroundAction,
-        outcome: Option<&ActionOutcome>,
+        action: &Action,
+        outcome: Option<&ActionResults>,
         reads: &S,
         domain: WitnessDomain<'_>,
         locals: &HashMap<LocalId, Value>,

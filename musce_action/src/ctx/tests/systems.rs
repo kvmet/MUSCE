@@ -4,11 +4,13 @@ use musce_core::EntityBuilder;
 
 fn emit_entity(ctx: &mut SystemCtx, text: &str) {
     let actor = *ctx.world.resource::<EntityId>().unwrap();
-    ctx.world_and_out().1.push(Outbound::new(Event::to_entity(
-        actor,
-        EventKind::Narration,
-        text,
-    )));
+    ctx.world_and_out()
+        .1
+        .push(StagedEvent::new(Event::to_entity(
+            actor,
+            EventKind::Narration,
+            text,
+        )));
 }
 
 #[test]
@@ -113,7 +115,7 @@ fn check_facts(ctx: &mut SystemCtx) {
 fn emit_direct(ctx: &mut SystemCtx) {
     ctx.world_and_out()
         .1
-        .push(Outbound::new(Event::to_connection(
+        .push(StagedEvent::new(Event::to_connection(
             ConnectionId(1),
             EventKind::Narration,
             "observed",

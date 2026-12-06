@@ -1421,7 +1421,7 @@ example : (P9 {TPrm.in1}).Admitted := by decide
 /-- Negative: `in1` is declared twice; every other admission step passes. -/
 example : ¬ P17.Admitted := by decide
 
-/-! ## 18. Exclusions name valid typed GroundActions (D4.1, C-D3.8)
+/-! ## 18. Exclusions name valid typed Actions (D4.1, C-D3.8)
 
 D4.1 validates each exclusion before goal truth: its input tuple has the
 declared input arity of its schema, and its actor and inputs lie in `I`. Its

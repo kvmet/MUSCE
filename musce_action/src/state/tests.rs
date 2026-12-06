@@ -55,7 +55,7 @@ fn evaluates_relations_components_locus_and_existence() {
 
     let item = ParameterId::new("item").unwrap();
     let schema = schema(vec![input("item", 0)]);
-    let action = GroundAction::new(
+    let action = Action::new(
         AffordanceId::new("test").unwrap(),
         bag,
         vec![Value::Entity(coin)],
@@ -125,7 +125,7 @@ fn gauge_thresholds_use_registered_region_order() {
         .unwrap();
     let schema = schema(Vec::new());
     let evaluate = |actor, condition| {
-        let action = GroundAction::new(AffordanceId::new("test").unwrap(), actor, Vec::new());
+        let action = Action::new(AffordanceId::new("test").unwrap(), actor, Vec::new());
         state.evaluate(
             &Formula::all(vec![condition]),
             &schema,
@@ -217,7 +217,7 @@ fn unknown_vocabulary_is_an_error_not_false() {
     let world = World::new();
     let actor = EntityId(1);
     let schema = schema(Vec::new());
-    let action = GroundAction::new(AffordanceId::new("test").unwrap(), actor, Vec::new());
+    let action = Action::new(AffordanceId::new("test").unwrap(), actor, Vec::new());
     let formula = Formula::all(vec![Condition::ComponentPresent {
         entity: Term::Actor,
         component: ComponentId::new("typo").unwrap(),
@@ -243,7 +243,7 @@ fn both_constructors_supply_builtin_structural_readers() {
         assert!(state.has_component(&locus));
         state.validate_world(&world).unwrap();
         let schema = schema(Vec::new());
-        let action = GroundAction::new(schema.id().clone(), item, Vec::new());
+        let action = Action::new(schema.id().clone(), item, Vec::new());
         let formula = Formula::all(vec![
             Condition::RelationTarget {
                 source: Term::Actor,
@@ -326,7 +326,7 @@ fn builtin_readers_do_not_register_unknown_app_vocabulary() {
     for state in [StateRegistry::new(), StateRegistry::default()] {
         let world = World::new();
         let schema = schema(Vec::new());
-        let action = GroundAction::new(schema.id().clone(), EntityId(1), Vec::new());
+        let action = Action::new(schema.id().clone(), EntityId(1), Vec::new());
         let relation = RelationId::new("app_relation").unwrap();
         let component = ComponentId::new("app_component").unwrap();
         assert!(!state.has_relation(&relation));
@@ -430,17 +430,17 @@ fn oracle_propagates_gauge_evaluation_errors_in_both_phases() {
             );
             builder
                 .register(schema, |_ctx, _action| {
-                    HandlerOutcome::committed(ActionOutcome::empty())
+                    HandlerOutcome::committed(ActionResults::empty())
                 })
                 .unwrap();
             let registry = builder.build(&world).unwrap();
-            let action = GroundAction::new(AffordanceId::new("test").unwrap(), actor, Vec::new());
+            let action = Action::new(AffordanceId::new("test").unwrap(), actor, Vec::new());
             let actual = EffectOracle::capture(&registry, &world, &action).and_then(|oracle| {
                 world.remove::<Description>(actor).unwrap();
                 oracle.verify(
                     &registry,
                     &world,
-                    &ActionOutcome::new(vec![Value::Entity(actor)]),
+                    &ActionResults::new(vec![Value::Entity(actor)]),
                 )
             });
             assert_eq!(
@@ -536,7 +536,7 @@ fn metered_evaluation_charges_each_condition_read_until_the_first_false() {
     let actor = entity(&mut world);
     let state = StateRegistry::new();
     let schema = schema(Vec::new());
-    let action = GroundAction::new(AffordanceId::new("test").unwrap(), actor, Vec::new());
+    let action = Action::new(AffordanceId::new("test").unwrap(), actor, Vec::new());
     let exists = |exists| Condition::Exists {
         entity: Term::Actor,
         exists,
@@ -566,7 +566,7 @@ fn metered_evaluation_charges_each_local_candidate() {
     entity(&mut world);
     let state = StateRegistry::new();
     let schema = schema(Vec::new());
-    let action = GroundAction::new(AffordanceId::new("test").unwrap(), actor, Vec::new());
+    let action = Action::new(AffordanceId::new("test").unwrap(), actor, Vec::new());
     let witness = LocalId::new("dead").unwrap();
     let formula = Formula::new(
         vec![crate::schema::Local::new(
@@ -636,11 +636,11 @@ fn dispatch_reports_a_guard_evaluation_error_as_an_error_not_a_refusal() {
     );
     builder
         .register(schema, |_ctx, _action| {
-            HandlerOutcome::committed(ActionOutcome::empty())
+            HandlerOutcome::committed(ActionResults::empty())
         })
         .unwrap();
     let registry = builder.build(&world).unwrap();
-    let action = GroundAction::new(AffordanceId::new("test").unwrap(), actor, Vec::new());
+    let action = Action::new(AffordanceId::new("test").unwrap(), actor, Vec::new());
     let actual = registry.perform(&mut world, &mut Vec::new(), &Verdict::guest(), &action);
     assert!(
         matches!(

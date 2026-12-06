@@ -1549,7 +1549,7 @@ structure Query (R C Prm L A Au : Type) where
 /-- The steps of exclusion validation (D4.1), per exclusion tuple: its input
 tuple has the declared input arity of its affordance's schema, and its actor
 and each input value lie in the identity space `I` (C-D1.1). A valid typed
-GroundAction may name nonlive identities (D4.1). -/
+Action may name nonlive identities (D4.1). -/
 def Query.exclusionConds (Q : Query R C Prm L A Au) : Multiset Check :=
   Q.X.val.bind fun x =>
     ⟨x.2.2.length = (Q.schemas x.1).inputOrder.length⟩ ::ₘ ⟨x.2.1 ≤ maxIdentity⟩ ::ₘ

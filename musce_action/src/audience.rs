@@ -1,50 +1,50 @@
-//! Sim-side audience resolution. Verb handlers address output semantically (to a
+//! Sim-side audience resolution. Verbs address output semantically (to a
 //! locus, to an entity, to a connection); turning `Locus`/`Entity` into the
 //! connections that should actually see it needs world state (who is in the locus)
 //! and the connection<->actor map, so it happens here, before output reaches net.
 //! Resolution produces `Delivery`s (already bound to a connection), so net is left
 //! a pure pipe that can never receive an unresolved audience. See
-//! `docs/architecture/actions.md`.
+//! `docs/architecture/mutations.md`.
 
 use crate::bindings::Actors;
 use crate::event::{Audience, Delivery, Event};
 use musce_core::{EntityId, World};
 
-/// One handler-emitted piece of output before audience resolution. `exclude` names
+/// One piece of verb or handler output before audience resolution. `exclude` names
 /// the entities to omit when expanding a broadcast: a verb sends the actor a
 /// first-person line directly and a third-person line to the locus *except* the
-/// actor, so the actor never sees both. A directed act (A waves at B) excludes both
+/// actor, so the actor never sees both. A directed action (A waves at B) excludes both
 /// parties from the locus line, since each already got their own line. Exclusion is
-/// by entity, not connection, because handlers speak entities; each excluded entity
+/// by entity, not connection, because verbs speak entities; each excluded entity
 /// resolves to its driving connection(s) here, where the `Actors` index is on hand.
 #[derive(Debug, Clone)]
-pub struct Outbound {
+pub struct StagedEvent {
     pub event: Event,
     pub exclude: Vec<EntityId>,
 }
 
-impl Outbound {
+impl StagedEvent {
     pub fn new(event: Event) -> Self {
-        Outbound {
+        StagedEvent {
             event,
             exclude: Vec::new(),
         }
     }
 
     pub fn excluding(event: Event, entities: Vec<EntityId>) -> Self {
-        Outbound {
+        StagedEvent {
             event,
             exclude: entities,
         }
     }
 }
 
-/// Expand one `Outbound` into connection-bound `Delivery`s, pushing each through
+/// Expand one `StagedEvent` into connection-bound `Delivery`s, pushing each through
 /// `emit`. A `Connection` audience passes through; `Entity` fans out to every
 /// connection driving that entity; `Locus` fans out to every connection whose
 /// actor's enclosing perception locus is that locus.
-pub fn resolve(world: &World, actors: &Actors, out: Outbound, emit: &mut impl FnMut(Delivery)) {
-    let Outbound { event, exclude } = out;
+pub fn resolve(world: &World, actors: &Actors, out: StagedEvent, emit: &mut impl FnMut(Delivery)) {
+    let StagedEvent { event, exclude } = out;
 
     let excluded_conns: Vec<musce_proto::ConnectionId> =
         exclude.iter().flat_map(|e| actors.conns_for(*e)).collect();
@@ -85,7 +85,7 @@ mod tests {
     use musce_core::Locus;
     use musce_proto::{ConnectionId, EventKind};
 
-    fn collect(world: &World, actors: &Actors, out: Outbound) -> Vec<Delivery> {
+    fn collect(world: &World, actors: &Actors, out: StagedEvent) -> Vec<Delivery> {
         let mut v = Vec::new();
         resolve(world, actors, out, &mut |o| v.push(o));
         v
@@ -114,7 +114,7 @@ mod tests {
         actors.bind(ConnectionId(1), alice);
         actors.bind(ConnectionId(2), bob);
 
-        let out = Outbound::new(Event::to_locus(locus, EventKind::Narration, "a bell rings"));
+        let out = StagedEvent::new(Event::to_locus(locus, EventKind::Narration, "a bell rings"));
         let events = collect(&w, &actors, out);
 
         assert_eq!(events.len(), 2);
@@ -142,7 +142,7 @@ mod tests {
         let events = collect(
             &w,
             &actors,
-            Outbound::new(Event::to_locus(locus, EventKind::Narration, "a bell rings")),
+            StagedEvent::new(Event::to_locus(locus, EventKind::Narration, "a bell rings")),
         );
 
         assert_eq!(events.len(), 1);
@@ -181,12 +181,12 @@ mod tests {
         let outer_events = collect(
             &w,
             &actors,
-            Outbound::new(Event::to_locus(outer, EventKind::Narration, "outside")),
+            StagedEvent::new(Event::to_locus(outer, EventKind::Narration, "outside")),
         );
         let inner_events = collect(
             &w,
             &actors,
-            Outbound::new(Event::to_locus(inner, EventKind::Narration, "inside")),
+            StagedEvent::new(Event::to_locus(inner, EventKind::Narration, "inside")),
         );
 
         assert!(matches!(
@@ -222,7 +222,7 @@ mod tests {
         actors.bind(ConnectionId(1), alice);
         actors.bind(ConnectionId(2), bob);
 
-        let out = Outbound::excluding(
+        let out = StagedEvent::excluding(
             Event::to_locus(locus, EventKind::Narration, "Alice waves"),
             vec![alice],
         );
@@ -256,7 +256,7 @@ mod tests {
         actors.bind(ConnectionId(3), carol);
 
         // Alice waves at Bob: both got their own line, so only Carol sees the locus's.
-        let out = Outbound::excluding(
+        let out = StagedEvent::excluding(
             Event::to_locus(locus, EventKind::Narration, "Alice waves at Bob"),
             vec![alice, bob],
         );

@@ -1,4 +1,4 @@
-//! Per-tick simulation cost: the work the tick loop does every beat when no
+//! Per-tick simulation cost: the work the tick loop does every tick when no
 //! player is typing. It runs the reference game's real system set (`wander`, the
 //! sequence sweep, and the `death_cry` reaction) through the engine's own
 //! `run_systems`, the same function the host's tick step calls, so the bench
@@ -21,7 +21,7 @@ use musce::{Register, Seed};
 
 /// How many ticks one measured iteration advances. Long enough to cover the
 /// sentry's patrol cadence and the torch's burn-out, so the average blends the
-/// active and idle beats of a real sim second.
+/// active and idle ticks of a real sim second.
 const TICKS: u64 = 100;
 
 /// A freshly registered and seeded reference world, plus the game's systems.

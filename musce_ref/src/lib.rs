@@ -25,7 +25,7 @@ use std::sync::Arc;
 
 use musce::App;
 use musce::action::CapRegistry;
-use musce::action::{Action, execute};
+use musce::action::{Mutation, apply};
 use musce::world::World;
 
 /// Build the reference game: its bare and admin command tables, its world seed,
@@ -50,7 +50,7 @@ pub fn app() -> App {
             consume::consume,
             // Before pursuit, so a replan reads what each creature sees now.
             memory::remember,
-            // After the drives, so a commitment made this tick plans this tick.
+            // After the drives, so a goal pursued this tick plans this tick.
             agency::pursue,
             sequences::sequence_sweep,
             systems::reap_depleted,
@@ -70,7 +70,7 @@ pub fn app() -> App {
             String::from_utf8(bytes.to_vec()).map_err(|_| "The text is unreadable.".to_string())
         },
         // The pointing web client's seams: the containment snapshot and the
-        // app-owned exposure/grounding policy around canonical actions.
+        // app-owned exposure/validation policy around canonical actions.
         snapshot: pointing::snapshot,
         interactions: musce::InteractionPolicy {
             offers: pointing::offers,
@@ -79,19 +79,19 @@ pub fn app() -> App {
     }
 }
 
-/// Commit an action whose failure modes the caller has already structurally ruled
+/// Apply a mutation whose failure modes the caller has already structurally ruled
 /// out (a being into a room cannot cycle; a freshly resolved target exists; a
 /// hardcoded relation kind is registered). The `Ok` subject is discarded; on the
-/// should-never-happen `ExecError` this logs loudly with `context` and returns
+/// should-never-happen `ApplyError` this logs loudly with `context` and returns
 /// `false`, so the caller degrades (a bland message, a skipped step) without
 /// swallowing the bug silently or panicking the long-lived sim over one wedged
-/// mutation. Use `execute` directly when you need the new id back, or when the
+/// mutation. Use `apply` directly when you need the new id back, or when the
 /// failure is reachable play (a real cycle a player can construct, as in `take`).
-pub(crate) fn commit_or_log(world: &mut World, action: Action, context: &str) -> bool {
-    match execute(world, action) {
+pub(crate) fn apply_or_log(world: &mut World, action: Mutation, context: &str) -> bool {
+    match apply(world, action) {
         Ok(_) => true,
         Err(e) => {
-            tracing::error!(error = %e, context, "a structural action failed unexpectedly");
+            tracing::error!(error = %e, context, "a mutation failed unexpectedly");
             false
         }
     }

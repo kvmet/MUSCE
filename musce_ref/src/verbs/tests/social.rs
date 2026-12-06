@@ -4,7 +4,7 @@ use crate::verbs::{say, tell, wave};
 use musce::action::{Actors, resolve};
 use musce::wire::ConnectionId;
 
-fn deliveries(world: &World, actors: &Actors, out: &[Outbound]) -> Vec<String> {
+fn deliveries(world: &World, actors: &Actors, out: &[StagedEvent]) -> Vec<String> {
     let mut deliveries = Vec::new();
     for outbound in out.iter().cloned() {
         resolve(world, actors, outbound, &mut |delivery| {
@@ -92,7 +92,7 @@ fn wave_at_target_is_three_party() {
     assert_eq!(directed.len(), 1);
     assert!(directed[0].contains("waves at you"));
     // The room gets one bystander line, cutting both parties who already saw one.
-    let room: Vec<&Outbound> = out
+    let room: Vec<&StagedEvent> = out
         .iter()
         .filter(|o| matches!(o.event.to, Audience::Locus(_)))
         .collect();

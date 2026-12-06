@@ -13,7 +13,7 @@ use musce_core::{Component, ComponentRole, Containment, EntityId, Locus, Relatio
 
 use crate::meter::{Abort, Meter};
 use crate::schema::{
-    ActionOutcome, AffordanceSchema, ComponentId, Condition, Formula, GaugeRegionId, GroundAction,
+    Action, ActionResults, AffordanceSchema, ComponentId, Condition, Formula, GaugeRegionId,
     LocalId, NameError, OptionalEntity, ParameterId, ParameterMode, RelationId, SymbolDomainId,
     SymbolId, SymbolValue, Term, Value, ValueSort,
 };
@@ -209,7 +209,7 @@ impl fmt::Display for StateActivationError {
 
 impl std::error::Error for StateActivationError {}
 
-/// A malformed grounding, term, or state reference during evaluation.
+/// A malformed action, term, or state reference during evaluation.
 /// The identities a formula's Entity locals range over (C-D1.5): every live
 /// entity, or the live members of a supplied knowledge set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -630,15 +630,15 @@ impl StateRegistry {
         }))
     }
 
-    /// Evaluate a canonical formula against one grounded action and optional
+    /// Evaluate a canonical formula against one action and optional
     /// successful results. Formula locals are existentially enumerated from the
     /// live world or their registered finite symbol domain.
     pub fn evaluate(
         &self,
         formula: &Formula,
         schema: &AffordanceSchema,
-        action: &GroundAction,
-        outcome: Option<&ActionOutcome>,
+        action: &Action,
+        outcome: Option<&ActionResults>,
         world: &World,
     ) -> Result<bool, EvaluationError> {
         let mut unlimited = Meter::new(u64::MAX);
@@ -666,8 +666,8 @@ impl StateRegistry {
         &self,
         formula: &Formula,
         schema: &AffordanceSchema,
-        action: &GroundAction,
-        outcome: Option<&ActionOutcome>,
+        action: &Action,
+        outcome: Option<&ActionResults>,
         reads: &S,
         domain: WitnessDomain<'_>,
         meter: &mut Meter,
@@ -696,15 +696,15 @@ impl StateRegistry {
         crate::perform::validate_formula(formula, schema, self)
     }
 
-    /// Resolve a non-local term against one grounded action and optional
+    /// Resolve a non-local term against one action and optional
     /// successful results. Effect contracts use this to bind the entities named
     /// by a schema without duplicating parameter-slot interpretation.
     pub fn resolve_ground_term(
         &self,
         term: &Term,
         schema: &AffordanceSchema,
-        action: &GroundAction,
-        outcome: Option<&ActionOutcome>,
+        action: &Action,
+        outcome: Option<&ActionResults>,
     ) -> Result<Value, EvaluationError> {
         self.resolve(term, schema, action, outcome, &HashMap::new())
     }
@@ -715,8 +715,8 @@ impl StateRegistry {
         at: usize,
         formula: &Formula,
         schema: &AffordanceSchema,
-        action: &GroundAction,
-        outcome: Option<&ActionOutcome>,
+        action: &Action,
+        outcome: Option<&ActionResults>,
         reads: &S,
         domain: WitnessDomain<'_>,
         locals: &mut HashMap<LocalId, Value>,
@@ -800,8 +800,8 @@ impl StateRegistry {
         &self,
         condition: &Condition,
         schema: &AffordanceSchema,
-        action: &GroundAction,
-        outcome: Option<&ActionOutcome>,
+        action: &Action,
+        outcome: Option<&ActionResults>,
         reads: &S,
         locals: &HashMap<LocalId, Value>,
     ) -> Result<bool, EvaluationError> {
@@ -866,8 +866,8 @@ impl StateRegistry {
         region: &GaugeRegionId,
         at_least: bool,
         schema: &AffordanceSchema,
-        action: &GroundAction,
-        outcome: Option<&ActionOutcome>,
+        action: &Action,
+        outcome: Option<&ActionResults>,
         reads: &S,
         locals: &HashMap<LocalId, Value>,
     ) -> Result<bool, EvaluationError> {
@@ -888,8 +888,8 @@ impl StateRegistry {
         actual: Option<EntityId>,
         constraint: &OptionalEntity,
         schema: &AffordanceSchema,
-        action: &GroundAction,
-        outcome: Option<&ActionOutcome>,
+        action: &Action,
+        outcome: Option<&ActionResults>,
         locals: &HashMap<LocalId, Value>,
     ) -> Result<bool, EvaluationError> {
         match constraint {
@@ -907,8 +907,8 @@ impl StateRegistry {
         &self,
         term: &Term,
         schema: &AffordanceSchema,
-        action: &GroundAction,
-        outcome: Option<&ActionOutcome>,
+        action: &Action,
+        outcome: Option<&ActionResults>,
         locals: &HashMap<LocalId, Value>,
     ) -> Result<EntityId, EvaluationError> {
         let value = self.resolve(term, schema, action, outcome, locals)?;
@@ -921,8 +921,8 @@ impl StateRegistry {
         &self,
         term: &Term,
         schema: &AffordanceSchema,
-        action: &GroundAction,
-        outcome: Option<&ActionOutcome>,
+        action: &Action,
+        outcome: Option<&ActionResults>,
         locals: &HashMap<LocalId, Value>,
     ) -> Result<Value, EvaluationError> {
         match term {
@@ -932,7 +932,7 @@ impl StateRegistry {
                 id,
                 ParameterMode::Result,
                 schema,
-                outcome.map(ActionOutcome::results).unwrap_or(&[]),
+                outcome.map(ActionResults::results).unwrap_or(&[]),
             ),
             Term::Local(id) => locals
                 .get(id)

@@ -7,7 +7,7 @@ import type { SnapshotData } from "./SnapshotData";
 import type { WireId } from "./WireId";
 
 /**
- * A message to a client: a streamed event or the answer to a typed request,
+ * A message to a client: a streamed event or the answer to a typed message,
  * tagged so the client can route it.
  */
 export type ServerMsg = { "t": "event", kind: EventKind, text: string, } | { "t": "snapshot" } & SnapshotData | { "t": "offers", clicked: WireId, offers: Array<Offer>, } | { "t": "performed" } & Performed | { "t": "credentials" } & CredentialReply;

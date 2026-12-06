@@ -6,7 +6,7 @@
 > macro implements that boundary and lowers directly into the canonical
 > representation in [affordances.md](affordances.md). The reference `take`,
 > `drop`, `put`, `eat`, `give`, `go`, and `attack` affordances exercise generated
-> registration, grounding, execution, and narration.
+> registration, binding, execution, and narration.
 
 The authoring language resembles a typed function signature with a logical
 contract around an ordinary Rust implementation. It removes parameter-id and
@@ -49,29 +49,29 @@ affordance! {
 }
 ```
 
-The signature declares action-local parameters and their sorts. `Actor` is
-privileged, supplied by the execution context, and therefore absent from the
+The signature declares affordance-local parameters and their sorts. `Actor` is
+privileged, supplied by the context that performs the action, and therefore absent from the
 parameter list. A formula refers to it explicitly as `Actor`. The name `Actor`
 and names beginning with `__musce_`, including raw spellings, cannot name
 parameters or existential locals. Lowercase `actor` is an ordinary input name.
 
 Each `requires` entry is an ordered guard written as
 `condition => refusal_reason`. Together the conditions form the affordance's
-conjunctive precondition. Execution reports the first failed guard in declaration
+conjunctive precondition. Perform reports the first failed guard in declaration
 order; the planner reads only the conditions, and the refusal prose never
 affects planning.
 
 `effects` contains unconditional planner-visible promises of every successful
-commit. Planner-eligible handlers declare every resulting containment and `Locus`
+commit. Planner-eligible affordances declare every resulting containment and `Locus`
 marker change, including changes made through helpers. Effects describe final
 state. Reference `go` declares both `Actor.set_relation(Containment, destination)`
 and `Actor.set_locus(destination)`; the derived locus guarantee alone does not
 identify the immediate container. `gate` is either `Open` or `Cap(name)`. The latter adds an app-minted
 `CapId` named `name` to the generated registration function; capability names are
-still interned by the app, never string-resolved by an action handler. `resolution`
-declares whether true guards guarantee commitment, permit a contested failure, or
+still interned by the app, never string-resolved by a handler. `resolution`
+declares whether true guards guarantee a commit, permit a contested failure, or
 leave the affordance opaque and non-plannable. `execute` names the ordinary Rust function
-that runs the action and returns result bindings. `narrate` optionally names the
+that runs the action and returns its results. `narrate` optionally names the
 shared typed narrator invoked after a commit.
 
 `observe ObservationType via function` optionally names a typed pre-commit
@@ -84,16 +84,16 @@ mutation access to observation code.
 For `Deterministic`, the macro adapter and runtime enforce this contract:
 
 ```text
-ground inputs + live entity inputs + admitting gate + true guards
+bound inputs + live entity inputs + admitting gate + true guards
     => successful commit
 ```
 
-The handler cannot add an ordinary gameplay refusal. A structural executor error or
+The handler cannot add an ordinary gameplay refusal. An `ApplyError` or
 refusal after the antecedent holds is contract drift and fails executable-oracle
 tests. A handler whose commit hits a structural error returns
 `TypedHandlerOutcome::failed(diagnostic)`; the performer reports it as an error,
 never as a refusal. `Contested` explicitly permits a valid attempt to fail without committing;
-`Opaque` is executable but never plans.
+`Opaque` can be performed but never plans.
 
 ## Generated Rust interface
 
@@ -103,7 +103,7 @@ The macro expands to ordinary Rust containing:
   typed state dependencies and takes any runtime capability handle, and whose
   `schema` function builds the canonical affordance value;
 - typed input and result structures such as `HangInputs` and `HangResults`;
-- a grounded-action constructor such as `hang_action`;
+- an action constructor such as `hang_action`;
 - an adapter that sort-checks canonical values and invokes the typed handler;
 - an adapter that invokes the typed narrator with the same values;
 - registration metadata used by commands, offers, scripts, and planning.
@@ -134,8 +134,8 @@ fn narrate_hang(
 ```
 
 This boundary is implemented through `AffordanceDefinition`. App code receives
-typed fields instead of indexed raw value arrays. The canonical `GroundAction`
-carries inputs beneath the adapter; `ActionOutcome` carries encoded results.
+typed fields instead of indexed raw value arrays. The canonical `Action`
+carries inputs beneath the adapter; `ActionResults` carries encoded results.
 `observe` captures typed app data before mutation. `PerformCtx` can mutate but
 cannot emit; `NarrationCtx` can read the post-commit world and emit but cannot
 mutate. The narrator receives the captured observations separately, so movement
@@ -172,10 +172,10 @@ affordance! {
 }
 ```
 
-Inputs must be bound before execution. Results cannot appear in `requires`, are
-absent from perform requests and `Needs`, and must be returned on every successful
+Inputs must be bound before perform. Results cannot appear in `requires`, are
+absent from `Perform` messages and `Needs`, and must be returned on every successful
 path. Effects and narration may reference them. The planner models `product` as
-a fresh entity at the frontier, and the schema, generated types, execution
+a fresh entity at the frontier, and the schema, generated types, perform
 contract, and wire distinguish and verify the result.
 
 Non-entity sorts use the same signature form:
@@ -199,12 +199,12 @@ affordance! {
 ```
 
 The generated `SayInputs::text` is a typed text value. Its canonical input is
-still subject to the grounding rule that non-enumerable text must be supplied
+still subject to the binding rule that non-enumerable text must be supplied
 rather than invented by the planner.
 
 Input sorts also control planner binding: entities use knowledge-scoped Known
 values, finite symbols require an explicit registered domain, and text is never
-invented. The planner admits only Entity parameters. An executable affordance with no
+invented. The planner admits only Entity parameters. An affordance with no
 persistent effect never moves the planner toward a world-state goal.
 
 ## Closed logical vocabulary
@@ -264,9 +264,10 @@ symbol domain ids, and malformed declaration syntax.
 Registration validates facts that depend on the assembled app vocabulary,
 including unknown relation/component/gauge ids, duplicate affordance ids,
 contradictory slot assignments, and registry-wide constraints. A missing
-`execute`, `observe`, or `narrate` function is an ordinary Rust compile error. Grounding validates supplied input values against the
-already-registered signature. Behavioral oracle tests enforce deterministic
-commitment and advertised effects; a macro cannot prove arbitrary Rust behavior.
+`execute`, `observe`, or `narrate` function is an ordinary Rust compile error.
+`validate_action` checks supplied input values against the already-registered
+signature. Behavioral oracle tests enforce deterministic commits and advertised
+effects; a macro cannot prove arbitrary Rust behavior.
 
 ## Other authoring languages
 
@@ -276,5 +277,5 @@ Lisp-like language may target the same AST when hot reload or non-Rust content
 authors justify a separate parser and runtime.
 
 Such a language must preserve the same sorts, closed algebra, guard ordering,
-effect grounding rules, and registration validation. It is another authoring
-front end, not a second execution runtime or planner model.
+effect binding rules, and registration validation. It is another authoring
+front end, not a second perform runtime or planner model.

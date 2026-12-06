@@ -38,7 +38,7 @@ fn result_registry(
         .register(enter, |ctx, action| {
             let room = action.inputs()[0].as_entity().unwrap();
             ctx.world.move_entity(ctx.actor(), room).unwrap();
-            HandlerOutcome::committed(ActionOutcome::empty())
+            HandlerOutcome::committed(ActionResults::empty())
         })
         .unwrap();
     let make = schema(
@@ -60,7 +60,7 @@ fn result_registry(
     builder
         .register(make, move |ctx, _| {
             let made = returns.unwrap_or_else(|| ctx.world.spawn(EntityBuilder::new()).unwrap());
-            HandlerOutcome::committed(ActionOutcome::new(vec![Value::Entity(made)]))
+            HandlerOutcome::committed(ActionResults::new(vec![Value::Entity(made)]))
         })
         .unwrap();
     let contested = AffordanceSchema::new(
@@ -88,14 +88,14 @@ fn result_registry(
                 return HandlerOutcome::refused("refused");
             }
             ctx.world.insert(ctx.actor(), Locus).unwrap();
-            HandlerOutcome::committed(ActionOutcome::empty())
+            HandlerOutcome::committed(ActionResults::empty())
         })
         .unwrap();
     builder.build(world).unwrap()
 }
 
-fn by(actor: EntityId, name: &str, inputs: Vec<Value>) -> GroundAction {
-    GroundAction::new(AffordanceId::new(name).unwrap(), actor, inputs)
+fn by(actor: EntityId, name: &str, inputs: Vec<Value>) -> Action {
+    Action::new(AffordanceId::new(name).unwrap(), actor, inputs)
 }
 
 /// A world with a room and a free actor.
@@ -112,13 +112,13 @@ fn room_world() -> (World, EntityId, EntityId) {
     (world, room, actor)
 }
 
-/// Ask for the next beat, check it is `expected`, perform it, and record it.
-fn beat(
+/// Ask for the next turn, check it is `expected`, perform it, and record it.
+fn turn(
     driver: &mut Driver,
     registry: &AffordanceRegistry,
     world: &mut World,
     known: &[EntityId],
-    expected: &GroundAction,
+    expected: &Action,
 ) -> Result<PerformOutcome, PerformError> {
     let next = driver.next(
         registry,
@@ -143,11 +143,11 @@ fn a_later_step_takes_the_live_created_result() {
         let mut driver = Driver::new(actor, marked(), 3, u64::MAX);
 
         let enter = by(actor, "enter", vec![Value::Entity(room)]);
-        beat(&mut driver, &registry, &mut world, &known, &enter).unwrap();
+        turn(&mut driver, &registry, &mut world, &known, &enter).unwrap();
         if interloper {
             world.spawn(EntityBuilder::new()).unwrap();
         }
-        let made = beat(
+        let made = turn(
             &mut driver,
             &registry,
             &mut world,
@@ -160,7 +160,7 @@ fn a_later_step_takes_the_live_created_result() {
         let live = outcome.results()[0].as_entity().unwrap();
         assert_eq!(live == planned, !interloper);
         let mark = action_by(actor, "mark", live);
-        beat(&mut driver, &registry, &mut world, &known, &mark).unwrap();
+        turn(&mut driver, &registry, &mut world, &known, &mark).unwrap();
         assert_eq!(
             driver.next(
                 &registry,
@@ -183,7 +183,7 @@ fn a_created_result_that_is_not_fresh_is_a_mismatch() {
     let known = [room, old];
     let mut driver = Driver::new(actor, marked(), 2, u64::MAX);
 
-    let refused = beat(
+    let refused = turn(
         &mut driver,
         &registry,
         &mut world,
@@ -191,7 +191,7 @@ fn a_created_result_that_is_not_fresh_is_a_mismatch() {
         &action_by(actor, "mark", old),
     );
     assert!(matches!(refused, Ok(PerformOutcome::Refused(_))));
-    let made = beat(
+    let made = turn(
         &mut driver,
         &registry,
         &mut world,
@@ -263,17 +263,17 @@ fn a_commit_binds_only_its_modeled_result_tuple() {
         (vec![modeled[0].clone(), modeled[0].clone()], false),
     ] {
         let mut pursuit = Driver::new(EntityId(1), marked(), 0, u64::MAX);
-        let mut beat = pending(&world, by(EntityId(1), "make", Vec::new()), modeled.clone());
-        beat.step = StepId(2);
-        beat.results = vec![(made(), 0)];
-        pursuit.pending = Some(beat);
+        let mut turn = pending(&world, by(EntityId(1), "make", Vec::new()), modeled.clone());
+        turn.step = StepId(2);
+        turn.results = vec![(made(), 0)];
+        pursuit.pending = Some(turn);
         pursuit
             .remaining
             .push(planned("finish", 3, PlanArgument::Known(EntityId(3))));
         pursuit.record(
             &registry,
             &world,
-            &Ok(PerformOutcome::Committed(ActionOutcome::new(
+            &Ok(PerformOutcome::Committed(ActionResults::new(
                 values.clone(),
             ))),
         );
@@ -403,7 +403,7 @@ fn a_reference_reads_its_own_step_and_result_slot() {
             },
         ),
     ];
-    let pair = GroundAction::new(AffordanceId::new("pair").unwrap(), actor, Vec::new());
+    let pair = Action::new(AffordanceId::new("pair").unwrap(), actor, Vec::new());
     assert_eq!(
         driver.next(
             &registry,
@@ -419,7 +419,7 @@ fn a_reference_reads_its_own_step_and_result_slot() {
     driver.record(
         &registry,
         &world,
-        &Ok(PerformOutcome::Committed(ActionOutcome::new(vec![
+        &Ok(PerformOutcome::Committed(ActionResults::new(vec![
             Value::Entity(a),
             Value::Entity(b),
         ]))),

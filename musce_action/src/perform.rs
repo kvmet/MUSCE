@@ -1,7 +1,7 @@
 //! Immutable registration and shared execution for canonical affordances.
 //!
-//! Every caller supplies the same grounded action and account-scoped verdict.
-//! The performer validates grounding, checks authority and ordered guards, and
+//! Every caller supplies the same action and account-scoped verdict.
+//! The performer validates the action, checks authority and ordered guards, and
 //! only then lends the world to the app handler. It never derives authority from
 //! the actor entity.
 
@@ -11,13 +11,11 @@ use std::fmt;
 use musce_core::{EntityId, World};
 use musce_proto::EventKind;
 
-use crate::audience::Outbound;
+use crate::audience::StagedEvent;
 use crate::caps::Verdict;
 use crate::event::Event;
 use crate::meter::{Abort, Meter};
-use crate::schema::{
-    ActionOutcome, AffordanceId, AffordanceSchema, GroundAction, Resolution, Value,
-};
+use crate::schema::{Action, ActionResults, AffordanceId, AffordanceSchema, Resolution, Value};
 use crate::state::{
     EvaluationError, StateActivationError, StateReads, StateRegistrationError, StateRegistry,
     WitnessDomain,
@@ -174,7 +172,7 @@ pub trait AffordanceDefinition: Send + Sync + 'static {
 
     fn schema(&self) -> AffordanceSchema;
 
-    fn decode_inputs(&self, action: &GroundAction) -> Result<Self::Inputs, AdapterError>;
+    fn decode_inputs(&self, action: &Action) -> Result<Self::Inputs, AdapterError>;
 
     fn observe(&self, world: &World, actor: EntityId, inputs: &Self::Inputs) -> Self::Observations;
 
@@ -184,7 +182,7 @@ pub trait AffordanceDefinition: Send + Sync + 'static {
         inputs: &Self::Inputs,
     ) -> TypedHandlerOutcome<Self::Results>;
 
-    fn encode_results(&self, results: &Self::Results) -> ActionOutcome;
+    fn encode_results(&self, results: &Self::Results) -> ActionResults;
 
     fn narrate(
         &self,
@@ -201,13 +199,13 @@ pub trait AffordanceDefinition: Send + Sync + 'static {
 /// handler could not complete; the performer reports it as an error.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HandlerOutcome {
-    Committed(ActionOutcome),
+    Committed(ActionResults),
     Refused(Box<str>),
     Failed(Box<str>),
 }
 
 impl HandlerOutcome {
-    pub fn committed(outcome: ActionOutcome) -> Self {
+    pub fn committed(outcome: ActionResults) -> Self {
         Self::Committed(outcome)
     }
 
@@ -221,9 +219,8 @@ impl HandlerOutcome {
 }
 
 /// Type-erased implementation beneath generated typed handler adapters.
-pub type AffordanceHandler = Box<
-    dyn for<'a> Fn(&mut PerformCtx<'a>, &GroundAction) -> HandlerOutcome + Send + Sync + 'static,
->;
+pub type AffordanceHandler =
+    Box<dyn for<'a> Fn(&mut PerformCtx<'a>, &Action) -> HandlerOutcome + Send + Sync + 'static>;
 
 struct Entry {
     schema: AffordanceSchema,
@@ -234,7 +231,7 @@ trait Implementation: Send + Sync {
     fn prepare<'a>(
         &'a self,
         world: &World,
-        action: &GroundAction,
+        action: &Action,
     ) -> Result<Box<dyn Invocation + 'a>, AdapterError>;
 }
 
@@ -244,7 +241,7 @@ trait Invocation {
     fn narrate(
         self: Box<Self>,
         ctx: &mut NarrationCtx<'_>,
-        outcome: &ActionOutcome,
+        outcome: &ActionResults,
     ) -> Result<(), AdapterError>;
 }
 
@@ -256,7 +253,7 @@ impl Implementation for RawImplementation {
     fn prepare<'a>(
         &'a self,
         _world: &World,
-        action: &GroundAction,
+        action: &Action,
     ) -> Result<Box<dyn Invocation + 'a>, AdapterError> {
         Ok(Box::new(RawInvocation {
             handler: &self.handler,
@@ -267,7 +264,7 @@ impl Implementation for RawImplementation {
 
 struct RawInvocation<'a> {
     handler: &'a AffordanceHandler,
-    action: GroundAction,
+    action: Action,
 }
 
 impl Invocation for RawInvocation<'_> {
@@ -278,7 +275,7 @@ impl Invocation for RawInvocation<'_> {
     fn narrate(
         self: Box<Self>,
         _ctx: &mut NarrationCtx<'_>,
-        _outcome: &ActionOutcome,
+        _outcome: &ActionResults,
     ) -> Result<(), AdapterError> {
         Ok(())
     }
@@ -290,7 +287,7 @@ impl<D: AffordanceDefinition> Implementation for TypedImplementation<D> {
     fn prepare<'a>(
         &'a self,
         world: &World,
-        action: &GroundAction,
+        action: &Action,
     ) -> Result<Box<dyn Invocation + 'a>, AdapterError> {
         let inputs = self.0.decode_inputs(action)?;
         let observations = self.0.observe(world, action.actor(), &inputs);
@@ -326,7 +323,7 @@ impl<D: AffordanceDefinition> Invocation for TypedInvocation<'_, D> {
     fn narrate(
         self: Box<Self>,
         ctx: &mut NarrationCtx<'_>,
-        _outcome: &ActionOutcome,
+        _outcome: &ActionResults,
     ) -> Result<(), AdapterError> {
         let results = self
             .results
@@ -357,10 +354,7 @@ impl AffordanceRegistryBuilder {
     pub fn register(
         &mut self,
         schema: AffordanceSchema,
-        handler: impl for<'a> Fn(&mut PerformCtx<'a>, &GroundAction) -> HandlerOutcome
-        + Send
-        + Sync
-        + 'static,
+        handler: impl for<'a> Fn(&mut PerformCtx<'a>, &Action) -> HandlerOutcome + Send + Sync + 'static,
     ) -> Result<(), RegistryError> {
         self.insert(
             schema,
@@ -418,7 +412,7 @@ pub struct AffordanceRegistry {
 
 impl AffordanceRegistry {
     /// Build an activated registry with no affordances. Useful for apps that have
-    /// not adopted canonical actions yet and for focused context tests.
+    /// not adopted canonical affordances yet and for focused context tests.
     pub fn empty(world: &World) -> Result<Self, RegistryError> {
         AffordanceRegistryBuilder::new(StateRegistry::new()).build(world)
     }
@@ -445,11 +439,11 @@ impl AffordanceRegistry {
     }
 
     /// Check `action` against `schema`: its input count, each input's sort,
-    /// and each symbol's domain. Liveness is not part of a grounding.
-    pub fn validate_grounding(
+    /// and each symbol's domain. Liveness is part of `blocked`, not this check.
+    pub fn validate_action(
         &self,
         schema: &AffordanceSchema,
-        action: &GroundAction,
+        action: &Action,
     ) -> Result<(), PerformError> {
         let expected = schema.inputs().count();
         if action.inputs().len() != expected {
@@ -476,13 +470,13 @@ impl AffordanceRegistry {
     }
 
     /// The first pre-handler block of `action` at `reads`, in `Refusal`'s
-    /// declaration order, or `None` when it applies. Execution checks the live
+    /// declaration order, or `None` when it applies. A perform checks the live
     /// world and planning checks a modeled node through this one function, so
     /// the two cannot disagree on applicability. Guards range over `domain`.
     pub fn blocked<S: StateReads + ?Sized>(
         &self,
         schema: &AffordanceSchema,
-        action: &GroundAction,
+        action: &Action,
         verdict: &Verdict,
         reads: &S,
         domain: WitnessDomain<'_>,
@@ -526,21 +520,21 @@ impl AffordanceRegistry {
         Ok(None)
     }
 
-    /// Execute through the one gate/grounding/guard/handler contract. Kept inside
+    /// Perform through the one validation/gate/guard/handler contract. Kept inside
     /// the crate so app entry points must borrow it through `Ctx` or `SystemCtx`.
     pub(crate) fn perform(
         &self,
         world: &mut World,
-        out: &mut Vec<Outbound>,
+        out: &mut Vec<StagedEvent>,
         verdict: &Verdict,
-        action: &GroundAction,
+        action: &Action,
     ) -> Result<PerformOutcome, PerformError> {
         let entry = self
             .entries
             .get(action.affordance())
             .ok_or_else(|| PerformError::UnknownAffordance(action.affordance().clone()))?;
 
-        self.validate_grounding(&entry.schema, action)?;
+        self.validate_action(&entry.schema, action)?;
         let mut unlimited = Meter::new(u64::MAX);
         match self.blocked(
             &entry.schema,
@@ -646,12 +640,12 @@ impl<'a> PerformCtx<'a> {
 /// consumed or moved state never has to be reconstructed from the new world.
 pub struct NarrationCtx<'a> {
     pub world: &'a World,
-    out: &'a mut Vec<Outbound>,
+    out: &'a mut Vec<StagedEvent>,
     actor: EntityId,
 }
 
 impl<'a> NarrationCtx<'a> {
-    fn new(world: &'a World, out: &'a mut Vec<Outbound>, actor: EntityId) -> Self {
+    fn new(world: &'a World, out: &'a mut Vec<StagedEvent>, actor: EntityId) -> Self {
         Self { world, out, actor }
     }
 
@@ -665,12 +659,12 @@ impl<'a> NarrationCtx<'a> {
 
     pub fn emit_entity(&mut self, entity: EntityId, kind: EventKind, text: impl Into<String>) {
         self.out
-            .push(Outbound::new(Event::to_entity(entity, kind, text)));
+            .push(StagedEvent::new(Event::to_entity(entity, kind, text)));
     }
 
     pub fn emit_locus(&mut self, locus: EntityId, kind: EventKind, text: impl Into<String>) {
         self.out
-            .push(Outbound::new(Event::to_locus(locus, kind, text)));
+            .push(StagedEvent::new(Event::to_locus(locus, kind, text)));
     }
 
     pub fn emit_locus_except(
@@ -680,7 +674,7 @@ impl<'a> NarrationCtx<'a> {
         text: impl Into<String>,
         exclude: &[EntityId],
     ) {
-        self.out.push(Outbound::excluding(
+        self.out.push(StagedEvent::excluding(
             Event::to_locus(locus, kind, text),
             exclude.to_vec(),
         ));
@@ -702,11 +696,11 @@ pub enum Refusal {
 /// A completed canonical attempt.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PerformOutcome {
-    Committed(ActionOutcome),
+    Committed(ActionResults),
     Refused(Refusal),
 }
 
-/// Malformed grounding, evaluation failure, handler failure, or handler contract
+/// Malformed action, evaluation failure, handler failure, or handler contract
 /// drift.
 #[derive(Debug)]
 pub enum PerformError {
@@ -829,7 +823,7 @@ impl From<EvaluationError> for PerformError {
 fn validate_results(
     schema: &AffordanceSchema,
     state: &StateRegistry,
-    outcome: &ActionOutcome,
+    outcome: &ActionResults,
 ) -> Result<(), PerformError> {
     let expected = schema.results().count();
     if outcome.results().len() != expected {

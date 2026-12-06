@@ -1,34 +1,34 @@
-# Affordance Instances and Grounded Execution
+# Affordance Instances and Execution
 
 > Status: **built for the reference categorical and directional actions.**
 > Concrete app affordances use the engine-owned input/result and functional
 > state-slot representation described in [../affordances.md](../affordances.md).
 
-An affordance is the shared gameplay act beneath every front end. A text command,
-a clicked control, a script, and an autonomous plan may bind it differently, but
-all produce the same grounded action and run the same app implementation.
+Every front end shares the same affordances. A text command, a clicked control,
+a script, and the planner may bind an affordance differently, but all produce
+the same action and run the same app implementation.
 
 ## Signature, model, and implementation
 
 A concrete affordance carries:
 
-- a name and typed action-local input/result signature;
+- a name and typed affordance-local input/result signature;
 - ordered guards over the closed condition algebra;
 - declared effects over the matching effect algebra;
 - a deterministic, contested, or opaque resolution mode;
 - an authority gate;
 - a typed narrator;
-- an app implementation that commits the act and returns results.
+- an app implementation that commits the action and returns results.
 
 Cost is not intrinsic to the affordance. The app's `Weights` reads the query's
 snapshot, the planned prefix, and the planned action, so a weight may vary by
 actor and selected inputs.
 
-The declared effects are unconditional promises of every successful act. Execution
-does not interpret them as structural commands. The shared performer checks the
-gate and guards, then calls the app implementation to resolve the declared mode and
-commit through the structural `Action` vocabulary. A deterministic implementation
-cannot add another applicability veto.
+The declared effects are unconditional promises of every successful action.
+Execution does not interpret them as structural commands. The shared performer
+checks the gate and guards, then calls the app implementation to resolve the
+declared mode and commit through the `Mutation` vocabulary. A deterministic
+implementation cannot add another applicability refusal.
 
 ## Reference signatures
 
@@ -94,10 +94,10 @@ effects:
 ```
 
 A parser may bind `item` and `support` while the actor's knowledge supplies
-`fastener`. The grounded action contains all three inputs before execution. If
+`fastener`. The action contains all three inputs before execution. If
 the fastener is consumed, the same parameter appears in `Destroy(fastener)`.
 
-### Speech as an executable, non-planning act
+### Speech as an executable, non-planning affordance
 
 ```text
 say(text: Text)
@@ -114,7 +114,7 @@ The handler emits `Speech { speaker: Actor, text }`. Because there is no persist
 effect, and its `Text` input takes no Known values, the planner never selects
 `say` to satisfy a world-state goal.
 
-## Grounding paths
+## Binding paths
 
 Each front end produces a partial input substitution:
 
@@ -125,18 +125,18 @@ Each front end produces a partial input substitution:
 - A script may provide every input directly.
 
 Entity parameters left open may be solved against entities known to the actor.
-Non-enumerable inputs such as `Text` must already be ground. A `GroundAction` is created
-only when every input has a value of the declared sort. Results are absent until a
-successful `ActionOutcome`; offers never request them.
+Non-enumerable inputs such as `Text` must already be bound. An `Action` is created
+only when every input has a value of the declared sort. Results (`ActionResults`)
+are absent until the action commits; offers never request them.
 
 No front end receives special permission from having resolved a value. The
-grounded action runs the gate, guards, and declared resolution contract through
+action runs the gate, guards, and declared resolution contract through
 the shared performer.
 
-## Effects and structural actions
+## Effects and mutations
 
 The condition/effect algebra mirrors the planner-relevant dimensions of the
-structural action set:
+mutation set:
 
 - functional relation targets;
 - component presence;
@@ -144,16 +144,17 @@ structural action set:
 - entity existence;
 - qualitative gauge thresholds and strict direction.
 
-The mapping need not be one structural action per affordance. `eat` may destroy a
+The mapping need not be one mutation per affordance. `eat` may destroy a
 food entity and alter a backing hunger component; its planning effects are
 `Destroy(food)` and `ShiftGauge(Actor, Hunger, Down)`. Conversely, speech emits an
-event and performs no structural mutation.
+event and applies no mutation.
 
-Executable-oracle tests ground the affordance and run its real implementation. A
-deterministic applicable act must commit, every result must have its declared sort,
-every advertised slot assignment must hold afterward, and every gauge shift must
-cross into a different registered region in its advertised direction. Contested
-acts are checked across successful outcomes; opaque acts have no planner contract.
+Executable-oracle tests bind the affordance's inputs and run its real
+implementation. A deterministic applicable action must commit, every result must
+have its declared sort, every advertised slot assignment must hold afterward, and
+every gauge shift must cross into a different registered region in its
+advertised direction. Contested affordances are checked across successful
+outcomes; opaque affordances have no planner contract.
 This prevents metadata from drifting from gameplay truth.
 
 ## Guards and resolution
@@ -161,15 +162,15 @@ This prevents metadata from drifting from gameplay truth.
 Possession, control, locus, and categorical component presence are planner
 conditions; qualitative gauge thresholds join them with Extension 1. A condition
 whose state slot no action changes is still declared as a guard and filters
-groundings.
+actions.
 
-For a deterministic affordance, ground inputs whose entity values are live plus
-an admitting gate plus true guards require commitment. A normal refusal or
+For a deterministic affordance, bound inputs whose entity values are live plus
+an admitting gate plus true guards require a commit. A normal refusal or
 structural failure is contract drift. A contested affordance may fail a valid
 attempt and trigger replanning. An opaque affordance may apply richer unmodeled
 rules, but it never plans. A
 containment-cycle check belongs to the declared acyclic relation transition
-semantics, which both planner and executor enforce.
+semantics, which both the planner and the mutation path enforce.
 
 Effects describe only what every successful commit guarantees. A consequence that
 fires only at a threshold or on some outcomes is a reaction to a guaranteed state
@@ -178,7 +179,7 @@ change, not a conditional affordance effect.
 ## Indexes over affordances
 
 The registry indexes affordances by id for commands, pointing, scripts, and
-grounded dispatch. The planner walks every registered schema in id order and
+the driver's dispatch. The planner walks every registered schema in id order and
 skips the schemas the admission rule rejects. The registry also builds an index
 by effect shape, which no planner reads.
 
@@ -218,7 +219,7 @@ refusal reason; the planner consumes the condition and ignores the prose.
                          ↓
 typed handler adapter + canonical affordance representation
                          ↓
-          validation, grounding, and execution
+          validation, binding, and execution
 ```
 
 Convenience forms are syntax-level expansions, not new predicates. For example,
@@ -240,4 +241,4 @@ a parallel condition/effect model.
   resolution modes, and executable oracles.
 - [preconditions.md](preconditions.md): the logical algebra and binding rules.
 - [planner.md](planner.md): admission, labels, and the forward search.
-- [../actions.md](../actions.md): structural commit path and atomicity.
+- [../mutations.md](../mutations.md): structural commit path and atomicity.

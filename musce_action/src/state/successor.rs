@@ -14,8 +14,8 @@ use musce_core::{Cascade, Containment, Controls, EntityId, Focus, Relation, Rela
 use super::{ComponentKind, EvaluationError, Node, StateReads, StateRegistry};
 use crate::meter::{Abort, Meter};
 use crate::schema::{
-    ActionOutcome, AffordanceSchema, ComponentId, Effect, GroundAction, ParameterId, RelationId,
-    Term, Value,
+    Action, ActionResults, AffordanceSchema, ComponentId, Effect, ParameterId, RelationId, Term,
+    Value,
 };
 
 #[cfg(test)]
@@ -37,7 +37,7 @@ pub enum SuccessorError {
 
 /// One successor and the result binding that reaches it.
 pub struct Successor<'w> {
-    pub outcome: ActionOutcome,
+    pub results: ActionResults,
     pub node: Node<'w>,
 }
 
@@ -80,7 +80,7 @@ struct Patch {
 type Charged<T> = Result<T, Abort<SuccessorError>>;
 
 impl StateRegistry {
-    /// Every successor of `node` under one grounded action: one per choice of
+    /// Every successor of `node` under one action: one per choice of
     /// target for each relation slot the effects require set but do not pin.
     /// An empty list means the effects cannot hold together, or the identity
     /// space cannot hold the Create results.
@@ -88,7 +88,7 @@ impl StateRegistry {
         &self,
         node: &Node<'w>,
         schema: &AffordanceSchema,
-        action: &GroundAction,
+        action: &Action,
         meter: &mut Meter,
     ) -> Charged<Vec<Successor<'w>>> {
         let created = creation_order(schema, meter)?;
@@ -135,7 +135,7 @@ impl StateRegistry {
             }
             if let Some(node) = build(&base, &slots, &targets, &components, &patch, meter)? {
                 out.push(Successor {
-                    outcome: outcome.clone(),
+                    results: outcome.clone(),
                     node,
                 });
             }
@@ -148,8 +148,8 @@ impl StateRegistry {
     fn normalize(
         &self,
         schema: &AffordanceSchema,
-        action: &GroundAction,
-        outcome: &ActionOutcome,
+        action: &Action,
+        outcome: &ActionResults,
         meter: &mut Meter,
     ) -> Charged<Patch> {
         let mut patch = Patch::default();
@@ -270,7 +270,7 @@ fn bind_results(
     schema: &AffordanceSchema,
     created: &[&ParameterId],
     born: &[EntityId],
-) -> Charged<ActionOutcome> {
+) -> Charged<ActionResults> {
     let mut results: Vec<_> = schema.results().collect();
     results.sort_by_key(|parameter| parameter.slot());
     let values = results
@@ -285,7 +285,7 @@ fn bind_results(
                 })
         })
         .collect::<Charged<Vec<_>>>()?;
-    Ok(ActionOutcome::new(values))
+    Ok(ActionResults::new(values))
 }
 
 fn link_relation(tag: &str) -> RelationId {
@@ -566,7 +566,7 @@ fn acyclic(node: &Node<'_>, relation: &RelationId) -> Charged<bool> {
         .ok_or_else(|| Abort::Error(SuccessorError::UnknownRelationKind(relation.clone())))
 }
 
-/// Whether the edge `source -> target` closes a cycle: the walk up from
+/// Whether the edge `source -> target` closes a cycle: the traversal up from
 /// `target` returns to `source` or repeats an entity.
 fn cycles(
     node: &Node<'_>,
@@ -588,7 +588,7 @@ fn cycles(
 }
 
 /// Whether `controller` is a strict Controls ancestor of `target` (C-D2.9's
-/// Focus validity). Controls is acyclic at this point, so the walk ends and
+/// Focus validity). Controls is acyclic at this point, so the traversal ends and
 /// never returns to `target`, which makes a self-focus invalid.
 fn controls_above(
     node: &Node<'_>,

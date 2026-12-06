@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use musce_action::Abort;
 use musce_action::Meter;
 use musce_action::schema::{
-    AffordanceId, AffordanceSchema, ComponentId, Condition, Effect, Formula, GroundAction,
+    Action, AffordanceId, AffordanceSchema, ComponentId, Condition, Effect, Formula,
     OptionalEntity, ParameterId, RelationId, Term, Value,
 };
 use musce_action::state::{ComponentKind, Node, WitnessDomain};
@@ -312,7 +312,7 @@ pub(super) struct Table {
     /// Each admitted schema's guard conditions by the prefix that decides them.
     prefixes: HashMap<AffordanceId, prefix::Prefixes>,
     reader: AffordanceSchema,
-    read: GroundAction,
+    read: Action,
 }
 
 /// One node's estimator answers (D4.10.1).
@@ -741,7 +741,7 @@ impl Query<'_> {
             groundings.push(Grounding { needs, gives });
         }
         let reader = goal_schema();
-        let read = GroundAction::new(reader.id().clone(), self.actor, Vec::new());
+        let read = Action::new(reader.id().clone(), self.actor, Vec::new());
         Ok(Table {
             atoms: builder.atoms,
             seen: builder.seen,

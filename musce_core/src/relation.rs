@@ -38,11 +38,11 @@ pub struct RelationKind {
     pub cascade: Cascade,
 }
 
-/// A relation whose forward links are guaranteed acyclic. Tree-walking queries
+/// A relation whose forward links are guaranteed acyclic. Tree traversals
 /// require this marker so a cyclic relation cannot accidentally enter an
-/// unbounded ancestor or descendant walk. Implementors must also set
+/// unbounded ancestor or descendant traversal. Implementors must also set
 /// [`Relation::ACYCLIC`] to `true`; `World::relate` enforces that promise on every
-/// write. Walking a relation that breaks the promise fails to compile:
+/// write. Traversing a relation that breaks the promise fails to compile:
 ///
 /// ```compile_fail,E0080
 /// use musce_core::{AcyclicRelation, Cascade, EntityId, Relation, World};
@@ -67,7 +67,7 @@ pub trait AcyclicRelation: Relation {}
 pub enum Walk {
     /// Continue into this entity's sources.
     Descend,
-    /// Keep walking elsewhere, but skip this entity's subtree.
+    /// Keep traversing elsewhere, but skip this entity's subtree.
     Prune,
     /// Stop the whole traversal immediately.
     Stop,

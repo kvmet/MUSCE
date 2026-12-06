@@ -192,7 +192,7 @@ fn typed_login_preserves_password_spaces_and_folds_username_case() {
     let mut ops = Vec::new();
     sessions.credentials(
         id,
-        CredentialRequest::Login {
+        CredentialOp::Login {
             username: "Builder".into(),
             password: musce_proto::Secret::new("  two words  "),
         },
@@ -220,7 +220,7 @@ fn typed_login_rejects_oversized_credentials_before_queueing() {
     let mut out = Vec::new();
     sessions.credentials(
         id,
-        CredentialRequest::Login {
+        CredentialOp::Login {
             username: "x".repeat(Username::MAX_BYTES + 1),
             password: musce_proto::Secret::new("secret"),
         },
@@ -237,7 +237,7 @@ fn typed_login_rejects_oversized_credentials_before_queueing() {
     out.clear();
     sessions.credentials(
         id,
-        CredentialRequest::Login {
+        CredentialOp::Login {
             username: "ok".into(),
             password: musce_proto::Secret::new("123456789"),
         },
@@ -345,7 +345,7 @@ fn password_change_raises_a_set_password_op_for_the_bound_account() {
             if *a == account && old == "set" && new == "new"
     ));
 
-    // `@pw` is the same handler.
+    // `@pw` is the same verb.
     let (_, ops) = cmd(&mut s, &world, id, "pw old new");
     assert!(matches!(ops.as_slice(), [AccountOp::SetPassword { .. }]));
 }
@@ -447,14 +447,14 @@ fn resolve_actor_follows_live_focus() {
 
 #[test]
 fn load_rejects_dangling_focus_before_actor_resolution() {
-    use musce_core::{EntityBlob, LoadError, Map, Value};
+    use musce_core::{EntityBlob, Json, LoadError, Map};
 
     let character = EntityId(1);
     let ghost = EntityId(9999);
     let mut data = Map::new();
-    data.insert("id".into(), Value::from(1u64));
-    data.insert("description".into(), Value::from("a pilot"));
-    data.insert("focus".into(), Value::from(9999u64));
+    data.insert("id".into(), Json::from(1u64));
+    data.insert("description".into(), Json::from("a pilot"));
+    data.insert("focus".into(), Json::from(9999u64));
 
     let mut world = test_world();
     let error = world
@@ -462,7 +462,7 @@ fn load_rejects_dangling_focus_before_actor_resolution() {
             &[EntityBlob {
                 id: character,
                 zone: None,
-                data: Value::Object(data),
+                data: Json::Object(data),
             }],
             10_000,
         )
@@ -544,7 +544,7 @@ fn typed_login_username(text: &str) -> Result<Username, String> {
     let mut out = Vec::new();
     sessions.credentials(
         id,
-        CredentialRequest::Login {
+        CredentialOp::Login {
             username: text.into(),
             password: musce_proto::Secret::new("secret"),
         },
@@ -673,7 +673,7 @@ fn bound_session(security: ConnectionSecurity) -> (Sessions, ConnectionId) {
 
 #[test]
 fn typed_password_change_refuses_an_empty_new_password() {
-    let request = CredentialRequest::ChangePassword {
+    let request = CredentialOp::ChangePassword {
         current_password: musce_proto::Secret::new("old"),
         new_password: musce_proto::Secret::new(""),
     };

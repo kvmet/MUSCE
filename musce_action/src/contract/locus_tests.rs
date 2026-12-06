@@ -39,7 +39,7 @@ fn registry(
             ),
             move |ctx, _action| {
                 handler(ctx.world);
-                HandlerOutcome::committed(ActionOutcome::empty())
+                HandlerOutcome::committed(ActionResults::empty())
             },
         )
         .unwrap();
@@ -84,7 +84,7 @@ fn run(
     registry: &AffordanceRegistry,
     root: EntityId,
 ) -> Result<(), EffectContractError> {
-    let action = GroundAction::new(AffordanceId::new("move").unwrap(), root, Vec::new());
+    let action = Action::new(AffordanceId::new("move").unwrap(), root, Vec::new());
     let oracle = EffectOracle::capture(registry, world, &action).unwrap();
     let PerformOutcome::Committed(outcome) = registry
         .perform(world, &mut Vec::new(), &Verdict::guest(), &action)
@@ -257,7 +257,7 @@ fn descendant_verification_checks_boundary_shells_before_pruning() {
         world.move_entity(root, hall).unwrap();
         world.move_entity(child, root).unwrap();
         let registry = registry(&world, Vec::new(), |_world| {});
-        let action = GroundAction::new(AffordanceId::new("move").unwrap(), root, Vec::new());
+        let action = Action::new(AffordanceId::new("move").unwrap(), root, Vec::new());
         let oracle = EffectOracle::capture(&registry, &world, &action).unwrap();
         assert_eq!(
             oracle.verify_descendant_loci(&world, 3, root, None),

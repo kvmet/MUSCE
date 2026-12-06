@@ -1,6 +1,6 @@
 //! Scheduler-independent canonical pursuit state.
 
-use musce_action::schema::{ActionOutcome, Formula, GroundAction, ParameterId, Value};
+use musce_action::schema::{Action, ActionResults, Formula, ParameterId, Value};
 use musce_action::state::{Baseline, Expected, Node};
 use musce_action::{
     Abort, AffordanceRegistry, Meter, PerformError, PerformOutcome, Refusal, Verdict,
@@ -8,15 +8,16 @@ use musce_action::{
 use musce_core::{EntityId, World};
 
 use crate::plan::{
-    Bindings, Knowledge, PlanArgument, PlanError, PlannedAction, Policy, Request, StepId, Weights,
+    Bindings, Knowledge, PlanArgument, PlanError, PlannedAction, Request, ResolutionPolicy, StepId,
+    Weights,
 };
 use crate::{GoalError, evaluate_goal};
 
 /// `Abandoned` covers no route within the horizon and a search that ran out
 /// of budget. `Failed` follows a perform error: the pursuit stopped without
-/// excluding the grounding, because an error says nothing about whether it
+/// excluding the action, because an error says nothing about whether it
 /// applies. `GoalError`, `PlanError`, and `Mismatch` stop the pursuit; a
-/// later beat request reports `Failed`.
+/// later turn reports `Failed`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Progress {
     Achieved,
@@ -31,15 +32,15 @@ pub enum Progress {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Next {
-    Action(GroundAction),
+    Action(Action),
     Complete(Progress),
 }
 
 const MAX_REPLANS: usize = 64;
 
 /// Persistent logical state for one pursuit. It owns no world or registry borrow,
-/// so it may live across ticks. A beat's request, perform, and `record` run back
-/// to back: the commit check reads the world as dispatch saw it, so another
+/// so it may live across ticks. A turn, its perform, and `record` run back to
+/// back: the commit check reads the world as dispatch saw it, so another
 /// commit between them reads as a mismatch.
 pub struct Driver {
     actor: EntityId,
@@ -49,11 +50,11 @@ pub struct Driver {
     remaining: Vec<PlannedAction>,
     /// The results the current route's committed steps produced.
     bindings: Bindings,
-    excluded: Vec<GroundAction>,
+    excluded: Vec<Action>,
     pending: Option<Pending>,
     replans: usize,
     failed: bool,
-    /// What the next beat request reports once the pursuit stops in `record`.
+    /// What the next turn reports once the pursuit stops in `record`.
     stopped: Option<Progress>,
 }
 
@@ -76,8 +77,8 @@ impl Driver {
         }
     }
 
-    /// The next beat toward the goal, planning first whenever the pursuit has
-    /// no route: [`Driver::beat`], then [`Driver::plan`] with this driver's
+    /// The next turn toward the goal, planning first whenever the pursuit has
+    /// no route: [`Driver::turn`], then [`Driver::plan`] with this driver's
     /// budget, until one of them decides. The planner checks gates against
     /// `verdict`, which the caller performs with.
     pub fn next(
@@ -89,7 +90,7 @@ impl Driver {
         world: &World,
     ) -> Next {
         loop {
-            if let Some(next) = self.beat(registry, &knowledge.here, world) {
+            if let Some(next) = self.turn(registry, &knowledge.here, world) {
                 return next;
             }
             let mut meter = Meter::new(self.budget);
@@ -101,11 +102,11 @@ impl Driver {
         }
     }
 
-    /// The next beat of the current route, or `None` when the pursuit needs a
-    /// plan: it has no route, or the route's next step is excluded or has no
+    /// The next turn of the current route, or `None` when the pursuit needs a
+    /// planning run: it has no route, or the route's next step is excluded or has no
     /// successor at `world`. Never plans. `known` is what the actor perceives:
     /// the goal's witness domain.
-    pub fn beat(
+    pub fn turn(
         &mut self,
         registry: &AffordanceRegistry,
         known: &[EntityId],
@@ -113,7 +114,7 @@ impl Driver {
     ) -> Option<Next> {
         assert!(
             self.pending.is_none(),
-            "record the pending beat before requesting another"
+            "record the pending turn before requesting another"
         );
         if self.failed {
             return Some(Next::Complete(
@@ -142,7 +143,7 @@ impl Driver {
         None
     }
 
-    /// Replace the route with a new plan from `world` over `knowledge`
+    /// Replace the route with one planned from `world` over `knowledge`
     /// (D4.13), charging `meter`.
     /// `None` when a route is installed or the goal already holds; otherwise
     /// the progress that ends this attempt: `Abandoned` for no route, an
@@ -158,7 +159,7 @@ impl Driver {
     ) -> Option<Progress> {
         assert!(
             self.pending.is_none(),
-            "record the pending beat before planning"
+            "record the pending turn before planning"
         );
         if self.failed {
             return Some(Progress::Failed);
@@ -180,7 +181,7 @@ impl Driver {
             weights,
             actor: self.actor,
             verdict,
-            policy: Policy {
+            policy: ResolutionPolicy {
                 deterministic: true,
                 contested: true,
             },
@@ -203,8 +204,8 @@ impl Driver {
         None
     }
 
-    /// Forget the refused groundings and the replan count, so the next plan
-    /// may try a grounding refused before.
+    /// Forget the refused actions and the replan count, so the next planning
+    /// run may try an action refused before.
     pub fn refresh(&mut self) {
         self.excluded.clear();
         self.replans = 0;
@@ -245,7 +246,7 @@ impl Driver {
         }
     }
 
-    /// `planned` as a ground action, each result reference replaced by the
+    /// `planned` as an action, each result reference replaced by the
     /// entity its step committed, with the successors its commit is checked
     /// against. `None` when the action is excluded or has no successor at
     /// `world`.
@@ -273,7 +274,7 @@ impl Driver {
                     }),
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let action = GroundAction::new(planned.affordance.clone(), self.actor, inputs);
+        let action = Action::new(planned.affordance.clone(), self.actor, inputs);
         if self.excluded.contains(&action) {
             return Ok(None);
         }
@@ -290,7 +291,7 @@ impl Driver {
                 Abort::Exhausted => unreachable!("one step's successors cannot charge u64::MAX"),
             })?
             .into_iter()
-            .map(|successor| Ok((successor.outcome, successor.node.expected(state)?)))
+            .map(|successor| Ok((successor.results, successor.node.expected(state)?)))
             .collect::<Result<Vec<_>, _>>()
             .map_err(PlanError::Evaluation)?;
         if successors.is_empty() {
@@ -308,10 +309,10 @@ impl Driver {
         }))
     }
 
-    /// Classify the pending beat's perform result against `world`, the world
+    /// Classify the pending turn's perform result against `world`, the world
     /// right after the commit. A commit supported by a modeled successor binds
     /// the step's results; any other commit stops the pursuit as `Mismatch`. A
-    /// refusal replans, and a handler's refusal also excludes the grounding;
+    /// refusal replans, and a handler's refusal also excludes the action;
     /// an error stops the pursuit as `Failed`.
     pub fn record(
         &mut self,
@@ -319,7 +320,7 @@ impl Driver {
         world: &World,
         result: &Result<PerformOutcome, PerformError>,
     ) {
-        let pending = self.pending.take().expect("no pursuit beat is pending");
+        let pending = self.pending.take().expect("no pursuit turn is pending");
         match result {
             Ok(PerformOutcome::Committed(outcome)) => {
                 let candidates: Vec<&Expected> = pending
@@ -367,15 +368,15 @@ impl Driver {
     }
 }
 
-/// A dispatched beat: its route step, its resolved action, the slot of each
+/// A dispatched turn: its route step, its resolved action, the slot of each
 /// result its commit binds, the observation of the world it starts in, and
 /// each modeled successor's results and writes.
 struct Pending {
     step: StepId,
-    action: GroundAction,
+    action: Action,
     results: Vec<(ParameterId, usize)>,
     baseline: Baseline,
-    successors: Vec<(ActionOutcome, Expected)>,
+    successors: Vec<(ActionResults, Expected)>,
 }
 
 #[cfg(test)]

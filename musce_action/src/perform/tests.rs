@@ -7,9 +7,9 @@ use musce_core::{EntityId, Locus, World};
 use musce_proto::{ConnectionId, EventKind};
 
 use crate::schema::{
-    ActionOutcome, AffordanceId, AffordanceSchema, ComponentId, Condition, Effect, Formula,
-    GroundAction, Guard, OptionalEntity, Parameter, ParameterId, ParameterMode, Resolution, Term,
-    Value, ValueSort,
+    Action, ActionResults, AffordanceId, AffordanceSchema, ComponentId, Condition, Effect, Formula,
+    Guard, OptionalEntity, Parameter, ParameterId, ParameterMode, Resolution, Term, Value,
+    ValueSort,
 };
 use crate::state::StateRegistry;
 use crate::{Audience, Caller, CapRegistry, Ctx, Gate, SystemCtx, Verdict};
@@ -47,8 +47,8 @@ fn actor(world: &mut World) -> EntityId {
     world.spawn(EntityBuilder::new()).unwrap()
 }
 
-fn empty_handler(_ctx: &mut PerformCtx<'_>, _action: &GroundAction) -> HandlerOutcome {
-    HandlerOutcome::committed(ActionOutcome::empty())
+fn empty_handler(_ctx: &mut PerformCtx<'_>, _action: &Action) -> HandlerOutcome {
+    HandlerOutcome::committed(ActionResults::empty())
 }
 
 struct Speak;
@@ -69,7 +69,7 @@ impl AffordanceDefinition for Speak {
         )
     }
 
-    fn decode_inputs(&self, action: &GroundAction) -> Result<Self::Inputs, AdapterError> {
+    fn decode_inputs(&self, action: &Action) -> Result<Self::Inputs, AdapterError> {
         if action.inputs().is_empty() {
             Ok(())
         } else {
@@ -94,8 +94,8 @@ impl AffordanceDefinition for Speak {
         TypedHandlerOutcome::committed("hello".into())
     }
 
-    fn encode_results(&self, results: &Self::Results) -> ActionOutcome {
-        ActionOutcome::new(vec![Value::text(results)])
+    fn encode_results(&self, results: &Self::Results) -> ActionResults {
+        ActionResults::new(vec![Value::text(results)])
     }
 
     fn narrate(
@@ -129,7 +129,7 @@ impl AffordanceDefinition for BadResult {
         )
     }
 
-    fn decode_inputs(&self, _action: &GroundAction) -> Result<Self::Inputs, AdapterError> {
+    fn decode_inputs(&self, _action: &Action) -> Result<Self::Inputs, AdapterError> {
         Ok(())
     }
 
@@ -149,8 +149,8 @@ impl AffordanceDefinition for BadResult {
         TypedHandlerOutcome::committed(())
     }
 
-    fn encode_results(&self, _results: &Self::Results) -> ActionOutcome {
-        ActionOutcome::new(vec![Value::Entity(EntityId(4))])
+    fn encode_results(&self, _results: &Self::Results) -> ActionResults {
+        ActionResults::new(vec![Value::Entity(EntityId(4))])
     }
 
     fn narrate(
@@ -290,7 +290,7 @@ fn registration_rejects_positive_liveness_guards_on_entity_inputs() {
 }
 
 #[test]
-fn grounding_and_gate_checks_run_before_guards_and_handler() {
+fn binding_and_gate_checks_run_before_guards_and_handler() {
     let mut world = World::new();
     let actor = actor(&mut world);
     let dead = EntityId(999);
@@ -315,11 +315,11 @@ fn grounding_and_gate_checks_run_before_guards_and_handler() {
     builder
         .register(schema, move |_ctx, _action| {
             called_by_handler.fetch_add(1, Ordering::SeqCst);
-            HandlerOutcome::committed(ActionOutcome::empty())
+            HandlerOutcome::committed(ActionResults::empty())
         })
         .unwrap();
     let registry = builder.build(&world).unwrap();
-    let action = GroundAction::new(id("touch"), actor, vec![Value::Entity(dead)]);
+    let action = Action::new(id("touch"), actor, vec![Value::Entity(dead)]);
 
     assert_eq!(
         registry
@@ -330,14 +330,14 @@ fn grounding_and_gate_checks_run_before_guards_and_handler() {
             entity: dead
         })
     );
-    let orphan = GroundAction::new(id("touch"), dead, vec![Value::Entity(actor)]);
+    let orphan = Action::new(id("touch"), dead, vec![Value::Entity(actor)]);
     assert_eq!(
         registry
             .perform(&mut world, &mut Vec::new(), &Verdict::guest(), &orphan)
             .unwrap(),
         PerformOutcome::Refused(Refusal::DeadActor(dead))
     );
-    let malformed = GroundAction::new(id("touch"), dead, Vec::new());
+    let malformed = Action::new(id("touch"), dead, Vec::new());
     assert!(matches!(
         registry.perform(&mut world, &mut Vec::new(), &Verdict::guest(), &malformed),
         Err(PerformError::InputCount {
@@ -389,7 +389,7 @@ fn gate_precedes_ordered_guard_refusal() {
         )
         .unwrap();
     let registry = builder.build(&world).unwrap();
-    let action = GroundAction::new(id("enter"), actor, Vec::new());
+    let action = Action::new(id("enter"), actor, Vec::new());
     let mut out = Vec::new();
 
     assert_eq!(
@@ -448,7 +448,7 @@ fn deterministic_refusal_is_contract_drift_but_contested_refusal_is_normal() {
             &mut world,
             &mut Vec::new(),
             &Verdict::guest(),
-            &GroundAction::new(id("certain"), actor, Vec::new()),
+            &Action::new(id("certain"), actor, Vec::new()),
         ),
         Err(PerformError::DeterministicRefusal { .. })
     ));
@@ -457,7 +457,7 @@ fn deterministic_refusal_is_contract_drift_but_contested_refusal_is_normal() {
             &mut world,
             &mut Vec::new(),
             &Verdict::guest(),
-            &GroundAction::new(id("contest"), actor, Vec::new()),
+            &Action::new(id("contest"), actor, Vec::new()),
         ),
         Ok(PerformOutcome::Refused(Refusal::Resolution { .. }))
     ));
@@ -483,7 +483,7 @@ impl AffordanceDefinition for Stuck {
         )
     }
 
-    fn decode_inputs(&self, _action: &GroundAction) -> Result<Self::Inputs, AdapterError> {
+    fn decode_inputs(&self, _action: &Action) -> Result<Self::Inputs, AdapterError> {
         Ok(())
     }
 
@@ -503,8 +503,8 @@ impl AffordanceDefinition for Stuck {
         TypedHandlerOutcome::failed("typed write lost")
     }
 
-    fn encode_results(&self, _results: &Self::Results) -> ActionOutcome {
-        ActionOutcome::empty()
+    fn encode_results(&self, _results: &Self::Results) -> ActionResults {
+        ActionResults::empty()
     }
 
     fn narrate(
@@ -553,7 +553,7 @@ fn handler_failure_is_an_error_even_when_contested() {
             &mut world,
             &mut out,
             &Verdict::guest(),
-            &GroundAction::new(id(name), actor, Vec::new()),
+            &Action::new(id(name), actor, Vec::new()),
         );
         assert!(
             matches!(
@@ -581,7 +581,7 @@ fn committed_results_are_checked_and_self_output_is_entity_addressed() {
             &mut world,
             &mut out,
             &Verdict::guest(),
-            &GroundAction::new(id("speak"), actor, Vec::new()),
+            &Action::new(id("speak"), actor, Vec::new()),
         )
         .unwrap();
 
@@ -608,7 +608,7 @@ fn malformed_handler_results_are_contract_errors() {
             &mut world,
             &mut out,
             &Verdict::guest(),
-            &GroundAction::new(id("bad_result"), actor, Vec::new()),
+            &Action::new(id("bad_result"), actor, Vec::new()),
         ),
         Err(PerformError::WrongResultSort { .. })
     ));
@@ -664,7 +664,7 @@ fn player_context_cannot_substitute_another_actor() {
     let mut ctx = Ctx::new(&mut world, &registry, caller, &mut out);
 
     assert!(matches!(
-        ctx.perform(&GroundAction::new(id("wait"), other_actor, Vec::new())),
+        ctx.perform(&Action::new(id("wait"), other_actor, Vec::new())),
         Err(PerformError::ActorMismatch { .. })
     ));
 }
@@ -688,12 +688,12 @@ fn system_context_requires_an_explicit_verdict_for_autonomous_actions() {
             ),
             move |ctx, _action| {
                 assert!(ctx.permits(cap));
-                HandlerOutcome::committed(ActionOutcome::empty())
+                HandlerOutcome::committed(ActionResults::empty())
             },
         )
         .unwrap();
     let registry = builder.build(&world).unwrap();
-    let action = GroundAction::new(id("autonomous"), actor, Vec::new());
+    let action = Action::new(id("autonomous"), actor, Vec::new());
     let facts = Vec::new();
     let mut out = Vec::new();
     let granted = Verdict::new([cap].into_iter().collect(), false);

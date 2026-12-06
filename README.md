@@ -39,31 +39,31 @@ The backend is chosen by the `MUSCE_DB` URL scheme (`sqlite://…` default,
 
 ## Workspace
 
-- `musce` — the facade: the one crate an app depends on, re-exporting the
+- `musce`: the facade: the one crate an app depends on, re-exporting the
   engine's app-facing surface (`run`, `Config`, `App`, the wire types) and
   nothing internal.
-- `musce_core` — the engine: the ECS world, global identity, the generic
+- `musce_core`: the engine: the ECS world, global identity, the generic
   relation layer, containment, and the JSON snapshot model. Pure (no I/O).
-- `musce_index` — a generic secondary index over one component (`key ->
+- `musce_index`: a generic secondary index over one component (`key ->
   entities`), so the world answers "which entities key to X" without a scan.
-- `musce_persistence` — World-as-truth save/load; an entity shredded to one row
+- `musce_persistence`: World-as-truth save/load; an entity shredded to one row
   per component. SQLite and Postgres behind one trait.
-- `musce_proto` — the wire vocabulary crossing the net/sim boundary: commands in,
-  events out, and the web envelope. Transport-free; TS bindings behind the `ts`
-  feature.
-- `musce_action` — the action layer: the structural executor, verb dispatch, the
-  affordance vocabulary and guards. Pure synchronous engine mechanism.
-- `musce_macros` — the procedural authoring front end that lowers app
-  `affordance!` declarations into the canonical action representation.
-- `musce_agency` — the optional planner: the GOAP `Planner`, `Arbiter`, and
+- `musce_proto`: the wire vocabulary crossing the net/sim boundary: incoming
+  messages in, events out, and the web envelope. Transport-free; TS bindings
+  behind the `ts` feature.
+- `musce_action`: the action layer: the mutation path (`apply`), verb
+  dispatch, the affordance vocabulary and guards. Pure synchronous engine mechanism.
+- `musce_macros`: the procedural authoring front end that lowers app
+  `affordance!` declarations into the canonical affordance representation.
+- `musce_agency`: the optional planner: the GOAP `Planner`, `Arbiter`, and
   execution `Driver` an app consumes to give NPCs goals.
-- `musce_auth` — account authentication and identity: the `Account` record,
+- `musce_auth`: account authentication and identity: the `Account` record,
   capabilities, and the verdict/gate.
-- `musce_net` — the transports (TCP line-mode and WebSocket) behind a
-  transport-agnostic pipe, plus the commands-in/events-out router.
-- `musce_host` — the runtime: the single sim thread, the tick loop, boot load and
-  snapshot persistence, and the command dispatcher.
-- `musce_ref` — the reference app and the runnable binary: it owns all app
+- `musce_net`: the transports (TCP line-mode and WebSocket) behind a
+  transport-agnostic pipe, plus the router for incoming messages and events.
+- `musce_host`: the runtime: the single sim thread, the tick loop, boot load and
+  snapshot persistence, and the dispatcher for incoming messages.
+- `musce_ref`: the reference app and the runnable binary: it owns all app
   content (verbs, seed world, narration, the `@play` policy) and builds the
   `App` the engine runs.
 

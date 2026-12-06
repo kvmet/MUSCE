@@ -14,7 +14,7 @@
 //! serde, so a client cannot send them.
 //!
 //! See `docs/architecture/networking-and-sessions.md` and
-//! `docs/architecture/actions.md`.
+//! `docs/architecture/mutations.md`.
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -23,9 +23,9 @@ use serde::Serialize;
 
 mod web;
 pub use web::{
-    AffordanceValue, ClientMsg, CredentialKind, CredentialReply, CredentialRequest, Entity,
-    InputCandidates, Offer, OfferStatus, ParameterBinding, ParameterDecl, ParameterMode,
-    ParameterSort, Perform, Performed, Query, Secret, ServerMsg, SnapshotData, WireId,
+    AffordanceValue, ClientMsg, CredentialKind, CredentialOp, CredentialReply, Entity,
+    InputCandidates, Lookup, Offer, OfferStatus, ParameterBinding, ParameterDecl, ParameterMode,
+    ParameterSort, Perform, Performed, Secret, ServerMsg, SnapshotData, WireId,
 };
 
 /// Net-local identity for one live connection. Monotonic and never reused, so a

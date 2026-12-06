@@ -62,7 +62,7 @@ fn registry(world: &World, schemas: Vec<AffordanceSchema>) -> Option<AffordanceR
     for schema in schemas {
         builder
             .register(schema, |_, _| {
-                HandlerOutcome::committed(ActionOutcome::empty())
+                HandlerOutcome::committed(ActionResults::empty())
             })
             .ok()?;
     }
@@ -137,9 +137,9 @@ fn replay(query: &Query<'_>, route: &Route) {
             .successors(&node, schema, &step.action, &mut meter)
             .unwrap()
             .into_iter()
-            .find(|successor| successor.outcome == step.outcome)
+            .find(|successor| successor.results == step.results)
             .expect("the step's outcome is a successor");
-        bindings.record(step.planned.step, schema, &successor.outcome);
+        bindings.record(step.planned.step, schema, &successor.results);
         prefix.push(step.planned.clone());
         node = successor.node;
     }

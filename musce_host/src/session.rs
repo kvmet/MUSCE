@@ -18,8 +18,8 @@ use musce_action::{Actors, CapSet, Verdict};
 use musce_auth::{AccountId, Username};
 use musce_core::{EntityId, World};
 use musce_proto::{
-    ConnectionId, ConnectionSecurity, CredentialKind, CredentialReply, CredentialRequest,
-    EventKind, Outgoing, ServerMsg, TransportKind, TransportProtection,
+    ConnectionId, ConnectionSecurity, CredentialKind, CredentialOp, CredentialReply, EventKind,
+    Outgoing, ServerMsg, TransportKind, TransportProtection,
 };
 
 use crate::ChooseActor;
@@ -243,14 +243,14 @@ impl Sessions {
     pub fn credentials(
         &mut self,
         id: ConnectionId,
-        request: CredentialRequest,
+        request: CredentialOp,
         ops: &mut Vec<AccountOp>,
         emit: &mut impl FnMut(Outgoing),
     ) {
         let limits = self.credential_limits;
         let kind = match &request {
-            CredentialRequest::Login { .. } => CredentialKind::Login,
-            CredentialRequest::ChangePassword { .. } => CredentialKind::ChangePassword,
+            CredentialOp::Login { .. } => CredentialKind::Login,
+            CredentialOp::ChangePassword { .. } => CredentialKind::ChangePassword,
         };
         if !self.is_live(id) {
             return;
@@ -277,7 +277,7 @@ impl Sessions {
         }
 
         match request {
-            CredentialRequest::Login { username, password } => {
+            CredentialOp::Login { username, password } => {
                 let username = match username.parse::<Username>() {
                     Ok(username) => username,
                     Err(invalid) => {
@@ -303,7 +303,7 @@ impl Sessions {
                     ops,
                 );
             }
-            CredentialRequest::ChangePassword {
+            CredentialOp::ChangePassword {
                 current_password,
                 new_password,
             } => {

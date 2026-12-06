@@ -1,4 +1,4 @@
-//! Canonical affordance schema and grounding values.
+//! Canonical affordance schema and action values.
 //!
 //! Stable symbolic ids cross process and wire boundaries; compact parameter slots index
 //! runtime input/result arrays. The two identities are deliberately separate so
@@ -187,7 +187,7 @@ pub enum ParameterMode {
     Result,
 }
 
-/// One action-local input or result declaration.
+/// One affordance-local input or result declaration.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Parameter {
     id: ParameterId,
@@ -542,7 +542,7 @@ impl AffordanceSchema {
     }
 }
 
-/// One parameter/value pair used by partial grounding and the target wire.
+/// One parameter/value pair used by partial actions and the target wire.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ParameterBinding {
     parameter: ParameterId,
@@ -565,12 +565,12 @@ impl ParameterBinding {
 
 /// An affordance plus any input bindings a front end has supplied so far.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PartialGrounding {
+pub struct PartialAction {
     affordance: AffordanceId,
     bindings: Box<[ParameterBinding]>,
 }
 
-impl PartialGrounding {
+impl PartialAction {
     pub fn new(affordance: AffordanceId, bindings: impl Into<Box<[ParameterBinding]>>) -> Self {
         Self {
             affordance,
@@ -589,13 +589,13 @@ impl PartialGrounding {
 
 /// A complete action occurrence. Actor is privileged and never an input slot.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GroundAction {
+pub struct Action {
     affordance: AffordanceId,
     actor: EntityId,
     inputs: Box<[Value]>,
 }
 
-impl GroundAction {
+impl Action {
     pub fn new(affordance: AffordanceId, actor: EntityId, inputs: impl Into<Box<[Value]>>) -> Self {
         Self {
             affordance,
@@ -619,11 +619,11 @@ impl GroundAction {
 
 /// Values produced by a successful action, ordered by result slot.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ActionOutcome {
+pub struct ActionResults {
     results: Box<[Value]>,
 }
 
-impl ActionOutcome {
+impl ActionResults {
     pub fn new(results: impl Into<Box<[Value]>>) -> Self {
         Self {
             results: results.into(),
@@ -665,7 +665,7 @@ mod tests {
 
     #[test]
     fn actor_is_not_an_input_slot() {
-        let action = GroundAction::new(
+        let action = Action::new(
             AffordanceId::new("take").unwrap(),
             EntityId(7),
             vec![Value::Entity(EntityId(9))],
@@ -690,8 +690,8 @@ mod tests {
     }
 
     #[test]
-    fn partial_grounding_names_each_binding() {
-        let partial = PartialGrounding::new(
+    fn partial_action_names_each_binding() {
+        let partial = PartialAction::new(
             AffordanceId::new("put").unwrap(),
             vec![ParameterBinding::new(
                 id("container"),

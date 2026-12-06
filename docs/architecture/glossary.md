@@ -1,10 +1,5 @@
 # Glossary
 
-> Status: partly applied. The code still uses these names until their renames
-> land: `Action` for a mutation (to become `Mutation`), `execute` for apply,
-> `GroundAction` for an action (to become `Action`), `PartialGrounding`,
-> `ActionOutcome`, `Manager::commit`, and `Driver::beat`.
-
 One word per meaning. Code, docs, and comments use these words in these senses
 only.
 
@@ -25,17 +20,22 @@ only.
 - **outcome**: how a perform or handler call ends: committed or refused, and for
   a handler also failed.
 - **results**: the typed values a committed action returns (`ActionResults`).
-- **mutation**: one structural change to the world (`Mutation`).
+- **mutation**: one structural change to the world (`Mutation`). Its component
+  values are JSON (`Json`).
 - **apply**: write one mutation to the world (`apply`).
 - **command**: what a player tells their actor to do, as a typed line or a
   pointed action.
 - **verb**: a command word with its gate and the function that parses and acts
   on it (`VerbFn`).
 - **incoming message**: one message from a connection to the sim, including
-  connect and disconnect (`Incoming`).
+  connect and disconnect (`Incoming`). The sim's **inbox** queues them.
+- **lookup**: a client's read of the world that changes nothing (`Lookup`).
 - **pursue**: take a goal as the one an actor works toward (`Manager::pursue`).
   The arbiter keeps the **incumbent** goal until a challenger clears the margin.
-- **request**: one planner run for one goal, across the actor's knowledge rungs.
+- **request**: one planner run for one goal, across the actor's knowledge rungs
+  (`Request`). Each search inside a request is one **query** (`Query`).
+- **replan**: a request the manager queues for an actor that already pursues a
+  goal (`Manager::replan`).
 - **route**: the ordered actions a request finds.
 - **step**: one action's place in a route (`StepId`).
 - **planned action**: a step's affordance and inputs, where an input may still

@@ -38,7 +38,7 @@ export class MockWorld {
     switch (msg.t) {
       case "line":
         return this.line(msg.line).map((text) => ({ t: "event", kind: "feedback", text }));
-      case "query":
+      case "lookup":
         return msg.q === "snapshot"
           ? [{ t: "snapshot", ...this.snapshot() }]
           : [{ t: "offers", clicked: msg.clicked, offers: this.offers(msg.clicked) }];

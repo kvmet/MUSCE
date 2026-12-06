@@ -1,4 +1,4 @@
-//! A rung's beliefs (D4.13): each rung's plan starts from the live world with
+//! A rung's beliefs (D4.13): each rung's query starts from the live world with
 //! its own beliefs applied, a belief about a perceived entity is skipped, a
 //! stale one is skipped, and a malformed one is an error.
 

@@ -21,12 +21,12 @@ Term = Actor
 
 - `Actor` is fixed to the planning agent.
 - An `Input` is supplied before execution and may occur in conditions and effects.
-- A `Result` is produced by execution and may occur only in effects and outcome
+- A `Result` is produced by execution and may occur only in effects and
   narration.
 - A `Local` is existentially quantified within a formula.
 - A `Constant` pins a specific typed value.
 
-Parameter ids are action-local. Their authoring names improve readability but carry
+Parameter ids are affordance-local. Their authoring names improve readability but carry
 no semantics; renaming `item` to `picture` changes nothing.
 
 ## Conditions
@@ -96,10 +96,10 @@ effects:
     Destroy(target)
 ```
 
-Grounding `target` as `Photo42` asks about `Photo42` in every requirement and
+Binding `target` to `Photo42` asks about `Photo42` in every requirement and
 effect. A fact about another picture cannot satisfy the requirement.
 
-Grounding is sort-checked. An `Entity` parameter cannot take a `Text` value, and
+Binding is sort-checked. An `Entity` parameter cannot take a `Text` value, and
 a relation position accepts only entity-valued terms.
 
 Different variables may denote the same value unless the formula explicitly
@@ -110,7 +110,7 @@ previously produced result.
 
 ## Inputs, results, and local witnesses
 
-Inputs define a grounded action's supplied values. Locals support internal joins:
+Inputs define an action's supplied values. Locals support internal joins:
 
 ```text
 exists locus:
@@ -119,24 +119,24 @@ exists locus:
 ```
 
 The common locus is evidence for the condition but need not appear in the
-grounded action. If the handler needs its identity, it is declared as an input.
+action. If the handler needs its identity, it is declared as an input.
 
 A positive `Exists(input)` requirement is rejected as a tautology because entity
-input grounding already requires a live entity. Existence remains available for
-goals, result freshness, negative conditions, and plan revalidation.
+input binding already requires a live entity. Existence remains available for
+goals, result freshness, negative conditions, and route revalidation.
 
 Effects may refer to the actor, inputs, results, and constants. A local needed by
 an effect is promoted to an input unless successful execution produces a fresh
 value, in which case it is a result. `Create(result)` introduces a fresh entity
 and binds that result. The planner allocates a modeled result at the frontier,
-and a later step may take it as an input. Results remain distinct from grounded
-inputs in schemas, outcomes, and wire projections.
+and a later step may take it as an input. Results remain distinct from inputs
+in schemas, `ActionResults`, and wire projections.
 
 ## Binding inputs
 
-The planner grounds each Entity input from the query's Known values for that
-input and from the results of earlier steps, then keeps a grounding only where
-its guards hold at the modeled node. For:
+The planner binds each Entity input from the query's Known values for that
+input and from the results of earlier steps, then keeps a label only where its
+guards hold at the modeled node. For:
 
 ```text
 eat(food: Entity)
@@ -161,7 +161,7 @@ Input domains are sort-specific:
   implement planner enumeration;
 - text and other non-enumerable values must be supplied as constants.
 
-An empty Known set means no known grounding exists. The planner does not scan
+An empty Known set means no known value can bind the input. The planner does not scan
 the whole world and does not invent non-enumerable values.
 
 ## Structural facts, not semantic callbacks
@@ -183,7 +183,7 @@ A convenience such as `available(actor, thing)` or
 - lower to a formula over registered relations, components, existence, and
   gauges or the engine-owned locus projection;
 - become categorical or ordered world state in that algebra; or
-- make the act opaque and non-plannable, or remain a weight input when it is
+- make the affordance opaque and non-plannable, or remain a weight input when it is
   soft.
 
 This boundary keeps every planner condition readable at a modeled node.
@@ -199,7 +199,7 @@ not exposed as a generic field/operator/value predicate:
 - An ordered quantity becomes a gauge.
 - A hard calculation outside the algebra makes the affordance `Opaque` and
   therefore unavailable as a planner edge.
-- A soft choice between valid groundings belongs in the app's `Weights`.
+- A soft choice between valid actions belongs in the app's `Weights`.
 
 This prevents the planner from accumulating bespoke comparisons that no effect can
 produce.
@@ -219,8 +219,8 @@ rung's root, where the app's beliefs replace remembered slots
 
 ## Relation to the other docs
 
-- [../affordances.md](../affordances.md): typed signatures, grounding, guards,
+- [../affordances.md](../affordances.md): typed signatures, binding, guards,
   and the complete engine representation.
-- [affordances.md](affordances.md): concrete action schemas and execution.
+- [affordances.md](affordances.md): concrete affordance schemas and execution.
 - [planner.md](planner.md): the search over these forms.
 - [../gauges.md](../gauges.md): the quantitative state member of the algebra.

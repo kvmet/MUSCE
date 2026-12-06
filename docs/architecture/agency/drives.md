@@ -6,8 +6,8 @@
 > Extension 1.
 
 A drive turns an actor's internal need into a goal and an urgency. It does not
-choose actions. The arbiter chooses among goals, the planner finds grounded
-affordances, and the driver executes them.
+choose actions. The arbiter chooses among goals, the planner finds actions, and
+the driver performs them.
 
 ## Responsibilities
 
@@ -69,26 +69,26 @@ Urgency is drive policy, not generic gauge distance. `GaugeLevel` is ordinal, so
 the engine may not assume that a larger numeric gap means proportionally more
 urgency or effort. The app maps its exact need state to `Urgency`.
 
-A goal already true yields an empty plan and `Achieved`. A standing drive may also
+A goal already true yields an empty route and `Achieved`. A standing drive may also
 fade its urgency or stop offering once its need is sufficiently relieved. The
 arbiter does not independently reinterpret the goal.
 
-## Competing drives and commitment
+## Competing drives and the incumbent goal
 
 Two near-equal drives must not switch the actor's goal every tick. The arbiter
-holds a commitment and applies hysteresis: a challenger replaces the incumbent
-only when it clears the configured margin.
+holds the incumbent goal and applies hysteresis: a challenger replaces the
+incumbent only when it clears the configured margin.
 
-Cross-tick commitment is app-owned persisted state identifying the selected drive
-or goal family. Each tick:
+The incumbent across ticks is app-owned persisted state identifying the selected
+drive or goal family. Each tick:
 
 1. drives compute fresh goals and urgency;
-2. the app maps the persisted commitment to the corresponding live goal;
-3. a reconstructed arbiter resumes that commitment;
+2. the app maps the persisted incumbent to the corresponding live goal;
+3. a reconstructed arbiter resumes that incumbent;
 4. selection applies hysteresis;
 5. the selected drive id is persisted again.
 
-The committed goal formula is always taken from current drive output. A stale
+The incumbent goal formula is always taken from current drive output. A stale
 record cannot revive a goal the drive no longer offers.
 
 ## Knowledge
@@ -97,7 +97,7 @@ The drive does not locate objects. The planner binds entity parameters from the
 actor's known candidates. The app's perception policy decides that set: room
 contents, inventory, a personal cache, sensed entities, and remembered entities
 may differ by actor. Rungs of wider knowledge add rooms and what lies in them,
-and the plan walks there ([movement](movement.md)). The reference magpie plans
+and the route walks there ([movement](movement.md)). The reference magpie plans
 from its memory of where it saw things, and does not know what a room it never
 saw holds. When it wants a shiny thing and remembers none, its seek drive sends
 it to the room it searched longest ago
@@ -111,15 +111,15 @@ index.
 ```text
 metabolism: update persisted need state
 drives:     produce current goals and urgency
-arbiter:    resume and select one commitment
-manager:    commit it, queue a plan, and plan within the tick's budget
-driver:     execute one beat per tick, requesting a plan on contested failure
-narration:  emit the app's account of committed acts
+arbiter:    resume the incumbent and select one goal
+manager:    pursue it, queue a request, and plan within the tick's budget
+driver:     run one turn per tick, queuing a replan on contested failure
+narration:  emit the app's account of committed actions
 ```
 
 Metabolism changes needs according to app rules. Drives only interpret them.
 Planning and execution never reset a drive directly; relief is observable through
-the world state left by successful acts.
+the world state left by successful actions.
 
 Controlled actors may suspend autonomous drive processing while keeping their
 persisted need state. That is app policy over embodiment, not planner behavior.
@@ -134,13 +134,13 @@ A reference drive is complete only when tests prove:
 - free action parameters bind from known candidates;
 - real execution moves the target gauge or categorical state;
 - satisfaction reduces or retires the drive;
-- competing drives demonstrate commitment rather than thrashing;
+- competing drives hold the incumbent goal rather than thrashing;
 - impossible or contested-failure pursuits do not falsely relieve the need.
 
 ## Relation to the other docs
 
 - [README](README.md): the full agency stack.
-- [arbiter.md](arbiter.md): commitment and hysteresis.
+- [arbiter.md](arbiter.md): the incumbent goal and hysteresis.
 - [planner.md](planner.md): effect-goal matching and free-parameter binding.
-- [execution.md](execution.md): grounded execution and replanning.
+- [execution.md](execution.md): execution and replanning.
 - [../gauges.md](../gauges.md): normalized readings and QSIM direction.

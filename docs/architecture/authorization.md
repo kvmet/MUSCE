@@ -23,11 +23,11 @@ in the ECS world. They are a thin, columnar table in the same store as the world
 Authorization is then a `Verdict` resolved from an account's capabilities and its
 superuser bit. `Caller` keeps the actor, connection, and verdict together; the built
 command dispatch seam constructs `Ctx` from that one bundle and consults the verdict
-through a verb's `CommandTable` gate. Handlers retain read-only `verdict`, `permits`,
+through a verb's `CommandTable` gate. Verbs retain read-only `verdict`, `permits`,
 and `is_su` queries for scoped rules. The canonical performer likewise consults
 the same verdict through the affordance's own gate before app code runs. Player
-execution is lent through `Ctx`, which also rejects an action naming a different
-actor; autonomous execution is lent through `SystemCtx` with an explicit
+perform is lent through `Ctx`, which also rejects an action naming a different
+actor; autonomous perform is lent through `SystemCtx` with an explicit
 app-supplied verdict (see [affordances.md](affordances.md)).
 
 ## The account record and its storage
@@ -85,7 +85,7 @@ Two properties the verdict enforces:
 the shared store opens (world tables, kv, and `accounts` in one database). Then the
 operator seed runs (see "The operator seed" below).
 
-**Authenticate** (an async round-trip, the `ColdOp` analogue). A typed request or
+**Authenticate** (an async round-trip, the `ColdOp` analogue). A typed message or
 local raw TCP login reaches the sim. The session floor parses the name into a
 `Username`, refusing an invalid one with the rule, then issues an auth op to the
 bounded off-thread account task and marks the connection *pending-auth*. Further input from
@@ -109,14 +109,14 @@ pending flag. A grant or unrelated feedback cannot complete a pending login.
 **Authorized command.** The gate builds the `Verdict` from the session's cached
 `{ CapSet, su, quelled }`, no store touch on the hot path.
 
-**Mutation.** `@grant` / `@revoke` / `@account new` (su-gated) carry a `Username`
+**Account writes.** `@grant` / `@revoke` / `@account new` (su-gated) carry a `Username`
 parsed at the floor. Grant and revoke load the target by username, change `caps`,
 and upsert the row; if the target is online, its cached caps are refreshed too.
 Grant refuses a name outside the vocabulary. Revoke removes any name the account
 holds, so a grant that outlived its capability can be removed. An outcome is
 `accepted` only when the operation changed the store.
 
-**Self-service password change.** A typed request, or local raw TCP
+**Self-service password change.** A typed message, or local raw TCP
 `@password <old> <new>` with alias `@pw`, changes the authenticated account's own
 password. It loads by the session's `AccountId`, verifies the current password on
 the blocking pool, hashes the new one there, and upserts. Once the row is written,
@@ -202,7 +202,7 @@ Built and tested:
   grant/revoke, and self-service password change), the async round-trip with
   pending rejection, the app login veto, the operator seed with its logged
   password, and session-cached authorization. A failed account task stops the run.
-- Typed WebSocket credential requests and replies, redacted secret diagnostics,
+- Typed WebSocket credential messages and replies, redacted secret diagnostics,
   private browser controls, and the password byte limit.
 - Real credential verification: local raw TCP and typed local WebSocket login
   verify the stored Argon2 hash off-thread. No login skips the password.

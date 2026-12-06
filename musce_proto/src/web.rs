@@ -51,26 +51,26 @@ impl<'de> Deserialize<'de> for WireId {
 pub enum ClientMsg {
     /// A text command, exactly what a telnet client would type.
     Line { line: String },
-    /// A read query: pure, no world mutation, no narration.
-    Query(Query),
+    /// A lookup: pure, no world mutation, no narration.
+    Lookup(Lookup),
     /// Perform an app-defined affordance with typed, named input bindings.
     Perform(Perform),
     /// Submit credentials through a private typed input path.
-    Credentials(CredentialRequest),
+    Credentials(CredentialOp),
 }
 
 impl fmt::Debug for ClientMsg {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Line { .. } => f.debug_struct("Line").field("line", &"[TEXT]").finish(),
-            Self::Query(query) => f.debug_tuple("Query").field(query).finish(),
+            Self::Lookup(lookup) => f.debug_tuple("Lookup").field(lookup).finish(),
             Self::Perform(perform) => f.debug_tuple("Perform").field(perform).finish(),
             Self::Credentials(request) => f.debug_tuple("Credentials").field(request).finish(),
         }
     }
 }
 
-/// A secret carried by a typed credential request. Its diagnostic form never
+/// A secret carried by a typed credential operation. Its diagnostic form never
 /// reveals the value.
 #[derive(Clone, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, type = "string"))]
@@ -100,7 +100,7 @@ impl fmt::Debug for Secret {
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "operation", rename_all = "snake_case")]
-pub enum CredentialRequest {
+pub enum CredentialOp {
     Login {
         username: String,
         password: Secret,
@@ -128,9 +128,10 @@ pub struct CredentialReply {
     pub message: String,
 }
 
-/// A complete canonical act request. Bindings name app-defined input parameters;
-/// there are no engine-defined roles or fixed arity. Actor identity comes from the
-/// authenticated session and results are server-produced only.
+/// A client message that performs one complete canonical action. Bindings name
+/// app-defined input parameters; there are no engine-defined roles or fixed
+/// arity. Actor identity comes from the authenticated session and results are
+/// server-produced only.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct Perform {
@@ -139,11 +140,11 @@ pub struct Perform {
 }
 
 /// A read the client asks of the world, answered by a [`ServerMsg`]; it never
-/// mutates. Performing an offered action is a command, not a query.
+/// mutates. Performing an offered action is a command, not a lookup.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "q", rename_all = "snake_case")]
-pub enum Query {
+pub enum Lookup {
     /// The perceivable containment tree for the actor (its room and, nested, what
     /// it holds).
     Snapshot,
@@ -151,7 +152,7 @@ pub enum Query {
     Offers { clicked: WireId },
 }
 
-/// A message to a client: a streamed event or the answer to a typed request,
+/// A message to a client: a streamed event or the answer to a typed message,
 /// tagged so the client can route it.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -159,13 +160,13 @@ pub enum Query {
 pub enum ServerMsg {
     /// Streamed narration/feedback, the same content the text pipe renders.
     Event { kind: EventKind, text: String },
-    /// The reply to [`Query::Snapshot`].
+    /// The reply to [`Lookup::Snapshot`].
     Snapshot(SnapshotData),
-    /// The reply to [`Query::Offers`].
+    /// The reply to [`Lookup::Offers`].
     Offers { clicked: WireId, offers: Vec<Offer> },
-    /// Typed results from a successfully committed [`Perform`] request.
+    /// Typed results from a successfully committed [`Perform`] message.
     Performed(Performed),
-    /// Result of a private typed credential request.
+    /// Result of a private typed credential operation.
     Credentials(CredentialReply),
 }
 
@@ -190,7 +191,7 @@ pub struct Entity {
 
 /// The snapshot reply payload: the tree root (the actor's room), the actor, and
 /// every perceivable entity. `entities[actor].contents` is the actor's inventory,
-/// so it needs no separate query.
+/// so it needs no separate lookup.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct SnapshotData {
@@ -199,7 +200,7 @@ pub struct SnapshotData {
     pub entities: Vec<Entity>,
 }
 
-/// One app-exposed partial canonical grounding and its engine classification.
+/// One app-exposed partial canonical action and its engine classification.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct Offer {
@@ -211,7 +212,7 @@ pub struct Offer {
     pub status: OfferStatus,
 }
 
-/// Current classification of an app-exposed partial grounding.
+/// Current classification of an app-exposed partial action.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -315,7 +316,7 @@ mod tests {
             assert!(serde_json::from_str::<WireId>(json).is_err(), "{json}");
         }
         assert!(
-            serde_json::from_str::<ClientMsg>(r#"{"t":"query","q":"offers","clicked":"x"}"#)
+            serde_json::from_str::<ClientMsg>(r#"{"t":"lookup","q":"offers","clicked":"x"}"#)
                 .is_err()
         );
     }
@@ -323,7 +324,7 @@ mod tests {
     /// The serde-compat translation of the risky enums is pinned to the shape the
     /// hand-written client bound to. ts-rs renders an internally-tagged newtype
     /// variant as a `{tag} & Inner` intersection, which is structurally the wire
-    /// object (`{"t":"query","q":"snapshot"}`); this asserts that form survives a
+    /// object (`{"t":"lookup","q":"snapshot"}`); this asserts that form survives a
     /// ts-rs bump or a serde-attr change, since a silent shift there would mistype
     /// the client with no compile error on the Rust side. `decl()` returns the
     /// declaration without writing to disk, so this needs no export dir.
@@ -336,10 +337,10 @@ mod tests {
 
         let client = ClientMsg::decl(&cfg);
         assert!(client.contains(r#""t": "line""#), "{client}");
-        assert!(client.contains(r#""t": "query" } & Query"#), "{client}");
+        assert!(client.contains(r#""t": "lookup" } & Lookup"#), "{client}");
         assert!(client.contains(r#""t": "perform" } & Perform"#), "{client}");
         assert!(
-            client.contains(r#""t": "credentials" } & CredentialRequest"#),
+            client.contains(r#""t": "credentials" } & CredentialOp"#),
             "{client}"
         );
 
@@ -377,19 +378,19 @@ mod tests {
         assert!(snapshot.contains("root: WireId"), "{snapshot}");
     }
 
-    /// The nested-tag envelope round-trips: `{"t":"query","q":"offers",...}` parses
+    /// The nested-tag envelope round-trips: `{"t":"lookup","q":"offers",...}` parses
     /// through the outer `t` tag and the inner `q` tag both. This is the exact shape
     /// a front-end sends, and the serde nesting is the riskiest part, so pin it.
     #[test]
-    fn query_envelope_parses_through_both_tags() {
-        let snap: ClientMsg = serde_json::from_str(r#"{"t":"query","q":"snapshot"}"#).unwrap();
-        assert!(matches!(snap, ClientMsg::Query(Query::Snapshot)));
+    fn lookup_envelope_parses_through_both_tags() {
+        let snap: ClientMsg = serde_json::from_str(r#"{"t":"lookup","q":"snapshot"}"#).unwrap();
+        assert!(matches!(snap, ClientMsg::Lookup(Lookup::Snapshot)));
 
         let offers: ClientMsg =
-            serde_json::from_str(r#"{"t":"query","q":"offers","clicked":"42"}"#).unwrap();
+            serde_json::from_str(r#"{"t":"lookup","q":"offers","clicked":"42"}"#).unwrap();
         assert!(matches!(
             offers,
-            ClientMsg::Query(Query::Offers { clicked }) if clicked == WireId(42)
+            ClientMsg::Lookup(Lookup::Offers { clicked }) if clicked == WireId(42)
         ));
 
         let line: ClientMsg = serde_json::from_str(r#"{"t":"line","line":"look"}"#).unwrap();
@@ -404,15 +405,14 @@ mod tests {
         .unwrap();
         let debug = format!("{message:?}");
         assert!(!debug.contains("two words"), "{debug}");
-        let ClientMsg::Credentials(CredentialRequest::Login { username, password }) = message
-        else {
+        let ClientMsg::Credentials(CredentialOp::Login { username, password }) = message else {
             panic!("expected typed login");
         };
         assert_eq!(username, " operator ");
         assert_eq!(password.expose(), "  two words  ");
     }
 
-    /// A perform request carries stable parameter ids and typed values, with no
+    /// A `Perform` message carries stable parameter ids and typed values, with no
     /// engine-defined role or fixed arity.
     #[test]
     fn perform_parses_generic_typed_bindings() {

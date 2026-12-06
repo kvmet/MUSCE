@@ -2,19 +2,19 @@
 //! It **hoards** (stow a shiny thing in its nest) and it **admires** (hold a shiny
 //! thing to turn over), and those two wants pull the same bead in opposite
 //! directions. This is the content slice that exercises the whole agency stack live,
-//! and specifically the one thing that makes the arbiter's *commitment* observable:
+//! and specifically the one thing that makes the arbiter's *incumbent* observable:
 //! two goals that wobble around each other tick to tick. See
 //! `docs/architecture/agency/drives.md`.
 //!
 //! The loop, once per scheduled tick per uncontrolled magpie: a **metabolism** moves
 //! both needs (each rises while unmet, falls while met); two **drives** read those
 //! needs and, past a threshold, emit a `Goal`; the **arbiter**, resumed from the
-//! bird's persisted commitment, picks one under hysteresis; the planning **manager**
-//! plans it and runs it a beat per tick through the same `perform` a player's verb
+//! bird's persisted incumbent, picks one under hysteresis; the planning **manager**
+//! plans it and runs it a turn per tick through the same `perform` a player's verb
 //! hits. A magpie with a memory that holds no shiny thing **seeks** one instead: it
 //! flies to the room it searched longest ago. Nothing here is engine
 //! machinery: the needs, their curves, the drives, and the serializable record of
-//! what the bird is committed to are all game content over `musce_agency`'s generic
+//! what the bird pursues are all game content over `musce_agency`'s generic
 //! mechanism.
 
 use musce::action::SystemCtx;
@@ -54,11 +54,11 @@ impl NamedComponent for Curiosity {
     const TAG: &'static str = "curiosity";
 }
 
-/// Which drive an agent is currently committed to. The serializable record that lets
-/// the arbiter's cross-tick commitment survive on the world: agency types do not
-/// serialize, so the bird persists *which* drive it committed to, not the arbiter,
+/// Which drive an agent currently pursues. The serializable record that lets the
+/// arbiter's incumbent survive across ticks on the world: agency types do not
+/// serialize, so the bird persists *which* drive it pursues, not the arbiter,
 /// and the loop reconstructs the arbiter each tick from this tag (see
-/// [`commit_and_select`]). Absent means uncommitted.
+/// [`resume_and_select`]). Absent means no incumbent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Drive {
     Hoard,
@@ -66,13 +66,13 @@ pub enum Drive {
     Seek,
 }
 
-/// The drive a bird has committed to, if any. A one-field component so it persists,
+/// The drive a bird pursues, if any. A one-field component so it persists,
 /// reloads, and reads back as the arbiter's incumbent next tick.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-pub struct Committed(pub Drive);
+pub struct Incumbent(pub Drive);
 
-impl NamedComponent for Committed {
-    const TAG: &'static str = "committed";
+impl NamedComponent for Incumbent {
+    const TAG: &'static str = "incumbent";
 }
 
 /// Where a hoarder stows its finds: source = the bird, target = the container it
@@ -87,13 +87,13 @@ impl Relation for Nest {
     const TARGET_TAG: &'static str = "nest";
 }
 
-/// Register the two need components, the commitment record, and the nest relation so
+/// Register the two need components, the incumbent record, and the nest relation so
 /// all persist, reload, and (for the nest) cascade. Called from the game's `register`
 /// hook before load.
 pub fn register(world: &mut World) {
     world.register_component::<Hoarder>();
     world.register_component::<Curiosity>();
-    world.register_component::<Committed>();
+    world.register_component::<Incumbent>();
     world.register_relation::<Nest>();
 }
 
@@ -119,16 +119,16 @@ const NEED_MAX: u32 = 10;
 /// [`COOL`] while met. Relief is deliberately *gradual* (a need does not snap to zero
 /// on satisfaction) and its floor is zero, below [`THRESHOLD`]: that gives a satisfied
 /// drive a multi-tick window where it still offers its goal, which is what makes the
-/// arbiter's commitment matter, and guarantees it eventually retires so pursuit never
+/// arbiter's incumbent matter, and guarantees it eventually retires so pursuit never
 /// deadlocks.
 const WARM: u32 = 1;
 const COOL: u32 = 1;
 
 /// The arbiter's hysteresis band. With two competing drives this is live: a challenger
-/// steals commitment only when its urgency clears the incumbent's by more than this,
+/// replaces the incumbent only when its urgency clears the incumbent's by more than this,
 /// so the bird finishes admiring a bead before stowing it (and vice versa) instead of
-/// yo-yoing it between hand and nest every tick. Cross-tick commitment is what makes
-/// the band bite; see [`commit_and_select`] and `docs/architecture/agency/arbiter.md`.
+/// yo-yoing it between hand and nest every tick. Holding the incumbent across ticks is
+/// what makes the band bite; see [`resume_and_select`] and `docs/architecture/agency/arbiter.md`.
 const HYSTERESIS: u32 = 2;
 
 /// The hoarding drive: read the bird's own urge and, past the threshold, turn it into
@@ -176,7 +176,7 @@ pub fn hoard_drive(world: &World, bird: EntityId) -> Option<Goal> {
 ///
 /// Its predicate differs from the hoard goal's only in the container (`actor` here,
 /// the nest there), so the two are never equal: the arbiter can hold one as an
-/// incumbent while the other challenges, and the commitment record round-trips
+/// incumbent while the other challenges, and the incumbent record round-trips
 /// unambiguously by predicate.
 pub fn admire_drive(world: &World, bird: EntityId) -> Option<Goal> {
     let itch = world.get::<Curiosity>(bird)?.itch;
@@ -243,7 +243,7 @@ fn lost(world: &World, bird: EntityId) -> bool {
     })
 }
 
-/// When the last plan for the bird's search found no route, mark the room
+/// When the last planning run for the bird's search found no route, mark the room
 /// searched, so the seek drive picks another instead of waiting on a room it
 /// cannot reach.
 fn give_up_unreachable(world: &mut World, bird: EntityId) {
@@ -258,7 +258,7 @@ fn give_up_unreachable(world: &mut World, bird: EntityId) {
 
 /// Every drive's current goal, each labeled with which drive emitted it, in a fixed
 /// order. A drive that is content contributes nothing. The label is what lets the loop
-/// map the persisted commitment tag to *this tick's* goal and back.
+/// map the persisted incumbent tag to *this tick's* goal and back.
 fn drive_goals(world: &World, bird: EntityId) -> Vec<(Drive, Goal)> {
     let mut goals = Vec::new();
     if let Some(g) = hoard_drive(world, bird) {
@@ -273,25 +273,25 @@ fn drive_goals(world: &World, bird: EntityId) -> Vec<(Drive, Goal)> {
     goals
 }
 
-/// Select this tick's goal under cross-tick commitment, and persist the choice.
+/// Select this tick's goal under the cross-tick incumbent, and persist the choice.
 ///
 /// The stateful `Arbiter` cannot be persisted (agency types do not serialize), so the
-/// commitment is reconstructed from the world each tick: the bird's [`Committed`] tag
-/// names the drive it committed to, which is mapped to *this tick's* goal from that
+/// incumbent is reconstructed from the world each tick: the bird's [`Incumbent`] tag
+/// names the drive it pursued, which is mapped to *this tick's* goal from that
 /// drive (the live incumbent, or `None` if that drive has gone quiet, so a stale tag
 /// never resurrects a goal), and the arbiter is [`resumed`](Arbiter::resume) with it.
-/// The chosen goal is mapped back to its drive and written to [`Committed`]. An empty
-/// candidate set clears the commitment.
-fn commit_and_select(world: &mut World, bird: EntityId, hysteresis: u32) -> Option<(Drive, Goal)> {
+/// The chosen goal is mapped back to its drive and written to [`Incumbent`]. An empty
+/// candidate set clears the incumbent.
+fn resume_and_select(world: &mut World, bird: EntityId, hysteresis: u32) -> Option<(Drive, Goal)> {
     let candidates = drive_goals(world, bird);
     if candidates.is_empty() {
         world
-            .remove::<Committed>(bird)
+            .remove::<Incumbent>(bird)
             .expect("a drive candidate names a live bird");
         return None;
     }
 
-    let incumbent = world.get::<Committed>(bird).map(|c| c.0).and_then(|tag| {
+    let incumbent = world.get::<Incumbent>(bird).map(|c| c.0).and_then(|tag| {
         candidates
             .iter()
             .find(|(drive, _)| *drive == tag)
@@ -306,7 +306,7 @@ fn commit_and_select(world: &mut World, bird: EntityId, hysteresis: u32) -> Opti
         .find(|(_, goal)| goal.predicate == chosen.predicate)
         .expect("the chosen goal came from a candidate");
     world
-        .insert(bird, Committed(drive))
+        .insert(bird, Incumbent(drive))
         .expect("the selected drive belongs to a live bird");
     Some((drive, goal))
 }
@@ -321,7 +321,7 @@ pub fn hoard(ctx: &mut SystemCtx) {
         return;
     }
 
-    // Collect first: pursuing a plan below mutates the same world we would otherwise
+    // Collect first: pursuing a goal below mutates the same world we would otherwise
     // be iterating.
     let birds: Vec<EntityId> = ctx
         .world
@@ -342,13 +342,13 @@ pub fn hoard(ctx: &mut SystemCtx) {
         metabolize(ctx.world, bird);
         give_up_unreachable(ctx.world, bird);
 
-        // Drives -> arbiter (resumed from the persisted commitment) -> manager ->
-        // perform. Commitment is what stops the two drives thrashing the bead.
-        let Some((_drive, goal)) = commit_and_select(ctx.world, bird, HYSTERESIS) else {
+        // Drives -> arbiter (resumed from the persisted incumbent) -> manager ->
+        // perform. The incumbent is what stops the two drives thrashing the bead.
+        let Some((_drive, goal)) = resume_and_select(ctx.world, bird, HYSTERESIS) else {
             Manager::scoped(ctx.world, |manager, _| manager.release(bird));
             continue;
         };
-        Manager::scoped(ctx.world, |manager, _| manager.commit(bird, goal.predicate));
+        Manager::scoped(ctx.world, |manager, _| manager.pursue(bird, goal.predicate));
     }
 }
 
@@ -413,7 +413,7 @@ mod tests {
     use crate::exits::{LeadsFrom, LeadsTo};
     use crate::kinds::{Container, Creature, Exit, Item, Shiny};
     use crate::memory::Sighting;
-    use musce::action::{Audience, Outbound};
+    use musce::action::{Audience, StagedEvent};
     use musce::world::EntityBuilder;
     use musce::world::{Description, Locus, Name};
     use std::time::SystemTime;
@@ -486,7 +486,7 @@ mod tests {
     }
 
     /// Run `hoard` at an explicit tick, returning its emitted outbound buffer.
-    fn tick(world: &mut World, tick: u64) -> Vec<Outbound> {
+    fn tick(world: &mut World, tick: u64) -> Vec<StagedEvent> {
         let affordances =
             crate::affordances::build(world, &musce::action::CapRegistry::new()).unwrap();
         let mut out = Vec::new();
@@ -512,7 +512,7 @@ mod tests {
         w.get::<Hoarder>(bird).map(|h| h.urge).unwrap_or(0)
     }
 
-    fn room_narration(out: &[Outbound]) -> Vec<String> {
+    fn room_narration(out: &[StagedEvent]) -> Vec<String> {
         out.iter()
             .filter(|o| matches!(o.event.to, Audience::Locus(_)))
             .map(|o| o.event.text.clone())
@@ -573,7 +573,7 @@ mod tests {
 
     /// The hoard drive across rooms: a magpie holding a bead in the loft flies
     /// up to its nest in the roost and stows the bead there. The route is the
-    /// walk to the roost, then the plan there.
+    /// walk to the roost, then the step there.
     #[test]
     fn a_magpie_flies_its_bead_home() {
         let mut f = fixture();
@@ -637,7 +637,7 @@ mod tests {
     }
 
     /// A bead loose in the loft and the nest up in the roost: the magpie takes
-    /// the bead, flies up, and stows it. Each plan step may walk first, so
+    /// the bead, flies up, and stows it. Each route step may walk first, so
     /// the route is two steps.
     #[test]
     fn a_magpie_takes_a_bead_here_to_a_nest_elsewhere() {
@@ -777,12 +777,12 @@ mod tests {
     }
 
     /// The arbiter earns its keep: with hoarding and admiring both pressing, the bead
-    /// is pulled toward the nest and toward the hand at once. Cross-tick commitment
-    /// makes the bird finish one before switching; without it the two drives thrash
+    /// is pulled toward the nest and toward the hand at once. Holding the incumbent
+    /// across ticks makes the bird finish one before switching; without it the two drives thrash
     /// the bead between hand and nest almost every tick. The move count is the oracle:
-    /// the committed bird moves the bead far less, while still serving both drives.
+    /// the bird that holds its incumbent moves the bead far less, while still serving both drives.
     #[test]
-    fn commitment_stops_the_two_drives_thrashing_the_bead() {
+    fn the_incumbent_stops_the_two_drives_thrashing_the_bead() {
         const TICKS: u64 = 24;
 
         // Treatment: the real loop, with the persisted incumbent and the hysteresis
@@ -803,14 +803,14 @@ mod tests {
             prev = now;
         }
 
-        // Control: the same metabolism, drives, and pursuit, but no commitment (a fresh
+        // Control: the same metabolism, drives, and pursuit, but no incumbent (a fresh
         // zero-band arbiter each tick). Only the selection policy differs, so the move
-        // gap is attributable to commitment alone.
+        // gap is attributable to the incumbent alone.
         let mut c = fixture_with(5);
         let mut control_moves = 0;
         let mut prev = c.world.container_of(c.bead);
         for n in 1..=TICKS {
-            tick_no_commitment(&mut c.world, HOARD_EVERY * n);
+            tick_no_incumbent(&mut c.world, HOARD_EVERY * n);
             let now = c.world.container_of(c.bead);
             if now != prev {
                 control_moves += 1;
@@ -820,14 +820,14 @@ mod tests {
 
         assert!(
             visited_hand && visited_nest,
-            "commitment still serves both drives (held and stowed), not frozen: \
+            "the incumbent still serves both drives (held and stowed), not frozen: \
              hand={visited_hand} nest={visited_nest}"
         );
-        assert!(treated_moves >= 2, "the committed bird still acts");
+        assert!(treated_moves >= 2, "the bird with an incumbent still acts");
         assert!(
             control_moves >= 2 * treated_moves,
-            "commitment cuts the thrash: committed {treated_moves} moves vs \
-             uncommitted {control_moves}"
+            "the incumbent cuts the thrash: {treated_moves} moves with it vs \
+             {control_moves} without"
         );
     }
 
@@ -837,7 +837,7 @@ mod tests {
     #[test]
     fn a_perform_error_stops_the_pursuit_instead_of_replanning() {
         use musce::action::schema::{
-            ActionOutcome, AffordanceId, AffordanceSchema, Effect, Guard, Parameter, ParameterId,
+            ActionResults, AffordanceId, AffordanceSchema, Effect, Guard, Parameter, ParameterId,
             ParameterMode, Resolution,
         };
         use musce::action::state::StateRegistry;
@@ -896,7 +896,7 @@ mod tests {
                 }
                 let item = action.inputs()[0].as_entity().unwrap();
                 ctx.world.move_entity(item, ctx.actor()).unwrap();
-                HandlerOutcome::committed(ActionOutcome::empty())
+                HandlerOutcome::committed(ActionResults::empty())
             })
             .unwrap();
         let registry = builder.build(&f.world).unwrap();
@@ -916,7 +916,7 @@ mod tests {
             ],
         );
 
-        Manager::scoped(&mut f.world, |manager, _| manager.commit(f.magpie, goal));
+        Manager::scoped(&mut f.world, |manager, _| manager.pursue(f.magpie, goal));
         crate::agency::pursue_for(&mut f.world, &registry, HOARD_EVERY, 10);
 
         assert_eq!(attempts.load(Ordering::SeqCst), 1);
@@ -924,11 +924,11 @@ mod tests {
         assert_eq!(f.world.container_of(second), Some(f.room));
     }
 
-    /// The no-commitment control loop: the same shared metabolism, drives, and pursuit
+    /// The no-incumbent control loop: the same shared metabolism, drives, and pursuit
     /// as `hoard`, but selecting with a fresh zero-band arbiter each tick and never
-    /// persisting a commitment. This is the 2a behaviour the arbiter's commitment
+    /// persisting an incumbent. This is the 2a behaviour the arbiter's incumbent
     /// improves on, run side by side in the oracle above.
-    fn tick_no_commitment(world: &mut World, tick: u64) {
+    fn tick_no_incumbent(world: &mut World, tick: u64) {
         if tick == 0 || !tick.is_multiple_of(HOARD_EVERY) {
             return;
         }
@@ -955,7 +955,7 @@ mod tests {
                 .find(|(_, goal)| goal.predicate == chosen.predicate)
                 .map(|(_, goal)| goal)
                 .expect("the chosen goal came from a candidate");
-            Manager::scoped(world, |manager, _| manager.commit(bird, goal.predicate));
+            Manager::scoped(world, |manager, _| manager.pursue(bird, goal.predicate));
         }
         let affordances =
             crate::affordances::build(world, &musce::action::CapRegistry::new()).unwrap();

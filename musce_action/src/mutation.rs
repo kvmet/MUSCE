@@ -1,30 +1,30 @@
-//! The executor: the single structural mutation path. `execute` applies one
-//! typed `Action` to the world and enforces only the invariants that hold for
-//! every source (the entity exists, the containment graph stays acyclic). It runs
-//! no gameplay rules and emits no perception events; those live one layer up in
-//! the affordance handlers. See `docs/architecture/actions.md`.
+//! The single structural mutation path. `apply` writes one typed `Mutation` to
+//! the world and enforces only the invariants that hold for every source (the
+//! entity exists, the containment graph stays acyclic). It runs no gameplay rules
+//! and emits no perception events; those live one layer up in the affordance
+//! handlers. See `docs/architecture/mutations.md`.
 
 use std::fmt;
 
-use musce_core::{EntityId, MutateError, RelationError, Value, World};
+use musce_core::{EntityId, Json, MutateError, RelationError, World};
 
 /// The structural mutation vocabulary: the typed reflection of the bucket-1
 /// `World` mutators. Movement, lifecycle, and type-erased component edits. The
-/// executor stays this small; gameplay rules and perception live one layer up.
+/// mutation path stays this small; gameplay rules and perception live one layer up.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Action {
+pub enum Mutation {
     /// Move an entity into a container (a room, a pack, another container).
     Move { entity: EntityId, into: EntityId },
     /// Spawn a root entity from a tag->value component blob. Location-less:
     /// placement is a separate `Move` the caller composes when it makes sense.
-    Create { components: Value },
+    Create { components: Json },
     /// Despawn an entity. Its contents reparent up per the containment cascade.
     Destroy { entity: EntityId },
     /// Deserialize-and-overwrite one component on a live entity (whole-component).
     SetComponent {
         entity: EntityId,
         tag: String,
-        value: Value,
+        value: Json,
     },
     /// Remove one component by tag from a live entity.
     RemoveComponent { entity: EntityId, tag: String },
@@ -40,10 +40,10 @@ pub enum Action {
     Unrelate { source: EntityId, kind: String },
 }
 
-/// Stable operation context attached to executor errors that are not naturally
+/// Stable operation context attached to apply errors that are not naturally
 /// owned by a component or relation subsystem.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ActionKind {
+pub enum MutationKind {
     Move,
     Create,
     Destroy,
@@ -53,97 +53,97 @@ pub enum ActionKind {
     Unrelate,
 }
 
-impl fmt::Display for ActionKind {
+impl fmt::Display for MutationKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{self:?}")
     }
 }
 
-/// A structural violation from `execute`. A correct handler validates its rules
-/// before committing, so an `ExecError` signals a bug (a handler skipped a check
-/// or computed a bad destination), not ordinary rejected play. Thin wrapper over
+/// A structural violation from `apply`. A correct handler validates its rules
+/// before committing, so an `ApplyError` signals a bug (a handler skipped a check
+/// or computed a bad destination), not an ordinary refusal. Thin wrapper over
 /// the core mutation errors.
 #[derive(Debug)]
-pub enum ExecError {
+pub enum ApplyError {
     NoSuchEntity {
-        operation: ActionKind,
+        operation: MutationKind,
         entity: EntityId,
     },
     Relation(RelationError),
     Mutate(MutateError),
 }
 
-impl From<RelationError> for ExecError {
+impl From<RelationError> for ApplyError {
     fn from(e: RelationError) -> Self {
-        ExecError::Relation(e)
+        ApplyError::Relation(e)
     }
 }
 
-impl From<MutateError> for ExecError {
+impl From<MutateError> for ApplyError {
     fn from(e: MutateError) -> Self {
-        ExecError::Mutate(e)
+        ApplyError::Mutate(e)
     }
 }
 
-impl fmt::Display for ExecError {
+impl fmt::Display for ApplyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ExecError::NoSuchEntity { operation, entity } => {
+            ApplyError::NoSuchEntity { operation, entity } => {
                 write!(f, "structural error: {operation} has no entity {entity:?}")
             }
-            ExecError::Relation(e) => write!(f, "structural error: {e}"),
-            ExecError::Mutate(e) => write!(f, "structural error: {e}"),
+            ApplyError::Relation(e) => write!(f, "structural error: {e}"),
+            ApplyError::Mutate(e) => write!(f, "structural error: {e}"),
         }
     }
 }
 
-impl std::error::Error for ExecError {
+impl std::error::Error for ApplyError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            ExecError::NoSuchEntity { .. } => None,
-            ExecError::Relation(e) => Some(e),
-            ExecError::Mutate(e) => Some(e),
+            ApplyError::NoSuchEntity { .. } => None,
+            ApplyError::Relation(e) => Some(e),
+            ApplyError::Mutate(e) => Some(e),
         }
     }
 }
 
-/// Apply one action to the world. Returns the action's **subject** (the
+/// Apply one mutation to the world. Returns the mutation's **subject** (the
 /// moved/created/destroyed/edited entity); for `Create` that is the only way the
-/// caller learns the new id. Returns `ExecError` only on a structural violation,
-/// which the action's source is expected to have already ruled out.
+/// caller learns the new id. Returns `ApplyError` only on a structural violation,
+/// which the mutation's source is expected to have already ruled out.
 ///
 /// Structural facts are not emitted here. A mutation can cascade through the
-/// relation layer *below* `execute` (a despawn may take related entities with it),
+/// relation layer *below* `apply` (a despawn may take related entities with it),
 /// so facts are emitted at the `World` mutator layer (`despawn`), which is the only
-/// place that observes those cascade removals; `execute` stays untouched. A fact
+/// place that observes those cascade removals; `apply` stays untouched. A fact
 /// is a typed observation (`Fact::Destroyed`), **not** a perception `Event`, read
-/// by reaction systems via `SystemCtx::facts`. See `docs/architecture/actions.md`.
-pub fn execute(world: &mut World, action: Action) -> Result<EntityId, ExecError> {
+/// by reaction systems via `SystemCtx::facts`. See `docs/architecture/mutations.md`.
+pub fn apply(world: &mut World, action: Mutation) -> Result<EntityId, ApplyError> {
     match action {
-        Action::Move { entity, into } => {
+        Mutation::Move { entity, into } => {
             world.move_entity(entity, into)?;
             Ok(entity)
         }
-        Action::Create { components } => Ok(world.create(&components)?),
-        Action::Destroy { entity } => {
+        Mutation::Create { components } => Ok(world.create(&components)?),
+        Mutation::Destroy { entity } => {
             if !world.contains(entity) {
-                return Err(ExecError::NoSuchEntity {
-                    operation: ActionKind::Destroy,
+                return Err(ApplyError::NoSuchEntity {
+                    operation: MutationKind::Destroy,
                     entity,
                 });
             }
             world.despawn(entity);
             Ok(entity)
         }
-        Action::SetComponent { entity, tag, value } => {
+        Mutation::SetComponent { entity, tag, value } => {
             world.set_component(entity, &tag, value)?;
             Ok(entity)
         }
-        Action::RemoveComponent { entity, tag } => {
+        Mutation::RemoveComponent { entity, tag } => {
             world.remove_component(entity, &tag)?;
             Ok(entity)
         }
-        Action::Relate {
+        Mutation::Relate {
             source,
             target,
             kind,
@@ -151,7 +151,7 @@ pub fn execute(world: &mut World, action: Action) -> Result<EntityId, ExecError>
             world.relate_tag(source, target, &kind)?;
             Ok(source)
         }
-        Action::Unrelate { source, kind } => {
+        Mutation::Unrelate { source, kind } => {
             world.unrelate_tag(source, &kind)?;
             Ok(source)
         }
@@ -170,8 +170,8 @@ mod tests {
         w.spawn(b).unwrap()
     }
 
-    // Container/item are app kinds, not engine machinery, so these executor tests
-    // (which exercise the kind-agnostic structural actions) use bare entities: a
+    // Container/item are app kinds, not engine machinery, so these mutation tests
+    // (which exercise the kind-agnostic structural mutations) use bare entities: a
     // "container" is just something other things get moved into.
     fn container(w: &mut World) -> EntityId {
         w.spawn(EntityBuilder::new()).unwrap()
@@ -184,26 +184,26 @@ mod tests {
     /// A component blob `{ "locus": null, "description": <desc> }`, built through
     /// the re-exported JSON types (the action layer has no serde_json of its own).
     /// `locus` stands in as a core-registered marker so `create` accepts the blob.
-    fn locus_blob(desc: &str) -> Value {
+    fn locus_blob(desc: &str) -> Json {
         let mut m = Map::new();
-        m.insert("locus".into(), Value::Null);
-        m.insert("description".into(), Value::String(desc.into()));
-        Value::Object(m)
+        m.insert("locus".into(), Json::Null);
+        m.insert("description".into(), Json::String(desc.into()));
+        Json::Object(m)
     }
 
     #[test]
     fn create_reports_id_exhaustion() {
         let mut world = World::new();
         world.load(&[], u64::MAX).unwrap();
-        let result = execute(
+        let result = apply(
             &mut world,
-            Action::Create {
+            Mutation::Create {
                 components: locus_blob("full"),
             },
         );
         assert!(matches!(
             result,
-            Err(ExecError::Mutate(MutateError::IdSpaceExhausted))
+            Err(ApplyError::Mutate(MutateError::IdSpaceExhausted))
         ));
         assert_eq!(world.entity_count(), 0);
         assert_eq!(world.next_id(), u64::MAX);
@@ -215,9 +215,9 @@ mod tests {
         let hall = locus(&mut w);
         let sword = item(&mut w);
 
-        execute(
+        apply(
             &mut w,
-            Action::Move {
+            Mutation::Move {
                 entity: sword,
                 into: hall,
             },
@@ -233,13 +233,13 @@ mod tests {
         let mut w = World::new();
         let a = container(&mut w);
         let b = container(&mut w);
-        execute(&mut w, Action::Move { entity: b, into: a }).unwrap();
+        apply(&mut w, Mutation::Move { entity: b, into: a }).unwrap();
 
-        // a into b would close a loop; the executor reflects the structural reject.
-        let err = execute(&mut w, Action::Move { entity: a, into: b });
+        // a into b would close a loop; `apply` reflects the structural reject.
+        let err = apply(&mut w, Mutation::Move { entity: a, into: b });
         assert!(matches!(
             err,
-            Err(ExecError::Relation(RelationError::Cycle { .. }))
+            Err(ApplyError::Relation(RelationError::Cycle { .. }))
         ));
     }
 
@@ -249,16 +249,16 @@ mod tests {
         let hall = locus(&mut w);
         let ghost = EntityId(9999); // never spawned
 
-        let err = execute(
+        let err = apply(
             &mut w,
-            Action::Move {
+            Mutation::Move {
                 entity: ghost,
                 into: hall,
             },
         );
         assert!(matches!(
             err,
-            Err(ExecError::Relation(RelationError::NoSuchEntity { .. }))
+            Err(ApplyError::Relation(RelationError::NoSuchEntity { .. }))
         ));
     }
 
@@ -267,9 +267,9 @@ mod tests {
         let mut w = World::new();
         let hall = locus(&mut w);
         let sword = item(&mut w);
-        let subject = execute(
+        let subject = apply(
             &mut w,
-            Action::Move {
+            Mutation::Move {
                 entity: sword,
                 into: hall,
             },
@@ -281,9 +281,9 @@ mod tests {
     #[test]
     fn create_returns_new_id_with_components() {
         let mut w = World::new();
-        let id = execute(
+        let id = apply(
             &mut w,
-            Action::Create {
+            Mutation::Create {
                 components: locus_blob("a torch"),
             },
         )
@@ -302,7 +302,7 @@ mod tests {
         w.move_entity(bag, hall).unwrap();
         w.move_entity(coin, bag).unwrap();
 
-        let subject = execute(&mut w, Action::Destroy { entity: bag }).unwrap();
+        let subject = apply(&mut w, Mutation::Destroy { entity: bag }).unwrap();
 
         assert_eq!(subject, bag);
         assert!(!w.contains(bag));
@@ -314,11 +314,11 @@ mod tests {
     fn destroy_rejects_a_missing_subject_with_operation_context() {
         let mut w = World::new();
         let missing = EntityId(99_999);
-        let error = execute(&mut w, Action::Destroy { entity: missing });
+        let error = apply(&mut w, Mutation::Destroy { entity: missing });
         assert!(matches!(
             error,
-            Err(ExecError::NoSuchEntity {
-                operation: ActionKind::Destroy,
+            Err(ApplyError::NoSuchEntity {
+                operation: MutationKind::Destroy,
                 entity,
             }) if entity == missing
         ));
@@ -329,23 +329,23 @@ mod tests {
         let mut w = World::new();
         let it = item(&mut w);
 
-        execute(
+        apply(
             &mut w,
-            Action::SetComponent {
+            Mutation::SetComponent {
                 entity: it,
                 tag: "description".into(),
-                value: Value::String("a worn map".into()),
+                value: Json::String("a worn map".into()),
             },
         )
         .unwrap();
         assert_eq!(
             w.component_value(it, "description").unwrap(),
-            Some(Value::String("a worn map".into()))
+            Some(Json::String("a worn map".into()))
         );
 
-        execute(
+        apply(
             &mut w,
-            Action::RemoveComponent {
+            Mutation::RemoveComponent {
                 entity: it,
                 tag: "description".into(),
             },
@@ -361,30 +361,30 @@ mod tests {
 
         // Relation tag on Create.
         let mut m = Map::new();
-        m.insert("contained_by".into(), Value::from(1u64));
-        let err = execute(
+        m.insert("contained_by".into(), Json::from(1u64));
+        let err = apply(
             &mut w,
-            Action::Create {
-                components: Value::Object(m),
+            Mutation::Create {
+                components: Json::Object(m),
             },
         );
         assert!(matches!(
             err,
-            Err(ExecError::Mutate(MutateError::RelationTag(_)))
+            Err(ApplyError::Mutate(MutateError::RelationTag(_)))
         ));
 
         // Identity tag on SetComponent.
-        let err = execute(
+        let err = apply(
             &mut w,
-            Action::SetComponent {
+            Mutation::SetComponent {
                 entity: it,
                 tag: "id".into(),
-                value: Value::from(7u64),
+                value: Json::from(7u64),
             },
         );
         assert!(matches!(
             err,
-            Err(ExecError::Mutate(MutateError::IdentityTag(_)))
+            Err(ApplyError::Mutate(MutateError::IdentityTag(_)))
         ));
     }
 
@@ -394,9 +394,9 @@ mod tests {
         let controller = item(&mut w);
         let puppet = item(&mut w);
 
-        let subject = execute(
+        let subject = apply(
             &mut w,
-            Action::Relate {
+            Mutation::Relate {
                 source: puppet,
                 target: controller,
                 kind: "controlled_by".into(),
@@ -407,9 +407,9 @@ mod tests {
         assert_eq!(w.target_of::<Controls>(puppet), Some(controller));
         assert_eq!(w.sources_of::<Controls>(controller), &[puppet]);
 
-        execute(
+        apply(
             &mut w,
-            Action::Unrelate {
+            Mutation::Unrelate {
                 source: puppet,
                 kind: "controlled_by".into(),
             },
@@ -423,9 +423,9 @@ mod tests {
         let mut w = World::new();
         let a = item(&mut w);
         let b = item(&mut w);
-        let err = execute(
+        let err = apply(
             &mut w,
-            Action::Relate {
+            Mutation::Relate {
                 source: a,
                 target: b,
                 kind: "no_such_relation".into(),
@@ -433,7 +433,7 @@ mod tests {
         );
         assert!(matches!(
             err,
-            Err(ExecError::Relation(RelationError::UnknownKind(_)))
+            Err(ApplyError::Relation(RelationError::UnknownKind(_)))
         ));
     }
 
@@ -441,16 +441,16 @@ mod tests {
     fn unrelate_unknown_kind_is_exec_error() {
         let mut w = World::new();
         let a = item(&mut w);
-        let err = execute(
+        let err = apply(
             &mut w,
-            Action::Unrelate {
+            Mutation::Unrelate {
                 source: a,
                 kind: "no_such_relation".into(),
             },
         );
         assert!(matches!(
             err,
-            Err(ExecError::Relation(RelationError::UnknownKind(_)))
+            Err(ApplyError::Relation(RelationError::UnknownKind(_)))
         ));
     }
 
@@ -458,16 +458,16 @@ mod tests {
     fn unrelate_rejects_a_missing_source_with_relation_context() {
         let mut w = World::new();
         let missing = EntityId(99_999);
-        let error = execute(
+        let error = apply(
             &mut w,
-            Action::Unrelate {
+            Mutation::Unrelate {
                 source: missing,
                 kind: "controlled_by".into(),
             },
         );
         assert!(matches!(
             error,
-            Err(ExecError::Relation(RelationError::NoSuchEntity {
+            Err(ApplyError::Relation(RelationError::NoSuchEntity {
                 kind,
                 role: musce_core::RelationRole::Source,
                 entity,

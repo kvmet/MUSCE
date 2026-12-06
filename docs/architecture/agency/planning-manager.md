@@ -25,25 +25,26 @@ first factor. [Relevance](#follow-on-engine-side-relevance) owns the second.
 An actor replans only when its route can no longer be trusted or its goal
 changed. Each case below is a request to the manager:
 
-- **A new commitment.** The [arbiter](arbiter.md) committed to a different goal:
-  a challenger cleared the hysteresis band, or the incumbent retired. A goal of
-  lower priority than the commitment does not displace it, so it causes no
+- **A new goal.** The [arbiter](arbiter.md) selected a different goal: a
+  challenger cleared the hysteresis band, or the incumbent retired. A goal of
+  lower priority than the incumbent does not displace it, so it causes no
   replan. Goal tracking is therefore the main control on planning load. The app
-  commits the arbiter's choice each time its drives run. The same goal changes
+  passes the arbiter's choice to `Manager::pursue` each time its drives run.
+  The same goal changes
   nothing; a new goal, a goal with no pursuit, or a goal whose pursuit stopped
   starts a fresh pursuit.
-- **A failed beat.** The [driver](execution.md) already replans on a refusal, on
-  a beat with no modeled successor at the live world, and on an excluded result.
+- **A failed turn.** The [driver](execution.md) already replans on a refusal, on
+  a step with no modeled successor at the live world, and on an excluded result.
   A mismatch stops the pursuit and is not a request.
 - **An app trigger.** The app asks for a replan when its own policy says the
   route is stale, for example when another character interacts with the actor.
   The trigger is a call, so the engine names no trigger kinds.
 - **The staleness interval.** An actor replans once the interval has passed
-  since its last plan attempt. The interval is app configuration, likely 10 to
+  since its last planning run. The interval is app configuration, likely 10 to
   60 s. It catches a better route that new knowledge opened, because no failure
-  ever reports one, and it retries an actor whose last plan found no route. A
-  staleness replan forgets the groundings a handler refused before, so it may
-  retry one; a replan after a failed beat keeps them.
+  ever reports one, and it retries an actor whose last request found no route. A
+  staleness replan forgets the actions a handler refused before, so it may
+  retry one; a replan after a failed turn keeps them.
 
 An already true goal needs no request: the driver completes it before planning.
 
@@ -52,10 +53,10 @@ An already true goal needs no request: the driver completes it before planning.
 Requests wait in a queue, served first in, first out. Each tick the manager
 spends a work budget across the queue, counted in meter units, which track time
 within 2x. The budget is a fixed number of units, set in app configuration. A
-plan that overruns the rest of a tick's budget finishes, and the overrun comes
-out of the next ticks' budgets, so the budget is the average planning work per
-tick. The per-plan meter stays as the runaway cutoff for one pathological
-query. Planning load is set by the per-tick budget instead.
+request that overruns the rest of a tick's budget finishes, and the overrun
+comes out of the next ticks' budgets, so the budget is the average planning work
+per tick. The per-request meter stays as the runaway cutoff for one pathological
+request. Planning load is set by the per-tick budget instead.
 
 An actor holds at most one queued request. A new request for the same actor
 replaces the older one but keeps the older one's place, so a burst of triggers
@@ -67,8 +68,8 @@ What the actor does while its request waits depends on the request:
 
 - **A staleness or app-trigger request.** The actor keeps running its old
   route. The route may be stale, which is safe (below).
-- **A new commitment.** The actor idles. Its old route serves the old goal.
-- **A failed beat.** The actor idles. It has no route left to run.
+- **A new goal.** The actor idles. Its old route serves the old goal.
+- **A failed turn.** The actor idles. It has no route left to run.
 
 ## A tick
 
@@ -77,21 +78,21 @@ tick, and puts it back:
 
 1. Drop the pursuit of each destroyed actor.
 2. Request a staleness replan for each actor whose interval has passed.
-3. Run one beat for each actor with a route. A beat's request, perform, and
+3. Run one turn for each actor with a route. A turn's dispatch, perform, and
    commit check run back to back, because the check reads the world as dispatch
    saw it.
 4. Plan the queued requests, oldest first, within the tick's budget. A route
    planned this tick runs from the next.
 
-The app commits, requests, and releases through `Manager::scoped`, which puts
+The app pursues, replans, and releases through `Manager::scoped`, which puts
 the manager back when its closure returns. `Manager::abandoned` gives the goal
-of an actor whose last plan found no route, so a drive can give that goal up
+of an actor whose last request found no route, so a drive can give that goal up
 instead of waiting on the staleness retry. The app passes the verdict, the
-weights, and a `KnowledgePolicy` to each tick, so each plan and beat reads the
-actor's current knowledge. A beat reads only what the actor perceives; a plan
-also reads its rungs ([movement](movement.md)). The manager holds each actor's driver, keyed by
-actor, in memory only. After a reboot the app's next drive tick commits each
-persisted goal again, which starts a fresh pursuit.
+weights, and a `KnowledgePolicy` to each tick, so each request and turn reads
+the actor's current knowledge. A turn reads only what the actor perceives; a
+request also reads its rungs ([movement](movement.md)). The manager holds each
+actor's driver, keyed by actor, in memory only. After a reboot the app's next
+drive tick pursues each persisted goal again, which starts a fresh pursuit.
 
 ## Where planning runs
 
@@ -99,32 +100,32 @@ Planning runs on the sim thread, inside the per-tick budget. The sim thread
 stays the only writer of the [world](../concurrency.md), and the planner reads
 the live world, so no copy is made.
 
-The driver's two steps are separate: `Driver::beat` runs the route and never
-plans, and `Driver::plan` replaces the route. The manager calls the plan step
+The driver's two halves are separate: `Driver::turn` runs the route and never
+plans, and `Driver::plan` replaces the route. The manager calls `Driver::plan`
 for each request, and the app systems never call the planner.
 
 At 0.66 ms per replan at 40 items, 1,000 actors replanning once per 10 s spend
 0.07 s of compute every second, which fits in one core's spare tick time. The
 worst case, every actor replanning every 200 ms, would spend 3.3 s every
 second. If measured load gets near that, planning moves to a worker. The queue,
-the budget, and the plan step stay the same.
+the budget, and `Driver::plan` stay the same.
 
-Each beat also costs a commit check outside the planning budget. The check
+Each turn also costs a commit check outside the planning budget. The check
 reads only the slots the commit wrote ([execution.md](execution.md#checking-a-commit)),
-so its cost follows the commit, not the world. A whole beat, check included,
+so its cost follows the commit, not the world. A whole turn, check included,
 costs about 35 us at 10,000 entities ([benchmarks.md](../benchmarks.md)).
 
 ## Why a stale route is safe
 
 A route kept while a replan waits, or planned a tick before it runs, may be
-stale. That costs at most one refused beat, never a wrong commit:
+stale. That costs at most one refused action, never a wrong commit:
 
-- Dispatch rechecks each beat at the live world: input liveness, the gate, and
+- Dispatch rechecks each step at the live world: input liveness, the gate, and
   the guards.
 - The commit check compares each commit with the modeled transition from the
   live world at dispatch.
 - A refusal requests a replan from the app's current knowledge, and a handler's
-  refusal also excludes the grounding.
+  refusal also excludes the action.
 
 ## Deferred
 
@@ -133,10 +134,10 @@ stale. That costs at most one refused beat, never a wrong commit:
   name the changed slots a route reads, so a change to one of them requests a
   replan.
 - **Priority order.** A queue ordered by request kind, with aging, if measured
-  latency for failed beats calls for it.
+  latency for failed turns calls for it.
 - **A budget that follows the tick's spare time.**
 - **The worker.** The world and the registry are `Sync`, so a tick's queued
-  plans can run on scoped threads over the live `&World` while the sim thread
+  requests can run on scoped threads over the live `&World` while the sim thread
   waits, with no copy; this needs `Weights: Sync`. Planning that overlaps the
   sim thread's writes needs a copy instead: a room-scoped `World`, or a read
   interface the planner takes in place of `&World`, which the action layer's
@@ -178,8 +179,9 @@ A schema whose goal-relevant effect writes the actor or a constant, such as
 
 ## Relation to the other docs
 
-- [arbiter.md](arbiter.md): the commitment whose changes are the main request.
+- [arbiter.md](arbiter.md): the incumbent goal, whose changes are the main
+  source of requests.
 - [execution.md](execution.md): the driver, its replans, and the commit check.
-- [planner.md](planner.md): the query each request runs.
+- [planner.md](planner.md): the queries each request runs.
 - [../concurrency.md](../concurrency.md): the single sim thread.
 - [../benchmarks.md](../benchmarks.md): the measured cost per replan.

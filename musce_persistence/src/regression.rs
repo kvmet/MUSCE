@@ -17,7 +17,7 @@ async fn invalid_snapshot_preserves_saved_state() {
     store.save(&world.snapshot()).await.unwrap();
     let valid = serde_json::json!({"id": id.0, "description": "replacement"});
     let invalid_values = [
-        Value::Null,
+        Json::Null,
         serde_json::json!({}),
         serde_json::json!({"id": "wrong"}),
         serde_json::json!({"id": id.0 + 1}),

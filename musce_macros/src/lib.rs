@@ -748,8 +748,8 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
         #visibility fn #action_name(
             __musce_actor: ::musce::world::EntityId,
             #(#action_arguments,)*
-        ) -> ::musce::action::schema::GroundAction {
-            ::musce::action::schema::GroundAction::new(
+        ) -> ::musce::action::schema::Action {
+            ::musce::action::schema::Action::new(
                 ::musce::action::schema::AffordanceId::new(#const_name)
                     .expect("macro-validated affordance id"),
                 __musce_actor,
@@ -777,7 +777,7 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
 
             fn decode_inputs(
                 &self,
-                action: &::musce::action::schema::GroundAction,
+                action: &::musce::action::schema::Action,
             ) -> ::std::result::Result<Self::Inputs, ::musce::action::AdapterError> {
                 let [#(#input_names),*] = action.inputs() else {
                     return Err(::musce::action::AdapterError::new(concat!(
@@ -810,8 +810,8 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
             fn encode_results(
                 &self,
                 results: &Self::Results,
-            ) -> ::musce::action::schema::ActionOutcome {
-                ::musce::action::schema::ActionOutcome::new(vec![#(#result_values),*])
+            ) -> ::musce::action::schema::ActionResults {
+                ::musce::action::schema::ActionResults::new(vec![#(#result_values),*])
             }
 
             fn narrate(
