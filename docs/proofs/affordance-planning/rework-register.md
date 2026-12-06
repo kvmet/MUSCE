@@ -161,3 +161,38 @@ identity reduction conditions with the witness floor (C-D3.7) and the C-T3.4
 relabeling lemma replace the Text representation. A future Symbol state slot (audit
 L0.5) would be its own extension and owes a fresh representation and transition
 proof; nothing in Layer 0 anticipates it.
+
+### Rebased witness (specification revision)
+
+Step `j`'s witness is step `j`'s world read as a node: the supporting successor
+of step `j-1`, or the root at step 0, with its observation and frontier replaced
+by the read and its store and steps kept (D5.3). The world supplies a read
+before each step after the first and before the terminal check, and the goal is
+evaluated on the terminal read. A dispatchable step whose witness has no
+successor under its label is `Stale` (D5.6): it is not performed, and execution
+stops. T5.2(3) concludes a rebased route, each step an edge of the model from
+its witness, and T6.1(2) gives that route the label sequence's cost, since
+rebasing keeps the prefix that the weights read.
+
+- Rationale: the planning manager runs one beat per tick, so other actors
+  commit between beats, and before step 0 too, since a route planned this tick
+  runs from the next. A witness carried from the last commit then disagrees
+  with the world the next step reads. A premise that nothing commits between
+  beats would make C1 vacuous for every pursuit the manager runs.
+- Cost: T5.2(3) and T6.1(2) claim a rebased route, not a route from the root.
+  When nothing commits between steps, the rebased route is a route from the
+  root and the old claims return as corollaries (`t6_1_quiet`, `c1_quiet`).
+- Unchanged: D5.1, D5.2, D5.4, T5.1, T5.4, and premises 1 to 3 of D6.1. T5.1
+  and `t5_1_faithful` need only an admitted query, which a rerooted one is.
+- checks/composition.py: a noise commit before step 0 or step 1 gives the
+  rebasing reference `Success` and the carried-witness mutant `Mismatch`; a
+  retarget before the terminal check gives `Mismatch`; quiet runs agree. The
+  carried-witness mutant fails the check.
+- Rust: `a_commit_between_beats_leaves_the_route_supported`, which fails when
+  the driver's baseline is carried from the last commit.
+- Lean: `World.read`, `Rebases`, `rebaseNode`, `PlanQuery.reroot`,
+  `PlanQuery.rebases`, `RRoute`, and `c1` over the rerooted query
+  ([Lean coverage](lean-coverage.md)); a validator that never rebases fails the
+  `Rebases` law.
+- Production: implemented
+  ([correspondence map](implementation-correspondence.md)).

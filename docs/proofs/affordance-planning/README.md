@@ -9,8 +9,10 @@
 > Layer 0 rework (register steps 1 through 7) is approved. The guided search
 > entry (D4.4's `Route`, D4.9, D4.10, D4.11, T4.7, T4.8) and T6.1's `Route` case
 > are written, pending review, outside the Lean target (P6), with D4.10.2's
-> relevant groundings and T4.8's Lemmas D through F. Production
-> implementation correspondence is mapped, not met.
+> relevant groundings and T4.8's Lemmas D through F. D5.3's rebased witness,
+> D5.6's `Stale`, D6.1's premises 4 and 5, and T5.2(3) and T6.1(2) over a
+> rebased route are revised, pending review. Production implementation
+> correspondence is mapped, not met.
 
 This package defines the intended predicate, planning, and execution contract for
 `musce_action` and `musce_agency`. It is the implementation target. Architecture
@@ -230,6 +232,12 @@ T4.8 prove sound and complete against D4.6 without the minimum (written,
 pending review).
 T6.1 stands on the approved rework for `Optimal`; its `Route` case rests on
 T4.7 and T4.8.
+Section 5's continuation is revised, pending review: each step's witness is
+the last supporting successor rebased onto the world the step reads, so other
+actors may commit between beats, and a step with no successor at its witness
+is `Stale`. T6.1(2) then concludes a rebased route at the returned cost, and a
+route from the root when nothing commits between steps
+([rework register](rework-register.md)).
 
 Section 4 proves bounded nominal route completeness and minimum supplied cost
 for the reference search, and soundness and completeness without the minimum

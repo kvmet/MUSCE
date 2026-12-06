@@ -110,12 +110,13 @@ Locus and the identity and relation-link components are functions of those
 reads, so they agree whenever the primitive reads do. A step with several
 successors (an unpinned relation target) is supported by any one of them.
 
-The witness node of each step is the live world at its dispatch. When no other
-commit lands between a route's beats, that is the previous step's supported
-successor, and the check is exactly D5.3. When another actor commits between
-beats, the check still asks whether this step's commit is a modeled transition
-from the world it started in, so other actors' work never invalidates a
-pursuit. The commit interval (dispatch, handler, `record`) admits no other
+The witness node of each step is the live world at its dispatch: D5.3's
+witness, the previous step's supported successor rebased onto the world the
+step reads. When another actor commits between beats, the check still asks
+whether this step's commit is a modeled transition from the world it started
+in, so other actors' work never invalidates a pursuit. A step with no successor
+at its witness is `Stale` (D5.6): the driver does not perform it, clears the
+plan tail, and replans. The commit interval (dispatch, handler, `record`) admits no other
 commit, so a mismatch always means the handler committed something its
 declared effects do not describe. The driver therefore stops instead of
 replanning, which would run the broken handler again.
@@ -283,6 +284,7 @@ Tests must prove:
 - a result that resolves to an excluded action is never performed;
 - a commit outside the step's modeled successors stops the pursuit as a
   mismatch, and a commit matching any one successor is supported;
+- another actor's commit between beats leaves the next step supported;
 - gauge effects cross a qualitative region strictly in their advertised direction.
 
 ## Relation to the other docs

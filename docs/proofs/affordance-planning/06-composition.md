@@ -1,7 +1,8 @@
 # 6. Composition (Layer 0)
 
 > Status: reviewed and approved (register step 7); premise 2's entry case is
-> revised for guided search, pending review. This is the Layer 0 combined
+> revised for guided search, and premises 4 and 5 for other commits between
+> steps and the rebased witness, pending review. This is the Layer 0 combined
 > result and the audit anchor, not a production guarantee: the
 > composition premises below are open obligations with named owners, and the
 > [implementation correspondence](implementation-correspondence.md) records
@@ -36,14 +37,17 @@ conformance evidence bounds what C1 can claim.
 3. O1: reads are coherent and stable during evaluation. Owner: the world and
    app reader contracts (Section 1); correspondence open.
 4. D5.2's commit interval: dispatch, handler run, and the post-commit read
-   form one uninterrupted interval on the single-writer thread. Owner: the
-   app's commit discipline.
-5. The reference validator: dispatch (D5.1) reads the fresh committed
-   observation; support (D5.3) is full agreement against `Post_Q` of the
-   current witness node; the terminal goal is re-evaluated on the committed
-   observation with the query's fixed bindings and recomputed live witnesses.
-   It never trusts a route annotation or an older observation for a decision.
-   Owner: the validator implementer; production has no support test.
+   form one uninterrupted interval on the single-writer thread. Other commits
+   may land between intervals: they change what the next step reads, never
+   the execution's store. Owner: the app's commit discipline.
+5. The reference validator: dispatch (D5.1) reads the step's fresh read;
+   support (D5.3) is full agreement against `Post_Q` of the step's witness
+   node, the previous supporting successor rebased onto that read; a
+   dispatchable step whose witness has no successor is `Stale` and does not
+   run; the terminal goal is re-evaluated on the terminal read with the
+   query's fixed bindings and recomputed live witnesses. It never trusts a
+   route annotation or an older observation for a decision. Owner: the
+   validator implementer.
 
 The executed handler's correctness is not a premise. A commit outside every
 `Post_Q` successor finds no supporter, yields `Mismatch`, and produces no
@@ -87,8 +91,7 @@ C1's premises are the audit's spine: premise 2 against
 [plan.rs](../../../musce_agency/src/plan.rs) (D4.11 behind D4.9's entry: see
 Section 4's [correspondence](04-reduced-planning.md)); premises 4 and 5 against
 [perform.rs](../../../musce_action/src/perform.rs) and
-[driver.rs](../../../musce_agency/src/driver.rs) (no support test, no binding
-store, no exclusion re-check: see Section 5's
+[driver.rs](../../../musce_agency/src/driver.rs) (see Section 5's
 [correspondence](05-execution.md)); premise 3 against the world and app read
 paths, which no production check verifies end to end. The consolidated map,
 with per-definition

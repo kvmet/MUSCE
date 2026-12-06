@@ -18,6 +18,8 @@
     `t4_1_witness`, `t4_1_cover`
   - D5.1 `PlanQuery.dispatch`, `PlanQuery.firstFalseGuard`; T5.1 `t5_1`,
     `t5_1_faithful`; C-D1.7 `PlanQuery.cD1_7_reasons_unread`
+  - D5.3's rebased witness `rebaseNode`, `PlanQuery.reroot`,
+    `PlanQuery.rebases`
   - D5.2 `RawCommit`, `tupleVal`, `publish`, `PlanQuery.settle`,
     `PlanQuery.settle_arity`, `PlanQuery.settle_eq_committed`,
     `PlanQuery.settle_committed`, `PlanQuery.settle_refused`,
@@ -25,7 +27,7 @@
     `PlanQuery.execute_extends`; D5.3 `PlanQuery.Supports`,
     `PlanQuery.d5_3_state_iff`, `PlanQuery.d5_3_support`
   - T5.4 `t5_4_frontier`
-  - T6.1 `c1`
+  - T6.1 `c1_route`, `c1`, `c1_quiet`
   - C-D3.7 `PlanQuery.N`, `traceB`, `PlanQuery.E`, `PlanQuery.W`,
     `PlanQuery.Relabeling`, `cD3_7_relabel`; C-T3.4 at a masked domain
     `cT3_4_formulas_masked`, `PlanQuery.cT3_4_goal`, `PlanQuery.cT3_4_guards`
@@ -643,9 +645,9 @@ theorem PlanQuery.valid_of_validate (hS : Q.init.Supported)
   by_contra hn
   simp [PlanQuery.iface, hn] at h
 
-theorem PlanQuery.evalGoal_iff (hQ : Q.Valid) (O : Observation R C) :
+theorem PlanQuery.evalGoal_iff (hA : Q.Admitted) (O : Observation R C) :
     Q.evalGoal O = true ↔ Q.goalAt O :=
-  cT1_3 Q.native.containment Q.native.marker O Q.goalEnv hQ.1.goalNodup hQ.1.goalWellScoped _ _
+  cT1_3 Q.native.containment Q.native.marker O Q.goalEnv hA.goalNodup hA.goalWellScoped _ _
 
 /-- C-D3.9 at the query scope: the schema of a scope label at inputs in `I`
 and a result binding of its declared slots is a participating schema
@@ -693,7 +695,7 @@ theorem t4_1_sound (hQ : Q.Valid) : Sound Q.iface Q.model where
   goal x b h := by
     simp only [PlanQuery.iface, Except.ok.injEq] at h
     subst h
-    exact PlanQuery.evalGoal_iff hQ _
+    exact PlanQuery.evalGoal_iff hQ.1 _
   labels _ _ h a := PlanQuery.mem_labels h a
   post x a ys happ h y := by
     rw [PlanQuery.post_out, Except.ok.injEq] at h
@@ -1173,6 +1175,47 @@ theorem t4_1_cover (hQ : Q.Valid) {steps : List (TraceStep R C Prm A)}
   simp only [List.length_map, labelsOf] at this
   omega
 
+/-! ## The rebased witness (D5.3) -/
+
+/-- Node `x` with its last step's observation and frontier replaced by `O`
+and `F`, keeping every step's label and result binding: the witness rebased
+onto a dispatch read (D5.3). The root has no step to rebase, so an execution
+starts at the root of the query rerooted at its first read
+(`PlanQuery.reroot`). -/
+def rebaseNode (O : Observation R C) (F : Entity) : PNode R C Prm A → PNode R C Prm A
+  | [] => []
+  | [s] => [{ s with O' := O, F' := F }]
+  | s :: t :: x => s :: rebaseNode O F (t :: x)
+
+theorem rebaseNode_snoc (O : Observation R C) (F : Entity) :
+    ∀ (x : PNode R C Prm A) (s : TraceStep R C Prm A),
+      rebaseNode O F (x ++ [s]) = x ++ [{ s with O' := O, F' := F }]
+  | [], _ => rfl
+  | [_], _ => rfl
+  | u :: v :: x, s => by
+      show u :: rebaseNode O F ((v :: x) ++ [s]) = _
+      rw [rebaseNode_snoc O F (v :: x) s]
+      rfl
+
+/-- Rebasing a node onto its own observation and frontier keeps it. -/
+theorem rebaseNode_self (i : Observation R C) (f : Entity) :
+    ∀ x : PNode R C Prm A, rebaseNode (lastO i x) (lastF f x) x = x
+  | [] => rfl
+  | [_] => rfl
+  | s :: t :: x => congrArg (s :: ·) (rebaseNode_self s.O' s.F' (t :: x))
+
+theorem labelsOf_rebaseNode (O : Observation R C) (F : Entity) :
+    ∀ x : PNode R C Prm A, labelsOf (rebaseNode O F x) = labelsOf x
+  | [] => rfl
+  | [_] => rfl
+  | s :: t :: x => congrArg (s.act :: ·) (labelsOf_rebaseNode O F (t :: x))
+
+/-- The query with its root at observation `O` and frontier `F`: the root
+the first dispatch reads, when other commits land between planning and that
+dispatch. Every other part of the query is `Q`'s. -/
+def PlanQuery.reroot (O : Observation R C) (F : Entity) : PlanQuery R C Prm L A Au :=
+  { Q with init := O, initF := F }
+
 /-! ## The reference validator (D5.1 to D5.3) -/
 
 /-- The first failing condition of D5.1 items 2 to 5. A guard refusal carries
@@ -1259,7 +1302,8 @@ def PlanQuery.settle (j : Nat) (st : PlanState R C Prm) (a : PlannedAction A Prm
 
 /-- The reference validator of D6.1 premise 5 over the model: a node's state
 is its observation, frontier, and store; commits settle by `settle`; the
-terminal goal is C-T1.3's evaluation on the committed observation. -/
+terminal goal is C-T1.3's evaluation on the committed observation; a witness
+rebases onto a read's observation and frontier (`rebaseNode`). -/
 noncomputable def PlanQuery.validator :
     Validator Au (PlanState R C Prm) (PNode R C Prm A) (PlannedAction A Prm)
       (RawCommit R C) BlockReason PlanErr where
@@ -1268,6 +1312,7 @@ noncomputable def PlanQuery.validator :
   dispatch := Q.dispatch
   settle := Q.settle
   goal st := .ok (Q.evalGoal st.1)
+  rebase x st := rebaseNode st.1 st.2.1 x
 
 /-- The label scope D5.1 does not recheck: the query's C-D3.3 labels of
 admitted modes. -/
@@ -1301,19 +1346,19 @@ theorem PlanQuery.cD1_7_reasons_unread (rs : A → List String) :
     Q'.reg = Q.reg ∧ Q'.model.app = Q.model.app ∧ Q'.model.edge = Q.model.edge :=
   ⟨rfl, rfl, rfl⟩
 
-/-- T5.1: over a valid query, dispatch of a scoped label under a current
-authority context equal to the query's fixed context, at a state whose
-observation is a node's and whose store resolves the label as the node's
-store does, returns `ok` exactly when the label is applicable at the node.
-The frontier is not read. -/
-theorem t5_1 (hQ : Q.Valid) {x : PNode R C Prm A} {a : PlannedAction A Prm}
+/-- T5.1: over a structurally valid query, dispatch of a scoped label under a
+current authority context equal to the query's fixed context, at a state
+whose observation is a node's and whose store resolves the label as the
+node's store does, returns `ok` exactly when the label is applicable at the
+node. The frontier and the initial observation are not read. -/
+theorem t5_1 (hA : Q.Admitted) {x : PNode R C Prm A} {a : PlannedAction A Prm}
     (hsc : Q.labelScope a) {cur : Au} {O : Observation R C} {F : Entity} {b : Bnd Prm}
     (hcur : cur = Q.auth) (hO : O = Q.curO x)
     (hb : resolveAction a b = resolveAction a (Q.bnd x)) :
     Q.dispatch cur (O, F, b) a = .ok ↔ Q.app x a := by
   classical
   subst hcur hO
-  have hg := PlanQuery.firstFalseGuard_eq_none (a := a.affordance) (hQ.1.query.schemas _)
+  have hg := PlanQuery.firstFalseGuard_eq_none (a := a.affordance) (hA.query.schemas _)
     (Q.curO x)
   unfold PlanQuery.dispatch PlanQuery.app PlanQuery.appTest
   simp only [hb]
@@ -1329,16 +1374,16 @@ theorem t5_1 (hQ : Q.Valid) {x : PNode R C Prm A} {a : PlannedAction A Prm}
 
 /-- T5.1 as D6.1 premise 5: the reference validator is faithful to the model
 at the query's fixed authority context. -/
-theorem t5_1_faithful (hQ : Q.Valid) :
+theorem t5_1_faithful (hA : Q.Admitted) :
     Faithful Q.validator Q.model Q.labelScope Q.auth where
   app_scope _ _ h := ⟨h.1, h.2.1⟩
-  dispatch x a hsc := t5_1 hQ hsc rfl rfl rfl
+  dispatch x a hsc := t5_1 hA hsc rfl rfl rfl
   post _ _ hsc _ := (PlanQuery.mem_postList hsc.1).trans
     ⟨fun h => ⟨PlanQuery.edge_app h, h⟩, And.right⟩
   goal x b h := by
     simp only [PlanQuery.validator, Except.ok.injEq] at h
     subst h
-    exact PlanQuery.evalGoal_iff hQ _
+    exact PlanQuery.evalGoal_iff hA _
 
 /-- T5.4(2), legality: no live identity reaches `M` under a safe frontier
 (C-D3.4), so `L(M)` admits no flipping pair. -/
@@ -1432,6 +1477,35 @@ theorem PlanQuery.postList_length {x y : PNode R C Prm A} {a : PlannedAction A P
   obtain ⟨t, -, rfl⟩ := List.mem_map.mp hy
   simp
 
+/-- Rebasing keeps a node's store, which reads only its labels and result
+bindings. -/
+theorem PlanQuery.bnd_rebaseNode (O : Observation R C) (F : Entity) (x : PNode R C Prm A)
+    (s : TraceStep R C Prm A) : Q.bnd (rebaseNode O F (x ++ [s])) = Q.bnd (x ++ [s]) := by
+  rw [rebaseNode_snoc, Q.bnd_snoc, Q.bnd_snoc]
+
+/-- D5.3's rebase laws over the model, against a world whose reads keep the
+store, which is the executor's: a successor rebased onto a read has that read
+as its state, and a node rebased onto its own state is kept. -/
+theorem PlanQuery.rebases
+    {w : World Au (PlanState R C Prm) (PlannedAction A Prm) (RawCommit R C) BlockReason
+      PlanErr}
+    (hw : ∀ j s, (w.read j s).2.2 = s.2.2) : Rebases Q.validator w where
+  st_rebase j r a y hy := by
+    change y ∈ Q.postList r a at hy
+    unfold PlanQuery.postList at hy
+    obtain ⟨t, -, rfl⟩ := List.mem_map.mp hy
+    have hb := hw j (Q.validator.st (r ++ [Q.stepOf r t]))
+    rcases hread : w.read j (Q.validator.st (r ++ [Q.stepOf r t])) with ⟨O, F, b⟩
+    rw [hread] at hb
+    simp only [rebaseAt, hread]
+    show (Q.curO (rebaseNode O F (r ++ [Q.stepOf r t])),
+      Q.curF (rebaseNode O F (r ++ [Q.stepOf r t])),
+      Q.bnd (rebaseNode O F (r ++ [Q.stepOf r t]))) = (O, F, b)
+    rw [Q.bnd_rebaseNode, rebaseNode_snoc, PlanQuery.curO, PlanQuery.curF, lastO_snoc,
+      lastF_snoc]
+    exact congrArg _ (congrArg _ hb.symm)
+  self y := rebaseNode_self Q.init Q.initF y
+
 /-- D5.2 (wrong arity): an actual tuple whose arity differs from the declared
 one settles to an error, not a partially bound tuple. -/
 theorem PlanQuery.settle_arity {j : Nat} {st : PlanState R C Prm}
@@ -1518,13 +1592,15 @@ theorem PlanQuery.root_fresh :
 
 /-- D5.2 (extension never changes an earlier binding), over a run of the
 reference validator from a store with no key at an index of at least `j`, as
-the root's store at step 0 has none (`root_fresh`): every step `k` the run
+the root's store at step 0 has none (`root_fresh`), against a world whose
+reads keep the store: every step `k` the run
 reaches is dispatched at a state whose store has no key at an index of at
 least `k`, that store keeps every binding of the starting store, and every
 committed settlement of step `k` there only adds keys. -/
 theorem PlanQuery.execute_extends
     {w : World Au (PlanState R C Prm) (PlannedAction A Prm) (RawCommit R C) BlockReason
       PlanErr}
+    (hw : ∀ j s, (w.read j s).2.2 = s.2.2)
     {j k : Nat} {s t : PlanState R C Prm} {r r' : PNode R C Prm A}
     {as as' : List (PlannedAction A Prm)}
     (hfresh : ∀ i, j ≤ i → ∀ p, s.2.2 i p = none)
@@ -1538,8 +1614,8 @@ theorem PlanQuery.execute_extends
       exact ⟨hfresh, fun _ _ _ h => h, fun _ _ _ hs => (Q.settle_fresh hfresh hs).2⟩
   | next _ hs _ _ ih =>
       obtain ⟨hf', hkeep⟩ := Q.settle_fresh hfresh hs
-      obtain ⟨hk, hkeep', hstep⟩ := ih hf'
-      exact ⟨hk, fun i p v h => hkeep' i p v (hkeep i p v h), hstep⟩
+      obtain ⟨hk, hkeep', hstep⟩ := ih (fun i hi p => by rw [hw]; exact hf' i hi p)
+      exact ⟨hk, fun i p v h => hkeep' i p v (by rw [hw]; exact hkeep i p v h), hstep⟩
 
 /-- D5.2 (refusal): a refusal settles to an error under a Deterministic
 resolution and stays a refusal under a Contested or Opaque one. -/
@@ -1639,61 +1715,66 @@ theorem PlanQuery.d5_3_support {x : PNode R C Prm A} {a : PlannedAction A Prm}
 
 /-! ## T6.1 (C1) over the model -/
 
-/-- T6.1 (C1) for any route the search returns: over a valid query, let
-`route` be a route of the model within the horizon at exact cost `c`, and let
-the reference validator execute the route's labels from the initial committed
-state. If it reports observed success with terminal state `t`, then (1) the
-goal holds in the terminal committed observation, (2) the executed labels with
-the witness nodes form a successful route within the horizon of cost `c`, each
-witness a completed nominal trace, and (3) every step dispatched under its
-current authority context at its committed state and its commit was supported
-by a successor of its witness. The current authority contexts are
-unconstrained. D4.9's guided search meets the route premises by T4.7(1), a
-paper proof outside the Lean target. -/
-theorem c1_route (hQ : Q.Valid)
+/-- T6.1 (C1) for any labels a route of the search returns: over a
+structurally valid query, let `as` be labels of the query's scope, at most
+`Q.H` of them, of cost `c` under the query's weights, and let the reference
+validator execute them from the query's root against a world whose reads keep
+the store. If it reports observed success with terminal read `t`, then (1)
+the goal holds in the terminal read's observation, (2) the executed labels
+with the supporting successors form a successful rebased route within the
+horizon of cost `c`, each step an edge of the model from its witness, and (3)
+every step dispatched under its current authority context at its dispatch
+state and its commit was supported by a successor of its witness. The current
+authority contexts are unconstrained. -/
+theorem c1_route (hA : Q.Admitted)
     {w : World Au (PlanState R C Prm) (PlannedAction A Prm) (RawCommit R C) BlockReason
       PlanErr}
-    {route : Trace (PNode R C Prm A) (PlannedAction A Prm)} {c : Nat}
-    (hroute : Route Q.model [] route) (hlen : route.length ≤ Q.H)
-    (hcost : cost Q.model [] route = c)
+    (hw : ∀ j s, (w.read j s).2.2 = s.2.2)
+    {as : List (PlannedAction A Prm)} {c : Nat} (hsc : ∀ a ∈ as, Q.labelScope a)
+    (hlen : as.length ≤ Q.H) (hcost : labelCost Q.weight [] as = c)
     {t : PlanState R C Prm} {ys : List (PNode R C Prm A)}
-    (hexec : execute Q.validator w 0 (Q.validator.st []) [] (route.map Prod.fst) =
-      .observedSuccess t ys) :
+    (hexec : execute Q.validator w 0 (Q.validator.st []) [] as = .observedSuccess t ys) :
     Q.goalAt t.1 ∧
-      (Succ Q.model Q.H [] (witnessTrace (route.map Prod.fst) ys) ∧
-        (witnessTrace (route.map Prod.fst) ys).map Prod.fst = route.map Prod.fst ∧
-        cost Q.model [] (witnessTrace (route.map Prod.fst) ys) = c ∧
-        NomTrace Q.native.idComp Q.native.alias_of Q.native.controls
-          Q.native.focus Q.native.containment Q.native.marker Q.native.mt Q.init Q.initF
-          (endOf [] (witnessTrace (route.map Prod.fst) ys))) ∧
-      Chain Q.validator w.auth 0 [] (route.map Prod.fst) ys := by
-  obtain ⟨hgoal, ⟨hsucc, hlab, hcost⟩, hchain⟩ :=
-    t6_1_route (t5_1_faithful hQ) PlanQuery.prefixWeights hroute hlen hcost hexec
-  refine ⟨?_, ⟨hsucc, hlab, hcost, (t4_1_witness hQ hsucc.1).1⟩, hchain⟩
+      (RRoute Q.model (rebaseAt Q.validator w) 0 [] (witnessTrace as ys) ∧
+        (witnessTrace as ys).length ≤ Q.H ∧
+        Q.model.goal (rendOf (rebaseAt Q.validator w) 0 [] (witnessTrace as ys)) ∧
+        (witnessTrace as ys).map Prod.fst = as ∧
+        rcost Q.model (rebaseAt Q.validator w) 0 [] (witnessTrace as ys) = c) ∧
+      Chain Q.validator w 0 [] as ys := by
+  obtain ⟨hgoal, hroute, hchain⟩ :=
+    t6_1_route (t5_1_faithful hA) PlanQuery.prefixWeights (Q.rebases hw)
+      (fun j y => labelsOf_rebaseNode _ _ y) hsc hlen hcost hexec
+  refine ⟨?_, hroute, hchain⟩
   simp only [PlanQuery.validator, Except.ok.injEq] at hgoal
-  exact (PlanQuery.evalGoal_iff hQ _).mp hgoal
+  exact (PlanQuery.evalGoal_iff hA _).mp hgoal
 
 /-- T6.1 (C1) for D4.6: let the reference search over a planning query return
 `Optimal(route, c)` from complete traversal. Query validity follows from the
 search's own validation on an initial observation meeting O1's support clause
-(D6.1 premise 3), and T4.4 gives `c1_route`'s route premises, so the execution
-has `c1_route`'s three conclusions. -/
+(D6.1 premise 3), and T4.4 gives the route's labels `c1_route`'s premises. Let
+the first dispatch read observation `O` and frontier `F`: the execution
+starts at the root of the query rerooted there, which has the same scope,
+horizon, and weights, so it has `c1_route`'s three conclusions. -/
 theorem c1 (hO1 : Q.init.Supported)
-    {w : World Au (PlanState R C Prm) (PlannedAction A Prm) (RawCommit R C) BlockReason
-      PlanErr}
     {route : Trace (PNode R C Prm A) (PlannedAction A Prm)} {c : Nat}
     (hsearch : (search runOps Q.iface Q.H).out = .ok (some (route, c)))
+    {O : Observation R C} {F : Entity}
+    {w : World Au (PlanState R C Prm) (PlannedAction A Prm) (RawCommit R C) BlockReason
+      PlanErr}
+    (hw : ∀ j s, (w.read j s).2.2 = s.2.2)
     {t : PlanState R C Prm} {ys : List (PNode R C Prm A)}
-    (hexec : execute Q.validator w 0 (Q.validator.st []) [] (route.map Prod.fst) =
-      .observedSuccess t ys) :
-    Q.goalAt t.1 ∧
-      (Succ Q.model Q.H [] (witnessTrace (route.map Prod.fst) ys) ∧
+    (hexec : execute (Q.reroot O F).validator w 0 ((Q.reroot O F).validator.st []) []
+      (route.map Prod.fst) = .observedSuccess t ys) :
+    (Q.reroot O F).goalAt t.1 ∧
+      (RRoute (Q.reroot O F).model (rebaseAt (Q.reroot O F).validator w) 0 []
+          (witnessTrace (route.map Prod.fst) ys) ∧
+        (witnessTrace (route.map Prod.fst) ys).length ≤ Q.H ∧
+        (Q.reroot O F).model.goal (rendOf (rebaseAt (Q.reroot O F).validator w) 0 []
+          (witnessTrace (route.map Prod.fst) ys)) ∧
         (witnessTrace (route.map Prod.fst) ys).map Prod.fst = route.map Prod.fst ∧
-        cost Q.model [] (witnessTrace (route.map Prod.fst) ys) = c ∧
-        NomTrace Q.native.idComp Q.native.alias_of Q.native.controls
-          Q.native.focus Q.native.containment Q.native.marker Q.native.mt Q.init Q.initF
-          (endOf [] (witnessTrace (route.map Prod.fst) ys))) ∧
-      Chain Q.validator w.auth 0 [] (route.map Prod.fst) ys := by
+        rcost (Q.reroot O F).model (rebaseAt (Q.reroot O F).validator w) 0 []
+          (witnessTrace (route.map Prod.fst) ys) = c) ∧
+      Chain (Q.reroot O F).validator w 0 [] (route.map Prod.fst) ys := by
   have hv : Q.iface.validate.out = .ok () := by
     rw [search_run] at hsearch
     obtain ⟨⟨⟩, hv, _⟩ := runBind_ok hsearch
@@ -1701,7 +1782,43 @@ theorem c1 (hO1 : Q.init.Supported)
   have hQ := PlanQuery.valid_of_validate hO1 hv
   obtain ⟨_, _, hopt⟩ := t4_4 (t4_1_sound hQ) hsearch
   obtain ⟨hsucc, hcost, _⟩ := hopt route c rfl
-  exact c1_route hQ hsucc.1 hsucc.2.1 hcost hexec
+  obtain ⟨hsc, hlen, hc⟩ :=
+    route_labels (t5_1_faithful hQ.1) PlanQuery.prefixWeights hsucc.1 hsucc.2.1 hcost
+  exact c1_route (Q := Q.reroot O F) hQ.1 hw hsc hlen hc hexec
+
+/-- T6.1 (C1) when nothing commits between planning and the terminal check:
+every read returns the committed state, so the execution starts at the
+query's own root, each witness is the previous supporting successor, and the
+executed labels with the witnesses form a successful route from the root of
+cost `c`, each witness a completed nominal trace. -/
+theorem c1_quiet (hO1 : Q.init.Supported)
+    {route : Trace (PNode R C Prm A) (PlannedAction A Prm)} {c : Nat}
+    (hsearch : (search runOps Q.iface Q.H).out = .ok (some (route, c)))
+    {w : World Au (PlanState R C Prm) (PlannedAction A Prm) (RawCommit R C) BlockReason
+      PlanErr}
+    (hq : ∀ j s, w.read j s = s)
+    {t : PlanState R C Prm} {ys : List (PNode R C Prm A)}
+    (hexec : execute Q.validator w 0 (Q.validator.st []) [] (route.map Prod.fst) =
+      .observedSuccess t ys) :
+    Q.goalAt t.1 ∧
+      (Succ Q.model Q.H [] (witnessTrace (route.map Prod.fst) ys) ∧
+        (witnessTrace (route.map Prod.fst) ys).map Prod.fst = route.map Prod.fst ∧
+        cost Q.model [] (witnessTrace (route.map Prod.fst) ys) = c ∧
+        NomTrace Q.native.idComp Q.native.alias_of Q.native.controls
+          Q.native.focus Q.native.containment Q.native.marker Q.native.mt Q.init Q.initF
+          (endOf [] (witnessTrace (route.map Prod.fst) ys))) ∧
+      Chain Q.validator w 0 [] (route.map Prod.fst) ys := by
+  have hv : Q.iface.validate.out = .ok () := by
+    rw [search_run] at hsearch
+    obtain ⟨⟨⟩, hv, _⟩ := runBind_ok hsearch
+    exact hv
+  have hQ := PlanQuery.valid_of_validate hO1 hv
+  obtain ⟨hgoal, ⟨hsucc, hlab, hcost⟩, hchain⟩ :=
+    t6_1_quiet (t4_1_sound hQ) (t5_1_faithful hQ.1) PlanQuery.prefixWeights
+      (Q.rebases fun j s => by rw [hq]) hq hsearch hexec
+  refine ⟨?_, ⟨hsucc, hlab, hcost, (t4_1_witness hQ hsucc.1).1⟩, hchain⟩
+  simp only [PlanQuery.validator, Except.ok.injEq] at hgoal
+  exact (PlanQuery.evalGoal_iff hQ.1 _).mp hgoal
 
 /-! ## C-D3.7: the reduction sets `N`, `B`, `E`, and `W` -/
 

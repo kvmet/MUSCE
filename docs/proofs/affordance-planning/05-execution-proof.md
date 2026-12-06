@@ -4,7 +4,8 @@
 > assumptions; nothing here is machine checked. O1 (coherent, stable reads
 > during evaluation) and D5.2's single-writer commit interval (no other commit
 > lands between dispatch, the handler, and the post-commit read) are assumptions
-> with named owners.
+> with named owners. T5.2 and T5.3 are revised for D5.3's rebased witness and
+> `Stale`, pending review.
 
 Fix `Q`, a route, and an execution as in Section 5. Write `Dec(j, O, F, Bnd, V,
 r)` for any continuation decision taken at step `j` by D5.1 through D5.3: the
@@ -40,66 +41,75 @@ matching a D4.2 decision that fails or cannot complete. ∎
 ## T5.2 Continuation soundness
 
 **Theorem.** Let a validated execution commit steps `0` through `j`, each
-`Supported` (D5.3), with witness nodes `r_0 = x0, r_1, ..., r_{j+1}`, where
-`r_{i+1}` is the chosen successor in `Post_Q(r_i, a_i)` (D5.3), and actual store
-`Bnd`, observation `O`, and frontier `F`. Then:
+`Supported` (D5.3), with witness nodes `r_0, ..., r_j` and supporting
+successors `y_0, ..., y_j`, where `y_i` is the chosen successor in
+`Post_Q(r_i, a_i)` and `r_{i+1}` is `y_i` rebased onto step `i+1`'s read
+(D5.3), and actual store `Bnd`. Then:
 
-1. `Bnd(i, p) = r_{i+1}.Bnd(i, p)` for every `i <= j` and every declared result
-   `p` of occurrence `i`, where `r_{i+1}.Bnd` is the store component of witness
-   node `r_{i+1}`.
+1. `Bnd(i, p) = y_i.Bnd(i, p)` for every `i <= j` and every declared result
+   `p` of occurrence `i`, where `y_i.Bnd` is the store component of `y_i`.
 2. Occurrence `j+1` (if any) is `Dispatchable` under D5.1, given T5.1's
    authority premise, exactly when the D4.2 applicability of label `a(j+1)`
    holds at the witness node `r_{j+1}`, whose reads, frontier, and resolved
-   store keys the actual `(O, F, Bnd)` equal.
+   store keys the actual read and `Bnd` equal.
 3. If the whole route executes with every step `Supported` and the terminal goal
-   is true in the terminal observation, the label sequence `a0, ..., a(n-1)`
-   with the witness nodes is a successful route in the sense of D4.3: the
-   execution witnesses modeled success of the re-anchored route, which may
-   differ from the annotated one in its successors.
+   is true in the terminal read, the label sequence `a0, ..., a(n-1)` with the
+   supporting successors is a successful rebased route: each `(r_i, a_i, y_i)`
+   is an edge of the modeled graph (D4.2), and the goal holds at the node of
+   the terminal read, `y_(n-1)` rebased onto it. When nothing commits between
+   steps, each `r_{i+1}` is `y_i`, `r_0` is `x0`, and this is a successful route
+   in the sense of D4.3: the re-anchored route, which may differ from the
+   annotated one in its successors.
 
-**Proof.** (1) By induction on `i`. At `i = 0`: `r_1` lies in
-`Post_Q(r_0, a_0)`, and its store extends the empty root store (D4.2) by
-occurrence `0`'s result bindings only; condition 1 of D5.3 makes the actual
-tuple equal those bindings and D5.2's extension adds exactly those keys.
-Suppose keys below `i` agree with `r_i`'s store. `r_{i+1}`'s store extends
-`r_i`'s store by occurrence `i`'s result bindings only; condition 1 of D5.3
-makes the actual `beta` equal those new bindings, and D5.2 extension adds
-exactly those keys. Earlier keys agree by the induction hypothesis. The witness
-chain's stores therefore match the actual store step by step; this uses each
-witness's own store, not the annotation chain's.
+**Proof.** (1) By induction on `i`. At `i = 0`: `y_0` lies in
+`Post_Q(r_0, a_0)`, and its store extends `r_0`'s store, the empty root store
+(D4.2), by occurrence `0`'s result bindings only; condition 1 of D5.3 makes the
+actual tuple equal those bindings and D5.2's extension adds exactly those keys.
+Suppose keys below `i` agree with `y_(i-1)`'s store. Rebasing keeps the store,
+so `r_i`'s store is `y_(i-1)`'s; `y_i`'s store extends it by occurrence `i`'s
+result bindings only; condition 1 of D5.3 makes the actual `beta` equal those
+new bindings, and D5.2 extension adds exactly those keys. Earlier keys agree by
+the induction hypothesis. The successors' stores therefore match the actual
+store step by step; this uses each successor's own store, not the annotation
+chain's.
 
-(2) Support of step `j` gives, by conditions 2 and 3, `O` equal to `r_{j+1}`'s
-observation on every read and `F` equal to `r_{j+1}`'s frontier, and by (1) the
-store keys occurrence `j+1` resolves are equal to `r_{j+1}`'s. D5.1's dispatch
-decision reads exactly these plus the current authority context; under T5.1's
-authority premise, T5.1 transfers the verdict.
+(2) `r_{j+1}` is step `j+1`'s read as a node, so its observation and frontier
+are the read's by construction, and its store is `y_j`'s, which by (1) holds the
+keys occurrence `j+1` resolves with the actual values. D5.1's dispatch decision
+reads exactly these plus the current authority context; under T5.1's authority
+premise, T5.1 transfers the verdict.
 
-(3) Each executed step was applicable at its witness node by (2); each
-`r(i+1)` lies in `Post_Q(r_i, a_i)` by D5.3, and the witness chain has `n <= H`
-steps because the route was returned within the horizon; the terminal node
-supports the route's last occurrence and the terminal goal is true in `O`, which
-equals the terminal witness's observation. That is exactly a route (D4.3) with
-the same labels, the witness successors, and cost under D4.3's prefix weights,
-since weights depend on the fixed context, prefix, and action, all unchanged. No
-step of the argument reads anything beyond the observations the execution
-actually took, so modeled success here carries no claim about unobserved slots.
-The annotated route is not needed as an object of the claim; it was only where
-the labels and the root came from. ∎
+(3) Each `y_i` lies in `Post_Q(r_i, a_i)` by D5.3, so `(r_i, a_i, y_i)` is an
+edge of the modeled graph and `a_i` was applicable at `r_i` (D4.2); the route
+has `n <= H` steps because it was returned within the horizon. The terminal
+goal is true in the terminal read, which is the observation of its node. The
+step weights read the fixed context, the prefix, and the action (D4.3), and
+rebasing keeps the prefix, so the rebased route's cost is the label sequence's
+cost, the same as the annotated route's. When nothing commits between steps,
+every read is the last commit's state, which support makes equal to `y_i`'s, so
+rebasing returns `y_i`, and step 0's read is `x0`'s state: the rebased route is
+a route from `x0`. No step of the argument reads anything beyond the reads the
+execution actually took, so modeled success here carries no claim about
+unobserved slots. The annotated route is not needed as an object of the claim;
+it was only where the labels and the root came from. ∎
 
 ## T5.3 No silent continuation
 
 **Theorem.** For any step attempt, the validator emits a supported-continuation
 verdict only when some `x'` in `Post_Q(r_j, a_j)` satisfies all three D5.3
-conditions. A store error, refusal, block, partial commit, or mismatch never
-produces one, and the five outcome kinds of D5.6 remain pairwise distinct at
-every step.
+conditions. A store error, refusal, block, stale step, partial commit, or
+mismatch never produces one, and the six outcome kinds of D5.6 remain pairwise
+distinct at every step.
 
 **Proof.** The D5.3 test is existential over `Post_Q` with all three conditions
 conjoined; dropping any conjunct is not a validator decision, so the first claim
 is definitional. For distinctness, examine the emit sites. `Blocked` is emitted
 at D5.1 before any handler runs, so no world change and no store key exist for
 the step. `Refused` is emitted when the handler refuses without commitment, also
-with no store key; it differs from `Blocked` in that a handler ran.
+with no store key; it differs from `Blocked` in that a handler ran. `Stale` is
+emitted after dispatch passes and before any handler runs, when the witness
+has no successor under the label; it differs from `Blocked` in its witness, an
+empty `Post_Q` rather than a failing dispatch condition.
 `Error` is emitted for a wrong arity, a commit failure, or a `Missing` store
 lookup, all before publication, so by the store-published-last rule (D5.2) such
 an occurrence has no key and a dependent step reports the store error rather
@@ -108,12 +118,12 @@ execution, so it has no dependent step. `Mismatch` is emitted when the support
 test found no `x'` for a `Committed` step, or at a terminal check (including the
 empty route) when the goal is false; its witness is a failed support test or a
 false terminal evaluation, so it requires a taken observation and cannot
-coincide with `Refused`, `Blocked`, or `Error`. Modeled `NoRoute`
+coincide with `Refused`, `Blocked`, `Stale`, or `Error`. Modeled `NoRoute`
 and search `Exhausted` are answers of D4.4, emitted before execution by a
 procedure that never dispatches; D5.6 emits nothing during search. Each pair is
-separated by a required witness (a dispatch condition, a refusal reason, a
-diagnostic, a failed support test, a search scope, a budget stop), so no pair
-collapses. ∎
+separated by a required witness (a dispatch condition, an empty `Post_Q`, a
+refusal reason, a diagnostic, a failed support test, a search scope, a budget
+stop), so no pair collapses. ∎
 
 ## T5.4 Observation sufficiency and the reduction criterion
 
@@ -190,8 +200,6 @@ correspondence.
 
 ## Production obligations
 
-D5.1 conforms per attempt except the exclusion re-check. D5.2 has no production
-counterpart: there is no binding store, and arity checking is partial. D5.3 and
-D5.4 have no production counterpart at all; the driver replans only when the plan
-is empty or a step refuses. These are coverage facts for the Section 6 audit, not
-results of this section.
+The [implementation correspondence](implementation-correspondence.md) records
+production's conformance to D5.1 through D5.6 row by row. These are coverage
+facts for the Section 6 audit, not results of this section.

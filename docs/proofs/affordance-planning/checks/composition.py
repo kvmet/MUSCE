@@ -18,7 +18,10 @@ annotation-chain trust, and empty-route refusal. Safety: reference
 ObservedSuccess only when the real goal holds. Completeness: mutants
 lose reference successes at recorded worlds. A handler that attaches an
 undeclared component to the newborn lands outside Nominal: the reference
-reports Mismatch.
+reports Mismatch. Another actor's commit between steps (or before the
+first): the reference rebases its witness onto each read and succeeds;
+a validator carrying the previous successor reports a false Mismatch; a
+commit that falsifies the goal before the terminal read yields Mismatch.
 """
 
 IDS = ["e0", "e1", "n", "g"]
@@ -81,10 +84,24 @@ def search(state0, fixed_goal):
     return None, None
 
 
+def noise(e):
+    """Another actor's commit: component D at live identity e."""
+    return lambda s: st(s["live"], set(s["comp"]) | {("D", e)}, s["rel"])
+
+
+def retarget(s):
+    """Another actor's commit: R(n) = e0, which falsifies the goal."""
+    return st(s["live"], s["comp"], {**s["rel"], ("R", "n"): "e0"})
+
+
 def run_validator(route, nodes, world, mode, state0=None, refuse=False,
-                  fail_make=False):
+                  fail_make=False, between=None):
     # Returns (kind, real_goal_at_end).
-    # ref: the spec validator. noempty: empty-route refusal mutant.
+    # ref: the spec validator, which rebases its witness onto each read.
+    # carried: ref, but the witness is the previous supporting successor.
+    # between: step index -> another actor's commit, applied before that
+    # step dispatches (or before the terminal check at len(route)).
+    # noempty: empty-route refusal mutant.
     # tuple and annot are LAX PIPELINE mutants, each carrying three spec
     # bypasses: (1) the dispatch guard reads the mutant's accepted model node,
     # not the fresh committed observation (D5.1 item 4); (2) support accepts by
@@ -93,15 +110,23 @@ def run_validator(route, nodes, world, mode, state0=None, refuse=False,
     # model node, not the committed observation (D5.3 terminal rule).
     # tuple_fresh keeps bypasses 1 and 2 but evaluates the goal freshly.
     real, store, r = state0 or INIT, {}, nodes[0]
+    between = between or {}
+
+    def read(j, real, r):
+        if j in between:
+            real = between[j](real)
+        return real, (real if mode == "ref" else r)
+
     if not route:
         if mode == "noempty":
             return ("Unsupported-empty", goal(real))
         return ("Success", goal(real)) if goal(real) \
             else ("Mismatch", goal(real))
     for j, label in enumerate(route):
+        real, r = read(j, real, r)
         if label == "make" and fail_make:
             return ("Error", goal(real))
-        belief = real if mode == "ref" else r
+        belief = real if mode in ("ref", "carried") else r
         if label == "tune" and obs(belief)[("H", "n")] == "g":
             return ("Blocked", goal(real))
         if label == "make":
@@ -125,6 +150,7 @@ def run_validator(route, nodes, world, mode, state0=None, refuse=False,
         if not hit:
             return ("Mismatch", goal(real))
         r, store = hit[0]
+    real, r = read(len(route), real, r)
     g = goal(r if mode in ("tuple", "annot") else real)
     return ("Success", goal(real)) if g else ("Mismatch", goal(real))
 
@@ -173,6 +199,23 @@ def main():
     assert kr == "Refused"
     kf2, _ = run_validator(route, nodes, first, "ref", fail_make=True)
     assert kf2 == "Error"
+    quiet = [run_validator(route, nodes, (t, False), "carried")
+             for t in ORD]
+    assert quiet == [run_validator(route, nodes, (t, False), "ref")
+                     for t in ORD], quiet
+    rebased, carried = [], []
+    for at in (0, 1):
+        kr2, rg2 = run_validator(route, nodes, first, "ref",
+                                 between={at: noise("e0")})
+        assert kr2 == "Success" and rg2, (at, kr2)
+        rebased.append(kr2)
+        kc, _ = run_validator(route, nodes, first, "carried",
+                              between={at: noise("e0")})
+        assert kc == "Mismatch", (at, kc)
+        carried.append(kc)
+    kg, rgg = run_validator(route, nodes, first, "ref",
+                            between={2: retarget})
+    assert kg == "Mismatch" and not rgg, kg
     print(f"route worlds: 3 runs, reference successes {ok} "
           f"(safety: never with a false real goal), 1 Blocked on the "
           f"false guard")
@@ -187,6 +230,11 @@ def main():
     print("empty route: reference Success with no dispatch; noempty "
           "mutant diverges; refusal -> Refused; failed commit -> Error "
           "with an unextended store")
+    print(f"another commit before step 0 or 1: rebased witness "
+          f"{rebased}, carried witness {carried} on the same worlds; "
+          f"the two agree on every quiet run")
+    print("a commit falsifying the goal before the terminal read: "
+          "reference Mismatch")
     print("composition checks passed")
 
 

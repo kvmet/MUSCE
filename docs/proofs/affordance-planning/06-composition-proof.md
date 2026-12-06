@@ -1,9 +1,11 @@
 # 6. Composition proof (Layer 0)
 
 > Status: reviewed and approved (register step 7), with T6.1's `Route` case
-> written for guided search, pending review; nothing here is machine
-> checked, and no production claim is made: D6.1's premises 2 to 5 are
-> open obligations with named owners, and
+> written for guided search, and T6.1(2) revised for D5.3's rebased witness,
+> pending review; nothing here is machine
+> checked, and no production claim is made: D6.1's premises 2 to 4 are
+> open obligations with named owners, premise 5's support test matches the
+> driver's, and
 > [implementation correspondence](implementation-correspondence.md) records
 > where production diverges from them.
 
@@ -15,11 +17,15 @@
 reference validator execute that route. If the execution reports
 `ObservedSuccess`, then:
 
-1. the goal is true in the terminal committed observation under `Q`'s fixed
+1. the goal is true in the terminal read's observation under `Q`'s fixed
    bindings and recomputed live witnesses, by D4.3's evaluation rule;
-2. the executed labels, with the D5.3 witness nodes, form a modeled successful
-   route in `Q`'s scope of cost equal to `exact_cost` (the re-anchored route of
-   T5.2(3); for an empty route, the root node alone satisfies the goal);
+2. the executed labels, with the D5.3 witness nodes and supporting successors,
+   form a successful rebased route in `Q`'s scope of cost equal to
+   `exact_cost`: each step is an edge of the modeled graph from its witness,
+   and the goal holds at the terminal read's node (T5.2(3); for an empty route,
+   the root rebased onto the read alone satisfies the goal). When nothing
+   commits between planning and the terminal check, it is a modeled
+   successful route from the root, the re-anchored route of T5.2(3);
 3. every committed step passed a support test over `Post_Q`, and no `Refused`,
    `Blocked`, `Error`, or `Mismatch` step produced a success claim: the
    reported outcome kind and its witnesses are exactly D5.6's.
@@ -34,29 +40,35 @@ result is conditional on D6.1; with open premises it licenses no production
 guarantee.
 
 **Proof.** Case `route = []`: execution is D5.3's empty-route rule;
-`ObservedSuccess` is emitted exactly when the goal evaluation on `O` is true,
-giving (1); the empty label sequence with the root node satisfies the route's
-edge conditions vacuously, its goal clause is the terminal rule just used, and
-its cost is the 0 that the empty result reports, giving (2);
-(3) is vacuous and outcome distinctness is T5.3.
+`ObservedSuccess` is emitted exactly when the goal evaluation on the read `O`
+is true, giving (1); the empty label sequence with the root rebased onto `O`
+satisfies the route's edge conditions vacuously, its goal clause is the
+terminal rule just used, and its cost is the 0 that the empty result reports,
+giving (2); (3) is vacuous and outcome distinctness is T5.3.
 
 Case of length `n >= 1`: by D5.6 and D5.3, `ObservedSuccess` is emitted only
 after every step 0 through `n - 1` committed and found a supporter, and the
-terminal goal evaluated true in the committed observation `O` under the query's
-fixed bindings and recomputed live witnesses. That is (1) directly. Each step's
-support chose a witness `r(i+1)` in `Post_Q(r_i, a_i)` with `r_0` the search
-root, so T5.2(3) applies: the labels with the witness nodes form a modeled
-successful route in scope; its cost uses D4.3's prefix weights, which read the
-fixed query context, the label prefix, and the action, so the re-anchored route
-and the annotated route have equal costs, and T4.4 for `Optimal`, or T4.7(1)
-for `Route`, makes the annotated route's cost the reported `exact_cost`. That is (2). (3): T5.3 shows the support verdict
+terminal goal evaluated true in the terminal read under the query's fixed
+bindings and recomputed live witnesses. That is (1) directly. Each step's
+support chose a successor `y_i` in `Post_Q(r_i, a_i)`, with `r_0` the search
+root rerooted at the first read and `r_(i+1)` the rebase of `y_i` onto step
+`i+1`'s read, so T5.2(3) applies: each step is an edge from its witness, and
+the goal holds at the terminal read's node. The labels lie in `Q`'s scope,
+because the rerooted query has `Q`'s scope. The cost uses D4.3's prefix
+weights, which read the fixed query context, the label prefix, and the action;
+rebasing keeps the prefix, so the rebased route and the annotated route have
+equal costs, and T4.4 for `Optimal`, or T4.7(1) for `Route`, makes the
+annotated route's cost the reported `exact_cost`. When nothing commits between
+planning and the terminal check, T5.2(3) makes the rebased route a route from
+the root. That is (2). (3): T5.3 shows the support verdict
 requires all three D5.3 conditions and separates the five outcome kinds at
 their emit sites, while D5.6 admits `ObservedSuccess` only through the terminal
 rule used above; no refusal, block, error, or mismatch site emits it.
 
 The limits hold by inspection of what each citation reads: T4.4 and T4.7
-quantify over the query scope's modeled routes; T5.2 and T5.3 read only committed
-observations, stores, witness nodes, and fixed query data; D5.6's payload is
+quantify over the query scope's modeled routes; T5.2 and T5.3 read only each
+step's read, the committed observations, stores, witness nodes, and fixed query
+data; D5.6's payload is
 the terminal observation and the goal evaluation. No premise of D6.1 and no
 step of the chain reads an unobserved slot, and the model has no gauge
 vocabulary, so no conclusion can speak of one. ∎
@@ -94,16 +106,21 @@ reference reports `Mismatch` while tuple-only support accepts the commit; an
 empty route executes to
 `ObservedSuccess` with no dispatch while a mutant requiring a commit diverges;
 handler refusal yields `Refused` and a failed create `Error` with an unextended
-store, neither a success. These finite runs demonstrate the chain and its two
+store, neither a success. Another actor's commit (component `D` on `e0`)
+before step 0 or step 1: the reference rebases its witness onto the read and
+reports `ObservedSuccess` on both runs, while a validator carrying the previous
+successor reports `Mismatch` on both; on every run with no such commit the two
+agree. A commit that falsifies the goal before the terminal read yields
+`Mismatch`, not success. These finite runs demonstrate the chain and its two
 opposite mutant boundaries; they do not replace T6.1.
 
 ## Production correspondence
 
-Every C1 premise is open in production: the planner is not D4.6's traversal,
-no check verifies O1's read coherence end to end, the driver's support test
-rebases its witness node on the live world at each dispatch where the
-reference validator carries the previous successor, and the driver's commit
-interval discipline is unaudited. T6.1 therefore certifies the specification's composition, and
+C1's premises 2 to 4 are open in production: the planner is not D4.6's
+traversal, no check verifies O1's read coherence end to end, and the driver's
+commit interval discipline is unaudited. Premise 5's support test is the
+driver's: it rebases its witness onto the live world at each dispatch, as D5.3
+does. T6.1 therefore certifies the specification's composition, and
 [implementation correspondence](implementation-correspondence.md) is the audit
 of what production would need to conform. This satisfies completion criterion
 6 of the [README](README.md) as a coverage map, not as a conformance result.

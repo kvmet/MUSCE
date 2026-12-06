@@ -196,3 +196,41 @@ fn a_step_with_no_successor_at_dispatch_replans() {
         );
     }
 }
+
+/// Another commit between two beats moves a tool the route never touches.
+/// Each step is checked against the world at its own dispatch, so the pursuit
+/// still succeeds (D5.3's rebased witness).
+#[test]
+fn a_commit_between_beats_leaves_the_route_supported() {
+    let mut fixture = execution_fixture(true, false);
+    let known = [fixture.item, fixture.bad, fixture.good];
+    let mut driver = Driver::new(fixture.actor, fixture.goal.clone(), 2, u64::MAX);
+    let mut performed = Vec::new();
+    for beat in 0.. {
+        if beat == 1 {
+            fixture
+                .world
+                .move_entity(fixture.bad, fixture.good)
+                .unwrap();
+        }
+        match driver.next(
+            &fixture.registry,
+            &Verdict::guest(),
+            &Unit,
+            &Knowledge::here(known.to_vec()),
+            &fixture.world,
+        ) {
+            Next::Action(action) => {
+                let result = perform(&mut fixture.world, &fixture.registry, &action);
+                assert!(matches!(result, Ok(PerformOutcome::Committed(_))));
+                driver.record(&fixture.registry, &fixture.world, &result);
+                performed.push(action.affordance().as_str().to_owned());
+            }
+            Next::Complete(progress) => {
+                assert_eq!(progress, Progress::Achieved);
+                break;
+            }
+        }
+    }
+    assert_eq!(performed, ["take", "finish"]);
+}

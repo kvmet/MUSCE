@@ -4,7 +4,8 @@
 > (register step 6). Production correspondence remains open. The L0.5 gate is
 > resolved: state is a product of gauge enums, handled by Extension 1
 > state-attribute gauges and their equality atoms; no Symbol or Text state slot
-> exists, and Text is payload-only.
+> exists, and Text is payload-only. D5.3's rebased witness, D5.6's `Stale`,
+> and the reads between steps are revised, pending review.
 
 A D4.4 `Optimal` or `Route` result certifies a nominal route, not its
 execution. This
@@ -15,10 +16,14 @@ dispatch (D5.1), commit boundary and result binding (D5.2), continuation
 
 Fix a validated query `Q` and a route `x0, a0, ..., a(n-1), xn` returned as
 `Optimal` or `Route` (D4.4). Its annotated successors are the search witness; execution
-validates against `Post_Q` from its own current node (D5.3), so a commit may
+validates against `Post_Q` from its own witness node (D5.3), so a commit may
 legitimately land on a different successor of the same label. Execution holds a
-binding store `Bnd` (C-D3.2), the committed observation `O`, and frontier `F`;
-step `j` attempts occurrence `j` (route position, C-D3.1).
+binding store `Bnd` (C-D3.2); step `j` attempts occurrence `j` (route position,
+C-D3.1). Other actors may commit between steps, but never inside a commit
+interval (D5.2). Step `j` therefore reads the world when it dispatches: `O` and
+`F` name that read's observation and frontier, which equal the last commit's
+when nothing else committed since. The terminal check reads the world the same
+way after the last step.
 
 ## D5.1 Dispatch
 
@@ -86,36 +91,55 @@ only post-state a continuation may read; there is no unannounced re-read.
 
 ## D5.3 Continuation validation
 
-Execution carries a current node `r`, inductively: the root is `r_0 = x0`; after
-step `j` commits with actual result tuple `beta`, observation `O'`, and frontier
-`F'`, a successor `x' = (O'.model, F'.model, Bnd'.model, p + a_j)` in
-`Post_Q(r_j, a_j)` (D4.2) supports the commit exactly when:
+Each step `j` has a witness node `r_j`: the read of step `j` as a node, with the
+execution's store and the route prefix so far. That is, `r_j = (O.model,
+F.model, Bnd.model, p)`, where `O` and `F` are step `j`'s read and `p` is the
+prefix of the previous step's supporting successor (empty at step 0). At step 0,
+`r_0` is the root of `Q` rerooted at the first read: `Q` with its initial
+observation and frontier replaced by the read's, which keeps its scope, horizon,
+and weights. When nothing commits between steps, `r_0 = x0` and each later
+witness is the previous step's supporting successor, because support makes the
+committed state equal that successor's.
+
+A step that is dispatchable (D5.1) but whose witness has no successor under its
+label (`Post_Q(r_j, a_j)` empty) is `Stale`: its handler does not run, and
+execution stops (D5.5). Otherwise, after step `j` commits with actual result
+tuple `beta`, observation `O'`, and frontier `F'`, a successor
+`x' = (O'.model, F'.model, Bnd'.model, p + a_j)` in `Post_Q(r_j, a_j)` (D4.2)
+supports the commit exactly when:
 
 1. `beta(p) = Bnd'.model(j, p)` for every declared result `p` of occurrence `j`,
    by exact Entity equality (C-D3.8).
 2. `O'` agrees with `O'.model` on every C-D1.3 read.
 3. `F' = F'.model`.
 
-If one exists, it becomes `r(j+1)`; the next step is validated against it. The
-route's annotated successor chain is the search witness, not an execution
-constraint: `Post_Q` holds several successors under one label differing on
-a relation-presence target (C-D2.4), so comparing actual state against
-the stale annotation chain would be wrong.
+If one exists, step `j+1`'s witness is that successor rebased onto step `j+1`'s
+read; the next step is validated against it. The route's annotated successor
+chain is the search witness, not an execution constraint: `Post_Q` holds
+several successors under one label differing on a relation-presence target
+(C-D2.4), so comparing actual state against the stale annotation chain would
+be wrong.
+
+Rebasing keeps each test about its own step's commit. Full agreement against
+the previous supporting successor would fail on any slot another actor changed
+between the steps, though this step's commit is a modeled transition from the
+world it started in. The prefix and store carry over, so the weights and the
+result references of the remaining steps are unchanged.
 
 The result tuple alone never identifies the successor (C-D3.2), so condition 2 is
-required. Validation uses only these tests, on values from the commit just
-taken: a suffix never reads an observation older than its most recent commit, and
-every guard and liveness test at step `j+1` reads `O'`. The observation the
-continuation carries forward is always the latest commit's `O'` (D5.4), never the
-pre-step `O`: after step `j` commits, `O` names `O'` for the rest of the route.
+required. Support uses only these tests, on values from the commit just taken,
+and every later decision reads a later read: a suffix never reads an
+observation older than its most recent commit, and every guard and liveness
+test at step `j+1` reads step `j+1`'s read, never the pre-step `O` (D5.4).
 
-If supported, continue at D5.1 for step `j+1` with `(O', F', Bnd')` against node
-`r(j+1)`. If `j+1 = n` and support holds, evaluate the goal in `O'` with the
-query's fixed bindings and recomputed live witnesses (D4.3); true is observed
-success, false is a mismatch. If no successor supports the commit, the suffix is
-unsupported (D5.5). An empty route (`n = 0`, legal under D4.4) dispatches
-nothing and imposes no actor-liveness requirement: evaluate the goal in `O` the
-same way; true is observed success, false is a mismatch.
+If supported, continue at D5.1 for step `j+1` with step `j+1`'s read and `Bnd'`
+against witness `r(j+1)`. If `j+1 = n` and support holds, evaluate the goal in
+the terminal read with the query's fixed bindings and recomputed live witnesses
+(D4.3); true is observed success, false is a mismatch. If no successor supports
+the commit, the suffix is unsupported (D5.5). An empty route (`n = 0`, legal
+under D4.4) dispatches nothing and imposes no actor-liveness requirement:
+evaluate the goal in `O` the same way; true is observed success, false is a
+mismatch.
 
 ## D5.4 Observation sufficiency (O2)
 
@@ -124,7 +148,8 @@ support, terminal goal) is a function of the committed observation, the
 frontier, the binding store, the current authority context, the current witness
 node, and fixed query data (validated guards, witness domains, exclusions,
 signature arity). The support test quantifies over `Post_Q(r_j, a)`, so the
-witness node is a carried input, like the store. Formula truth is determined by
+witness node is an input: the read, with the store and prefix the execution
+carries. Formula truth is determined by
 the C-D1.3 reads under C-D1.5; no other channel is read. That is the O2
 discharge for the reference validator.
 
@@ -146,7 +171,8 @@ read set and enlarge `Post_Q` support accordingly.
 ## D5.5 Mismatch and replanning
 
 A mismatch is a committed step with no supporting successor or a false terminal
-goal; `Blocked`, `Refused`, and `Error` steps stop execution likewise. On a stop:
+goal; `Blocked`, `Stale`, `Refused`, and `Error` steps stop execution likewise.
+On a stop:
 
 1. Discard the rest of the suffix; its occurrence identifiers have no
    meaning in a new query (C-D3.1). Never dispatch an unsupported step.
@@ -164,17 +190,19 @@ No theorem guarantees that a replanning sequence ends in success; repeated
 
 ```text
 StepResult ::= Committed(step, result tuple) | Refused(reason)
-             | Blocked(dispatch condition) | Mismatch(step or terminal)
-             | Error(diagnostic)
+             | Blocked(dispatch condition) | Stale(step)
+             | Mismatch(step or terminal) | Error(diagnostic)
 PlanResult ::= ObservedSuccess(terminal observation, goal witness)
              | Unsupported(step, StepResult)
              | Error(diagnostic)
 ```
 
-`Refused`, `Blocked`, `Error`, and `Mismatch` are distinct, as each is from
-modeled `NoRoute` and search `Exhausted` (D4.4). `Refused` is a Contested or
-Opaque declination after the handler ran; a Deterministic refusal is an `Error`
-(D5.2), and pre-handler blocking is `Blocked` (D5.1). A refusal or a block proves
+`Refused`, `Blocked`, `Stale`, `Error`, and `Mismatch` are distinct, as each is
+from modeled `NoRoute` and search `Exhausted` (D4.4). `Refused` is a Contested
+or Opaque declination after the handler ran; a Deterministic refusal is an
+`Error` (D5.2), and pre-handler blocking is `Blocked` (D5.1). `Stale` also
+stops before the handler, but on a dispatchable step whose witness has no
+successor, not on a failing dispatch condition. A refusal or a block proves
 neither that a guard is false under a different domain nor that no route
 exists. An execution error is never converted to falsehood (C-D1.6).
 `ObservedSuccess` states the terminal observation and the goal evaluation
@@ -217,11 +245,14 @@ write journal from a `Baseline` taken at dispatch
 ([state/observation.rs](../../../musce_action/src/state/observation.rs)). The
 journal holds each written slot's prior value, so the test reads only written
 slots; a differential test holds it equal to a full-world scan. An unsupported
-commit stops the pursuit as `Progress::Mismatch`. The witness node
-is the live world at dispatch, not the carried successor: the two coincide when
-no commit lands between beats, and the
-[map](implementation-correspondence.md) records the divergence otherwise. The
-retry cap (`MAX_REPLANS`) is app policy as D5.5 allows.
+commit stops the pursuit as `Progress::Mismatch`. The witness node is D5.3's:
+the live world at dispatch (`Node::new` in `Driver::dispatch`), with the
+driver's store resolving the step's inputs. A step whose successors at
+dispatch are empty is not performed, and the driver replans: D5.3's `Stale`.
+The driver tests this before `perform` checks D5.1 items 2 to 4, so a step
+that fails one of those and also has no successor is reported as stale, not
+blocked; either way the driver replans. The retry cap (`MAX_REPLANS`) is app
+policy as D5.5 allows.
 
 The mutate phase is infallible once run
 ([actions.md](../../architecture/actions.md)), but the handler mutates before
@@ -236,5 +267,6 @@ production `Refused(DeadActor)`, `Refused(DeadInput)`, `Refused(Gate)`, and
 `Refused(Guard)` correspond to D5.1 `Blocked`, a non-deterministic handler
 refusal (`Refusal::Resolution`) to D5.2 `Refused`, and a Deterministic handler
 refusal (`PerformError::DeterministicRefusal`) or a handler's reported commit
-failure (`PerformError::HandlerFailed`) to a D5.2 `Error`, not a refusal;
-post-commit `Mismatch` does not exist.
+failure (`PerformError::HandlerFailed`) to a D5.2 `Error`, not a refusal. The
+driver adds `Progress::Mismatch` for an unsupported commit; `Stale` has no
+`Progress` of its own, because the driver replans.
