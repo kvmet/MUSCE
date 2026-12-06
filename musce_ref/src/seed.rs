@@ -13,6 +13,7 @@ use crate::exits::{LeadsFrom, LeadsTo};
 use crate::consume::Hunger;
 use crate::hoard::{Curiosity, Hoarder, Nest};
 use crate::kinds::{Container, Creature, Edible, Exit, GiftRecipient, Item, Player, Shiny};
+use crate::memory::Memory;
 use crate::names::Aliases;
 use crate::sequences::{Intent, Step, Steps, attach};
 use crate::verbs::{Health, Readable, Special, book_key};
@@ -142,6 +143,9 @@ pub fn seed(world: &mut World) {
     world
         .insert(magpie, Curiosity { itch: 0 })
         .expect("seed: initialize curiosity drive");
+    world
+        .insert(magpie, Memory::default())
+        .expect("seed: give the magpie a memory");
     world
         .move_entity(magpie, garden)
         .expect("seed: place magpie");

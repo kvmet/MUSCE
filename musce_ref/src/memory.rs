@@ -1,0 +1,244 @@
+//! What a creature remembers seeing, and the knowledge rung built from it. A
+//! creature records where it sees each entity, and forgets a sighting when it
+//! looks into that place and the entity is gone. It still knows the entity
+//! exists, but no memory places it. See `docs/architecture/agency/movement.md`.
+
+use musce::action::SystemCtx;
+use musce::action::schema::RelationId;
+use musce::action::state::{Reading, Slot};
+use musce::agency::plan::Rung;
+use musce::world::{Containment, EntityId, Id, NamedComponent, Relation, World};
+use serde::{Deserialize, Serialize};
+
+use crate::agency::{known, map, watched};
+
+/// That `entity` was directly inside `place` when the creature last saw it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sighting {
+    pub entity: EntityId,
+    pub place: EntityId,
+}
+
+/// What a creature remembers seeing. Its presence opts a creature into
+/// [`remember`] and adds a memory rung to its planning. Persisted, so a
+/// creature keeps its memory across a reboot.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Memory {
+    pub sightings: Vec<Sighting>,
+}
+
+impl NamedComponent for Memory {
+    const TAG: &'static str = "memory";
+}
+
+/// Register [`Memory`] so it persists and reloads. Called from the game's
+/// `register` hook before load.
+pub fn register(world: &mut World) {
+    world.register_component::<Memory>();
+}
+
+/// Each creature with a [`Memory`] looks around. Runs every tick before
+/// pursuit, because a refused beat replans on the next tick from memory.
+pub fn remember(ctx: &mut SystemCtx) {
+    let creatures: Vec<EntityId> = ctx
+        .world
+        .query::<(&Id, &Memory)>()
+        .iter()
+        .map(|(id, _)| id.0)
+        .collect();
+    for creature in creatures {
+        look(ctx.world, creature);
+    }
+}
+
+/// Update `creature`'s memory from what it perceives now. It records where it
+/// sees each entity, forgets an entity missing from a place it sees into, and
+/// drops a sighting whose entity or place is dead. Writes only on a change, so
+/// an unchanged memory does not dirty the next save.
+pub(crate) fn look(world: &mut World, creature: EntityId) {
+    let Some(before) = world
+        .get::<Memory>(creature)
+        .map(|memory| Memory::clone(&memory))
+    else {
+        return;
+    };
+    let seen = known(world, creature);
+    let watched = watched(world, creature);
+    let mut after = before.clone();
+    after.sightings.retain(|sighting| {
+        world.contains(sighting.entity)
+            && world.contains(sighting.place)
+            && !seen.contains(&sighting.entity)
+            && !watched.contains(&sighting.place)
+    });
+    after.sightings.extend(seen.iter().filter_map(|&entity| {
+        let place = world.target_of::<Containment>(entity)?;
+        Some(Sighting { entity, place })
+    }));
+    if after != before {
+        world
+            .insert(creature, after)
+            .expect("a read Memory belongs to a live creature");
+    }
+}
+
+/// The rung `creature` plans from memory: the map, each remembered entity and
+/// its place, and a belief that each entity is where it was last seen. `None`
+/// for a creature with no [`Memory`].
+pub fn remembered(world: &World, creature: EntityId) -> Option<Rung> {
+    let memory = world.get::<Memory>(creature)?;
+    let contained = RelationId::new(Containment::TARGET_TAG).expect("static relation id");
+    let mut known = map(world);
+    let mut beliefs = Vec::new();
+    for sighting in &memory.sightings {
+        known.extend([sighting.entity, sighting.place]);
+        beliefs.push((
+            Slot::Relation(sighting.entity, contained.clone()),
+            Reading::Target(Some(sighting.place)),
+        ));
+    }
+    Some(Rung { known, beliefs })
+}
+
+#[cfg(test)]
+mod tests {
+    use musce::world::{EntityBuilder, Value};
+
+    use super::*;
+
+    fn tagged(world: &mut World, tags: &[&str]) -> EntityId {
+        let entity = world.spawn(EntityBuilder::new()).unwrap();
+        for tag in tags {
+            world.set_component(entity, tag, Value::Null).unwrap();
+        }
+        entity
+    }
+
+    /// A magpie with an empty memory and a bead, both in the loft, and two
+    /// more rooms.
+    struct Scene {
+        world: World,
+        magpie: EntityId,
+        bead: EntityId,
+        rooms: [EntityId; 3],
+    }
+
+    fn scene() -> Scene {
+        let mut world = World::new();
+        (crate::app().register)(&mut world);
+        let rooms = [(); 3].map(|()| tagged(&mut world, &["locus"]));
+        let magpie = tagged(&mut world, &["creature"]);
+        world.insert(magpie, Memory::default()).unwrap();
+        world.move_entity(magpie, rooms[0]).unwrap();
+        let bead = tagged(&mut world, &["item", "shiny"]);
+        world.move_entity(bead, rooms[0]).unwrap();
+        Scene {
+            world,
+            magpie,
+            bead,
+            rooms,
+        }
+    }
+
+    fn sightings(scene: &Scene) -> Vec<Sighting> {
+        scene
+            .world
+            .get::<Memory>(scene.magpie)
+            .unwrap()
+            .sightings
+            .clone()
+    }
+
+    /// The magpie remembers the bead in the loft while it cannot see the
+    /// loft, and forgets it when it looks there and the bead is gone.
+    #[test]
+    fn a_creature_forgets_an_entity_missing_where_it_looks() {
+        let mut scene = scene();
+        let [loft, roost, den] = scene.rooms;
+        let seen_in_loft = Sighting {
+            entity: scene.bead,
+            place: loft,
+        };
+        look(&mut scene.world, scene.magpie);
+        assert_eq!(sightings(&scene), [seen_in_loft]);
+
+        scene.world.move_entity(scene.magpie, den).unwrap();
+        scene.world.move_entity(scene.bead, roost).unwrap();
+        look(&mut scene.world, scene.magpie);
+        assert_eq!(sightings(&scene), [seen_in_loft]);
+
+        scene.world.move_entity(scene.magpie, loft).unwrap();
+        look(&mut scene.world, scene.magpie);
+        assert_eq!(sightings(&scene), []);
+    }
+
+    /// Seeing the bead in another room replaces the old sighting.
+    #[test]
+    fn a_creature_moves_a_sighting_where_it_sees_the_entity() {
+        let mut scene = scene();
+        let den = scene.rooms[2];
+        look(&mut scene.world, scene.magpie);
+        scene.world.move_entity(scene.magpie, den).unwrap();
+        scene.world.move_entity(scene.bead, den).unwrap();
+        look(&mut scene.world, scene.magpie);
+        assert_eq!(
+            sightings(&scene),
+            [Sighting {
+                entity: scene.bead,
+                place: den,
+            }]
+        );
+    }
+
+    /// A sighting of a destroyed entity is dropped, even from a place the
+    /// magpie cannot see into.
+    #[test]
+    fn a_creature_forgets_a_destroyed_entity() {
+        let mut scene = scene();
+        look(&mut scene.world, scene.magpie);
+        scene
+            .world
+            .move_entity(scene.magpie, scene.rooms[2])
+            .unwrap();
+        scene.world.despawn(scene.bead);
+        look(&mut scene.world, scene.magpie);
+        assert_eq!(sightings(&scene), []);
+    }
+
+    /// The memory rung believes the bead is where the magpie last saw it,
+    /// not where it is.
+    #[test]
+    fn the_memory_rung_believes_the_last_sighting() {
+        let mut scene = scene();
+        let [loft, roost, den] = scene.rooms;
+        look(&mut scene.world, scene.magpie);
+        scene.world.move_entity(scene.magpie, den).unwrap();
+        scene.world.move_entity(scene.bead, roost).unwrap();
+        let rung = remembered(&scene.world, scene.magpie).unwrap();
+        assert!(rung.known.contains(&scene.bead));
+        assert_eq!(
+            rung.beliefs,
+            [(
+                Slot::Relation(
+                    scene.bead,
+                    RelationId::new(Containment::TARGET_TAG).unwrap()
+                ),
+                Reading::Target(Some(loft)),
+            )]
+        );
+    }
+
+    #[test]
+    fn memory_survives_a_reload() {
+        let mut scene = scene();
+        look(&mut scene.world, scene.magpie);
+        let snap = scene.world.snapshot();
+        let mut reloaded = World::new();
+        (crate::app().register)(&mut reloaded);
+        reloaded.load(&snap.entities, snap.next_id).unwrap();
+        assert_eq!(
+            reloaded.get::<Memory>(scene.magpie).unwrap().sightings,
+            sightings(&scene)
+        );
+    }
+}

@@ -2,10 +2,10 @@
 
 > Status: travel steps, the request, and belief roots are built
 > (`musce_agency::plan::Request`, `Node::believe`) and specified (D4.12, D4.13,
-> T4.9, T4.10, Lemma R), pending review. The reference app has one flat rung:
-> every room, every exit, and each room's direct contents. What an actor
-> remembers, common knowledge, the truth rung, and near and far rungs are
-> proposed, not built.
+> T4.9, T4.10, Lemma R), pending review. The reference app plans from a
+> creature's memory, then from one flat rung: every room, every exit, and each
+> room's direct contents. Common knowledge, the truth rung, and near and far
+> rungs are proposed, not built.
 
 A walk is found by graph search, not by planning. The planner plans steps; any
 step may first walk to the room where it applies, and the walk and the step
@@ -66,8 +66,9 @@ must hold every witness of a goal the actor can bring about: the driver checks
 the goal over it alone. A rung whose plan finds the goal already true finds no
 route, because the driver would not see that witness.
 
-The reference app builds one flat rung: every room, every exit, and each room's
-direct contents. Near and far knowledge is a choice of rungs, not of search: a
+The reference app builds two rungs: a creature's memory, when it keeps one
+(below), then a flat rung of every room, every exit, and each room's direct
+contents. Near and far knowledge is a choice of rungs, not of search: a
 first rung of the rooms within a few exits and what lies in them, then a rung
 of everything else. The flat rung waits for a map large enough to tell them
 apart. The design for the reference app:
@@ -88,7 +89,9 @@ has to go and look.
 
 A memory rung holds rooms by relevance: a room enters it only when it holds a
 remembered entity that some relevant grounding (D4.10.2) can bind. A room with
-nothing relevant in memory stays out.
+nothing relevant in memory stays out. The reference memory rung holds every
+sighting and the whole map; relevance waits for a memory large enough to cost
+planning.
 
 Schemas are what every actor knows about how the world works, so they cost no
 per-actor state: `buy`'s guards say what a seller must be. A fungible item the
@@ -106,12 +109,21 @@ needs to know whether a memory is still true, because dispatch reads the
 truth: a wrong memory costs a refused beat.
 
 The engine has no model of a wrong memory. The app keeps the actor's memory and
-decides what a failed belief teaches. In the reference test, a magpie that
+decides what a failed belief teaches. In the reference app, a magpie that
 reaches the roost and does not see the bead it remembered there forgets where
 the bead is: the bead leaves that memory rung. It still knows the bead exists,
 but no rung it holds can place the bead. The next replan reads the app's
 memory again, so the plan only has to move the actor the right way; a drive
 that persists picks the pursuit up again when perception shows the item.
+
+The reference app's memory is a `Memory` component on a creature: a list of
+sightings, each an entity and the place it was directly inside. A `remember`
+system runs every tick before pursuit, so the replan after a refused beat reads
+the corrected memory. It records where the creature sees each entity. It
+forgets a sighting in a place the creature sees into (its room, itself, its
+nest) when the entity is not there, and drops a sighting whose entity or place
+is dead. The memory rung knows the map, each remembered entity and its place,
+and believes each entity is where it was last seen.
 
 `Node::believe` keeps the root coherent. It refuses a belief whose entity or
 target is dead, or whose target closes a cycle in an acyclic relation, such as
@@ -173,13 +185,21 @@ hold from it.
 
 ## Open decisions
 
-- **The shape of memory.** Each actor stores its sightings: a remembered value
-  per slot it saw, and persists them, and its knowledge policy turns them into
-  a rung's beliefs. The open choices are which slots it keeps, how much an
-  actor keeps before it forgets, and how a sighting persists across thousands
-  of actors.
+- **What memory keeps.** The reference memory keeps containment only, with no
+  cap: it shrinks only when the creature forgets or an entity dies. A
+  remembered entity with no other belief reads its true components, which is
+  wrong only for a component that changes, such as a lock. The open choices are
+  whether memory keeps stored components too, how much an actor keeps before it
+  forgets, and how sightings persist across thousands of actors.
 - **Who keeps common knowledge.** Authored content, a slot the zone derives from
   components such as a store's kind, or both.
+- **Go and look.** An item the actor forgot the place of, or never saw, is found
+  again only by perception, so searching is game policy: an explore drive that
+  proposes going to a room, not an engine planner feature. The reference app
+  will want one, so a magpie that lost track of a bead goes looking for it.
+  The open choices are which room the drive proposes (one not seen recently,
+  the one where the item was last seen, the nearest unvisited one) and how it
+  ranks against the drive that wants the item.
 
 ## Deferred
 

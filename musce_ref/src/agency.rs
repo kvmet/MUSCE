@@ -39,21 +39,48 @@ pub fn known_here(world: &World, actor: EntityId) -> Vec<EntityId> {
     }
 }
 
-/// What a creature can perceive for planning: its surroundings, what it
-/// holds, and what sits in the nest it owns, because those are its own state.
-/// A creature is not assumed to see into every container it carries.
+/// The places whose direct contents a creature sees: its room, itself, and
+/// the nest it owns, because those are its own state. A creature is not
+/// assumed to see into every container it carries.
+pub fn watched(world: &World, actor: EntityId) -> Vec<EntityId> {
+    world
+        .enclosing_locus(actor)
+        .into_iter()
+        .chain([actor])
+        .chain(world.target_of::<Nest>(actor))
+        .collect()
+}
+
+/// What a creature can perceive for planning: its room and the direct
+/// contents of each [`watched`] place.
 pub fn known(world: &World, actor: EntityId) -> Vec<EntityId> {
-    let mut known = known_here(world, actor);
-    known.extend_from_slice(world.contents(actor));
-    if let Some(nest) = world.target_of::<Nest>(actor) {
-        known.extend_from_slice(world.contents(nest));
+    let mut known: Vec<EntityId> = world.enclosing_locus(actor).into_iter().collect();
+    for place in watched(world, actor) {
+        known.extend(
+            world
+                .contents(place)
+                .iter()
+                .filter(|&&entity| entity != actor),
+        );
     }
     known
 }
 
-/// A creature's knowledge: what it perceives ([`known`]), then one rung that
-/// knows every room and exit and what each room holds directly. A creature
-/// knows the whole map, which holds while the world is a few rooms.
+/// Every room and exit. Every creature knows the whole map, which holds
+/// while the world is a few rooms.
+pub fn map(world: &World) -> Vec<EntityId> {
+    let mut map: Vec<EntityId> = world
+        .query::<(&Id, &Locus)>()
+        .iter()
+        .map(|(id, _)| id.0)
+        .collect();
+    map.extend(world.query::<(&Id, &Exit)>().iter().map(|(id, _)| id.0));
+    map
+}
+
+/// A creature's knowledge: what it perceives ([`known`]), then its
+/// [memory](crate::memory::remembered) if it keeps one, then a rung that
+/// knows the map and what each room holds directly.
 pub struct Perception;
 
 impl KnowledgePolicy for Perception {
@@ -61,21 +88,24 @@ impl KnowledgePolicy for Perception {
         known(world, actor)
     }
 
-    fn rungs(&self, world: &World, _actor: EntityId) -> Vec<Rung> {
+    fn rungs(&self, world: &World, actor: EntityId) -> Vec<Rung> {
+        let mut known = map(world);
         let rooms: Vec<EntityId> = world
             .query::<(&Id, &Locus)>()
             .iter()
             .map(|(id, _)| id.0)
             .collect();
-        let mut known = rooms.clone();
-        known.extend(world.query::<(&Id, &Exit)>().iter().map(|(id, _)| id.0));
         for room in rooms {
             known.extend_from_slice(world.contents(room));
         }
-        vec![Rung {
+        let everything = Rung {
             known,
             beliefs: Vec::new(),
-        }]
+        };
+        crate::memory::remembered(world, actor)
+            .into_iter()
+            .chain([everything])
+            .collect()
     }
 }
 
@@ -126,12 +156,12 @@ mod tests {
         ComponentId, Condition, Formula, Local, LocalId, OptionalEntity, RelationId, Term,
         ValueSort,
     };
-    use musce::action::state::{Reading, Slot};
     use musce::agency::plan::Knowledge;
     use musce::agency::{Driver, Next, Progress};
     use musce::world::{Containment, EntityBuilder, Relation, Value};
 
     use super::*;
+    use crate::memory::{Memory, Sighting, look, remembered};
 
     fn tagged(world: &mut World, tags: &[&str]) -> EntityId {
         let entity = world.spawn(EntityBuilder::new()).unwrap();
@@ -198,63 +228,31 @@ mod tests {
         )
     }
 
-    /// The magpie's memory: the map, its nest, and the bead, which it believes
-    /// is in the roost. Standing in the roost without seeing the bead, it
-    /// forgets where the bead is: the bead leaves the memory rung with the
-    /// belief.
-    struct Memory {
-        rung: Rung,
-        roost: EntityId,
-    }
-
-    impl Memory {
-        fn new(scene: &Scene) -> Self {
-            let roost = scene.map[1];
-            let mut known = scene.map.clone();
-            known.extend([scene.nest, scene.bead]);
-            let belief = (
-                Slot::Relation(
-                    scene.bead,
-                    RelationId::new(Containment::TARGET_TAG).unwrap(),
-                ),
-                Reading::Target(Some(roost)),
-            );
-            Self {
-                rung: Rung {
-                    known,
-                    beliefs: vec![belief],
+    /// Give the magpie a memory of its nest and of the bead, both in the
+    /// roost. The bead is in the den, so the bead's sighting is wrong.
+    fn misremember(scene: &mut Scene) {
+        let roost = scene.map[1];
+        let sightings = [scene.nest, scene.bead].map(|entity| Sighting {
+            entity,
+            place: roost,
+        });
+        scene
+            .world
+            .insert(
+                scene.magpie,
+                Memory {
+                    sightings: sightings.to_vec(),
                 },
-                roost,
-            }
-        }
-
-        fn perceive(&mut self, world: &World, actor: EntityId) {
-            if world.enclosing_locus(actor) != Some(self.roost) {
-                return;
-            }
-            let seen = known(world, actor);
-            let absent = |entity: &EntityId| !seen.contains(entity);
-            let forgotten: Vec<EntityId> = self
-                .rung
-                .beliefs
-                .iter()
-                .map(|(slot, _)| slot.entity())
-                .filter(absent)
-                .collect();
-            self.rung
-                .beliefs
-                .retain(|(slot, _)| !forgotten.contains(&slot.entity()));
-            self.rung.known.retain(|entity| !forgotten.contains(entity));
-        }
+            )
+            .unwrap();
     }
 
-    /// Run the magpie's pursuit of a stowed bead from `memory`, then from
-    /// `wider` rungs, to its end: the progress, the refusals, and the rooms
-    /// it entered.
+    /// Run the magpie's pursuit of a stowed bead to its end, looking around
+    /// before each beat and planning from `rungs`: the progress, the
+    /// refusals, and the rooms it entered.
     fn pursue_from(
         scene: &mut Scene,
-        mut memory: Memory,
-        wider: impl Fn(&World) -> Vec<Rung>,
+        rungs: impl Fn(&World, EntityId) -> Vec<Rung>,
     ) -> (Progress, usize, Vec<EntityId>) {
         let app = crate::app();
         let registry = (app.affordances)(&scene.world, &app.caps).unwrap();
@@ -262,12 +260,10 @@ mod tests {
         let mut driver = Driver::new(scene.magpie, stowed(scene.nest), HORIZON, BUDGET);
         let (mut entered, mut refused) = (Vec::new(), 0);
         loop {
-            memory.perceive(&scene.world, scene.magpie);
-            let mut rungs = vec![memory.rung.clone()];
-            rungs.extend(wider(&scene.world));
+            look(&mut scene.world, scene.magpie);
             let knowledge = Knowledge {
                 here: known(&scene.world, scene.magpie),
-                rungs,
+                rungs: rungs(&scene.world, scene.magpie),
             };
             let action = match driver.next(&registry, &verdict, &Unit, &knowledge, &scene.world) {
                 Next::Action(action) => action,
@@ -299,10 +295,9 @@ mod tests {
     #[test]
     fn a_wrong_memory_costs_one_refusal_then_the_plan_climbs() {
         let mut scene = scene();
-        let memory = Memory::new(&scene);
-        let magpie = scene.magpie;
+        misremember(&mut scene);
         let (progress, refused, entered) =
-            pursue_from(&mut scene, memory, |world| Perception.rungs(world, magpie));
+            pursue_from(&mut scene, |world, actor| Perception.rungs(world, actor));
         let [loft, roost, den] = [scene.map[0], scene.map[1], scene.map[2]];
         assert_eq!(progress, Progress::Achieved);
         assert_eq!(refused, 1);
@@ -318,8 +313,10 @@ mod tests {
     #[test]
     fn a_forgotten_item_with_no_wider_rung_abandons_the_pursuit() {
         let mut scene = scene();
-        let memory = Memory::new(&scene);
-        let (progress, refused, entered) = pursue_from(&mut scene, memory, |_| Vec::new());
+        misremember(&mut scene);
+        let (progress, refused, entered) = pursue_from(&mut scene, |world, actor| {
+            remembered(world, actor).into_iter().collect()
+        });
         assert_eq!(progress, Progress::Abandoned);
         assert_eq!(refused, 1);
         assert_eq!(entered, [scene.map[1]]);

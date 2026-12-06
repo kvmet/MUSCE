@@ -207,7 +207,8 @@ not a second semantic model.
 - [planning-manager.md](planning-manager.md): when actors replan and where
   planning runs.
 - [movement.md](movement.md): walks found by graph search, with a plan per room
-  (built; memory proposed).
+  (built; the reference memory built, common knowledge and the truth rung
+  proposed).
 - [../affordances.md](../affordances.md): engine-owned canonical representation.
 - [../affordance-authoring.md](../affordance-authoring.md): Rust macro syntax and
   generated typed handler interface.
@@ -215,12 +216,30 @@ not a second semantic model.
   resolution modes, and behavioral guarantees.
 - [../gauges.md](../gauges.md): quantitative state model.
 
+## A controlled session as a drive
+
+> Status: agreed, not built. Today a session's command runs its verb directly
+> through [command dispatch](../command-dispatch.md).
+
+A session that controls an actor becomes that actor's top-priority drive. The
+player's command enters the actor's queue as an intent, the
+[arbiter](arbiter.md) commits it over every other drive as an imperative goal,
+and the same planner and driver run it. A player and an NPC then share one
+execution path: the queue, the arbiter, the planner, and the driver.
+
+The queue stores intents, not plans. Each intent is planned when it runs, from
+the world as it is then, so a plan never goes stale while it waits.
+
+Rendering reads two seams: the intent, which is what the actor set out to do,
+and the outcome, which is the event a commit emits. Event payloads stay domain
+data, so the text renderer projects them.
+
 ## Deferred
 
 - Gauge planning (Extension 1).
 - Unbound finite-symbol input enumeration with the first planned affordance that
   requires it.
-- What an actor remembers, common knowledge, and the truth rung; see
+- Common knowledge, the truth rung, and memory beyond containment; see
   [movement.md](movement.md).
 - Persisted pursuit continuity with a restart-continuity consumer.
 - Per-actor weight learning with an actual learning policy.

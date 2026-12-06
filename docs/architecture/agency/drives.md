@@ -97,7 +97,8 @@ The drive does not locate objects. The planner binds entity parameters from the
 actor's known candidates. The app's perception policy decides that set: room
 contents, inventory, a personal cache, sensed entities, and remembered entities
 may differ by actor. Rungs of wider knowledge add rooms and what lies in them,
-and the plan walks there ([movement](movement.md)).
+and the plan walks there ([movement](movement.md)). The reference magpie plans
+from its memory of where it saw things before it plans from the whole map.
 
 Ignorance remains gameplay. A drive that wants food does not consult a global food
 index.

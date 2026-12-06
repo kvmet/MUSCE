@@ -37,6 +37,7 @@ pub fn register(world: &mut World) {
     crate::exits::register(world);
     crate::hoard::register(world);
     crate::consume::register(world);
+    crate::memory::register(world);
     crate::names::register(world);
     crate::sequences::register(world);
     crate::spatial::register(world);

@@ -12,6 +12,7 @@ mod consume;
 mod exits;
 mod hoard;
 mod kinds;
+mod memory;
 mod names;
 mod pointing;
 mod seed;
@@ -47,6 +48,8 @@ pub fn app() -> App {
             systems::wander,
             hoard::hoard,
             consume::consume,
+            // Before pursuit, so a replan reads what each creature sees now.
+            memory::remember,
             // After the drives, so a commitment made this tick plans this tick.
             agency::pursue,
             sequences::sequence_sweep,

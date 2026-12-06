@@ -115,8 +115,8 @@ These hold across every subsystem:
   drives, goal arbitration, bounded forward planning over declared effects,
   knowledge-scoped input binding, and grounded execution with replanning.
   *(Categorical planner, arbiter, pursuit driver, planning manager, travel
-  across rooms, and belief roots built;
-  gauge planning and running routes through created results deferred.)*
+  across rooms, belief roots, routes through created results, and the
+  reference app's memory built; gauge planning deferred; a controlled session as a drive agreed, not built.)*
 - [networking-and-sessions.md](networking-and-sessions.md): transports behind one
   `Connection`, input modes, and the session/control model (embodiment vs modal
   overlay, the account floor, staff multi-puppet). *(Built: bounded raw TCP and
@@ -268,9 +268,8 @@ Current independent work:
 Deferred with consumer or measurement triggers:
 
 - Destruction-cascade planning with a consumer that needs structural requirements.
-- Fresh-result plans with a producer/consumer goal; unbound symbol enumeration with
-  a symbolic planning input. Persisted pursuit continuity is a separate
-  decision. See [agency](agency/README.md).
+- Unbound symbol enumeration with a symbolic planning input. Persisted pursuit
+  continuity is a separate decision. See [agency](agency/README.md).
 - Runtime sequence attach/detach with builder authorship; repeat counts with a
   bounded-repeat effect; branching and state waits with a concrete script. Seeded
   world RNG comes with the first stochastic system. See [sequences](sequences.md).
