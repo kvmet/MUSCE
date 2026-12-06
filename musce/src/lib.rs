@@ -35,7 +35,7 @@ pub mod world {
 }
 
 /// Verbs, dispatch, the structural mutation path, and the perception/emit
-/// channel: the `musce_action` layer an app's command handlers and systems run
+/// channel: the `musce_action` layer an app's verbs and systems run
 /// through.
 pub mod action {
     pub use musce_action::actor_name;
@@ -50,7 +50,7 @@ pub mod action {
         TypedHandlerOutcome,
     };
     pub use musce_action::{
-        Caller, CommandTable, Gate, Handler, dispatch_command, dispatch_perform,
+        Caller, CommandTable, Gate, VerbFn, dispatch_command, dispatch_perform,
     };
     pub use musce_action::{CapId, CapRegistry, CapSet, Verdict};
     pub use musce_action::{ColdOp, Ctx, System, SystemCtx, run_systems};
@@ -120,7 +120,7 @@ pub use musce_host::{
 
 /// The high-frequency surface, for `use musce::prelude::*;`. Curated, not a glob
 /// of everything: the types an app touches on nearly every screen (the world
-/// handle, the handler context, the mutation path, the common components), so the
+/// handle, the command context, the mutation path, the common components), so the
 /// canonical grouped paths stay available without forcing dozens of imports.
 pub mod prelude {
     pub use crate::action::{Action, Ctx, SystemCtx, execute};

@@ -70,8 +70,8 @@ identify the immediate container. `gate` is either `Open` or `Cap(name)`. The la
 `CapId` named `name` to the generated registration function; capability names are
 still interned by the app, never string-resolved by an action handler. `resolution`
 declares whether true guards guarantee commitment, permit a contested failure, or
-leave the act opaque and non-plannable. `execute` names the ordinary Rust function
-that commits the act and returns result bindings. `narrate` optionally names the
+leave the affordance opaque and non-plannable. `execute` names the ordinary Rust function
+that runs the action and returns result bindings. `narrate` optionally names the
 shared typed narrator invoked after a commit.
 
 `observe ObservationType via function` optionally names a typed pre-commit
@@ -88,7 +88,7 @@ ground inputs + live entity inputs + admitting gate + true guards
     => successful commit
 ```
 
-The handler cannot add an ordinary gameplay veto. A structural executor error or
+The handler cannot add an ordinary gameplay refusal. A structural executor error or
 refusal after the antecedent holds is contract drift and fails executable-oracle
 tests. A handler whose commit hits a structural error returns
 `TypedHandlerOutcome::failed(diagnostic)`; the performer reports it as an error,
@@ -204,7 +204,7 @@ rather than invented by the planner.
 
 Input sorts also control planner binding: entities use knowledge-scoped Known
 values, finite symbols require an explicit registered domain, and text is never
-invented. The planner admits only Entity parameters. An executable act with no
+invented. The planner admits only Entity parameters. An executable affordance with no
 persistent effect never moves the planner toward a world-state goal.
 
 ## Closed logical vocabulary

@@ -98,7 +98,7 @@ pub fn register(world: &mut World) {
 }
 
 /// How often, in ticks, a magpie's needs advance and it gets a chance to act. Sized
-/// like the seed's `PATROL_STEP`, not small like `WANDER_EVERY`, and for the same
+/// like the seed's `PATROL_BEAT`, not small like `WANDER_EVERY`, and for the same
 /// reason: unlike a wanderer or a one-shot, the magpie oscillates *forever* (admiring,
 /// then stowing, the same bead), narrating each time it acts. At the e2e's 10ms tick
 /// rate a 40-tick cadence is 400ms between actions, longer than the 300ms gap the e2e

@@ -21,7 +21,7 @@
             {offer.display_name}<span class="hint">choose {offer.status.parameters.join(", ")}…</span>
           </button>
         {:else}
-          <button class="offer vetoed" disabled aria-disabled="true" title={offer.status.reason}>
+          <button class="offer refused" disabled aria-disabled="true" title={offer.status.reason}>
             {offer.display_name}<span class="hint">{offer.status.reason}</span>
           </button>
         {/if}
@@ -62,7 +62,7 @@
   .offer.needs:hover {
     background: color-mix(in srgb, currentColor 12%, transparent);
   }
-  .offer.vetoed {
+  .offer.refused {
     opacity: 0.45;
     cursor: not-allowed;
   }

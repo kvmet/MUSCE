@@ -1,12 +1,12 @@
 use futures_util::{SinkExt, StreamExt};
 use musce_net::{NetworkConfig, TcpListenerConfig, WebSocketListenerConfig};
-use musce_proto::{ClientMsg, Command, EventKind, Input, Outgoing};
+use musce_proto::{ClientMsg, EventKind, Incoming, Input, Outgoing};
 use std::net::SocketAddr;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::Message;
-async fn cmd(rx: &mut tokio::sync::mpsc::Receiver<Command>) -> Command {
+async fn cmd(rx: &mut tokio::sync::mpsc::Receiver<Incoming>) -> Incoming {
     tokio::time::timeout(Duration::from_secs(2), rx.recv())
         .await
         .unwrap()

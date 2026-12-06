@@ -4,32 +4,37 @@
 > its prefix lookup, and the sim-side `Event` output channel with audience
 > resolution all ship in `musce_action`, which also owns the world-addressed
 > `Event`/`Audience` authoring vocabulary and the connection-bound `Delivery` a
-> resolved event becomes. The channel envelopes (`Command`/`Input` in,
-> `Outgoing`/`Output` out) are `musce_proto`. This document covers the input edge (a `Command` becoming a verb
+> resolved event becomes. The channel envelopes (`Incoming`/`Input` in,
+> `Outgoing`/`Output` out) are `musce_proto`. This document covers the input edge (a command becoming a verb
 > call) and the output edge (verbs emitting `Event`s); the action vocabulary and
 > the executor those verbs drive are in [actions.md](actions.md).
 
-## Command vs Action
+## Command, action, and mutation
 
 The thread boundary is unchanged from `concurrency.md`: the net thread speaks
-`Command` in and a connection-bound `Outgoing` out (the host wraps each resolved
-`Delivery` as one; net never sees the world-addressed `Event`/`Audience`). `Action` is
-internal to the sim and never crosses the channel.
+`Incoming` in and a connection-bound `Outgoing` out (the host wraps each resolved
+`Delivery` as one; net never sees the world-addressed `Event`/`Audience`). The
+structural `Action` is internal to the sim and never crosses the channel.
 
-- A **Command** is a request with provenance. It may be rejected.
-- An **Action** is the authorized, validated mutation.
+- A **command** is what a player tells their actor to do: a typed line or a
+  pointed `Perform`. It may be refused.
+- An **action** (`GroundAction`) is one actor running one affordance with every
+  input bound. A gameplay verb parses a command into an action and performs it.
+- A **mutation** (the structural `Action`) is one change to the world, made by
+  the affordance's handler.
 
-The parser's whole job is `Command -> Action` (or a `Rejection`, rendered as a
-`Feedback` event). Two distinct error channels: a handler's pre-commit rule check
-produces a player-facing `Rejection`; `execute` produces a structural `ExecError`,
-which a correct handler has already ruled out, so it signals a bug rather than
-ordinary play.
+Two distinct error channels. A refusal (a verb's parse failure, or the
+performer's `Refusal`) changes nothing, and the reference app renders it as a
+`Feedback` event. `execute` produces a structural `ExecError`, which a correct
+handler has already ruled out, so it signals a bug rather than ordinary play.
 
-Scripted behavior reaches the same rules by going through the same verb helpers a
-player command does, not by emitting raw actions. A sequence step references a
-**verb/intent**, not a bare `Action`, so a scripted NPC walking into a now-locked
-door fails exactly as a player would; a raw `Action` would skip the gameplay rule
-and is reserved for the rule-bypassing admin path. (See `sequences.md`.)
+Scripted behavior reaches the same rules by performing the same affordances a
+player command does, not by applying raw mutations. A sequence beat holds an
+**intent**, which the app lowers to an action through the same `go` affordance a
+player uses, so a scripted NPC walking into a now-locked door fails exactly as a
+player would. A raw `Action` skips the gameplay rule and is reserved for the
+rule-bypassing admin path and a beat's rule-free self-`Destroy`. (See
+`sequences.md`.)
 
 ## Dispatch: a command table the runtime invokes
 
@@ -106,7 +111,7 @@ no channel, which is correct until then. When the need lands, add the field and 
 - Successful first-person `say` and `wave` output is entity-addressed, so every
   connection driving the speaker receives it. Parse and lookup errors remain
   addressed only to the connection that issued the command.
-- `Say`/`Emote`/`look` are commands whose handlers emit Events and mutate nothing.
+- `Say`/`Emote`/`look` are verbs that emit Events and mutate nothing.
   Just as take/drop/give collapse to one `Move`, speech/emote/narrate collapse to
   one emit. The difference: `Move` is an action (it mutates) and emit is not (it
   reports).
@@ -117,7 +122,7 @@ no channel, which is correct until then. When the need lands, add the field and 
   (deferred sense-propagation), not a dependency on speech being an action.
 
 So mutation funnels through `execute` (which emits nothing); output flows out as
-Events from the verb and command handlers; the sim resolves their audiences to
+Events from verbs and affordance narrators; the sim resolves their audiences to
 connections on the way out. The same path carries a `System`'s output and a
 reaction's narration (see [actions.md](actions.md)).
 

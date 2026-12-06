@@ -258,7 +258,7 @@ portal via a **`Through`** relation (exit → portal), so locking the portal onc
 locks both directions. The portal layer is **additive and deferred** (build it when
 doors exist); exits work without it.
 
-### Traversal and veto
+### Traversal and refusal
 
 Movement follows validate -> mutate -> narrate. The text command resolves an exit
 through the unified name/alias resolver and reads its destination, then invokes

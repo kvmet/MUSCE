@@ -1,5 +1,5 @@
-//! The handler context and its emit API: the engine surface an app's verb
-//! handlers program against. `Ctx` carries the world a handler mutates, the actor
+//! The command context and its emit API: the engine surface an app's
+//! verbs program against. `Ctx` carries the world a verb mutates, the actor
 //! it acts through, the connection that issued the command, and the output buffer
 //! it emits into. The emit methods address output semantically (first-person to
 //! the actor, third-person to the locus with the actor or a set of parties
@@ -25,7 +25,7 @@ use crate::schema::GroundAction;
 /// The acting principal a command runs under: the actor entity the connection
 /// drives, the connection that issued the command, and the account-scoped
 /// authorization verdict. Constructed as one value so those three inputs cannot
-/// drift between dispatch and the handler context.
+/// drift between dispatch and the command context.
 #[derive(Clone, Copy)]
 pub struct Caller<'a> {
     actor: EntityId,
@@ -55,7 +55,7 @@ impl<'a> Caller<'a> {
     }
 }
 
-/// A handler's request to the cold content store ([`musce_persistence::KvStore`]),
+/// A verb's request to the cold content store ([`musce_persistence::KvStore`]),
 /// recorded during a command and carried out afterward, off the sim thread. A verb
 /// cannot touch the store directly (the sim holds none, and the store is async), so
 /// it records the intent here exactly as it records perception output in `out`; the
@@ -78,14 +78,14 @@ pub enum ColdOp {
     },
 }
 
-/// The per-command context handed to a handler: the world it mutates, the actor
+/// The per-command context handed to a verb: the world it mutates, the actor
 /// it acts through, the connection that issued it, and the output buffer it emits
-/// into. The actor is explicit so handlers are callable directly in tests and,
+/// into. The actor is explicit so verbs are callable directly in tests and,
 /// later, by AI and sequences. It also carries the caller's account-scoped verdict
-/// read-only: the command table checks it before invoking a handler, and an inline
+/// read-only: the command table checks it before invoking a verb, and an inline
 /// rule can ask the same authority without deriving it from the actor body.
 ///
-/// The principal fields are read-only to handlers:
+/// The principal fields are read-only to verbs:
 ///
 /// ```compile_fail
 /// use musce_action::Ctx;
@@ -100,9 +100,9 @@ pub struct Ctx<'a> {
     affordances: &'a AffordanceRegistry,
     caller: Caller<'a>,
     out: &'a mut Vec<Outbound>,
-    /// Cold-store requests the handler recorded. Owned (not a borrowed sink like
+    /// Cold-store requests the verb recorded. Owned (not a borrowed sink like
     /// `out`) because a cold op is self-contained and needs no world/actor
-    /// resolution: the dispatcher moves this vec out after the handler and routes it
+    /// resolution: the dispatcher moves this vec out after the verb and routes it
     /// to the cold task.
     cold: Vec<ColdOp>,
 }
@@ -133,8 +133,8 @@ impl<'a> Ctx<'a> {
         self.caller.conn()
     }
 
-    /// The account-scoped authorization this handler runs under. Its lifetime is
-    /// independent of the `Ctx` borrow, so a handler may retain it while yielding
+    /// The account-scoped authorization this verb runs under. Its lifetime is
+    /// independent of the `Ctx` borrow, so a verb may retain it while yielding
     /// the world/output pair to a shared performer.
     pub fn verdict(&self) -> &'a Verdict {
         self.caller.verdict()
@@ -153,7 +153,7 @@ impl<'a> Ctx<'a> {
 
     /// The world and the raw output buffer together. The seam a shared app routine
     /// emits through when it has no `Ctx` in common with its other callers: the
-    /// narrating perform runs from a verb handler (a `Ctx`), a click (a `Ctx`), and
+    /// narrating perform runs from a verb (a `Ctx`), a click (a `Ctx`), and
     /// a tick system's driver closure (neither), so it takes these two borrows
     /// explicitly and each caller yields them from whatever context it holds. Split
     /// out as a pair because the routine mutates the world and emits at once, which a
@@ -183,14 +183,14 @@ impl<'a> Ctx<'a> {
     }
 
     /// Plain feedback to the acting connection. The dispatcher uses this for
-    /// parse-level replies (unknown verb, gated) before any handler runs.
+    /// parse-level replies (unknown verb, gated) before any verb runs.
     pub fn feedback(&mut self, text: impl Into<String>) {
         self.emit_self(EventKind::Feedback, text);
     }
 
     /// Record a cold read: fetch `key` and deliver its decoded value to this
     /// command's connection, rendered as `kind`. The fetch runs off the sim thread
-    /// after the handler returns; the result arrives asynchronously, so the handler
+    /// after the verb returns; the result arrives asynchronously, so the verb
     /// emits nothing itself for the read.
     pub fn cold_read(&mut self, key: impl Into<String>, kind: EventKind) {
         self.cold.push(ColdOp::Read {
@@ -211,14 +211,14 @@ impl<'a> Ctx<'a> {
         });
     }
 
-    /// The cold-store requests recorded so far. For tests that drive a handler
+    /// The cold-store requests recorded so far. For tests that drive a verb
     /// through a `Ctx` directly and assert what it queued.
     pub fn cold_ops(&self) -> &[ColdOp] {
         &self.cold
     }
 
     /// Move the recorded cold requests out, leaving the buffer empty. The dispatcher
-    /// calls this once, after the handler, to route them to the cold task.
+    /// calls this once, after the verb, to route them to the cold task.
     pub(crate) fn take_cold(self) -> Vec<ColdOp> {
         self.cold
     }
@@ -261,12 +261,12 @@ impl<'a> Ctx<'a> {
     }
 }
 
-/// A tick-loop system: the simulation-side analogue of a verb [`Handler`]. It
+/// A tick-loop system: the simulation-side analogue of a verb [`VerbFn`]. It
 /// mutates the world and emits semantic output through a [`SystemCtx`], which the
 /// runtime resolves to connections the same way it does a verb's. An app registers
 /// these in its `App.systems`; the engine only invokes them.
 ///
-/// [`Handler`]: crate::Handler
+/// [`VerbFn`]: crate::VerbFn
 pub type System = fn(&mut SystemCtx);
 
 /// The per-tick context handed to a [`System`]. Mirrors [`Ctx`] for the

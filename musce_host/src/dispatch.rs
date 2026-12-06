@@ -12,7 +12,7 @@ use musce_action::{
 };
 use musce_core::World;
 use musce_proto::{
-    ClientMsg, Command, ConnectionId, EventKind, Input, Outgoing, Perform, Query, ServerMsg,
+    ClientMsg, ConnectionId, EventKind, Incoming, Input, Outgoing, Perform, Query, ServerMsg,
 };
 
 use crate::accounts::{AccountEffect, AccountOp, AccountOutcome, AccountResponse};
@@ -76,7 +76,7 @@ impl Dispatch {
     /// acts through the connection's attached actor, or reports having none.
     pub fn handle(
         &mut self,
-        cmd: Command,
+        cmd: Incoming,
         world: &mut World,
         emit: &mut impl FnMut(Outgoing),
     ) -> Vec<HostOp> {
@@ -601,7 +601,7 @@ mod tests {
         peer: Option<SocketAddr>,
     ) {
         d.handle(
-            Command {
+            Incoming {
                 connection: id,
                 input: Input::Connected {
                     caps: client_caps(),
@@ -624,7 +624,7 @@ mod tests {
     fn line(d: &mut Dispatch, world: &mut World, id: ConnectionId, s: &str) -> Vec<Outgoing> {
         let mut out = Vec::new();
         d.handle(
-            Command {
+            Incoming {
                 connection: id,
                 input: Input::Client(ClientMsg::Line { line: s.into() }),
             },
@@ -638,7 +638,7 @@ mod tests {
     fn query(d: &mut Dispatch, world: &mut World, id: ConnectionId, q: Query) -> Vec<Outgoing> {
         let mut out = Vec::new();
         d.handle(
-            Command {
+            Incoming {
                 connection: id,
                 input: Input::Client(ClientMsg::Query(q)),
             },
@@ -652,7 +652,7 @@ mod tests {
     fn perform(d: &mut Dispatch, world: &mut World, id: ConnectionId, p: Perform) -> Vec<Outgoing> {
         let mut out = Vec::new();
         d.handle(
-            Command {
+            Incoming {
                 connection: id,
                 input: Input::Client(ClientMsg::Perform(p)),
             },
@@ -665,7 +665,7 @@ mod tests {
     /// Drive one line and return the host ops it raised (dropping the output).
     fn ops(d: &mut Dispatch, world: &mut World, id: ConnectionId, s: &str) -> Vec<HostOp> {
         d.handle(
-            Command {
+            Incoming {
                 connection: id,
                 input: Input::Client(ClientMsg::Line { line: s.into() }),
             },

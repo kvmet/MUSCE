@@ -74,7 +74,7 @@ impl OfferProposal {
 pub enum OfferStatus {
     Available,
     Needs { parameters: Box<[ParameterId]> },
-    Vetoed { reason: Box<str> },
+    Refused { reason: Box<str> },
 }
 
 /// A validated proposal and its current classification.
@@ -199,11 +199,11 @@ impl AffordanceRegistry {
         validate_candidates(self, world, schema, &bound, proposal.candidates())?;
 
         let status = if !schema.gate().permits(verdict) {
-            OfferStatus::Vetoed {
+            OfferStatus::Refused {
                 reason: "You aren't allowed to do that.".into(),
             }
         } else {
-            let mut veto = None;
+            let mut refusal = None;
             for guard in schema.guards() {
                 if !formula_is_ground(guard.formula(), &bound) {
                     continue;
@@ -213,12 +213,12 @@ impl AffordanceRegistry {
                     .state()
                     .evaluate(guard.formula(), schema, &action, None, world)?
                 {
-                    veto = Some(guard.reason().into());
+                    refusal = Some(guard.reason().into());
                     break;
                 }
             }
-            match veto {
-                Some(reason) => OfferStatus::Vetoed { reason },
+            match refusal {
+                Some(reason) => OfferStatus::Refused { reason },
                 None => classify_after_guards(missing),
             }
         };

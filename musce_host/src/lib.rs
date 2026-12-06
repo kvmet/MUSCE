@@ -20,7 +20,7 @@ use crossbeam_channel::{Receiver, Sender, TryRecvError};
 use musce_action::{AffordanceRegistry, CapRegistry, ColdOp, CommandTable, RegistryError, System};
 use musce_core::{EntityBlob, EntityId, Snapshot, World};
 use musce_persistence::{AccountStore, KvStore, Loaded, Persistence, SCHEMA_VERSION, WorldStore};
-use musce_proto::{Command, EventKind, Outgoing};
+use musce_proto::{EventKind, Incoming, Outgoing};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
 
@@ -247,7 +247,7 @@ pub async fn run(
     let (done_tx, done_rx) = oneshot::channel::<Result<RunReport, String>>();
 
     // The net <-> sim boundary: bounded commands in, bounded events out.
-    let (cmd_tx, cmd_rx) = mpsc::channel::<Command>(config.limits.command_capacity);
+    let (cmd_tx, cmd_rx) = mpsc::channel::<Incoming>(config.limits.command_capacity);
     let (event_tx, event_rx) = mpsc::channel::<Outgoing>(config.limits.event_capacity);
 
     // The cold-store boundary: cold requests out (tokio mpsc, drained by the cold
@@ -440,7 +440,7 @@ fn sim_loop(
     loaded: Loaded,
     snap_tx: UnboundedSender<Snapshot>,
     ack_rx: Receiver<Ack>,
-    mut cmd_rx: mpsc::Receiver<Command>,
+    mut cmd_rx: mpsc::Receiver<Incoming>,
     event_tx: mpsc::Sender<Outgoing>,
     cold_tx: UnboundedSender<ColdOp>,
     account_op_tx: mpsc::Sender<AccountOp>,
@@ -774,7 +774,7 @@ mod tests {
 
         let producer = tokio::spawn(async move {
             while cmd_tx
-                .send(Command {
+                .send(Incoming {
                     connection: musce_proto::ConnectionId(1),
                     input: musce_proto::Input::Disconnected,
                 })
@@ -824,7 +824,7 @@ mod tests {
         let (done_tx, done_rx) = oneshot::channel();
         for connection in [1, 2] {
             cmd_tx
-                .send(Command {
+                .send(Incoming {
                     connection: musce_proto::ConnectionId(connection),
                     input: musce_proto::Input::Connected {
                         caps: musce_proto::Capabilities {

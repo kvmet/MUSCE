@@ -446,7 +446,7 @@ mod tests {
             .unwrap();
         assert!(matches!(
             classified.status(),
-            OfferStatus::Vetoed { reason } if &**reason == "You can't give things to that."
+            OfferStatus::Refused { reason } if &**reason == "You can't give things to that."
         ));
     }
 

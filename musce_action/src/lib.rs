@@ -10,7 +10,7 @@
 //! - `execute` applies a typed [`Action`] to the world, structurally only.
 //! - the [`CommandTable`] looks an app's registered verbs up and
 //!   `dispatch_command` runs them through a [`Ctx`] whose emit API is the surface
-//!   handlers program against; the host points it at the embodiment or admin
+//!   verbs program against; the host points it at the embodiment or admin
 //!   table per the input-stack frame.
 //! - [`AffordanceRegistry`] freezes canonical schemas with their handlers, and
 //!   `Ctx`/`SystemCtx` lend it grounded actions through one shared performer.
@@ -40,7 +40,7 @@ pub use bindings::Actors;
 pub use caps::{CapId, CapSet, Verdict};
 pub use contract::{EffectContractError, EffectOracle};
 pub use ctx::{Caller, ColdOp, Ctx, System, SystemCtx, run_systems};
-pub use dispatch::{CommandTable, Gate, Handler, dispatch_command, dispatch_perform};
+pub use dispatch::{CommandTable, Gate, VerbFn, dispatch_command, dispatch_perform};
 pub use event::{Audience, Delivery, Event};
 pub use executor::{Action, ActionKind, ExecError, execute};
 pub use gauge::{GaugeDirection, GaugeId, GaugeLevel, GaugeTarget};

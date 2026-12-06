@@ -162,7 +162,7 @@ pub(crate) fn classified_to_wire(
         ActionOfferStatus::Needs { parameters } => WireOfferStatus::Needs {
             parameters: parameters.iter().map(ToString::to_string).collect(),
         },
-        ActionOfferStatus::Vetoed { reason } => WireOfferStatus::Vetoed {
+        ActionOfferStatus::Refused { reason } => WireOfferStatus::Refused {
             reason: reason.to_string(),
         },
     };

@@ -54,7 +54,7 @@ pub fn register(world: &mut World) {
 }
 
 /// How often, in ticks, a hungry creature's pang advances and it gets a chance to
-/// eat. Sized like the seed's `PATROL_STEP` and the magpie's `HOARD_EVERY`, so a
+/// eat. Sized like the seed's `PATROL_BEAT` and the magpie's `HOARD_EVERY`, so a
 /// creature seeded into a room a player-session test walks through does not act
 /// before that test finishes and does not starve the e2e's response-burst gap.
 pub const CONSUME_EVERY: u64 = 40;

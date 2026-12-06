@@ -100,11 +100,11 @@ fn partial(bindings: Vec<ParameterBinding>) -> crate::schema::PartialGrounding {
 }
 
 #[test]
-fn a_ground_guard_can_veto_while_an_earlier_guard_is_unbound() {
+fn a_ground_guard_can_refuse_while_an_earlier_guard_is_unbound() {
     let (mut world, registry, actor, _item, recipient) = fixture(Gate::Open);
     let wrong = world.spawn(EntityBuilder::new()).unwrap();
 
-    let vetoed = registry
+    let refused = registry
         .classify_offer(
             &world,
             &Verdict::guest(),
@@ -119,8 +119,8 @@ fn a_ground_guard_can_veto_while_an_earlier_guard_is_unbound() {
         )
         .unwrap();
     assert!(matches!(
-        vetoed.status(),
-        OfferStatus::Vetoed { reason } if &**reason == "not a recipient"
+        refused.status(),
+        OfferStatus::Refused { reason } if &**reason == "not a recipient"
     ));
 
     let needs = registry
@@ -222,5 +222,5 @@ fn account_gate_precedes_missing_inputs() {
             OfferProposal::new(partial(Vec::new()), Vec::new()),
         )
         .unwrap();
-    assert!(matches!(offer.status(), OfferStatus::Vetoed { .. }));
+    assert!(matches!(offer.status(), OfferStatus::Refused { .. }));
 }

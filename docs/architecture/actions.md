@@ -27,10 +27,10 @@
 `Action` is the single vocabulary of world mutation. Several *sources* produce
 actions; one *executor* applies them:
 
-- a net `Command` (parsed input plus provenance) goes through a dispatch phase
-  that validates and authorizes it into an `Action`, or rejects it
-- a sequence step produces an `Action` (see `sequences.md`)
-- an effect or other system produces an `Action`
+- an affordance handler, run when a player's command, a pointed `Perform`, a
+  sequence beat, or an agent performs an action
+- a sequence beat's rule-free self-`Destroy` (see `sequences.md`)
+- a system or an admin verb
 
 ```
 execute(world, action) -> Result<EntityId, ExecError>
@@ -79,8 +79,9 @@ pre-commit observations captured by the performer plus post-commit world access,
 so `go` can address departure and arrival loci without hiding location state in a
 caller-owned side channel or recomputing the vanished source after movement.
 
-A **Command** is a request with provenance (it may be rejected); an **Action** is
-the authorized, validated mutation it parses into. The command/action boundary,
+A **command** is what a player tells their actor to do, and it may be refused. A
+verb parses it into an action (`GroundAction`) and performs it; the affordance's
+handler makes the structural `Action`s. The command/action boundary,
 the `CommandTable` registry that dispatches a parsed command to a verb, and the
 `Event` output channel verbs emit into are covered in
 [command-dispatch.md](command-dispatch.md). This document is the action set the
@@ -93,8 +94,8 @@ Sorting everything into three buckets keeps the layering clear:
 1. **Mutators** (the `World` API, not player-facing): `spawn`, `despawn`,
    `relate`/`unrelate`, `insert`/`remove`/`set` component. The machine
    instructions, mostly built already in `world.rs`.
-2. **Gameplay verbs** (rule-checked, event-emitting): containment acts (take, drop,
-   give, put, go) and app-state acts such as attack. They compile to mutators and emit perception
+2. **Gameplay verbs** (rule-checked, event-emitting): containment affordances (take, drop,
+   give, put, go) and app-state affordances such as attack. They compile to mutators and emit perception
    events.
 3. **Admin verbs** (permission-gated, rule-bypassing by design): `@create`,
    `@destroy`, `@dig`, `@tel`/`@goto`/`@summon`, `@set`. They compile to the same
@@ -184,10 +185,10 @@ entities and cycles up front, and only then runs `remove_source` / `insert_one` 
 
 Two consequences:
 
-- **Reactions respond, they do not veto.** A trap firing on entry does not
+- **Reactions respond, they do not refuse.** A trap firing on entry does not
   un-move the entity; it reacts to a move that already committed, possibly by
   issuing a new Move to throw it back out. "You cannot enter" must be a pre-commit
-  rule, not a post-event reaction. The veto/react split is exactly the
+  rule, not a post-event reaction. The refuse/react split is exactly the
   validate/mutate line.
 - **Compound actions front-load every check.** `@dig` creates a room and two exit
   entities. No concurrency can split it, but exhausted identity capacity after the
@@ -234,9 +235,9 @@ rewrite one principal field independently of the others.
 
 The action layer is its own crate, `musce_action`, depending on `musce_core` and
 `musce_proto` and free of `tokio`, so it stays pure synchronous logic and fast to
-test. The wire vocabulary (`Command`/`Input` in, `Outgoing`/`Output` out,
+test. The wire vocabulary (`Incoming`/`Input` in, `Outgoing`/`Output` out,
 `EventKind`, `ConnectionId`) lives in a small `musce_proto` crate shared by
-`musce_net` and `musce_host`. The semantic authoring form the handlers emit,
+`musce_net` and `musce_host`. The semantic authoring form verbs and narrators emit,
 `Event` and its world-addressed `Audience`, lives in `musce_action` itself, since
 it references world entities and never crosses to net. The resolver turns it into
 `Delivery`s, also defined in `musce_action`. A `Delivery` is the action layer's
@@ -268,11 +269,11 @@ minimal:
   takeable key; a player avatar), built with `World::spawn` when the DB loads empty,
   as ground truth for tests and play.
 
-Output is addressed semantically and resolved sim-side: handlers emit first-person
-feedback (to the acting connection, or `to_entity(actor)` when the act's narration
+Output is addressed semantically and resolved sim-side: verbs and narrators emit first-person
+feedback (to the acting connection, or `to_entity(actor)` when the action's narration
 must serve a connless performer too), a directed line to a specific entity, and
 third-person narration to the actor's locus excluding a set of parties (the actor
-alone, or the actor and a target both, so a directed act like `wave at` never shows
+alone, or the actor and a target both, so a directed verb like `wave at` never shows
 either party the bystander view they already received). The audience resolver
 expands `Entity` through the actor bindings and expands `Locus` to every connected
 actor whose `enclosing_locus` is that locus. This keeps nested non-locus containers

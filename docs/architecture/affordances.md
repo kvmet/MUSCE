@@ -24,7 +24,7 @@ that validates and commits it.
 
 The representation belongs in `musce_action`, not in the optional planner. Player
 commands, pointing clients, scripts, and autonomous agents all need to ground and
-validate the same act. GOAP is one consumer of that common representation.
+validate the same action. GOAP is one consumer of that common representation.
 
 ## Actor and typed inputs/results
 
@@ -237,9 +237,9 @@ the cost model.
 
 Ordered guards pair applicability formulas with refusal prose. Every affordance
 also declares `Deterministic`, `Contested`, or `Opaque` resolution. For a
-deterministic act, ground inputs whose entity values are live plus an admitting
+deterministic affordance, ground inputs whose entity values are live plus an admitting
 gate plus true guards require a successful commit; contested failure is explicit,
-and opaque acts do not enter planning. Advertised effects are unconditional
+and opaque affordances do not enter planning. Advertised effects are unconditional
 promises of every successful commit. A perform ends as a commit, a refusal (a
 pre-handler block or a contested declination), or an error; the outcome table is
 in [affordance-contracts.md](affordance-contracts.md#perform-outcomes).
@@ -261,7 +261,7 @@ and no effect changes it. The planner checks it against the query's verdict.
 | planner reads | yes | no |
 | failure | gameplay refusal | authorization refusal |
 
-The act carries its gate so every entry point enforces the same authority
+The affordance carries its gate so every entry point enforces the same authority
 requirement. Automation without an authority source receives the app's default
 verdict.
 

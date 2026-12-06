@@ -43,7 +43,7 @@ A condition whose state slot no registered effect changes still belongs in guard
 as a candidate filter. Being unachievable does not justify hiding applicability
 policy in Rust. It must still belong to the canonical condition algebra. Raw
 `GaugeTarget` queries are handler facilities, not guards, and cannot serve as a
-hidden veto in a deterministic handler.
+hidden refusal in a deterministic handler.
 
 ## Work budget
 
@@ -127,15 +127,15 @@ Every affordance declares one mode:
 - **Contested:** the same facts establish that an attempt is valid, but resolution
   may fail without committing. The planner may attempt it and replan from live
   state.
-- **Opaque:** execution depends on unmodeled rules. The act remains available to
+- **Opaque:** execution depends on unmodeled rules. The affordance remains available to
   commands or scripts but never plans.
 
 A deterministic, planner-relevant refusal must therefore be a guard. A
 deterministic handler contains calculations, structural commits, and result
 construction, not another applicability policy. Contested resolution is the
-explicit exception to guaranteed commitment, not a general handler-veto hatch.
+explicit exception to guaranteed commitment, not a general handler-refusal hatch.
 
-`Committed` means the act completed successfully; it need not imply a persistent
+`Committed` means the action completed successfully; it need not imply a persistent
 world mutation. Speech can commit with empty effects and shared narration while
 never helping the planner reach a world-state goal.
 
@@ -190,7 +190,7 @@ every successful attack destroys it.
 
 A contested affordance may have several outcomes, but every effect in its schema
 must hold for every successful committed outcome. An outcome-specific state change
-requires an explicit outcome model. Defer that extension until a concrete act
+requires an explicit outcome model. Defer that extension until a concrete affordance
 needs different effects for different successful outcomes.
 
 Narration is not an effect. `PerformCtx` has no output capability. A typed

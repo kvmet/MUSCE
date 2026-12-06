@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use musce_net::{NetworkConfig, TcpListenerConfig, start};
 use musce_proto::{
-    ClientMsg, Command, EventKind, Input, Outgoing, TransportKind, TransportProtection,
+    ClientMsg, EventKind, Incoming, Input, Outgoing, TransportKind, TransportProtection,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
@@ -13,7 +13,7 @@ use tokio::net::TcpStream;
 /// addressed to that connection is rendered back to the same client.
 #[tokio::test]
 async fn line_in_event_out() {
-    let (inbox_tx, mut inbox_rx) = tokio::sync::mpsc::channel::<Command>(32);
+    let (inbox_tx, mut inbox_rx) = tokio::sync::mpsc::channel::<Incoming>(32);
     let (outbox_tx, outbox_rx) = tokio::sync::mpsc::channel::<Outgoing>(32);
 
     let network = start(
@@ -69,7 +69,7 @@ async fn line_in_event_out() {
 /// `Disconnected`.
 #[tokio::test]
 async fn close_drops_connection() {
-    let (inbox_tx, mut inbox_rx) = tokio::sync::mpsc::channel::<Command>(32);
+    let (inbox_tx, mut inbox_rx) = tokio::sync::mpsc::channel::<Incoming>(32);
     let (outbox_tx, outbox_rx) = tokio::sync::mpsc::channel::<Outgoing>(32);
 
     let network = start(
@@ -113,7 +113,7 @@ async fn close_drops_connection() {
 
 #[tokio::test]
 async fn oversized_tcp_line_closes_the_connection() {
-    let (inbox_tx, mut inbox_rx) = tokio::sync::mpsc::channel::<Command>(8);
+    let (inbox_tx, mut inbox_rx) = tokio::sync::mpsc::channel::<Incoming>(8);
     let (_outbox_tx, outbox_rx) = tokio::sync::mpsc::channel::<Outgoing>(8);
     let mut tcp = TcpListenerConfig::new("127.0.0.1:0".parse().unwrap());
     tcp.max_line_bytes = 4;
@@ -138,7 +138,7 @@ async fn oversized_tcp_line_closes_the_connection() {
 
 #[tokio::test]
 async fn tcp_line_limit_counts_content_not_crlf() {
-    let (inbox_tx, mut inbox_rx) = tokio::sync::mpsc::channel::<Command>(8);
+    let (inbox_tx, mut inbox_rx) = tokio::sync::mpsc::channel::<Incoming>(8);
     let (_outbox_tx, outbox_rx) = tokio::sync::mpsc::channel::<Outgoing>(8);
     let mut tcp = TcpListenerConfig::new("127.0.0.1:0".parse().unwrap());
     tcp.max_line_bytes = 4;

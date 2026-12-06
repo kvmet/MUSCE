@@ -3,4 +3,4 @@
 /**
  * Current classification of an app-exposed partial grounding.
  */
-export type OfferStatus = { "kind": "available" } | { "kind": "vetoed", reason: string, } | { "kind": "needs", parameters: Array<string>, };
+export type OfferStatus = { "kind": "available" } | { "kind": "refused", reason: string, } | { "kind": "needs", parameters: Array<string>, };

@@ -1,6 +1,6 @@
 //! The wire vocabulary: the types that cross the net <-> sim thread boundary.
 //! Each direction is one envelope: the message a client and server exchange, plus
-//! the lifecycle that never crosses the wire. Inbound, a [`Command`] carries an
+//! the lifecycle that never crosses the wire. Inbound, an [`Incoming`] carries an
 //! [`Input`]: `Connected`, a [`ClientMsg`], or `Disconnected`. Outbound, an
 //! [`Outgoing`] carries an [`Output`]: a [`ServerMsg`] or `Close`. Both are
 //! addressed to one `ConnectionId`, so net routes on the id alone and never sees
@@ -101,11 +101,11 @@ impl ConnectionSecurity {
     }
 }
 
-/// A request from a connection to the sim. Lifecycle (`Connected`/`Disconnected`)
+/// One message from a connection to the sim. Lifecycle (`Connected`/`Disconnected`)
 /// rides the same channel as input so the sim has a single entry point for
 /// allocating, driving, and tearing down a session.
 #[derive(Debug, Clone)]
-pub struct Command {
+pub struct Incoming {
     pub connection: ConnectionId,
     pub input: Input,
 }

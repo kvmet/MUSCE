@@ -1,8 +1,8 @@
 //! Scripted timed behavior: the reference game's sequence layer. A **program** is
-//! a step list (a `Steps` component) living on its own entity, shared and
+//! a beat list (a `Program` component) living on its own entity, shared and
 //! referenced by id; an **instance** is a cursor over a program, carried on the
 //! acting entity as a `Sequences(Vec<Instance>)` component and advanced by the
-//! `sequence_sweep` system each tick. A step holds an `Intent` (a rule-checked
+//! `sequence_sweep` system each tick. A beat holds an `Intent` (a rule-checked
 //! verb, not a raw `Action`), so a scripted actor runs the same gameplay rules a
 //! player does. This is game content, not engine mechanism: the engine provides
 //! only the generic persisted-component plumbing. See
@@ -16,7 +16,7 @@ use crate::commit_or_log;
 use crate::exits::ExitQueries;
 use crate::names::{self, Scope};
 
-/// What a step does when it fires. A rule-checked intent (resolved and vetoed the
+/// What a beat does when it fires. A rule-checked intent (resolved and refused the
 /// same way a player command is), not a raw structural `Action`. The MVP set is
 /// deliberately two: a rule-checked `Move` and a rule-free self-`Destroy`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -33,31 +33,31 @@ pub enum Intent {
 
 /// One beat of a program: the intent to run and the delay before it fires.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Step {
-    /// Ticks to wait before THIS step fires. The inter-step delay is how "wait"
+pub struct Beat {
+    /// Ticks to wait before THIS beat fires. The inter-beat delay is how "wait"
     /// beats are expressed; there is no separate wait intent.
     pub delay: u32,
     pub intent: Intent,
 }
 
-/// A program: the shared step list, carried on its own entity and referenced by an
+/// A program: the shared beat list, carried on its own entity and referenced by an
 /// instance's `program` id. Persisted, so a program survives a reload.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct Steps(pub Vec<Step>);
+pub struct Program(pub Vec<Beat>);
 
-impl NamedComponent for Steps {
-    const TAG: &'static str = "steps";
+impl NamedComponent for Program {
+    const TAG: &'static str = "program";
 }
 
 /// A running cursor over a program, on the acting entity. Persisted, so a
 /// half-played sequence resumes mid-loop after a restart.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Instance {
-    /// The program entity whose `Steps` this instance plays.
+    /// The entity carrying the `Program` this instance plays.
     pub program: EntityId,
-    /// Index of the next step to fire.
+    /// Index of the next beat to fire.
     pub cursor: usize,
-    /// Absolute tick at which `steps[cursor]` fires.
+    /// Absolute tick at which `beats[cursor]` fires.
     pub next_at: u64,
     /// Off the end, replay from the top instead of ending.
     pub repeat: bool,
@@ -77,12 +77,12 @@ impl NamedComponent for Sequences {
 /// Register the sequence components on a fresh world, before load or seed. Called
 /// through the game's `register` so a half-played sequence deserializes.
 pub fn register(world: &mut World) {
-    world.register_component::<Steps>();
+    world.register_component::<Program>();
     world.register_component::<Sequences>();
 }
 
 /// Attach a fresh instance of `program` to `carrier`, validating the one structural
-/// hazard: a repeating sequence whose every step has zero delay would loop forever
+/// hazard: a repeating sequence whose every beat has zero delay would loop forever
 /// inside a single tick, so a repeat is required to have positive total cycle delay
 /// (enforced here, at attach, making the infinite loop impossible rather than caught
 /// by a per-tick fuse). Seed-only for now; a runtime attach verb would reuse this
@@ -93,28 +93,28 @@ pub fn attach(
     program: EntityId,
     repeat: bool,
 ) -> Result<(), &'static str> {
-    let steps = program_steps(world, program).ok_or("program entity carries no Steps")?;
-    if steps.is_empty() {
-        return Err("a program must have at least one step");
+    let beats = program_beats(world, program).ok_or("program entity carries no Program")?;
+    if beats.is_empty() {
+        return Err("a program must have at least one beat");
     }
-    if repeat && cycle_delay(&steps) == 0 {
+    if repeat && cycle_delay(&beats) == 0 {
         return Err("a repeating sequence must have positive total cycle delay");
     }
 
     let inst = Instance {
         program,
         cursor: 0,
-        // Attach at boot (tick 0): the first step fires after its own delay.
-        next_at: steps[0].delay as u64,
+        // Attach at boot (tick 0): the first beat fires after its own delay.
+        next_at: beats[0].delay as u64,
         repeat,
     };
     push_instance(world, carrier, inst);
     Ok(())
 }
 
-/// Sum of a program's per-step delays, the cycle length a repeat loops over.
-fn cycle_delay(steps: &[Step]) -> u64 {
-    steps.iter().map(|s| s.delay as u64).sum()
+/// Sum of a program's per-beat delays, the cycle length a repeat loops over.
+fn cycle_delay(beats: &[Beat]) -> u64 {
+    beats.iter().map(|s| s.delay as u64).sum()
 }
 
 /// Append `inst` to the carrier's `Sequences`, starting the component if absent.
@@ -189,28 +189,28 @@ enum Advance {
     CarrierGone,
 }
 
-/// Fire one due instance, then any further steps that are also due this tick (a
+/// Fire one due instance, then any further beats that are also due this tick (a
 /// 0-delay burst). The attach guard makes a repeating all-zero-delay cycle
 /// impossible, so this cannot spin forever.
 fn advance(ctx: &mut SystemCtx, carrier: EntityId, mut inst: Instance) -> Advance {
-    let Some(steps) = program_steps(ctx.world, inst.program) else {
-        // Program gone or carries no Steps: the instance can't play, so drop it.
+    let Some(beats) = program_beats(ctx.world, inst.program) else {
+        // The program entity is gone or carries no `Program`: the instance can't play, so drop it.
         return Advance::Finished;
     };
-    if inst.cursor >= steps.len() {
+    if inst.cursor >= beats.len() {
         // A corrupt cursor (only reachable from a bad persisted blob; the loop
         // keeps it in range otherwise). Drop the instance rather than panic the
         // long-lived sim, but log it loud.
         tracing::error!(
             cursor = inst.cursor,
-            len = steps.len(),
+            len = beats.len(),
             "sequence cursor out of range"
         );
         return Advance::Finished;
     }
 
     loop {
-        let intent = steps[inst.cursor].intent.clone();
+        let intent = beats[inst.cursor].intent.clone();
         fire(ctx, carrier, &intent);
 
         // The beat may have despawned the carrier (a self-Destroy). Its Sequences
@@ -220,7 +220,7 @@ fn advance(ctx: &mut SystemCtx, carrier: EntityId, mut inst: Instance) -> Advanc
         }
 
         inst.cursor += 1;
-        if inst.cursor >= steps.len() {
+        if inst.cursor >= beats.len() {
             if inst.repeat {
                 inst.cursor = 0;
             } else {
@@ -228,11 +228,11 @@ fn advance(ctx: &mut SystemCtx, carrier: EntityId, mut inst: Instance) -> Advanc
             }
         }
 
-        inst.next_at = ctx.tick + steps[inst.cursor].delay as u64;
+        inst.next_at = ctx.tick + beats[inst.cursor].delay as u64;
         if inst.next_at > ctx.tick {
             return Advance::Retain(inst);
         }
-        // The next step is also due this tick (0 delay): fire it inline.
+        // The next beat is also due this tick (0 delay): fire it inline.
     }
 }
 
@@ -279,10 +279,10 @@ fn write_back(world: &mut World, carrier: EntityId, retained: Vec<Instance>) {
     }
 }
 
-/// A program's steps, cloned out so the sweep can index them while it mutates the
-/// world. `None` if the program entity is gone or carries no `Steps`.
-fn program_steps(world: &World, program: EntityId) -> Option<Vec<Step>> {
-    world.get::<Steps>(program).map(|s| s.0.clone())
+/// A program's beats, cloned out so the sweep can index them while it mutates the
+/// world. `None` if the program entity is gone or carries no `Program`.
+fn program_beats(world: &World, program: EntityId) -> Option<Vec<Beat>> {
+    world.get::<Program>(program).map(|s| s.0.clone())
 }
 
 #[cfg(test)]
@@ -295,9 +295,9 @@ mod tests {
     use musce::world::{Description, Locus, Name};
     use std::time::SystemTime;
 
-    /// Ticks per patrol step in the tests. The first beat fires at `next_at == STEP`
+    /// Ticks per patrol beat in the tests. The first beat fires at `next_at == BEAT`
     /// (attach treats seed as tick 0).
-    const STEP: u32 = 2;
+    const BEAT: u32 = 2;
 
     struct Fixture {
         world: World,
@@ -355,18 +355,18 @@ mod tests {
         w.relate::<LeadsTo>(exit, to).unwrap();
     }
 
-    /// A two-step patrol program (north, south), each step waiting `STEP` ticks.
+    /// A two-beat patrol program (north, south), each beat waiting `BEAT` ticks.
     fn patrol_program(w: &mut World) -> EntityId {
         spawn(w, |b| {
-            b.add(Steps(vec![
-                Step {
-                    delay: STEP,
+            b.add(Program(vec![
+                Beat {
+                    delay: BEAT,
                     intent: Intent::Move {
                         dir: "north".into(),
                     },
                 },
-                Step {
-                    delay: STEP,
+                Beat {
+                    delay: BEAT,
                     intent: Intent::Move {
                         dir: "south".into(),
                     },
@@ -407,10 +407,10 @@ mod tests {
     #[test]
     fn attach_rejects_a_zero_delay_repeat() {
         let mut f = fixture();
-        // A repeating program whose every step has zero delay would spin forever in
+        // A repeating program whose every beat has zero delay would spin forever in
         // one tick; the guard refuses it at attach.
         let prog = spawn(&mut f.world, |b| {
-            b.add(Steps(vec![Step {
+            b.add(Program(vec![Beat {
                 delay: 0,
                 intent: Intent::Move {
                     dir: "north".into(),
@@ -450,18 +450,18 @@ mod tests {
         let prog = patrol_program(&mut f.world);
         attach(&mut f.world, f.carrier, prog, true).unwrap();
 
-        // Not due before STEP: the carrier stays put.
-        let out = sweep(&mut f.world, STEP as u64 - 1);
+        // Not due before BEAT: the carrier stays put.
+        let out = sweep(&mut f.world, BEAT as u64 - 1);
         assert_eq!(f.world.enclosing_locus(f.carrier), Some(f.a));
         assert!(room_narration(&out).is_empty());
 
-        // At STEP the first beat fires: the carrier moves north and the cursor and
-        // schedule advance to the second step.
-        let out = sweep(&mut f.world, STEP as u64);
+        // At BEAT the first beat fires: the carrier moves north and the cursor and
+        // schedule advance to the second beat.
+        let out = sweep(&mut f.world, BEAT as u64);
         assert_eq!(f.world.enclosing_locus(f.carrier), Some(f.b));
         let inst = instance(&f.world, f.carrier).unwrap();
         assert_eq!(inst.cursor, 1);
-        assert_eq!(inst.next_at, (STEP * 2) as u64);
+        assert_eq!(inst.next_at, (BEAT * 2) as u64);
         let lines = room_narration(&out);
         assert!(lines.iter().any(|t| t.contains("leaves north")));
         assert!(lines.iter().any(|t| t.contains("arrives")));
@@ -473,22 +473,22 @@ mod tests {
         let prog = patrol_program(&mut f.world);
         attach(&mut f.world, f.carrier, prog, true).unwrap();
 
-        sweep(&mut f.world, STEP as u64); // north, cursor -> 1
-        sweep(&mut f.world, (STEP * 2) as u64); // south, cursor wraps -> 0
+        sweep(&mut f.world, BEAT as u64); // north, cursor -> 1
+        sweep(&mut f.world, (BEAT * 2) as u64); // south, cursor wraps -> 0
 
         assert_eq!(f.world.enclosing_locus(f.carrier), Some(f.a)); // back home
         let inst = instance(&f.world, f.carrier).unwrap();
         assert_eq!(inst.cursor, 0); // looped, did not end
-        assert_eq!(inst.next_at, (STEP * 3) as u64);
+        assert_eq!(inst.next_at, (BEAT * 3) as u64);
     }
 
     #[test]
     fn a_one_shot_is_removed_off_the_end() {
         let mut f = fixture();
-        // A finite one-step program (no repeat): after its beat it should be gone.
+        // A finite one-beat program (no repeat): after its beat it should be gone.
         let prog = spawn(&mut f.world, |b| {
-            b.add(Steps(vec![Step {
-                delay: STEP,
+            b.add(Program(vec![Beat {
+                delay: BEAT,
                 intent: Intent::Move {
                     dir: "north".into(),
                 },
@@ -496,7 +496,7 @@ mod tests {
         });
         attach(&mut f.world, f.carrier, prog, false).unwrap();
 
-        sweep(&mut f.world, STEP as u64);
+        sweep(&mut f.world, BEAT as u64);
 
         assert_eq!(f.world.enclosing_locus(f.carrier), Some(f.b)); // it ran
         // Off the end of a one-shot: the Sequences component is removed entirely.
@@ -509,14 +509,14 @@ mod tests {
         // The torch case: the terminal beat removes the entity holding the
         // Sequences. The sweep must not write back to the dead carrier.
         let prog = spawn(&mut f.world, |b| {
-            b.add(Steps(vec![Step {
-                delay: STEP,
+            b.add(Program(vec![Beat {
+                delay: BEAT,
                 intent: Intent::Destroy,
             }]));
         });
         attach(&mut f.world, f.carrier, prog, false).unwrap();
 
-        sweep(&mut f.world, STEP as u64);
+        sweep(&mut f.world, BEAT as u64);
 
         assert!(!f.world.contains(f.carrier)); // gone, no panic
         // The despawn emitted a structural fact for a reaction (e.g. death_cry).
@@ -534,14 +534,14 @@ mod tests {
         });
         f.world.move_entity(torch, f.a).unwrap();
         let prog = spawn(&mut f.world, |b| {
-            b.add(Steps(vec![Step {
-                delay: STEP,
+            b.add(Program(vec![Beat {
+                delay: BEAT,
                 intent: Intent::Destroy,
             }]));
         });
         attach(&mut f.world, torch, prog, false).unwrap();
 
-        sweep(&mut f.world, STEP as u64);
+        sweep(&mut f.world, BEAT as u64);
         assert!(!f.world.contains(torch));
     }
 
@@ -551,8 +551,8 @@ mod tests {
         let prog = patrol_program(&mut f.world);
         attach(&mut f.world, f.carrier, prog, true).unwrap();
 
-        // Advance partway: fire the north beat, leaving the cursor on the south step.
-        sweep(&mut f.world, STEP as u64);
+        // Advance partway: fire the north beat, leaving the cursor on the south beat.
+        sweep(&mut f.world, BEAT as u64);
         let before = instance(&f.world, f.carrier).unwrap();
         assert_eq!(before.cursor, 1);
 

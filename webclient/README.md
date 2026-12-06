@@ -39,7 +39,7 @@ npx vite            # dev server; open the printed URL
 
 ## What it demonstrates
 
-- Click an entity → its app-selected offers, each `Available`, greyed `Vetoed`
+- Click an entity → its app-selected offers, each `Available`, greyed `Refused`
   (with the reason), or `Needs` one or more named typed inputs.
 - Click the brass drone → `give` asks for its `item` input using the app-supplied
   inventory candidates → pick the coin → the canonical action performs.

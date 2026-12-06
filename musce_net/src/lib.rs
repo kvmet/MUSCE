@@ -1,6 +1,6 @@
 //! Networking for MUSCE: a transport-agnostic pipe between the outside world and
 //! the single sim thread. Net is deliberately dumb. It turns a transport into
-//! `Command { connection, input }` for the sim inbox and renders `Outgoing`
+//! `Incoming { connection, input }` for the sim inbox and renders `Outgoing`
 //! events back to connections. All routing that needs world state happens
 //! sim-side; net holds only per-connection presentation state (capabilities,
 //! later input mode). See `docs/architecture/networking-and-sessions.md`.
@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
-use musce_proto::{Command, Outgoing};
+use musce_proto::{Incoming, Outgoing};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::{JoinHandle, JoinSet};
@@ -146,7 +146,7 @@ impl Drop for Network {
 /// stops networking; the handle can be awaited through `shutdown` afterward.
 pub async fn start(
     config: NetworkConfig,
-    inbox: mpsc::Sender<Command>,
+    inbox: mpsc::Sender<Incoming>,
     outbox: mpsc::Receiver<Outgoing>,
 ) -> io::Result<Network> {
     validate(&config)?;
@@ -285,7 +285,7 @@ async fn serve(
     ws: Option<TcpListener>,
     config: NetworkConfig,
     origin_policy: OriginPolicy,
-    inbox: mpsc::Sender<Command>,
+    inbox: mpsc::Sender<Incoming>,
     mut outbox: mpsc::Receiver<Outgoing>,
     mut stopped: oneshot::Receiver<()>,
 ) -> io::Result<()> {

@@ -12,7 +12,7 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use musce_net::{NetworkConfig, WebSocketListenerConfig};
 use musce_proto::{
-    ClientMsg, Command, EventKind, Input, Offer, OfferStatus, Outgoing, Perform, Query, ServerMsg,
+    ClientMsg, EventKind, Incoming, Input, Offer, OfferStatus, Outgoing, Perform, Query, ServerMsg,
     TransportKind, TransportProtection, WireId,
 };
 use serde_json::Value;
@@ -22,7 +22,7 @@ use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::http::header::ORIGIN;
 
 /// Pull the next command off the bounded sim inbox with a test deadline.
-async fn next_cmd(rx: &mut tokio::sync::mpsc::Receiver<Command>) -> Command {
+async fn next_cmd(rx: &mut tokio::sync::mpsc::Receiver<Incoming>) -> Incoming {
     tokio::time::timeout(Duration::from_secs(2), rx.recv())
         .await
         .expect("a command within 2s")
@@ -39,7 +39,7 @@ async fn next_json(
 
 #[tokio::test]
 async fn websocket_speaks_the_json_envelope_both_ways() {
-    let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel::<Command>(32);
+    let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel::<Incoming>(32);
     let (event_tx, event_rx) = tokio::sync::mpsc::channel::<Outgoing>(32);
 
     let network = musce_net::start(
@@ -184,7 +184,7 @@ async fn websocket_speaks_the_json_envelope_both_ways() {
 
 #[tokio::test]
 async fn websocket_rejects_an_unapproved_browser_origin_before_connect() {
-    let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel::<Command>(8);
+    let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel::<Incoming>(8);
     let (_event_tx, event_rx) = tokio::sync::mpsc::channel::<Outgoing>(8);
     let network = musce_net::start(
         NetworkConfig::new(
@@ -224,7 +224,7 @@ async fn websocket_rejects_an_unapproved_browser_origin_before_connect() {
 
 #[tokio::test]
 async fn websocket_accepts_an_allowed_browser_origin() {
-    let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel::<Command>(8);
+    let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel::<Incoming>(8);
     let (_event_tx, event_rx) = tokio::sync::mpsc::channel::<Outgoing>(8);
     let network = musce_net::start(
         NetworkConfig::new(
@@ -253,7 +253,7 @@ async fn websocket_accepts_an_allowed_browser_origin() {
 
 #[tokio::test]
 async fn websocket_missing_origin_follows_explicit_policy() {
-    let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel::<Command>(8);
+    let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel::<Incoming>(8);
     let (_event_tx, event_rx) = tokio::sync::mpsc::channel::<Outgoing>(8);
     let mut listener = WebSocketListenerConfig::new("127.0.0.1:0".parse().unwrap(), vec![]);
     listener.allow_missing_origin = false;
@@ -280,7 +280,7 @@ async fn websocket_missing_origin_follows_explicit_policy() {
 
 #[tokio::test]
 async fn websocket_input_limit_closes_the_connection() {
-    let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel::<Command>(8);
+    let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel::<Incoming>(8);
     let (_event_tx, event_rx) = tokio::sync::mpsc::channel::<Outgoing>(8);
     let mut listener = WebSocketListenerConfig::new("127.0.0.1:0".parse().unwrap(), vec![]);
     listener.max_message_bytes = 16;

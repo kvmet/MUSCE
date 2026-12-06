@@ -1,7 +1,7 @@
 # Sequences and Effects
 
 > Status: **built (in the reference app).** The sequence layer ships as app
-> content in `musce_ref` (`sequences.rs`): the `Steps` program component, the
+> content in `musce_ref` (`sequences.rs`): the `Program` component, the
 > `Sequences(Vec<Instance>)` instance component, the `Intent` set, and the
 > `sequence_sweep` system on the tick pipeline, with two seeded demonstrators (a
 > patrolling sentry and a burning torch). The engine provides only the generic
@@ -36,28 +36,28 @@ persisted field with an actual bounded-repeat effect.
 
 ## Program vs instance
 
-The step list is shared content, carried on its own entity and referenced by id.
+The beat list is shared content, carried on its own entity and referenced by id.
 Only the cursor lives on the acting entity.
 
 ```rust
 // Content: a program entity carries this. Shared, referenced by Instance.program.
-struct Steps(Vec<Step>);
-struct Step {
-    delay: u32,     // ticks to wait before THIS step fires
+struct Program(Vec<Beat>);
+struct Beat {
+    delay: u32,     // ticks to wait before THIS beat fires
     intent: Intent, // a rule-checked intent, not a raw Action (see below)
 }
 
 // Instance: a component on the acting entity. Persisted; resumes mid-play.
 struct Instance {
-    program: EntityId, // the program entity whose Steps this plays
-    cursor: usize,     // index of the next step to fire
-    next_at: u64,      // absolute tick that step fires
+    program: EntityId, // the entity carrying the Program this plays
+    cursor: usize,     // index of the next beat to fire
+    next_at: u64,      // absolute tick that beat fires
     repeat: bool,      // off the end, replay from the top instead of ending
 }
 struct Sequences(Vec<Instance>); // the concurrent sequences on one entity
 ```
 
-A program is a location-less entity carrying only `Steps`: data, not a thing in a
+A program is a location-less entity carrying only `Program`: data, not a thing in a
 room. Programs persist for free (a registered component) and ids are stable across
 a reload, so `Instance.program` still resolves after a restart. Keeping programs
 in the world (rather than a runtime registry a bare-`fn` system could not close
@@ -65,9 +65,9 @@ over) is what lets the sweep stay a pure `System` while "World is truth" holds.
 
 ## Intents, not raw Actions
 
-A step holds an **intent**, not a raw `Action`, so a scripted actor runs the same
+A beat holds an **intent**, not a raw `Action`, so a scripted actor runs the same
 gameplay rules a player command does. `execute` is rule-free (see actions.md), so
-a step emitting a bare `Move` would skip the locked-door check; going through the
+a beat emitting a bare `Move` would skip the locked-door check; going through the
 shared rule helper keeps a scripted mover subject to the same rules as a player.
 
 The MVP intent set is exactly two:
@@ -88,9 +88,9 @@ builder-scripting layer. Add each form only with a concrete script that needs it
 ## The sweep
 
 Each tick `sequence_sweep` queries the running instances and, for any with
-`next_at <= tick`, fires `steps[cursor].intent`, advances the cursor, and sets
-`next_at = tick + steps[cursor].delay`. Off the end it removes the instance, or
-resets the cursor to 0 if `repeat`. The per-step `delay` is the configurable wait
+`next_at <= tick`, fires `beats[cursor].intent`, advances the cursor, and sets
+`next_at = tick + beats[cursor].delay`. Off the end it removes the instance, or
+resets the cursor to 0 if `repeat`. The per-beat `delay` is the configurable wait
 between beats; a "wait" is just a delay, not a separate intent.
 
 Two hazards shape the loop:
@@ -137,12 +137,12 @@ varies-per-entity behavior is a sequence.
 
 ## Delay, tick resolution, and the attach guard
 
-A step applies inline in the sweep, so 0-delay steps resolve in the same tick. The
+A beat applies inline in the sweep, so 0-delay beats resolve in the same tick. The
 infinite-loop hazard (a repeating all-zero-delay cycle) is made structurally
 impossible at **attach**, not caught by a per-tick fuse: `attach` requires a
-repeating sequence to have positive total cycle delay (the sum of step delays). A
+repeating sequence to have positive total cycle delay (the sum of beat delays). A
 one-shot zero-delay chain terminates and is fine. `attach` also fixes the first
-`next_at` from boot (tick 0 + the first step's delay); a future runtime attach
+`next_at` from boot (tick 0 + the first beat's delay); a future runtime attach
 verb reuses the same validator and passes the current tick instead.
 
 For MVP, sequences are **seed-only**: the patroller and torch are wired in
@@ -170,7 +170,7 @@ would reimplement identically and get wrong the first time, so the skeleton
 candidate into an engine crate.
 
 What keeps it in the app today is that it is welded to `Intent`, which is pure
-app vocabulary (`Move { dir }` routes through the app's `can_traverse` lock veto;
+app vocabulary (`Move { dir }` routes through the app's `can_traverse` lock refusal;
 `Destroy`). Cleaving the loop from the intents needs a generic `Sweep<I>`
 parameterized over an app-supplied intent type plus an app `fire` callback, and
 because `Intent` is a **serialized** component that ripples into the persistence

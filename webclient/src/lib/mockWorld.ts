@@ -82,7 +82,7 @@ export class MockWorld {
         candidates: [{ parameter: "item", values }],
         status: this.has(clicked, "giftRecipient")
           ? { kind: "needs", parameters: ["item"] }
-          : { kind: "vetoed", reason: "You can't give things to that." },
+          : { kind: "refused", reason: "You can't give things to that." },
       },
     ];
   }

@@ -20,9 +20,9 @@ use crate::schema::GroundAction;
 /// A verb's parse-and-act function. Receives the command context and the
 /// argument tail (everything after the verb word). An app writes these and
 /// registers them; the engine only invokes them.
-pub type Handler = fn(&mut Ctx, &str);
+pub type VerbFn = fn(&mut Ctx, &str);
 
-/// Permission required to run a verb, checked at dispatch before the handler runs.
+/// Permission required to run a verb, checked at dispatch before the verb runs.
 /// `Open` is every in-app verb; `Cap` gates a verb on an account capability. The
 /// capability is app vocabulary (an interned [`CapId`] the app's caps registry
 /// mints); the engine owns only this membership check. su bypasses gates, so a
@@ -51,7 +51,7 @@ impl Gate {
 struct Verb {
     name: &'static str,
     gate: Gate,
-    handler: Handler,
+    run: VerbFn,
 }
 
 /// The registry of in-app verbs. Ordered: lookup prefers an exact name, then the
@@ -69,11 +69,11 @@ impl CommandTable {
         CommandTable { verbs: Vec::new() }
     }
 
-    /// Register a verb: its name, its permission gate, and its handler. Order
+    /// Register a verb: its name, its permission gate, and its function. Order
     /// matters for abbreviation ties (see the type docs). Names are boot-time
     /// declarations and must already be nonempty, lowercase parser words; duplicate
     /// exact names are unreachable and therefore rejected.
-    pub fn register(&mut self, name: &'static str, gate: Gate, handler: Handler) {
+    pub fn register(&mut self, name: &'static str, gate: Gate, run: VerbFn) {
         assert!(!name.is_empty(), "command name must not be empty");
         assert!(
             !name.chars().any(char::is_whitespace),
@@ -88,11 +88,7 @@ impl CommandTable {
             !self.verbs.iter().any(|verb| verb.name == name),
             "command name {name:?} is already registered"
         );
-        self.verbs.push(Verb {
-            name,
-            gate,
-            handler,
-        });
+        self.verbs.push(Verb { name, gate, run });
     }
 
     fn lookup(&self, word: &str) -> Option<&Verb> {
@@ -110,7 +106,7 @@ impl Default for CommandTable {
 }
 
 /// Dispatch one command line against a command table for a [`Caller`]: look the verb
-/// up, gate-check it on the caller's verdict, run its handler to gather semantic
+/// up, gate-check it on the caller's verdict, run it to gather semantic
 /// output, then resolve those events' audiences to connections through `emit`. Input
 /// stack selection (`@`-floor vs embodiment vs admin) is the host's job; this runs
 /// whichever table the host hands it, so it serves both the bare embodiment frame
@@ -141,12 +137,12 @@ pub fn dispatch_command(
 
     let mut out: Vec<Outbound> = Vec::new();
     // The block scopes `ctx` so its `&mut out` borrow ends before `out` is resolved;
-    // its tail hands back the cold-store requests the handler queued (a plain move,
+    // its tail hands back the cold-store requests the verb queued (a plain move,
     // since a cold op needs no world/actor resolution).
     let cold = {
         let mut ctx = Ctx::new(world, affordances, caller, &mut out);
         match table.lookup(&word.to_lowercase()) {
-            Some(verb) if verb.gate.permits(ctx.verdict()) => (verb.handler)(&mut ctx, rest),
+            Some(verb) if verb.gate.permits(ctx.verdict()) => (verb.run)(&mut ctx, rest),
             Some(_) => ctx.feedback("You aren't allowed to do that."),
             None => ctx.feedback(format!("I don't understand \"{word}\".")),
         }
@@ -334,7 +330,7 @@ mod tests {
     }
 
     /// A `Gate::Cap` verb runs under a verdict holding the capability and is refused
-    /// (handler never runs) under one without it. The verdict is what carries the
+    /// (the verb never runs) under one without it. The verdict is what carries the
     /// permission, not anything on the actor.
     #[test]
     fn cap_gate_permits_only_with_the_cap() {

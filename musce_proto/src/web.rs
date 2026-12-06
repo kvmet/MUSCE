@@ -217,7 +217,7 @@ pub struct Offer {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum OfferStatus {
     Available,
-    Vetoed { reason: String },
+    Refused { reason: String },
     Needs { parameters: Vec<String> },
 }
 
@@ -358,7 +358,7 @@ mod tests {
 
         let status = OfferStatus::decl(&cfg);
         assert!(status.contains(r#""kind": "available""#), "{status}");
-        assert!(status.contains(r#""kind": "vetoed""#), "{status}");
+        assert!(status.contains(r#""kind": "refused""#), "{status}");
         assert!(status.contains(r#""kind": "needs""#), "{status}");
 
         // ts-rs would map a bare u64 to `bigint`; a `WireId` must export as `string`.

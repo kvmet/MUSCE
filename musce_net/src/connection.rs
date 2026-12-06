@@ -1,7 +1,7 @@
 //! The transport-agnostic core. A transport turns its byte stream into a
 //! `Connection` (a pair of line-oriented halves plus capabilities); everything
 //! above this line is identical for TCP, WebSocket, or SSH. The sim never sees
-//! any of these types: it speaks only `Command`/`Outgoing` from `musce_proto`.
+//! any of these types: it speaks only `Incoming`/`Outgoing` from `musce_proto`.
 
 use std::collections::HashMap;
 use std::io;
@@ -14,7 +14,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
 use musce_proto::{
-    Capabilities, Command, ConnectionId, ConnectionSecurity, Input, Outgoing, Output, ServerMsg,
+    Capabilities, ConnectionId, ConnectionSecurity, Incoming, Input, Outgoing, Output, ServerMsg,
     TransportKind, TransportProtection,
 };
 
@@ -73,7 +73,7 @@ pub(crate) type Registry = Arc<Mutex<HashMap<ConnectionId, ConnectionSlot>>>;
 
 #[derive(Clone)]
 pub(crate) struct ServeConfig {
-    pub inbox: mpsc::Sender<Command>,
+    pub inbox: mpsc::Sender<Incoming>,
     pub registry: Registry,
     pub outbound_capacity: usize,
     pub write_timeout: Duration,
@@ -113,7 +113,7 @@ pub(crate) fn spawn_serve<C: Connection>(
     ));
 }
 
-/// Own one connection end to end: announce it, pump input up as `Command`s and
+/// Own one connection end to end: announce it, pump input up as `Incoming` messages and
 /// rendered events down to the wire, and tear it down. One `select!` loop over
 /// the two independent halves, so a `Close` (or EOF) ends the task and drops the
 /// socket cleanly. The mailbox `rx` is this connection's slot in the `Registry`.
@@ -136,7 +136,7 @@ pub(crate) async fn serve_connection<C: Connection>(
     // The sim allocates a session off this; it is the first thing it hears.
     if config
         .inbox
-        .send(Command {
+        .send(Incoming {
             connection: id,
             input: Input::Connected { caps, security },
         })
@@ -156,7 +156,7 @@ pub(crate) async fn serve_connection<C: Connection>(
             }
             input = reader.next_input() => match input {
                 Ok(Some(input)) => {
-                    if config.inbox.send(Command { connection: id, input }).await.is_err() {
+                    if config.inbox.send(Incoming { connection: id, input }).await.is_err() {
                         break; // sim gone
                     }
                 }
@@ -193,7 +193,7 @@ pub(crate) async fn serve_connection<C: Connection>(
     config.registry.lock().unwrap().remove(&id);
     let _ = config
         .inbox
-        .send(Command {
+        .send(Incoming {
             connection: id,
             input: Input::Disconnected,
         })

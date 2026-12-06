@@ -15,16 +15,16 @@ use crate::hoard::{Curiosity, Hoarder, Nest};
 use crate::kinds::{Container, Creature, Edible, Exit, GiftRecipient, Item, Player, Shiny};
 use crate::memory::Memory;
 use crate::names::Aliases;
-use crate::sequences::{Intent, Step, Steps, attach};
+use crate::sequences::{Beat, Intent, Program, attach};
 use crate::verbs::{Health, Readable, Special, book_key};
 
-/// Ticks between the patrolling sentry's steps, and the torch's burn-out lifetime.
+/// Ticks between the patrolling sentry's beats, and the torch's burn-out lifetime.
 /// Sized against the e2e harness rather than arbitrarily small: at its 10ms tick
 /// rate a 40-tick patrol step is 400ms, longer than the 300ms read gap the e2e
 /// uses to delimit a response burst, so the sentry's ambient narration never
 /// starves that gap and hangs an unrelated test. The torch outlives the `@play`
 /// handshake so its burn-out cry has a connected listener.
-const PATROL_STEP: u32 = 40;
+const PATROL_BEAT: u32 = 40;
 const TORCH_LIFETIME: u32 = 60;
 
 /// Build the starter map into an empty world: a hall, a garden to its north, and
@@ -203,14 +203,14 @@ pub fn seed(world: &mut World) {
     let patrol = program(
         world,
         vec![
-            Step {
-                delay: PATROL_STEP,
+            Beat {
+                delay: PATROL_BEAT,
                 intent: Intent::Move {
                     dir: "north".into(),
                 },
             },
-            Step {
-                delay: PATROL_STEP,
+            Beat {
+                delay: PATROL_BEAT,
                 intent: Intent::Move {
                     dir: "south".into(),
                 },
@@ -227,7 +227,7 @@ pub fn seed(world: &mut World) {
 
     let burn = program(
         world,
-        vec![Step {
+        vec![Beat {
             delay: TORCH_LIFETIME,
             intent: Intent::Destroy,
         }],
@@ -260,11 +260,11 @@ pub fn seed(world: &mut World) {
     world.move_entity(rat, cellar).expect("seed: place rat");
 }
 
-/// Spawn a program entity carrying a `Steps` list. A program is location-less,
+/// Spawn a program entity carrying a `Program`. A program is location-less,
 /// shared content referenced by id from a `Sequences` instance.
-fn program(world: &mut World, steps: Vec<Step>) -> EntityId {
+fn program(world: &mut World, beats: Vec<Beat>) -> EntityId {
     spawn(world, |b| {
-        b.add(Steps(steps));
+        b.add(Program(beats));
     })
 }
 

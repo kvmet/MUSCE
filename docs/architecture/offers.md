@@ -13,7 +13,7 @@ Both are partial-grounding front ends over the same affordance schema.
 
 Offer enumeration is a private query. It performs no mutation, emits no
 narration, and triggers no in-world reactions. Active `examine` remains a gameplay
-act; passively asking what may be done with an entity does not run it.
+verb; passively asking what may be done with an entity does not run it.
 
 The same boundary applies to entity details and containment trees. They are
 private projections of world state, distinct from narrated actions that may be
@@ -54,13 +54,13 @@ Offer status is:
 ```text
 Available
 Needs(inputs)
-Vetoed(reason)
+Refused(reason)
 ```
 
 - `Available` means every input is ground and every declarative guard holds.
 - `Needs` lists the unbound inputs the client must ask the user or solver to
   fill.
-- `Vetoed` means at least one fully ground guard is false. Its reason comes from
+- `Refused` means at least one fully ground guard is false. Its reason comes from
   the earliest declared guard currently proven false; an earlier unground guard
   may later replace that reason.
 
@@ -163,7 +163,7 @@ exit, picture, or fastener means.
 bindings and app-supplied candidates against the registered signature, caller
 authority, value sorts, entity liveness, and symbol domains. It evaluates each
 guard as soon as every input that guard references is bound, reports the earliest
-currently provable veto, and otherwise distinguishes `Needs` from `Available`.
+currently provable refusal, and otherwise distinguishes `Needs` from `Available`.
 The app's `InteractionPolicy` decides which `OfferProposal`s and candidate values
 enter that classifier, then validates each complete untrusted grounding before
 the host invokes the canonical performer. No app callback executes the action.

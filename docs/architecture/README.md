@@ -19,7 +19,7 @@ These hold across every subsystem:
   cannot fail. The single sim thread gives this for free, so the engine never
   needs transactions, rollback, or two-phase commit within a tick. Do not reach
   for that machinery: the absence of it is a design choice, not a gap. Validation
-  is the only veto point; reactions respond to what happened, they never unwind
+  is the only refusal point; reactions respond to what happened, they never unwind
   it.
 - **Explicit world ownership.** Actions and reads execute synchronously within
   one `World`. Stable `EntityId` values preserve identity; cross-shard routing
@@ -33,6 +33,7 @@ These hold across every subsystem:
 
 ## Documents
 
+- [glossary.md](glossary.md): one word per meaning for actions, commands, and plans.
 - [Affordance planning proof](../proofs/affordance-planning/README.md): the intended
   predicate, planning, and execution specification, with section proofs and open
   obligations. *(Under construction; production correctness is not established.)*
@@ -79,7 +80,7 @@ These hold across every subsystem:
   and the in-repo reference app `musce_ref`. *(Built.)*
 - [sequences.md](sequences.md): timed behavior as components, sequences and
   effects on a shared skeleton, and how they differ from systems. *(Built, in
-  `musce_ref`: the `Steps`/`Sequences` components, the `sequence_sweep` system, and
+  `musce_ref`: the `Program`/`Sequences` components, the `sequence_sweep` system, and
   a seeded patroller and burning torch.)*
 - [affordances.md](affordances.md): the engine-owned canonical affordance
   representation: actor plus typed inputs/results, functional state slots,
@@ -187,7 +188,7 @@ Built:
   connection and framing limits, bounded output mailboxes, and bounded shutdown.
   The authenticated session floor lives above it in `musce_host`.
 - `musce_proto`: the wire vocabulary, a world-free leaf shared by net and host.
-  Each direction is one envelope: `Command`/`Input` carries a `ClientMsg` or
+  Each direction is one envelope: `Incoming`/`Input` carries a `ClientMsg` or
   connection lifecycle, and `Outgoing`/`Output` carries a `ServerMsg` or a close.
   It also holds `EventKind`, `ConnectionId`, `WireId`, `Capabilities`, connection
   security facts, and the typed message payloads. The world-addressed authoring form
@@ -208,9 +209,9 @@ Built:
   `Ctx::perform`, `SystemCtx::perform`) and the reusable post-commit
   `EffectOracle`,
   and `dispatch_command` (run by both the embodiment and
-  admin frames), `Ctx` and its public emit API (the surface an app's verb handlers
+  admin frames), `Ctx` and its public emit API (the surface an app's verbs
   program against), `SystemCtx` and the `System` type (the tick-loop analogue of
-  `Ctx`/`Handler`: a system mutates through `execute` and emits room-addressed
+  `Ctx`/`VerbFn`: a system mutates through `execute` and emits room-addressed
   output, with both clocks and no actor), the conn->actor audience index
   (`Actors`, derived from the floor's session attachments resolved through
   `Focus`), and the sim-side audience resolver.
@@ -247,9 +248,9 @@ Built:
   drifts uncontrolled wanderers between rooms, the `reap_depleted` health-threshold
   reaction, the `death_cry` reaction that narrates a destroyed thing's demise from
   the `Fact` channel, and the sequence
-  layer: the `Steps`/`Sequences` components, the `sequence_sweep` system, and a
+  layer: the `Program`/`Sequences` components, the `sequence_sweep` system, and a
   seeded patrolling sentry and burning torch); the `offers` affordance-enumeration
-  query (the renderer-side "what can I do to this?" read over the veto model, with a
+  query (the renderer-side "what can I do to this?" read over the refusal model, with a
   three-way `OfferStatus`; see offers.md); builds the `App`
   and has `main` plus the end-to-end test. A real app forks this crate.
 - `musce_index`: a typed secondary index over one component (`Index<C, K>`: one

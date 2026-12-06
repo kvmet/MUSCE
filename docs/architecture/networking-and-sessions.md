@@ -18,7 +18,7 @@ Keep three concerns from bleeding together:
 
 The thread split from [concurrency.md](concurrency.md) holds: **net is a
 mostly-dumb pipe**, and the sim owns the logic. Net turns a transport into
-`Command { connection_id, input }` for the sim and renders output back. Net also
+`Incoming { connection, input }` for the sim and renders output back. Net also
 attests immutable connection facts that only its acceptor can know: peer address,
 transport kind, and protection. These are separate from client presentation
 capabilities. The session floor uses them for secret-channel policy;
@@ -88,12 +88,12 @@ The **input stack is never empty**: its bottom frame is always the account/sessi
 Input handling, top to bottom:
 
 1. **Modal overlay** (menu/editor) if open. Captures input, offers an exit.
-2. **Embodiment** if puppeting. Bare in-app commands act through the focused entity (the `Command -> Action -> execute` path in [actions.md](actions.md)).
+2. **Embodiment** if puppeting. Bare in-app commands act through the focused entity (a verb parses the command into an action and performs it; see [actions.md](actions.md)).
 3. **Account/session floor**, always present once authenticated: `@quit`, `@who`, character list, `@play <char>`, `@create`, staff puppet management.
 
 The `@`-namespace always routes to the floor regardless of what's on top; bare commands go to the active frame. So `@quit` works whether you're a fresh login, deep in a possessed drone, or mid-edit.
 
-One sim-side **dispatcher** implements this routing and is the single entry point the tick loop calls as it drains the command inbox. The runtime hands it each `Command` plus the world and an event sink; it selects the frame, emits output events, and (for in-app frames) produces `Action`s through `execute` (see [actions.md](actions.md)). The tick loop itself holds no command knowledge.
+One sim-side **dispatcher** implements this routing and is the single entry point the tick loop calls as it drains the command inbox. The runtime hands it each `Incoming` message plus the world and an event sink; it selects the frame, emits output events, and (for in-app frames) runs the matched verb (see [actions.md](actions.md)). The tick loop itself holds no command knowledge.
 
 ### Two kinds of control state (different homes, different durability)
 
@@ -241,7 +241,7 @@ Connect needs an identity-provider integration. None is a mandatory next step.
      possession of an already-piloted character is a known unhandled boundary (see
      "Establishing control" above). **Deferred:** the gameplay possess-gate and the
      `p1`/`p2` multi-puppet slots, which back or extend the attachment without
-     touching the verb handlers.
+     touching the verbs.
 5. Modal overlays: menus and editors, with input-mode switching.
 
 ### What the first slice actually built
@@ -249,13 +249,13 @@ Connect needs an identity-provider integration. None is a mandatory next step.
 - `musce_net`: a `Connection` trait splitting any transport into line-oriented
   read/write halves plus `Capabilities`; the raw TCP impl; the per-connection
   task and event router; and the wire vocabulary in `musce_proto`
-  (`Command`/`Input`, `Outgoing`/`Output`, `EventKind`, `ConnectionId`). Each
+  (`Incoming`/`Input`, `Outgoing`/`Output`, `EventKind`, `ConnectionId`). Each
   direction is one envelope: the client or server message, plus the lifecycle
   that never crosses the wire (`Connected`/`Disconnected` in, `Close` out). That
   crate is the wire boundary only: it does not depend on `musce_core`, because
   output has been resolved to a connection by the time it reaches this layer. The semantic, world-addressed
   authoring form (`Event`/`Audience`) lives in `musce_action` next to the resolver.
-  Net is the producer of `Command`s and consumer of `Outgoing`; it holds only
+  Net is the producer of `Incoming` messages and consumer of `Outgoing`; it holds only
   per-connection presentation state.
 - Connection lifecycle rides the command channel as `Input::Connected` /
   `Client` / `Disconnected`, so the sim has one entry point for allocating, driving,

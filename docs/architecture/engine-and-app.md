@@ -193,7 +193,7 @@ moving files.
   stay engine mechanism; the verbs and their parsing are the app's. Registration
   asserts that each startup declaration is a nonempty lowercase parser word and is
   not an exact duplicate; ambiguous prefixes remain intentional and use order.
-- **`Ctx` and a public emit API.** The handler context takes one `Caller` bundle
+- **`Ctx` and a public emit API.** The command context takes one `Caller` bundle
   (actor, connection, account-scoped `Verdict`) beside `&mut World` and the
   host-owned affordance registry, preventing
   those inputs from drifting. It exposes read-only `verdict`/`permits`/`is_su`
@@ -211,7 +211,7 @@ moving files.
   reusable post-commit `EffectOracle`, plus the app-facing procedural macro, are
   built. The description language declares
   typed inputs/results, logical requirements and effects, a resolution contract,
-  and the Rust observer, handler, and narrator that implement the act. It generates
+  and the Rust observer, handler, and narrator that implement the affordance. It generates
   typed values, adapters, and registration metadata, then lowers to the canonical AST; see
   [affordance-authoring.md](affordance-authoring.md).
 - **The audience resolver, `Outbound`, and `Actors`.** Engine mechanism the app
