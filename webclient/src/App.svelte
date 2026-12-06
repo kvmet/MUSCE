@@ -24,7 +24,7 @@
   let snap = $state<Snapshot | null>(null);
   let offersReply = $state<{ clicked: string; offers: Offer[] } | null>(null);
   let selected = $state<string | null>(null);
-  // A partial app-defined grounding awaiting one or more typed input picks.
+  // A partial action awaiting one or more typed input picks.
   let pending = $state<{
     offer: Offer;
     parameters: string[];

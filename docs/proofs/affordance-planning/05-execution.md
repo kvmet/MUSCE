@@ -235,9 +235,9 @@ way the driver replans. `record` of a commit binds each declared result from the
 actual tuple (D5.2); a tuple whose length or sorts do not fit the schema binds
 nothing and stops the pursuit as `Failed`.
 
-[driver.rs](../../../musce_agency/src/driver.rs) runs a stored plan until empty,
+[driver.rs](../../../musce_agency/src/driver.rs) runs a stored route until empty,
 then re-derives; `record` of a refusal drops the tail and, for a handler's
-refusal (`Refusal::Resolution`) alone, excludes the refused grounding, and `record` of an error drops the tail and stops the pursuit as
+refusal (`Refusal::Resolution`) alone, excludes the refused action, and `record` of an error drops the tail and stops the pursuit as
 `Failed` without exclusion, matching D5.5. `record` runs the D5.3 support test
 against successors computed at dispatch (`StateRegistry::successors`,
 `Node::expected`) over the dispatch world, read back through the world's

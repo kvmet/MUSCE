@@ -98,7 +98,7 @@ Each mutation is a thin `apply` arm over a `World` method, the way `Move` wraps
 - `World::set_component` / `remove_component` deserialize-and-`insert_one` / remove
   one component on a live entity. `remove_component` returns whether the
   component was present; an absent component gets no dirty mark and no fact.
-- `World::component_value(id, tag) -> Result<Option<Value>, RegistryError>` reads
+- `World::component_value(id, tag) -> Result<Option<Json>, RegistryError>` reads
   one component back as JSON: `Ok(None)` for a missing entity or absent
   component, an error for an unregistered tag. The app can use this for field
   editing through the validated setter.
@@ -121,7 +121,7 @@ Guards, enforced structurally (an `ApplyError`, never player-facing):
 
 `ComponentRegistry` provides, per registered tag, three operations using the
 existing `ser_one`/`deser_one` pattern (deserialize-and-`insert_one` into a live
-entity, remove-by-tag, serialize-one-to-`Value`) plus an `is_relation_tag`
+entity, remove-by-tag, serialize-one-to-`Json`) plus an `is_relation_tag`
 predicate for the guard above.
 
 ## Open questions

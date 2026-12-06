@@ -419,7 +419,7 @@ mod tests {
         let give: ClientMsg = serde_json::from_str(
             r#"{"t":"perform","affordance":"give","inputs":[{"parameter":"item","value":{"kind":"entity","id":"5"}},{"parameter":"recipient","value":{"kind":"entity","id":"9"}}]}"#,
         )
-        .expect("give grounding parses");
+        .expect("give action parses");
         assert!(matches!(
             give,
             ClientMsg::Perform(Perform { affordance, inputs })

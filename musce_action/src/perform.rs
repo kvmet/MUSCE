@@ -756,7 +756,7 @@ impl fmt::Display for PerformError {
                 write!(f, "caller actor {caller:?} cannot perform as {action:?}")
             }
             PerformError::InputCount { expected, actual } => {
-                write!(f, "grounding has {actual} inputs, expected {expected}")
+                write!(f, "action has {actual} inputs, expected {expected}")
             }
             PerformError::WrongInputSort {
                 slot,

@@ -147,7 +147,9 @@ fn validate_condition(
         Condition::Exists { entity, exists } => {
             require_entity(entity, TermScope::Guard(locals), schema, state)?;
             if *exists && matches!(entity, Term::Input(_)) {
-                return Err("positive Exists on an entity input repeats grounding liveness".into());
+                return Err(
+                    "positive Exists on an entity input repeats the input liveness check".into(),
+                );
             }
             Ok(())
         }

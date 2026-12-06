@@ -425,7 +425,7 @@ fn deterministic_refusal_is_contract_drift_but_contested_refusal_is_normal() {
                 Gate::Open,
                 Resolution::Deterministic,
             ),
-            |_ctx, _action| HandlerOutcome::refused("late veto"),
+            |_ctx, _action| HandlerOutcome::refused("late refusal"),
         )
         .unwrap();
     builder

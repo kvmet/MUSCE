@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use serde_json::Value;
+use crate::Json;
 
 use crate::component::{Id, RegistryError};
 use crate::id::EntityId;
@@ -110,7 +110,7 @@ impl std::error::Error for LoadError {
 pub struct EntityBlob {
     pub id: EntityId,
     pub zone: Option<EntityId>,
-    pub data: Value,
+    pub data: Json,
 }
 
 /// A point-in-time save payload, produced on the sim thread and handed to the

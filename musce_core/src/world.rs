@@ -1,7 +1,7 @@
 use std::any::{Any, TypeId};
 use std::collections::{HashMap, HashSet};
 
-use serde_json::Value;
+use crate::Json;
 
 use crate::component::{
     Component, ComponentRegistry, Description, EntityBuilder, Id, Locus, Name, NamedComponent,
@@ -500,7 +500,7 @@ impl World {
     /// never places the entity (placement is a separate `move_entity`). Refuses any
     /// relation forward-link tag in the blob, which needs `move_entity`/`relate`,
     /// and the identity tag, which `spawn` assigns.
-    pub fn create(&mut self, components: &Value) -> Result<EntityId, MutateError> {
+    pub fn create(&mut self, components: &Json) -> Result<EntityId, MutateError> {
         let obj = components.as_object().ok_or(RegistryError::NotObject)?;
         for tag in obj.keys() {
             self.guard_tag(tag)?;
@@ -524,7 +524,7 @@ impl World {
         &mut self,
         id: EntityId,
         tag: &str,
-        value: Value,
+        value: Json,
     ) -> Result<(), MutateError> {
         let e = self.index.get(id).ok_or(MutateError::NoSuchEntity(id))?;
         self.guard_tag(tag)?;
@@ -633,7 +633,7 @@ impl World {
     /// Serialize just one named component back to JSON; `Ok(None)` if the entity
     /// or the component is absent, an error if `tag` is not registered. The read
     /// half of merge-patch; the engine implements neither the merge nor the verb.
-    pub fn component_value(&self, id: EntityId, tag: &str) -> Result<Option<Value>, RegistryError> {
+    pub fn component_value(&self, id: EntityId, tag: &str) -> Result<Option<Json>, RegistryError> {
         let Some(er) = self.entity_ref(id) else {
             return Ok(None);
         };

@@ -136,7 +136,7 @@ fn an_error_stops_the_pursuit_without_excluding_the_action() {
         &world,
         &Err(PerformError::DeterministicRefusal {
             affordance: failing.affordance().clone(),
-            reason: "late veto".into(),
+            reason: "late refusal".into(),
         }),
     );
 

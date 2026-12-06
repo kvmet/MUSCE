@@ -329,13 +329,13 @@ mod tests {
             lines
                 .iter()
                 .any(|t| t == "a field mouse takes a crust of bread."),
-            "the take beat narrates, got: {lines:?}"
+            "the take turn narrates, got: {lines:?}"
         );
         assert!(
             lines
                 .iter()
                 .any(|t| t == "a field mouse eats a crust of bread."),
-            "the eat beat narrates, got: {lines:?}"
+            "the eat turn narrates, got: {lines:?}"
         );
     }
 
