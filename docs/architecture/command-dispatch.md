@@ -72,6 +72,32 @@ Which table a command hits is the active input-stack frame (see
 [networking-and-sessions.md](networking-and-sessions.md)): the `@`-namespace
 routes to the account/admin table, bare commands to the active in-app frame.
 
+## The command queue
+
+Bare commands, typed lines and pointed `Perform`s alike, wait in a
+per-connection queue in `musce_host` and run in arrival order:
+
+- **One action per actor per tick.** A command that performs an action spends
+  its actor's action for the tick. The queue stops there and resumes at the start
+  of the next tick, before that tick's new input. The planning manager gives an
+  NPC the same pace.
+- **Names resolve when the command runs.** Each command reads the world the
+  commands before it left, so a speedwalk `north`, `south` sent in one write finds
+  the garden's south exit.
+- **A refusal drops the rest.** A refused command drops every command queued
+  behind it and tells the player how many. Those commands assume a world the
+  refused step did not make, so the player replans by typing.
+
+A command is refused when the dispatcher refuses it (an unknown verb, a closed
+gate, no character), when its verb calls `Ctx::refuse`, or when `Ctx::perform`
+does not commit. `dispatch_command` returns these facts as `Dispatched`. A verb
+calls `Ctx::refuse` for a failure that should stop a burst, such as a missing
+target or exit, and `Ctx::feedback` for a reply that should not.
+
+A connection holds at most `max_queued_commands` (16) waiting commands; one past
+that is dropped with feedback. A disconnect drops the queue. `@`-commands run at
+once: the account floor and the admin frame are outside the queue.
+
 ## Output is the Event channel, not a mutation
 
 Communication mutates nothing, so it is not in the mutation vocabulary. The

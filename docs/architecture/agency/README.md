@@ -219,17 +219,23 @@ not a second semantic model.
 
 ## A controlled session as a drive
 
-> Status: agreed, not built. Today a session's command runs its verb directly
-> through [command dispatch](../command-dispatch.md).
+> Status: built for typed and pointed commands. Goal commands are proposed.
 
-A session that controls an actor becomes that actor's top-priority drive. The
-player's command enters the actor's queue, the [arbiter](arbiter.md) selects it
-over every other drive as an imperative goal, and the same planner and driver
-run it. A player and an NPC then share one execution path: the queue, the
-arbiter, the planner, and the driver.
+A player's commands run through the
+[command queue](../command-dispatch.md#the-command-queue): in order, at one
+action per actor per tick, the pace the [planning manager](planning-manager.md)
+gives an NPC. For these commands the player is the planner. A refused command
+drops the commands behind it, and the player replans by typing. A controlled
+body's NPC pursuits are released, so its drives do not compete with the player.
 
-The queue stores commands, not routes. Each command is planned when it runs,
-from the world as it is then, so a route never goes stale while it waits.
+The queue stores commands, not routes. Each command resolves its names when it
+runs, from the world as it is then, so nothing goes stale while it waits.
+
+Proposed: a goal command ("go to the tavern") becomes the actor's top-priority
+pursuit. The planner finds its route and the driver performs it, one action per
+tick. A failed step stops the pursuit and the planner replans from the live
+world, as for any pursuit. The app's arbiter may abandon the goal and select
+another.
 
 Rendering reads two seams: the command, which is what the actor set out to do,
 and the event a commit emits. Event payloads stay domain data, so the text

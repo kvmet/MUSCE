@@ -117,7 +117,7 @@ These hold across every subsystem:
   knowledge-scoped input binding, and performing routes with replanning.
   *(Categorical planner, arbiter, pursuit driver, planning manager, travel
   across rooms, belief roots, routes through created results, and the
-  reference app's memory and search built; gauge planning deferred; a controlled session as a drive agreed, not built.)*
+  reference app's memory and search built; gauge planning deferred; player commands paced through the command queue built, goal commands proposed.)*
 - [networking-and-sessions.md](networking-and-sessions.md): transports behind one
   `Connection`, input modes, and the session/control model (embodiment vs modal
   overlay, the account floor, staff multi-puppet). *(Built: bounded raw TCP and

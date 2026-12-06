@@ -2,7 +2,6 @@
 //! mutation, advertised effects, and narration.
 
 use musce::action::Ctx;
-use musce::wire::EventKind;
 
 use crate::names::{self, Scope};
 
@@ -12,11 +11,11 @@ use crate::names::{self, Scope};
 /// literal is satisfied and only edibility can refuse.
 pub fn eat(ctx: &mut Ctx, args: &str) {
     if args.trim().is_empty() {
-        ctx.emit_self(EventKind::Feedback, "Eat what?");
+        ctx.refuse("Eat what?");
         return;
     }
     let Some(target) = names::resolve(ctx.world, ctx.actor(), Scope::Inventory, args) else {
-        ctx.emit_self(EventKind::Feedback, "You aren't carrying that.");
+        ctx.refuse("You aren't carrying that.");
         return;
     };
 

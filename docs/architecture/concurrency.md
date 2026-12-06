@@ -25,11 +25,16 @@ A fixed-order pipeline of phases:
 
 ```
 loop {
+    run waiting commands       // each connection's queue, one action per actor
     drain at most N messages   // the only entry point for external mutation
     run systems in fixed order // App.systems, flush each system's output to outbox
     every N ticks: snapshot    // hand to the persistence thread
 }
 ```
+
+Commands that waited for their actor's next action run before new input, so a
+queue keeps its order across ticks (see
+[command-dispatch.md](command-dispatch.md#the-command-queue)).
 
 The net-to-sim inbox is bounded. Each tick processes at most
 `max_incoming_per_tick` incoming messages before systems run, so continuous

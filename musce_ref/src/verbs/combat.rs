@@ -9,7 +9,6 @@
 use musce::action::schema::GaugeRegionId;
 use musce::action::state::{GaugeRegion, StateRegistrationError, StateRegistry};
 use musce::action::{Ctx, GaugeId, GaugeLevel, GaugeTarget};
-use musce::wire::EventKind;
 use musce::world::{NamedComponent, World};
 use serde::{Deserialize, Serialize};
 
@@ -129,15 +128,12 @@ pub(crate) fn strike_health(health: Health, strength: u8) -> Option<u16> {
 pub fn attack(ctx: &mut Ctx, args: &str) {
     let query = args.trim();
     if query.is_empty() {
-        ctx.emit_self(EventKind::Feedback, "Attack what?");
+        ctx.refuse("Attack what?");
         return;
     }
     // `resolve` never returns the actor, so there is no self-attack case to guard.
     let Some(target) = names::resolve(ctx.world, ctx.actor(), Scope::Room, query) else {
-        ctx.emit_self(
-            EventKind::Feedback,
-            format!("You don't see \"{query}\" here."),
-        );
+        ctx.refuse(format!("You don't see \"{query}\" here."));
         return;
     };
     perform_command(

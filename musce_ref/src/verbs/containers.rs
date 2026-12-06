@@ -2,7 +2,6 @@
 //! structural mutations, and fixed narration.
 
 use musce::action::Ctx;
-use musce::wire::EventKind;
 use musce::world::{EntityId, World};
 
 use crate::names::{self, Scope};
@@ -12,25 +11,16 @@ use crate::names::{self, Scope};
 /// floor. Anything marked `Container` accepts contents; anything else is refused.
 pub fn put(ctx: &mut Ctx, args: &str) {
     let Some((item_query, container_query)) = split(args, " in ") else {
-        ctx.emit_self(
-            EventKind::Feedback,
-            "Put what where? (put <item> in <container>)",
-        );
+        ctx.refuse("Put what where? (put <item> in <container>)");
         return;
     };
 
     let Some(item) = names::resolve(ctx.world, ctx.actor(), Scope::Inventory, item_query) else {
-        ctx.emit_self(
-            EventKind::Feedback,
-            format!("You aren't carrying \"{item_query}\"."),
-        );
+        ctx.refuse(format!("You aren't carrying \"{item_query}\"."));
         return;
     };
     let Some(container) = reachable(ctx.world, ctx.actor(), container_query) else {
-        ctx.emit_self(
-            EventKind::Feedback,
-            format!("You don't see \"{container_query}\" here."),
-        );
+        ctx.refuse(format!("You don't see \"{container_query}\" here."));
         return;
     };
 
@@ -44,25 +34,16 @@ pub fn put(ctx: &mut Ctx, args: &str) {
 /// recipient accepts gifts; to stash a thing in an object, use `put`.
 pub fn give(ctx: &mut Ctx, args: &str) {
     let Some((item_query, who_query)) = split(args, " to ") else {
-        ctx.emit_self(
-            EventKind::Feedback,
-            "Give what to whom? (give <item> to <someone>)",
-        );
+        ctx.refuse("Give what to whom? (give <item> to <someone>)");
         return;
     };
 
     let Some(item) = names::resolve(ctx.world, ctx.actor(), Scope::Inventory, item_query) else {
-        ctx.emit_self(
-            EventKind::Feedback,
-            format!("You aren't carrying \"{item_query}\"."),
-        );
+        ctx.refuse(format!("You aren't carrying \"{item_query}\"."));
         return;
     };
     let Some(recipient) = names::resolve(ctx.world, ctx.actor(), Scope::Room, who_query) else {
-        ctx.emit_self(
-            EventKind::Feedback,
-            format!("You don't see \"{who_query}\" here."),
-        );
+        ctx.refuse(format!("You don't see \"{who_query}\" here."));
         return;
     };
     let action = crate::affordances::give_action(ctx.actor(), item, recipient);

@@ -78,6 +78,18 @@ pub enum ColdOp {
     },
 }
 
+/// How one command ended, for the host's command queue.
+#[derive(Default)]
+pub struct Dispatched {
+    /// Cold-store requests the verb recorded, for the host to route.
+    pub cold: Vec<ColdOp>,
+    /// The verb performed an action, which spends the actor's action for the tick.
+    pub performed: bool,
+    /// The command was refused: by the dispatcher, by [`Ctx::refuse`], or by a
+    /// perform that did not commit.
+    pub refused: bool,
+}
+
 /// The per-command context handed to a verb: the world it mutates, the actor
 /// it acts through, the connection that issued it, and the output buffer it emits
 /// into. The actor is explicit so verbs are callable directly in tests and,
@@ -105,6 +117,8 @@ pub struct Ctx<'a> {
     /// resolution: the dispatcher moves this vec out after the verb and routes it
     /// to the cold task.
     cold: Vec<ColdOp>,
+    performed: bool,
+    refused: bool,
 }
 
 impl<'a> Ctx<'a> {
@@ -120,6 +134,8 @@ impl<'a> Ctx<'a> {
             caller,
             out,
             cold: Vec::new(),
+            performed: false,
+            refused: false,
         }
     }
 
@@ -164,16 +180,31 @@ impl<'a> Ctx<'a> {
 
     /// Run a canonical action through the shared performer under this command's
     /// account authority. The action cannot substitute a different actor body.
+    /// Any call spends the actor's action for the tick, and a perform that does
+    /// not commit refuses the command.
     pub fn perform(&mut self, action: &Action) -> Result<PerformOutcome, PerformError> {
-        if action.actor() != self.actor() {
-            return Err(PerformError::ActorMismatch {
+        self.performed = true;
+        let result = if action.actor() != self.actor() {
+            Err(PerformError::ActorMismatch {
                 caller: self.actor(),
                 action: action.actor(),
-            });
+            })
+        } else {
+            let verdict = self.caller.verdict();
+            self.affordances
+                .perform(self.world, self.out, verdict, action)
+        };
+        if !matches!(result, Ok(PerformOutcome::Committed(_))) {
+            self.refused = true;
         }
-        let verdict = self.caller.verdict();
-        self.affordances
-            .perform(self.world, self.out, verdict, action)
+        result
+    }
+
+    /// Feedback that refuses the command: the host drops the commands queued
+    /// behind it, so a burst stops where the player's plan went wrong.
+    pub fn refuse(&mut self, text: impl Into<String>) {
+        self.refused = true;
+        self.feedback(text);
     }
 
     /// First-person output, straight to the acting connection.
@@ -220,10 +251,13 @@ impl<'a> Ctx<'a> {
         &self.cold
     }
 
-    /// Move the recorded cold requests out, leaving the buffer empty. The dispatcher
-    /// calls this once, after the verb, to route them to the cold task.
-    pub(crate) fn take_cold(self) -> Vec<ColdOp> {
-        self.cold
+    /// How the command ended. The dispatcher calls this once, after the verb.
+    pub(crate) fn finish(self) -> Dispatched {
+        Dispatched {
+            cold: self.cold,
+            performed: self.performed,
+            refused: self.refused,
+        }
     }
 
     /// Directed output to a specific entity, resolved to the connection(s) driving

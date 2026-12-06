@@ -39,7 +39,7 @@ pub use audience::{StagedEvent, resolve};
 pub use bindings::Actors;
 pub use caps::{CapId, CapSet, Verdict};
 pub use contract::{EffectContractError, EffectOracle};
-pub use ctx::{Caller, ColdOp, Ctx, System, SystemCtx, run_systems};
+pub use ctx::{Caller, ColdOp, Ctx, Dispatched, System, SystemCtx, run_systems};
 pub use dispatch::{CommandTable, Gate, VerbFn, dispatch_command, dispatch_perform};
 pub use event::{Audience, Delivery, Event};
 pub use gauge::{GaugeDirection, GaugeId, GaugeLevel, GaugeTarget};

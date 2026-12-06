@@ -53,7 +53,7 @@ pub mod action {
         Caller, CommandTable, Gate, VerbFn, dispatch_command, dispatch_perform,
     };
     pub use musce_action::{CapId, CapRegistry, CapSet, Verdict};
-    pub use musce_action::{ColdOp, Ctx, System, SystemCtx, run_systems};
+    pub use musce_action::{ColdOp, Ctx, Dispatched, System, SystemCtx, run_systems};
     pub use musce_action::{GaugeDirection, GaugeId, GaugeLevel, GaugeTarget};
 
     /// Canonical typed affordance schemas and action values.

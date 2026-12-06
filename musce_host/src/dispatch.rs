@@ -6,11 +6,13 @@
 //! command knowledge: it drains the inbox and calls `handle`. See
 //! `docs/architecture/mutations.md` and `docs/architecture/engine-and-app.md`.
 
+use std::collections::{BTreeMap, HashSet, VecDeque};
+
 use musce_action::{
-    AffordanceRegistry, Caller, ColdOp, CommandTable, PerformOutcome, RegistryError,
+    AffordanceRegistry, Caller, ColdOp, CommandTable, Dispatched, PerformOutcome, RegistryError,
     dispatch_command, dispatch_perform, run_systems,
 };
-use musce_core::World;
+use musce_core::{EntityId, World};
 use musce_proto::{
     ClientMsg, ConnectionId, EventKind, Incoming, Input, Lookup, Outgoing, Perform, ServerMsg,
 };
@@ -28,6 +30,13 @@ pub(crate) enum HostOp {
     Account(AccountOp),
 }
 
+/// A bare command waiting in its connection's queue: a typed line or a pointed
+/// action.
+enum Queued {
+    Line(String),
+    Perform(Perform),
+}
+
 pub struct Dispatch {
     /// The always-present account/session floor: `@`-commands, lifecycle, and the
     /// conn->actor attachments that back the embodiment frame. Also holds each
@@ -41,31 +50,59 @@ pub struct Dispatch {
     /// The app's canonical affordance vocabulary, activated once at boot and shared
     /// read-only by every command, click, and tick-system context.
     affordances: AffordanceRegistry,
+    /// Each connection's bare commands not yet run, oldest first. Ordered by
+    /// connection so the tick's start runs the queues in a fixed order.
+    queues: BTreeMap<ConnectionId, VecDeque<Queued>>,
+    /// The actors that performed an action this tick.
+    acted: HashSet<EntityId>,
+    /// The most commands one connection's queue holds.
+    max_queued: usize,
 }
 
 impl Dispatch {
     #[cfg(test)]
     pub fn new(app: App, world: &World) -> Result<Self, RegistryError> {
-        Self::with_credential_limits(
+        Self::with_limits(
             app,
             world,
             CredentialLimits {
                 password_bytes: 1024,
             },
+            16,
         )
     }
 
-    pub fn with_credential_limits(
+    pub fn with_limits(
         app: App,
         world: &World,
         credential_limits: CredentialLimits,
+        max_queued: usize,
     ) -> Result<Self, RegistryError> {
         let affordances = (app.affordances)(world, &app.caps)?;
         Ok(Self {
             floor: Sessions::with_credential_limits(credential_limits),
             app,
             affordances,
+            queues: BTreeMap::new(),
+            acted: HashSet::new(),
+            max_queued,
         })
+    }
+
+    /// Start a tick: every actor may perform again, and each connection's waiting
+    /// commands run before the tick's new input.
+    pub fn start_tick(
+        &mut self,
+        world: &mut World,
+        emit: &mut impl FnMut(Outgoing),
+    ) -> Vec<HostOp> {
+        self.acted.clear();
+        let ids: Vec<ConnectionId> = self.queues.keys().copied().collect();
+        let mut ops = Vec::new();
+        for id in ids {
+            ops.extend(self.pump(id, world, emit));
+        }
+        ops
     }
 
     /// Route one incoming message, pushing output through `emit` and returning any
@@ -86,6 +123,7 @@ impl Dispatch {
             }
             Input::Disconnected => {
                 self.floor.disconnect(id);
+                self.queues.remove(&id);
                 Vec::new()
             }
             Input::Client(ClientMsg::Line { line }) => {
@@ -223,11 +261,10 @@ impl Dispatch {
         emit(Outgoing::server(id, reply));
     }
 
-    /// Perform an action for the connection's actor: decode and validate the
-    /// app-defined input bindings, apply the app's exposure policy, then run the
-    /// action through the shared canonical performer. A connection with no character is
-    /// told to `@play`, exactly as a bare command is. The verdict is the
-    /// connection's cached authorization, never the resolved body.
+    /// Queue a pointed action behind the connection's other bare commands. A
+    /// connection waiting on an authentication result acts through nothing else,
+    /// exactly as a line does mid-auth (lookups are harmless and skip this; a
+    /// perform mutates, so it holds).
     fn handle_perform(
         &mut self,
         id: ConnectionId,
@@ -238,9 +275,6 @@ impl Dispatch {
         if !self.floor.is_live(id) {
             return Vec::new();
         }
-        // A connection waiting on an authentication result acts through nothing else,
-        // exactly as a line does mid-auth (lookups are harmless and skip
-        // this; a perform mutates, so it holds).
         if self.floor.is_pending(id) {
             emit(Outgoing::event(
                 id,
@@ -249,13 +283,119 @@ impl Dispatch {
             ));
             return Vec::new();
         }
+        self.enqueue(id, Queued::Perform(perform), world, emit)
+    }
+
+    /// Add a bare command to the end of the connection's queue, then run the queue.
+    fn enqueue(
+        &mut self,
+        id: ConnectionId,
+        command: Queued,
+        world: &mut World,
+        emit: &mut impl FnMut(Outgoing),
+    ) -> Vec<HostOp> {
+        let queue = self.queues.entry(id).or_default();
+        if queue.len() >= self.max_queued {
+            emit(Outgoing::event(
+                id,
+                EventKind::Feedback,
+                "You have too many commands waiting, so that one was dropped.",
+            ));
+            return Vec::new();
+        }
+        queue.push_back(command);
+        self.pump(id, world, emit)
+    }
+
+    /// Run the connection's queued commands in order. The run stops when the
+    /// actor has already performed an action this tick, so each actor performs at
+    /// most one action per tick. A refused command drops every command behind it:
+    /// the commands after a failed step assume a world that did not happen, and the
+    /// player replans by typing. A command resolves names when it runs, so it
+    /// reads the world the commands before it left.
+    fn pump(
+        &mut self,
+        id: ConnectionId,
+        world: &mut World,
+        emit: &mut impl FnMut(Outgoing),
+    ) -> Vec<HostOp> {
+        let mut ops = Vec::new();
+        loop {
+            if !self.floor.is_live(id) {
+                self.queues.remove(&id);
+                break;
+            }
+            if self.floor.is_pending(id) {
+                break;
+            }
+            let actor = self
+                .floor
+                .character_of(id)
+                .map(|character| resolve_actor(world, character));
+            if actor.is_some_and(|actor| self.acted.contains(&actor)) {
+                break;
+            }
+            let Some(command) = self.queues.get_mut(&id).and_then(VecDeque::pop_front) else {
+                self.queues.remove(&id);
+                break;
+            };
+            let dispatched = match command {
+                Queued::Line(line) => dispatch_through_actor(
+                    &self.floor,
+                    &self.app.commands,
+                    &self.affordances,
+                    id,
+                    &line,
+                    world,
+                    emit,
+                ),
+                Queued::Perform(perform) => self.run_perform(id, perform, world, emit),
+            };
+            ops.extend(dispatched.cold.into_iter().map(HostOp::Cold));
+            if dispatched.performed
+                && let Some(actor) = actor
+            {
+                self.acted.insert(actor);
+            }
+            if dispatched.refused {
+                let dropped = self.queues.remove(&id).map_or(0, |queue| queue.len());
+                if dropped > 0 {
+                    let noun = if dropped == 1 { "command" } else { "commands" };
+                    emit(Outgoing::event(
+                        id,
+                        EventKind::Feedback,
+                        format!("Dropped {dropped} waiting {noun}."),
+                    ));
+                }
+                break;
+            }
+        }
+        ops
+    }
+
+    /// Perform an action for the connection's actor: decode and validate the
+    /// app-defined input bindings, apply the app's exposure policy, then run the
+    /// action through the shared canonical performer. A connection with no character is
+    /// told to `@play`, exactly as a bare command is. The verdict is the
+    /// connection's cached authorization, never the resolved body.
+    fn run_perform(
+        &mut self,
+        id: ConnectionId,
+        perform: Perform,
+        world: &mut World,
+        emit: &mut impl FnMut(Outgoing),
+    ) -> Dispatched {
+        let refused = Dispatched {
+            refused: true,
+            ..Dispatched::default()
+        };
         let Some(character) = self.floor.character_of(id) else {
             emit(Outgoing::event(
                 id,
                 EventKind::Feedback,
                 "You have no character. Use @play to enter the world.",
             ));
-            return Vec::new();
+            return refused;
         };
         let partial = match partial_from_wire(perform) {
             Ok(partial) => partial,
@@ -266,7 +406,7 @@ impl Dispatch {
                     EventKind::Feedback,
                     "That action is malformed.",
                 ));
-                return Vec::new();
+                return refused;
             }
         };
         let actor = resolve_actor(world, character);
@@ -279,14 +419,14 @@ impl Dispatch {
                     EventKind::Feedback,
                     "You can't do that.",
                 ));
-                return Vec::new();
+                return refused;
             }
         };
         let verdict = self.floor.verdict_of(id);
         let interaction = InteractionCtx::new(world, &self.affordances, actor, &verdict);
         if let Err(reason) = (self.app.interactions.validate)(&interaction, &action) {
             emit(Outgoing::event(id, EventKind::Feedback, reason));
-            return Vec::new();
+            return refused;
         }
         let actors = self.floor.audience_index(world);
         let performed = dispatch_perform(
@@ -297,6 +437,7 @@ impl Dispatch {
             &action,
             &mut deliver(emit),
         );
+        let committed = matches!(performed, Ok(PerformOutcome::Committed(_)));
         match performed {
             Ok(PerformOutcome::Committed(outcome)) => {
                 emit(Outgoing::server(
@@ -318,7 +459,11 @@ impl Dispatch {
                 ));
             }
         }
-        Vec::new()
+        Dispatched {
+            cold: Vec::new(),
+            performed: true,
+            refused: !committed,
+        }
     }
 
     fn handle_line(
@@ -365,23 +510,13 @@ impl Dispatch {
                     world,
                     emit,
                 )
+                .cold
                 .into_iter()
                 .map(HostOp::Cold)
                 .collect()
             }
         } else {
-            dispatch_through_actor(
-                &self.floor,
-                &self.app.commands,
-                &self.affordances,
-                id,
-                line,
-                world,
-                emit,
-            )
-            .into_iter()
-            .map(HostOp::Cold)
-            .collect()
+            self.enqueue(id, Queued::Line(line.to_owned()), world, emit)
         }
     }
 }
@@ -389,7 +524,8 @@ impl Dispatch {
 /// Resolve a connection's character to its live actor and run `line` against
 /// `table`. The character is session state; the driven actor is derived live from
 /// its `Focus` (so piloting redirects bare commands and admin verbs alike). A
-/// connection with no character has nothing to act through and is told to `@play`.
+/// connection with no character has nothing to act through, is told to `@play`,
+/// and the command is refused.
 fn dispatch_through_actor(
     floor: &Sessions,
     table: &CommandTable,
@@ -398,14 +534,17 @@ fn dispatch_through_actor(
     line: &str,
     world: &mut World,
     emit: &mut impl FnMut(Outgoing),
-) -> Vec<ColdOp> {
+) -> Dispatched {
     let Some(character) = floor.character_of(id) else {
         emit(Outgoing::event(
             id,
             EventKind::Feedback,
             "You have no character. Use @play to enter the world.",
         ));
-        return Vec::new();
+        return Dispatched {
+            refused: true,
+            ..Dispatched::default()
+        };
     };
     let actor = resolve_actor(world, character);
     // The verdict is the connection's cached authorization (account caps + su, quell
@@ -432,6 +571,7 @@ fn deliver(emit: &mut impl FnMut(Outgoing)) -> impl FnMut(musce_action::Delivery
 #[cfg(test)]
 mod tests {
     mod authentication;
+    mod queue;
     mod systems;
 
     use super::*;

@@ -12,7 +12,7 @@ use musce_core::World;
 use crate::audience::{self, StagedEvent};
 use crate::bindings::Actors;
 use crate::caps::{CapId, Verdict};
-use crate::ctx::{Caller, ColdOp, Ctx};
+use crate::ctx::{Caller, Ctx, Dispatched};
 use crate::perform::AffordanceRegistry;
 use crate::perform::{PerformError, PerformOutcome};
 use crate::schema::Action;
@@ -120,7 +120,7 @@ pub fn dispatch_command(
     caller: Caller,
     line: &str,
     emit: &mut impl FnMut(Delivery),
-) -> Vec<ColdOp> {
+) -> Dispatched {
     let line = line.trim();
     let (word, rest) = match line.split_once(char::is_whitespace) {
         Some((w, r)) => (w, r.trim_start()),
@@ -132,28 +132,26 @@ pub fn dispatch_command(
     // reaches here with an empty tail (a lone `@`), which the host's empty-line guard
     // does not catch. Silent, matching how an empty bare line is dropped upstream.
     if word.is_empty() {
-        return Vec::new();
+        return Dispatched::default();
     }
 
     let mut out: Vec<StagedEvent> = Vec::new();
-    // The block scopes `ctx` so its `&mut out` borrow ends before `out` is resolved;
-    // its tail hands back the cold-store requests the verb queued (a plain move,
-    // since a cold op needs no world/actor resolution).
-    let cold = {
+    // The block scopes `ctx` so its `&mut out` borrow ends before `out` is resolved.
+    let dispatched = {
         let mut ctx = Ctx::new(world, affordances, caller, &mut out);
         match table.lookup(&word.to_lowercase()) {
             Some(verb) if verb.gate.permits(ctx.verdict()) => (verb.run)(&mut ctx, rest),
-            Some(_) => ctx.feedback("You aren't allowed to do that."),
-            None => ctx.feedback(format!("I don't understand \"{word}\".")),
+            Some(_) => ctx.refuse("You aren't allowed to do that."),
+            None => ctx.refuse(format!("I don't understand \"{word}\".")),
         }
-        ctx.take_cold()
+        ctx.finish()
     };
 
     for ob in out {
         audience::resolve(world, actors, ob, emit);
     }
 
-    cold
+    dispatched
 }
 
 /// Perform one complete canonical action and audience-resolve its post-commit
@@ -300,6 +298,54 @@ mod tests {
         let (mut world, actors, actor, conn) = world_with_player();
         assert!(texts(&mut world, &actors, actor, conn, "").is_empty());
         assert!(texts(&mut world, &actors, actor, conn, "   ").is_empty());
+    }
+
+    fn dispatched(table: &CommandTable, line: &str) -> Dispatched {
+        let (mut world, actors, actor, conn) = world_with_player();
+        let affordances = AffordanceRegistry::empty(&world).unwrap();
+        dispatch_command(
+            table,
+            &mut world,
+            &affordances,
+            &actors,
+            Caller::new(actor, conn, &Verdict::guest()),
+            line,
+            &mut |_| {},
+        )
+    }
+
+    #[test]
+    fn a_plain_verb_neither_performs_nor_refuses() {
+        let ended = dispatched(&table(), "ping");
+        assert!(!ended.performed && !ended.refused);
+    }
+
+    #[test]
+    fn an_unknown_verb_refuses_the_command() {
+        assert!(dispatched(&table(), "frobnicate").refused);
+    }
+
+    #[test]
+    fn a_verb_refusal_refuses_the_command() {
+        let mut t = CommandTable::new();
+        t.register("balk", Gate::Open, |c, _| c.refuse("You balk."));
+        assert!(dispatched(&t, "balk").refused);
+    }
+
+    #[test]
+    fn a_perform_that_does_not_commit_spends_the_action_and_refuses() {
+        let mut t = CommandTable::new();
+        t.register("lurch", Gate::Open, |c, _| {
+            let someone_else = EntityId(c.actor().0 + 1);
+            let action = Action::new(
+                crate::schema::AffordanceId::new("lurch").unwrap(),
+                someone_else,
+                Vec::new(),
+            );
+            assert!(c.perform(&action).is_err());
+        });
+        let ended = dispatched(&t, "lurch");
+        assert!(ended.performed && ended.refused);
     }
 
     #[test]

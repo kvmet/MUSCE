@@ -43,3 +43,22 @@ fn go_through_a_locked_exit_rejects() {
     assert_eq!(f.world.enclosing_locus(f.actor), Some(f.hall)); // didn't move
     assert!(self_feedback(&out).iter().any(|t| t.contains("locked")));
 }
+
+/// A missing exit refuses the command, so the host drops a speedwalk's later steps.
+#[test]
+fn a_missing_exit_refuses_the_command() {
+    let mut f = fixture();
+    let affordances =
+        crate::affordances::build(&f.world, &musce::action::CapRegistry::new()).unwrap();
+    let verdict = Verdict::guest();
+    let ended = musce::action::dispatch_command(
+        &crate::verbs::commands(),
+        &mut f.world,
+        &affordances,
+        &musce::action::Actors::default(),
+        Caller::new(f.actor, ConnectionId(1), &verdict),
+        "go west",
+        &mut |_| {},
+    );
+    assert!(ended.refused && !ended.performed);
+}

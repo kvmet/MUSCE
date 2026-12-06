@@ -45,6 +45,8 @@ pub struct RuntimeLimits {
     pub event_capacity: usize,
     pub account_capacity: usize,
     pub max_incoming_per_tick: usize,
+    /// The most bare commands one connection may have waiting to run.
+    pub max_queued_commands: usize,
     pub max_password_bytes: usize,
 }
 
@@ -55,6 +57,7 @@ impl Default for RuntimeLimits {
             event_capacity: 1024,
             account_capacity: 64,
             max_incoming_per_tick: 128,
+            max_queued_commands: 16,
             max_password_bytes: 1024,
         }
     }
@@ -339,6 +342,7 @@ fn validate_config(config: &Config) -> Result<(), std::io::Error> {
         || limits.event_capacity == 0
         || limits.account_capacity == 0
         || limits.max_incoming_per_tick == 0
+        || limits.max_queued_commands == 0
         || limits.max_password_bytes == 0
     {
         return Err(std::io::Error::new(
@@ -496,7 +500,12 @@ fn sim_loop(
     let credential_limits = session::CredentialLimits {
         password_bytes: config.limits.max_password_bytes,
     };
-    let mut dispatch = match Dispatch::with_credential_limits(app, &world, credential_limits) {
+    let mut dispatch = match Dispatch::with_limits(
+        app,
+        &world,
+        credential_limits,
+        config.limits.max_queued_commands,
+    ) {
         Ok(dispatch) => dispatch,
         Err(e) => {
             let msg = format!("failed to build affordance registry: {e}; refusing to boot");
@@ -574,37 +583,19 @@ fn sim_loop(
             dispatch.apply_account_outcome(outcome, &mut emit);
         }
 
+        // Commands that waited for their actor's next action run before new input.
+        let ops = dispatch.start_tick(&mut world, &mut emit);
+        route_host_ops(ops, &mut dispatch, &cold_tx, &account_op_tx, &mut emit);
+
         // Drain the inbox: the only entry point for external mutation. The loop
         // holds no command knowledge; it hands each incoming message to the dispatcher
-        // and routes the host ops that come back: a cold read/write to the cold
-        // task, an account op to the account task, exactly as snapshots flow to the
-        // persistence task.
+        // and routes the host ops that come back.
         for _ in 0..config.limits.max_incoming_per_tick {
             let Ok(incoming) = inbox_rx.try_recv() else {
                 break;
             };
-            for op in dispatch.handle(incoming, &mut world, &mut emit) {
-                match op {
-                    HostOp::Cold(c) => {
-                        if cold_tx.send(c).is_err() {
-                            tracing::error!("cold request channel closed; dropping request");
-                        }
-                    }
-                    HostOp::Account(a) => {
-                        if let Err(error) = account_op_tx.try_send(a) {
-                            let outcome = match error {
-                                mpsc::error::TrySendError::Full(op) => {
-                                    op.refused("Authentication service is busy.")
-                                }
-                                mpsc::error::TrySendError::Closed(op) => {
-                                    op.refused("Authentication service is unavailable.")
-                                }
-                            };
-                            dispatch.apply_account_outcome(outcome, &mut emit);
-                        }
-                    }
-                }
-            }
+            let ops = dispatch.handle(incoming, &mut world, &mut emit);
+            route_host_ops(ops, &mut dispatch, &cold_tx, &account_op_tx, &mut emit);
         }
 
         dispatch.run_systems(&mut world, &ctx, &mut emit);
@@ -629,6 +620,40 @@ fn sim_loop(
     };
 
     let _ = done_tx.send(result.map(|()| RunReport { ticks: tick, saves }));
+}
+
+/// Send each host op to the task that owns its resource: a cold read/write to the
+/// cold task, an account op to the account task, exactly as snapshots flow to the
+/// persistence task.
+fn route_host_ops(
+    ops: Vec<HostOp>,
+    dispatch: &mut Dispatch,
+    cold_tx: &UnboundedSender<ColdOp>,
+    account_op_tx: &mpsc::Sender<AccountOp>,
+    emit: &mut impl FnMut(Outgoing),
+) {
+    for op in ops {
+        match op {
+            HostOp::Cold(c) => {
+                if cold_tx.send(c).is_err() {
+                    tracing::error!("cold request channel closed; dropping request");
+                }
+            }
+            HostOp::Account(a) => {
+                if let Err(error) = account_op_tx.try_send(a) {
+                    let outcome = match error {
+                        mpsc::error::TrySendError::Full(op) => {
+                            op.refused("Authentication service is busy.")
+                        }
+                        mpsc::error::TrySendError::Closed(op) => {
+                            op.refused("Authentication service is unavailable.")
+                        }
+                    };
+                    dispatch.apply_account_outcome(outcome, emit);
+                }
+            }
+        }
+    }
 }
 
 /// Bring loaded blobs from their stored schema version up to the current one, in

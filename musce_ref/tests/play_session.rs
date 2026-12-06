@@ -218,6 +218,45 @@ async fn connect_play_look_go_take() {
     let _ = handle.await.unwrap();
 }
 
+/// A speedwalk sent in one write: each step resolves its exit in the room the
+/// step before it left, so `south` finds the garden's exit, not the hall's.
+#[tokio::test]
+async fn a_speedwalk_resolves_each_step_where_the_last_one_ended() {
+    let addr = free_port().await;
+    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let config = test_config(addr, Duration::from_millis(10));
+    let handle = tokio::spawn(run(
+        store.clone(),
+        config,
+        shutdown.clone(),
+        musce_ref::app(),
+    ));
+
+    let (mut reader, mut writer) = connect(addr).await;
+    let _welcome = read_burst(&mut reader).await;
+    send(&mut writer, "@play").await;
+    let _played = read_burst(&mut reader).await;
+
+    send(&mut writer, "north\nsouth\nlook").await;
+    let walked = read_burst(&mut reader).await;
+    assert!(
+        !walked.contains("can't go"),
+        "every step finds its exit, got: {walked:?}"
+    );
+    let garden = walked
+        .find("walled garden")
+        .expect("the walk reaches the garden");
+    let hall = walked
+        .rfind("stone hall")
+        .expect("the walk returns to the hall");
+    assert!(garden < hall, "the walk ends in the hall, got: {walked:?}");
+
+    shutdown.store(true, Ordering::Relaxed);
+    let _ = handle.await.unwrap();
+}
+
 /// The cold content store, end to end: a seeded journal ships unwritten, so a first
 /// `read` reads blank; `inscribe` writes its text cold (`kv_put`), and a second
 /// `read` fetches it back (`kv_get`) and the game decodes it for delivery. Exercises

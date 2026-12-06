@@ -43,7 +43,8 @@ affordances never branch on transport.
   pair, and canonical `Perform` messages carrying typed named inputs. An entity id
   crosses as a `WireId`, a decimal string with one codec in `musce_proto`, so a
   malformed id fails when the frame is parsed. The envelope types generate the client's TypeScript via `ts-rs` (see
-  the status blockquote). Sim dispatch completes those bindings into an action against the app's
+  the status blockquote). A `Perform` waits in the same command queue as a typed
+  line. Sim dispatch completes those bindings into an action against the app's
   immutable schema registry, runs app exposure policy and canonical checks, and
   returns typed results after the commit. It also carries typed login and
   password-change messages whose secret fields redact in diagnostics.

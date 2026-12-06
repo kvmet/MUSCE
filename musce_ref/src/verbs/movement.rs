@@ -4,7 +4,6 @@
 use serde::{Deserialize, Serialize};
 
 use musce::action::Ctx;
-use musce::wire::EventKind;
 use musce::world::NamedComponent;
 
 use crate::exits::ExitQueries;
@@ -15,21 +14,21 @@ use crate::names::{self, Scope};
 pub fn go(ctx: &mut Ctx, dir: &str) {
     let dir = dir.trim();
     if ctx.world.enclosing_locus(ctx.actor()).is_none() {
-        ctx.emit_self(EventKind::Feedback, "You are nowhere.");
+        ctx.refuse("You are nowhere.");
         return;
     }
     if dir.is_empty() {
-        ctx.emit_self(EventKind::Feedback, "Go where?");
+        ctx.refuse("Go where?");
         return;
     }
 
     let Some(exit) = names::resolve(ctx.world, ctx.actor(), Scope::Exits, dir) else {
-        ctx.emit_self(EventKind::Feedback, "You can't go that way.");
+        ctx.refuse("You can't go that way.");
         return;
     };
 
     let Some(destination) = ctx.world.exit_destination(exit) else {
-        ctx.emit_self(EventKind::Feedback, "You can't go that way.");
+        ctx.refuse("You can't go that way.");
         return;
     };
     let action = crate::affordances::go_action(ctx.actor(), exit, destination);

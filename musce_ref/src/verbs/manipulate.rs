@@ -2,7 +2,6 @@
 //! app-owned canonical affordances own rules, mutation, and narration.
 
 use musce::action::Ctx;
-use musce::wire::EventKind;
 
 use crate::names::{self, Scope};
 
@@ -12,11 +11,11 @@ use crate::names::{self, Scope};
 /// pointing, systems, and agency.
 pub fn take(ctx: &mut Ctx, args: &str) {
     if args.trim().is_empty() {
-        ctx.emit_self(EventKind::Feedback, "Take what?");
+        ctx.refuse("Take what?");
         return;
     }
     let Some(target) = names::resolve(ctx.world, ctx.actor(), Scope::Room, args) else {
-        ctx.emit_self(EventKind::Feedback, "You don't see that here.");
+        ctx.refuse("You don't see that here.");
         return;
     };
 
@@ -29,15 +28,15 @@ pub fn take(ctx: &mut Ctx, args: &str) {
 /// canonical action even though text derives it from the actor's locus.
 pub fn drop(ctx: &mut Ctx, args: &str) {
     if args.trim().is_empty() {
-        ctx.emit_self(EventKind::Feedback, "Drop what?");
+        ctx.refuse("Drop what?");
         return;
     }
     let Some(target) = names::resolve(ctx.world, ctx.actor(), Scope::Inventory, args) else {
-        ctx.emit_self(EventKind::Feedback, "You aren't carrying that.");
+        ctx.refuse("You aren't carrying that.");
         return;
     };
     let Some(destination) = ctx.world.enclosing_locus(ctx.actor()) else {
-        ctx.emit_self(EventKind::Feedback, "There is nowhere to drop it.");
+        ctx.refuse("There is nowhere to drop it.");
         return;
     };
     let action = crate::affordances::drop_action(ctx.actor(), target, destination);
