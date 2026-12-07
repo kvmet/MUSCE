@@ -41,6 +41,7 @@ Touch the doc when you touch the code:
 | the engine/app boundary, the injected `App` | `engine-and-app.md` |
 | zones, locator, entity handoff | `sharding.md` |
 | criterion benches (`*/benches/`) | `benchmarks.md` |
+| a crate's contents or role | `crates.md` |
 
 ## Regenerate the wire bindings when you touch the protocol
 
