@@ -140,31 +140,16 @@ const HYSTERESIS: u32 = 2;
 ///
 /// The drive reads only the bird's own state (its urge, its nest), never the world's
 /// contents. Whether a shiny is actually within reach is the planner's feasibility
-/// question, not the drive's: an unreachable goal simply abandons.
+/// question, not the drive's: an unreachable goal abandons, and a bird with a memory
+/// then counts as [`lost`].
 pub fn hoard_drive(world: &World, bird: EntityId) -> Option<Goal> {
     let urge = world.get::<Hoarder>(bird)?.urge;
     if urge < THRESHOLD || lost(world, bird) {
         return None;
     }
     let nest = world.target_of::<Nest>(bird)?;
-    let x = LocalId::new("x").expect("static local id");
-    let predicate = Formula::new(
-        vec![Local::new(x.clone(), ValueSort::Entity)],
-        vec![
-            Condition::RelationTarget {
-                source: Term::Local(x.clone()),
-                relation: RelationId::new(Containment::TARGET_TAG).expect("static relation id"),
-                target: OptionalEntity::Is(Term::Constant(nest.into())),
-            },
-            Condition::ComponentPresent {
-                entity: Term::Local(x),
-                component: ComponentId::new(Shiny::TAG).expect("static component id"),
-                present: true,
-            },
-        ],
-    );
     Some(Goal {
-        predicate,
+        predicate: shiny_in(Term::Constant(nest.into())),
         urgency: urge,
     })
 }
@@ -183,14 +168,22 @@ pub fn admire_drive(world: &World, bird: EntityId) -> Option<Goal> {
     if itch < THRESHOLD || lost(world, bird) {
         return None;
     }
+    Some(Goal {
+        predicate: shiny_in(Term::Actor),
+        urgency: itch,
+    })
+}
+
+/// Some shiny thing `x` is directly in `place`.
+fn shiny_in(place: Term) -> Formula {
     let x = LocalId::new("x").expect("static local id");
-    let predicate = Formula::new(
+    Formula::new(
         vec![Local::new(x.clone(), ValueSort::Entity)],
         vec![
             Condition::RelationTarget {
                 source: Term::Local(x.clone()),
                 relation: RelationId::new(Containment::TARGET_TAG).expect("static relation id"),
-                target: OptionalEntity::Is(Term::Actor),
+                target: OptionalEntity::Is(place),
             },
             Condition::ComponentPresent {
                 entity: Term::Local(x),
@@ -198,16 +191,12 @@ pub fn admire_drive(world: &World, bird: EntityId) -> Option<Goal> {
                 present: true,
             },
         ],
-    );
-    Some(Goal {
-        predicate,
-        urgency: itch,
-    })
+    )
 }
 
-/// The seeking drive: while the bird wants a shiny thing and remembers none,
-/// turn its stronger want into a goal to be in the room it searched longest
-/// ago. Once it sees a shiny thing, the drive that wants it takes over.
+/// The seeking drive: while the bird wants a shiny thing and is [`lost`], turn
+/// its stronger want into a goal to be in the room it searched longest ago. Once
+/// it sees a shiny thing, the drive that wants it takes over.
 pub fn seek_drive(world: &World, bird: EntityId) -> Option<Goal> {
     if !lost(world, bird) {
         return None;
@@ -232,15 +221,32 @@ fn searching(room: EntityId) -> Formula {
     }])
 }
 
-/// Whether the bird keeps a memory that holds no shiny thing. A bird with no
-/// memory is never lost: it knows what every room holds.
+/// Whether the bird keeps a memory and knows of no shiny thing it can reach: its
+/// memory holds none, or the last planning run for its hoard or admire goal found
+/// no route. A bird with no memory is never lost: it knows what every room holds.
 fn lost(world: &World, bird: EntityId) -> bool {
-    world.get::<Memory>(bird).is_some_and(|memory| {
-        !memory
-            .sightings
-            .iter()
-            .any(|sighting| is_shiny(world, sighting.entity))
-    })
+    let Some(memory) = world.get::<Memory>(bird) else {
+        return false;
+    };
+    let remembers_shiny = memory
+        .sightings
+        .iter()
+        .any(|sighting| is_shiny(world, sighting.entity));
+    !remembers_shiny || shiny_out_of_reach(world, bird)
+}
+
+/// Whether the last planning run for the bird's hoard or admire goal found no route.
+fn shiny_out_of_reach(world: &World, bird: EntityId) -> bool {
+    let Some(goal) = world
+        .resource::<Manager>()
+        .and_then(|manager| manager.abandoned(bird))
+    else {
+        return false;
+    };
+    *goal == shiny_in(Term::Actor)
+        || world
+            .target_of::<Nest>(bird)
+            .is_some_and(|nest| *goal == shiny_in(Term::Constant(nest.into())))
 }
 
 /// When the last planning run for the bird's search found no route, mark the room
@@ -280,8 +286,9 @@ fn drive_goals(world: &World, bird: EntityId) -> Vec<(Drive, Goal)> {
 /// names the drive it pursued, which is mapped to *this tick's* goal from that
 /// drive (the live incumbent, or `None` if that drive has gone quiet, so a stale tag
 /// never resurrects a goal), and the arbiter is [`resumed`](Arbiter::resume) with it.
-/// The chosen goal is mapped back to its drive and written to [`Incumbent`]. An empty
-/// candidate set clears the incumbent.
+/// The chosen goal is mapped back to its drive and written to [`Incumbent`] when it
+/// changes, so an unchanged choice does not dirty the next save. An empty candidate
+/// set clears the incumbent.
 fn resume_and_select(world: &mut World, bird: EntityId, hysteresis: u32) -> Option<(Drive, Goal)> {
     let candidates = drive_goals(world, bird);
     if candidates.is_empty() {
@@ -305,9 +312,11 @@ fn resume_and_select(world: &mut World, bird: EntityId, hysteresis: u32) -> Opti
         .into_iter()
         .find(|(_, goal)| goal.predicate == chosen.predicate)
         .expect("the chosen goal came from a candidate");
-    world
-        .insert(bird, Incumbent(drive))
-        .expect("the selected drive belongs to a live bird");
+    if world.get::<Incumbent>(bird).map(|held| held.0) != Some(drive) {
+        world
+            .insert(bird, Incumbent(drive))
+            .expect("the selected drive belongs to a live bird");
+    }
     Some((drive, goal))
 }
 
@@ -355,29 +364,24 @@ pub fn hoard(ctx: &mut SystemCtx) {
 /// Move both of a bird's needs one scheduled tick: each need rises while its want is
 /// unmet and falls while it is met. Satisfaction is read from the world here (a shiny
 /// in the nest relieves the urge; a shiny in hand relieves the itch); the drives
-/// themselves read only the resulting component.
+/// themselves read only the resulting component. A need at its floor or ceiling is
+/// not rewritten, so a settled bird does not dirty the next save.
 fn metabolize(world: &mut World, bird: EntityId) {
     if let Some(urge) = world.get::<Hoarder>(bird).map(|h| h.urge) {
-        let sated = shiny_in_nest(world, bird);
-        world
-            .insert(
-                bird,
-                Hoarder {
-                    urge: step_need(urge, sated),
-                },
-            )
-            .expect("a read Hoarder belongs to a live bird");
+        let stepped = step_need(urge, shiny_in_nest(world, bird));
+        if stepped != urge {
+            world
+                .insert(bird, Hoarder { urge: stepped })
+                .expect("a read Hoarder belongs to a live bird");
+        }
     }
     if let Some(itch) = world.get::<Curiosity>(bird).map(|c| c.itch) {
-        let sated = holds_shiny(world, bird);
-        world
-            .insert(
-                bird,
-                Curiosity {
-                    itch: step_need(itch, sated),
-                },
-            )
-            .expect("a read Curiosity belongs to a live bird");
+        let stepped = step_need(itch, holds_shiny(world, bird));
+        if stepped != itch {
+            world
+                .insert(bird, Curiosity { itch: stepped })
+                .expect("a read Curiosity belongs to a live bird");
+        }
     }
 }
 
@@ -732,6 +736,67 @@ mod tests {
 
         tick_until_stowed(&mut f, 6);
         assert_eq!(f.world.enclosing_locus(f.magpie), Some(roost));
+    }
+
+    /// A magpie remembers a button in the vault, behind a locked door, and has
+    /// never seen the bead in the den. No route reaches the button, so the
+    /// magpie counts as lost and searches. It finds the bead in the den and
+    /// stows it.
+    #[test]
+    fn a_magpie_searches_past_a_shiny_it_cannot_reach() {
+        let mut f = fixture();
+        let vault = room(&mut f.world, "a sealed vault");
+        let den = room(&mut f.world, "a dusty den");
+        let door = exit(&mut f.world, "north", f.room, vault);
+        f.world.insert(door, crate::verbs::Locked).unwrap();
+        exit(&mut f.world, "east", f.room, den);
+        exit(&mut f.world, "west", den, f.room);
+        let button = spawn(&mut f.world, |b| {
+            b.add(Item);
+            b.add(Shiny);
+            b.add(Name("a brass button".into()));
+        });
+        f.world.move_entity(button, vault).unwrap();
+        f.world.move_entity(f.bead, den).unwrap();
+        let in_vault = Sighting {
+            entity: button,
+            place: vault,
+        };
+        f.world
+            .insert(
+                f.magpie,
+                Memory {
+                    sightings: vec![in_vault],
+                    searched: Vec::new(),
+                },
+            )
+            .unwrap();
+        f.world
+            .insert(f.magpie, Hoarder { urge: THRESHOLD })
+            .unwrap();
+
+        tick_until_stowed(&mut f, 10);
+        assert_eq!(f.world.container_of(button), Some(vault));
+    }
+
+    /// A settled magpie, its urge at the ceiling and nothing to steal, is not
+    /// rewritten by a hoard tick, so it stays out of the next save.
+    #[test]
+    fn a_settled_magpie_stays_out_of_the_save() {
+        let mut f = fixture();
+        f.world.remove::<Shiny>(f.bead).unwrap();
+        f.world
+            .insert(f.magpie, Hoarder { urge: NEED_MAX })
+            .unwrap();
+        tick(&mut f.world, HOARD_EVERY);
+        f.world.snapshot();
+
+        tick(&mut f.world, HOARD_EVERY * 2);
+        let saved = f.world.snapshot();
+        assert!(
+            saved.entities.iter().all(|blob| blob.id != f.magpie),
+            "an unchanged magpie was saved again"
+        );
     }
 
     /// A controller halts the drive: piloting the magpie stops it acquiring, its urge

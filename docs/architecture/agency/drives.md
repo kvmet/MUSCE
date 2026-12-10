@@ -99,8 +99,8 @@ contents, inventory, a personal cache, sensed entities, and remembered entities
 may differ by actor. Rungs of wider knowledge add rooms and what lies in them,
 and the route walks there ([movement](movement.md)). The reference magpie plans
 from its memory of where it saw things, and does not know what a room it never
-saw holds. When it wants a shiny thing and remembers none, its seek drive sends
-it to the room it searched longest ago
+saw holds. When it wants a shiny thing and knows of none it can reach, its seek
+drive sends it to the room it searched longest ago
 ([go and look](movement.md#go-and-look)).
 
 Ignorance remains gameplay. A drive that wants food does not consult a global food

@@ -1,5 +1,6 @@
 //! What a creature remembers seeing, and the knowledge rung built from it. A
-//! creature records where it sees each entity, and forgets a sighting when it
+//! creature records where it sees each shiny thing, the only things the
+//! reference drives look for, and forgets a sighting when it
 //! looks into that place and the entity is gone. It still knows the entity
 //! exists, but no memory places it. It also orders the rooms it has searched,
 //! so a creature that has lost track of what it wants can look in the room it
@@ -14,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::agency::{known, map, rooms, watched};
 use crate::hoard::Nest;
+use crate::kinds::Shiny;
 
 /// That `entity` was directly inside `place` when the creature last saw it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,8 +68,9 @@ pub fn remember(ctx: &mut SystemCtx) {
 }
 
 /// Update `creature`'s memory from what it perceives now. It records where it
-/// sees each entity, forgets an entity missing from a place it sees into, and
-/// drops a sighting whose entity or place is dead. A room it has just entered
+/// sees each shiny thing, forgets one missing from a place it sees into, and
+/// drops a sighting whose entity or place is dead or whose entity lost its
+/// shine. A room it has just entered
 /// becomes the most recently searched. Writes only on a change, so an
 /// unchanged memory does not dirty the next save.
 pub(crate) fn look(world: &mut World, creature: EntityId) {
@@ -81,12 +84,15 @@ pub(crate) fn look(world: &mut World, creature: EntityId) {
     let watched = watched(world, creature);
     let mut after = before.clone();
     after.sightings.retain(|sighting| {
-        world.contains(sighting.entity)
+        worth_remembering(world, sighting.entity)
             && world.contains(sighting.place)
             && !seen.contains(&sighting.entity)
             && !watched.contains(&sighting.place)
     });
     after.sightings.extend(seen.iter().filter_map(|&entity| {
+        if !worth_remembering(world, entity) {
+            return None;
+        }
         let place = world.target_of::<Containment>(entity)?;
         Some(Sighting { entity, place })
     }));
@@ -100,6 +106,12 @@ pub(crate) fn look(world: &mut World, creature: EntityId) {
             .insert(creature, after)
             .expect("a read Memory belongs to a live creature");
     }
+}
+
+/// Whether `entity` is a live shiny thing. Remembering only these keeps a
+/// passing creature from rewriting the memory and dirtying the next save.
+fn worth_remembering(world: &World, entity: EntityId) -> bool {
+    world.has::<Shiny>(entity)
 }
 
 /// Make `room` the one `creature` searched most recently, as when it finds no
@@ -219,6 +231,28 @@ mod tests {
         scene.world.move_entity(scene.magpie, loft).unwrap();
         look(&mut scene.world, scene.magpie);
         assert_eq!(sightings(&scene), []);
+    }
+
+    /// A mouse walking into the loft is not shiny, so the magpie does not
+    /// remember it, and its memory stays out of the next save.
+    #[test]
+    fn a_creature_passing_by_leaves_the_memory_unwritten() {
+        let mut scene = scene();
+        look(&mut scene.world, scene.magpie);
+        scene.world.snapshot();
+
+        let mouse = tagged(&mut scene.world, &["creature"]);
+        scene.world.move_entity(mouse, scene.rooms[0]).unwrap();
+        look(&mut scene.world, scene.magpie);
+        let saved = scene.world.snapshot();
+        assert!(saved.entities.iter().all(|blob| blob.id != scene.magpie));
+        assert_eq!(
+            sightings(&scene),
+            [Sighting {
+                entity: scene.bead,
+                place: scene.rooms[0],
+            }]
+        );
     }
 
     /// Seeing the bead in another room replaces the old sighting.

@@ -123,10 +123,12 @@ that persists picks the pursuit up again when perception shows the item.
 The reference app's memory is a `Memory` component on a creature: a list of
 sightings, each an entity and the place it was directly inside. A `remember`
 system runs every tick before pursuit, so the replan after a refused action reads
-the corrected memory. It records where the creature sees each entity. It
-forgets a sighting in a place the creature sees into (its room, itself, its
-nest) when the entity is not there, and drops a sighting whose entity or place
-is dead. The memory rung knows the map, the creature's nest, each remembered
+the corrected memory. It records where the creature sees each shiny thing, the
+only things the reference drives look for, so a creature or player passing
+through does not rewrite the memory. It forgets a sighting in a place the
+creature sees into (its room, itself, its nest) when the entity is not there,
+and drops a sighting whose entity or place is dead or whose entity lost its
+shine. The memory rung knows the map, the creature's nest, each remembered
 entity and its place, and believes each entity is where it was last seen.
 
 `Node::believe` keeps the root coherent. It refuses a belief whose entity or
@@ -145,12 +147,16 @@ finds only by going to look. Searching is game policy, not a planner feature:
 the planner only walks to a room the drive names.
 
 The magpie's seek drive fires when hoarding or admiring is over its threshold
-and its memory holds no shiny thing. Hoarding and admiring stay quiet while it
-does, and its urgency is the stronger of the two wants, so the arbiter selects
+and it is lost: its memory holds no shiny thing, or the manager reports its
+hoard or admire goal abandoned because no route reaches the shiny things it
+remembers. Hoarding and admiring stay quiet while it is lost, and its urgency is the stronger of the two wants, so the arbiter selects
 the search. Its goal is to be in the room the magpie searched longest ago:
 one it never searched first, then the earliest in its memory's search order,
 ties to the lowest id. Entering a room makes it the most recently searched.
-Once the magpie sees a shiny thing, the drive that wants it takes over.
+Once the magpie sees a shiny thing, the drive that wants it takes over. An
+unreachable sighting stays in memory, so the magpie alternates: hoarding tries
+the remembered things again, and the magpie searches again while no route
+reaches them.
 
 The target cannot change during a trip: passing through other rooms makes them
 more recent than the target. A room no route reaches would hold the target
@@ -208,8 +214,10 @@ hold from it.
 
 ## Memory decisions
 
-- **What memory keeps.** The reference memory keeps containment only, with no
-  cap: it shrinks only when the creature forgets or an entity dies. A cap waits
+- **What memory keeps.** The reference memory keeps where each shiny thing was
+  last seen, with no cap: it shrinks only when the creature forgets or an entity
+  dies. Any write puts the whole creature in the next save, so the memory, the
+  needs, and the incumbent are written only when they change. A cap waits
   for content with many memory-keeping creatures, or a save-size bench at that
   scale. It needs no "seen at" tick: `sightings` is already ordered from least
   to most recently seen, so a cap drops from the front. A saved tick would also
