@@ -208,8 +208,8 @@ not a second semantic model.
 - [planning-manager.md](planning-manager.md): when actors replan and where
   planning runs.
 - [movement.md](movement.md): walks found by graph search, and knowledge rungs
-  (built; the reference memory and search built, common knowledge and the
-  truth rung proposed).
+  (built; the reference memory and search built, the truth rung proposed;
+  common knowledge is app policy).
 - [../affordances.md](../affordances.md): engine-owned canonical representation.
 - [../affordance-authoring.md](../affordance-authoring.md): Rust macro syntax and
   generated typed handler interface.
@@ -246,7 +246,7 @@ renderer projects them.
 - Gauge planning (Extension 1).
 - Unbound finite-symbol input enumeration with the first planned affordance that
   requires it.
-- Common knowledge, the truth rung, and memory beyond containment; see
+- The truth rung, a memory cap, and remembered components; see
   [movement.md](movement.md).
 - Persisted pursuit continuity with a restart-continuity consumer.
 - Per-actor weight learning with an actual learning policy.

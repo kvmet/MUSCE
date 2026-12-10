@@ -5,8 +5,8 @@
 > T4.9, T4.10, Lemma R), pending review. In the reference app a creature with
 > a memory plans from it and goes to look for what it has lost; a creature
 > without one plans from one flat rung: every room, every exit, and each room's
-> direct contents. Common knowledge, the truth rung, and near and far rungs are
-> proposed, not built.
+> direct contents. The truth rung and near and far rungs are proposed, not
+> built. Common knowledge is app policy; the reference app keeps none.
 
 A walk is found by graph search, not by planning. The planner plans steps; any
 step may first walk to the room where it applies, and the walk and the step
@@ -78,7 +78,10 @@ apart. The design for the reference app:
    goal, and what it saw there. The query starts from that memory as belief
    (below).
 2. **Common knowledge.** Places any actor would know, such as stores and
-   landmarks, held once per zone and shared.
+   landmarks. The app keeps it: a shared store of sightings with the same
+   shape as one actor's memory, joined to the actor's own knowledge, and a
+   faction's knowledge works the same way. Rungs and beliefs already carry it,
+   so the engine needs nothing new.
 3. **Truth.** The rooms that hold the goal's kind now, found through an
    app-registered index in [`musce_index`](../indexes.md). The index names the
    rooms, so the Known values stay one room's contents, not the world's.
@@ -203,20 +206,24 @@ search T4.7's soundness and completeness over routes of at most `H` levels
 belief root a coherent observation (C-D1.3), as the live world is, so both
 hold from it.
 
-## Open decisions
+## Memory decisions
 
 - **What memory keeps.** The reference memory keeps containment only, with no
-  cap: it shrinks only when the creature forgets or an entity dies. A
-  remembered entity with no other belief reads its true components, which is
-  wrong only for a component that changes, such as a lock. The open choices are
-  whether memory keeps stored components too, how much an actor keeps before it
-  forgets, and how sightings persist across thousands of actors.
-- **Who keeps common knowledge.** Authored content, a slot the zone derives from
-  components such as a store's kind, or both.
-- **Where to look.** The reference search takes the room searched longest ago.
-  The room where the item was last seen needs memory to keep a forgotten
-  sighting's place; the nearest unsearched room needs a distance search in the
-  drive.
+  cap: it shrinks only when the creature forgets or an entity dies. A cap waits
+  for content with many memory-keeping creatures, or a save-size bench at that
+  scale. It needs no "seen at" tick: `sightings` is already ordered from least
+  to most recently seen, so a cap drops from the front. A saved tick would also
+  misorder sightings across a reboot, because the sim tick restarts at 0.
+- **Remembered components.** A remembered entity with no other belief reads its
+  true components, which is wrong only for a component that changes, such as a
+  lock. Memory of a lock waits for a gameplay affordance that locks or unlocks
+  an exit. Until then only a builder changes `Locked`, and dispatch reads the
+  live lock, so no plan goes through a locked exit.
+- **Where to look.** The room searched longest ago. The item's last place is no
+  better: a creature forgets a sighting only when it looks there and the item is
+  gone, so that place is the one memory knows is empty. The nearest unsearched
+  room waits for a map where near and far rooms differ; in the seed both rules
+  pick the same room from every start.
 
 ## Deferred
 
