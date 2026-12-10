@@ -1,4 +1,5 @@
 use super::*;
+use crate::NoSessions;
 use musce_core::DestroyCause;
 use musce_core::EntityBuilder;
 
@@ -44,6 +45,7 @@ fn provider_runs_once_per_nonempty_buffer_after_the_system_returns() {
             actors.bind(ConnectionId(calls.len() as u64), actor);
             actors
         },
+        &NoSessions,
         1,
         SystemTime::UNIX_EPOCH,
         &mut |event| out.push(event),
@@ -73,6 +75,7 @@ fn empty_pipeline_and_empty_buffers_never_call_the_provider() {
             &affordances,
             &systems,
             |_| panic!("empty output must not build an audience index"),
+            &NoSessions,
             1,
             SystemTime::UNIX_EPOCH,
             &mut |_| panic!("empty output must not deliver"),
@@ -158,6 +161,7 @@ fn all_systems_share_tick_start_facts_and_new_facts_wait_until_next_tick() {
                 provider_calls += 1;
                 Actors::default()
             },
+            &NoSessions,
             tick,
             SystemTime::UNIX_EPOCH,
             &mut |_| deliveries += 1,

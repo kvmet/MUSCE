@@ -21,6 +21,7 @@ use crate::caps::{CapId, Verdict};
 use crate::event::Event;
 use crate::perform::{AffordanceRegistry, PerformError, PerformOutcome};
 use crate::schema::Action;
+use crate::sessions::{NoSessions, SessionView};
 
 /// The acting principal a command runs under: the actor entity the connection
 /// drives, the connection that issued the command, and the account-scoped
@@ -328,6 +329,7 @@ pub struct SystemCtx<'a> {
     pub now: SystemTime,
     pub facts: &'a [Fact],
     out: &'a mut Vec<StagedEvent>,
+    sessions: &'a dyn SessionView,
 }
 
 impl<'a> SystemCtx<'a> {
@@ -346,7 +348,24 @@ impl<'a> SystemCtx<'a> {
             now,
             facts,
             out,
+            sessions: &NoSessions,
         }
+    }
+
+    /// Read the session floor through `sessions` instead of an empty one.
+    pub fn with_sessions(mut self, sessions: &'a dyn SessionView) -> Self {
+        self.sessions = sessions;
+        self
+    }
+
+    /// Whether `actor` performed an action through command dispatch this tick.
+    pub fn acted(&self, actor: EntityId) -> bool {
+        self.sessions.acted(actor)
+    }
+
+    /// The verdict `conn` runs under now; `None` when the connection is closed.
+    pub fn verdict_of(&self, conn: ConnectionId) -> Option<Verdict> {
+        self.sessions.verdict_of(conn)
     }
 
     /// Third-person output to everyone in `locus`. A system has no first person, so
@@ -372,8 +391,9 @@ impl<'a> SystemCtx<'a> {
     }
 
     /// Run an autonomous canonical action through the same performer as a player.
-    /// Systems have no account principal, so the app supplies the deliberate
-    /// default verdict instead of deriving authority from the chosen actor.
+    /// A system has no account principal of its own, so the caller supplies the
+    /// verdict: the app's chosen default, or a player's from
+    /// [`SystemCtx::verdict_of`]. Authority never derives from the chosen actor.
     pub fn perform(
         &mut self,
         verdict: &Verdict,
@@ -392,15 +412,18 @@ impl<'a> SystemCtx<'a> {
 /// After it returns, a nonempty buffer calls `audience_index` once with the current
 /// world. All events and exclusions resolve against that mapping and world through
 /// `emit`, before the next system runs. Empty buffers do not build an index.
+/// Every system reads the session floor through `sessions`.
 ///
 /// This is the single system-loop implementation: the runtime's per-tick step
 /// (`Dispatch::run_systems`) and the `tick_work` benchmark both call it, so neither
 /// can drift from the other.
+#[allow(clippy::too_many_arguments)]
 pub fn run_systems(
     world: &mut World,
     affordances: &AffordanceRegistry,
     systems: &[System],
     mut audience_index: impl FnMut(&World) -> Actors,
+    sessions: &dyn SessionView,
     tick: u64,
     now: SystemTime,
     emit: &mut impl FnMut(Delivery),
@@ -410,7 +433,8 @@ pub fn run_systems(
     for system in systems {
         let mut out: Vec<StagedEvent> = Vec::new();
         {
-            let mut sctx = SystemCtx::new(world, affordances, tick, now, &facts, &mut out);
+            let mut sctx = SystemCtx::new(world, affordances, tick, now, &facts, &mut out)
+                .with_sessions(sessions);
             system(&mut sctx);
         }
         if !out.is_empty() {

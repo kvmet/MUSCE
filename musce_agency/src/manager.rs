@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use musce_action::schema::Formula;
-use musce_action::{Meter, SystemCtx, Verdict};
+use musce_action::{ConnectionId, Meter, SystemCtx, Verdict};
 use musce_core::{EntityId, World};
 
 use crate::plan::{KnowledgePolicy, Weights};
@@ -33,8 +33,9 @@ enum Replan {
     Stale,
 }
 
+/// Where a pursuit stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum State {
+pub enum PursuitState {
     Running,
     /// The last planning run found no route. Waits for a replan.
     Abandoned,
@@ -47,7 +48,10 @@ struct Pursuit {
     replan: Option<Replan>,
     /// The tick of the last planning run; `None` before the first.
     planned_at: Option<u64>,
-    state: State,
+    state: PursuitState,
+    /// The connection whose verdict the pursuit plans and acts under; `None`
+    /// for the verdict [`Manager::run`] takes.
+    principal: Option<ConnectionId>,
 }
 
 /// Holds every actor's pursuit and the queue of replans. It lives in
@@ -97,12 +101,28 @@ impl Manager {
         ctx.world.insert_resource(manager);
     }
 
-    /// Pursue `goal` for `actor`. A new goal, or the same goal after the pursuit
-    /// stopped, starts a fresh pursuit and queues its first request; the actor
-    /// idles until the request runs. The same goal otherwise changes nothing.
+    /// Pursue `goal` for `actor` under the verdict [`Manager::run`] takes. A new
+    /// goal, or the same goal after the pursuit stopped, starts a fresh pursuit
+    /// and queues its first request; the actor idles until the request runs. The
+    /// same goal otherwise changes nothing.
     pub fn pursue(&mut self, actor: EntityId, goal: Formula) {
+        self.start(actor, goal, None);
+    }
+
+    /// Pursue `goal` for `actor` under `conn`'s verdict, read fresh for each
+    /// planning run and turn, as [`Manager::pursue`] does otherwise. The pursuit
+    /// ends when `conn` closes.
+    pub fn pursue_as(&mut self, actor: EntityId, goal: Formula, conn: ConnectionId) {
+        self.start(actor, goal, Some(conn));
+    }
+
+    fn start(&mut self, actor: EntityId, goal: Formula, principal: Option<ConnectionId>) {
         let queued = match self.pursuits.get(&actor) {
-            Some(pursuit) if pursuit.driver.goal() == &goal && pursuit.state != State::Stopped => {
+            Some(pursuit)
+                if pursuit.driver.goal() == &goal
+                    && pursuit.principal == principal
+                    && pursuit.state != PursuitState::Stopped =>
+            {
                 return;
             }
             Some(pursuit) => pursuit.replan.is_some(),
@@ -114,7 +134,8 @@ impl Manager {
                 driver: Driver::new(actor, goal, self.config.horizon, self.config.cutoff),
                 replan: Some(Replan::Normal),
                 planned_at: None,
-                state: State::Running,
+                state: PursuitState::Running,
+                principal,
             },
         );
         if !queued {
@@ -128,7 +149,7 @@ impl Manager {
         if self
             .pursuits
             .get(&actor)
-            .is_some_and(|pursuit| pursuit.state != State::Stopped)
+            .is_some_and(|pursuit| pursuit.state != PursuitState::Stopped)
         {
             self.enqueue(actor, Replan::Normal);
         }
@@ -139,8 +160,21 @@ impl Manager {
     pub fn abandoned(&self, actor: EntityId) -> Option<&Formula> {
         self.pursuits
             .get(&actor)
-            .filter(|pursuit| pursuit.state == State::Abandoned)
+            .filter(|pursuit| pursuit.state == PursuitState::Abandoned)
             .map(|pursuit| pursuit.driver.goal())
+    }
+
+    /// Where `actor`'s pursuit stands; `None` when it has none.
+    pub fn state(&self, actor: EntityId) -> Option<PursuitState> {
+        self.pursuits.get(&actor).map(|pursuit| pursuit.state)
+    }
+
+    /// Each actor whose pursuit runs under a connection's verdict, with that
+    /// connection.
+    pub fn principals(&self) -> impl Iterator<Item = (EntityId, ConnectionId)> + '_ {
+        self.pursuits
+            .iter()
+            .filter_map(|(&actor, pursuit)| Some((actor, pursuit.principal?)))
     }
 
     /// Drop `actor`'s pursuit and any replan it has queued.
@@ -163,9 +197,11 @@ impl Manager {
         }
     }
 
-    /// Queue the stale replans, run one turn for each actor with a route,
-    /// then run queued replans, oldest first, within the tick's budget. A
-    /// route planned this tick runs from the next. `knowledge` is the app's
+    /// Drop the pursuits of dead actors and of closed connections, queue the
+    /// stale replans, run one turn for each actor with a route that has not
+    /// acted this tick, then run queued replans, oldest first, within the tick's
+    /// budget. A route planned this tick runs from the next. `verdict` is the
+    /// verdict of a pursuit with no principal; `knowledge` is the app's
     /// knowledge policy.
     pub fn tick(
         &mut self,
@@ -175,6 +211,14 @@ impl Manager {
         knowledge: &dyn KnowledgePolicy,
     ) {
         self.retain(|actor| ctx.world.contains(actor));
+        let closed: Vec<EntityId> = self
+            .principals()
+            .filter(|&(_, conn)| ctx.verdict_of(conn).is_none())
+            .map(|(actor, _)| actor)
+            .collect();
+        for actor in closed {
+            self.release(actor);
+        }
         self.replan_stale(ctx.tick);
         self.turns(ctx, verdict, knowledge);
         self.plans(ctx, verdict, weights, knowledge);
@@ -186,7 +230,7 @@ impl Manager {
             .iter()
             .filter(|(_, pursuit)| {
                 pursuit.replan.is_none()
-                    && pursuit.state != State::Stopped
+                    && pursuit.state != PursuitState::Stopped
                     && pursuit
                         .planned_at
                         .is_some_and(|at| tick.saturating_sub(at) >= self.config.stale_after)
@@ -207,11 +251,14 @@ impl Manager {
         let running: Vec<EntityId> = self
             .pursuits
             .iter()
-            .filter(|(_, pursuit)| pursuit.state == State::Running)
+            .filter(|(actor, pursuit)| {
+                pursuit.state == PursuitState::Running && !ctx.acted(**actor)
+            })
             .map(|(&actor, _)| actor)
             .collect();
         for actor in running {
             let pursuit = self.pursuits.get_mut(&actor).expect("collected above");
+            let verdict = &principal_verdict(ctx, pursuit.principal, verdict);
             let next = {
                 let (world, registry) = ctx.planning();
                 pursuit
@@ -227,18 +274,18 @@ impl Manager {
                     let (world, registry) = ctx.planning();
                     pursuit.driver.record(registry, world, &result);
                     if result.is_err() {
-                        pursuit.state = State::Stopped;
+                        pursuit.state = PursuitState::Stopped;
                     }
                 }
                 Some(Next::Complete(Progress::Achieved)) => {}
-                Some(Next::Complete(_)) => pursuit.state = State::Stopped,
+                Some(Next::Complete(_)) => pursuit.state = PursuitState::Stopped,
                 None => {
                     if pursuit.replan.is_none() {
                         self.enqueue(actor, Replan::Normal);
                     }
                 }
             }
-            if self.pursuits[&actor].state == State::Stopped {
+            if self.pursuits[&actor].state == PursuitState::Stopped {
                 self.drop_replan(actor);
             }
         }
@@ -266,6 +313,7 @@ impl Manager {
             if replan == Replan::Stale {
                 pursuit.driver.refresh();
             }
+            let verdict = &principal_verdict(ctx, pursuit.principal, verdict);
             pursuit.planned_at = Some(ctx.tick);
             let mut meter = Meter::new(self.config.cutoff);
             let (world, registry) = ctx.planning();
@@ -278,9 +326,9 @@ impl Manager {
                 &mut meter,
             );
             pursuit.state = match outcome {
-                None => State::Running,
-                Some(Progress::Abandoned) => State::Abandoned,
-                Some(_) => State::Stopped,
+                None => PursuitState::Running,
+                Some(Progress::Abandoned) => PursuitState::Abandoned,
+                Some(_) => PursuitState::Stopped,
             };
             let spent = self.config.cutoff - meter.remaining();
             if spent > available {
@@ -310,6 +358,21 @@ impl Manager {
         {
             self.queue.retain(|&queued| queued != actor);
         }
+    }
+}
+
+/// The verdict a pursuit runs under: its principal's, or `default`. The tick drops
+/// a pursuit whose principal closed before any turn or planning run reads this.
+fn principal_verdict(
+    ctx: &SystemCtx<'_>,
+    principal: Option<ConnectionId>,
+    default: &Verdict,
+) -> Verdict {
+    match principal {
+        Some(conn) => ctx
+            .verdict_of(conn)
+            .expect("the tick dropped the pursuits of closed connections"),
+        None => default.clone(),
     }
 }
 

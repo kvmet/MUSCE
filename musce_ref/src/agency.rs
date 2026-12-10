@@ -1,5 +1,6 @@
 //! Reference-game perception policy and planning limits.
 
+use musce::action::schema::{Condition, Formula, OptionalEntity, Term};
 use musce::action::{SystemCtx, Verdict};
 use musce::agency::Manager;
 use musce::agency::manager::Config;
@@ -118,11 +119,24 @@ pub fn register(world: &mut World) {
     world.insert_resource(Manager::new(CONFIG));
 }
 
-/// Run each pursuing creature's pursuit one turn, and run the queued
-/// replans. A controller halts a creature mid-route, as it halts a wanderer.
+/// The actor is in `room`.
+pub(crate) fn in_room(room: EntityId) -> Formula {
+    Formula::all(vec![Condition::LocusOf {
+        entity: Term::Actor,
+        locus: OptionalEntity::Is(Term::Constant(room.into())),
+    }])
+}
+
+/// End the trips home that are over, run each pursuit one turn, and run the
+/// queued replans. A controller halts a creature's own pursuit mid-route, as it
+/// halts a wanderer, and leaves the pursuit a player started.
 pub fn pursue(ctx: &mut SystemCtx) {
+    crate::home::end_trips(ctx);
     Manager::scoped(ctx.world, |manager, world| {
-        manager.retain(|actor| world.target_of::<Controls>(actor).is_none());
+        let players: Vec<EntityId> = manager.principals().map(|(actor, _)| actor).collect();
+        manager.retain(|actor| {
+            players.contains(&actor) || world.target_of::<Controls>(actor).is_none()
+        });
     });
     Manager::run(ctx, &Verdict::guest(), &Unit, &Perception);
 }

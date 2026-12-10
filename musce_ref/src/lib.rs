@@ -11,6 +11,7 @@ pub mod agency;
 mod consume;
 mod exits;
 mod hoard;
+mod home;
 mod kinds;
 mod memory;
 mod names;

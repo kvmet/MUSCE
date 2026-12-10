@@ -62,6 +62,7 @@ pub fn commands() -> CommandTable {
     t.register("inscribe", Gate::Open, inscribe);
     t.register("inventory", Gate::Open, inventory);
     t.register("go", Gate::Open, go);
+    t.register("sethome", Gate::Open, crate::home::sethome);
     t.register("take", Gate::Open, take);
     t.register("drop", Gate::Open, drop);
     t.register("put", Gate::Open, put);
@@ -85,7 +86,8 @@ pub fn help(ctx: &mut Ctx, _args: &str) {
         EventKind::Feedback,
         "You can: look, examine <thing> (or x), read <thing>, \
          inscribe <thing> <words>, inventory (or i), \
-         go <direction> (or just a direction), take <item>, drop <item>, \
+         go <direction> (or just a direction), sethome, go home, \
+         take <item>, drop <item>, \
          put <item> in <container>, eat <food>, give <item> to <someone>, \
          pilot <thing>, release, say <message>, tell <someone> <message>, \
          wave (or wave at <someone>), attack <thing> (or kill), help.",

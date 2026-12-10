@@ -27,8 +27,10 @@ through a verb's `CommandTable` gate. Verbs retain read-only `verdict`, `permits
 and `is_su` queries for scoped rules. The canonical performer likewise consults
 the same verdict through the affordance's own gate before app code runs. Player
 perform is lent through `Ctx`, which also rejects an action naming a different
-actor; autonomous perform is lent through `SystemCtx` with an explicit
-app-supplied verdict (see [affordances.md](affordances.md)).
+actor; autonomous perform is lent through `SystemCtx` with an explicit verdict
+(see [affordances.md](affordances.md)): the app's chosen default, or, for a
+pursuit a player started, that player's connection's verdict, read fresh from
+the session floor each turn ([goal commands](agency/goal-commands.md)).
 
 ## The account record and its storage
 

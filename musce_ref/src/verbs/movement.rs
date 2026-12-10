@@ -10,7 +10,8 @@ use crate::exits::ExitQueries;
 use crate::names::{self, Scope};
 
 /// `go <dir>` / a bare direction: resolve the app's exit and destination, then
-/// perform the canonical `go` action.
+/// perform the canonical `go` action. `go home` with no exit named `home` sets
+/// off for the actor's home instead.
 pub fn go(ctx: &mut Ctx, dir: &str) {
     let dir = dir.trim();
     if ctx.world.enclosing_locus(ctx.actor()).is_none() {
@@ -23,7 +24,11 @@ pub fn go(ctx: &mut Ctx, dir: &str) {
     }
 
     let Some(exit) = names::resolve(ctx.world, ctx.actor(), Scope::Exits, dir) else {
-        ctx.refuse("You can't go that way.");
+        if dir.eq_ignore_ascii_case("home") {
+            crate::home::set_off(ctx);
+        } else {
+            ctx.refuse("You can't go that way.");
+        }
         return;
     };
 

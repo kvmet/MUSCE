@@ -1,16 +1,17 @@
 # Goal commands
 
-> Status: not implemented, pending review before implementation.
+> Status: built. `go home` is the reference app's one goal command, over the
+> engine's `SessionView`, `Manager::pursue_as`, and `Manager::state`.
 
 A goal command hands a player's want to the planner: the player names where to
 be, and the [planning manager](planning-manager.md) finds and runs the route.
 `go home` is the only one. Every other player command stays a single typed
 step, because the planner earns its cost on travel, not on `get` or `put`.
 
-Two engine gaps block it, and both close here: the one-action-per-tick rule
-covers only typed commands, and every pursuit runs under one verdict. With them
-closed, the command and its policy are app code. Staff verbs that order NPCs
-around can later use the same seams with no engine change.
+Two engine seams make it possible: the one-action-per-tick rule covers
+pursuits as well as typed commands, and a pursuit can run under a player's
+verdict. The command and its policy are app code. Staff verbs that order NPCs
+around can use the same seams with no engine change.
 
 ## The command
 
@@ -19,10 +20,9 @@ around can later use the same seams with no engine change.
   resolved actor, so a piloted drone keeps its own.
 - **Home is a persisted `Home` relation** from the body to the room, with
   `Detach` on the room's despawn, so a destroyed room leaves the body homeless.
-  Named bookmarks, if they come, are a separate component, so one home now
-  costs no migration later.
-- **`go <exit>` steps, as today.** Exits win, so an exit named `home` still
-  steps.
+  Named bookmarks, if they come, are a separate component, so one home costs no
+  migration later.
+- **`go <exit>` steps.** Exits win, so an exit named `home` still steps.
 - **`go home` travels.** When no exit here is named `home`, the actor pursues
   being in its home (`LocusOf` actor is the home).
 - **The verb refuses** with no home set ("You have no home.") and when the
@@ -31,106 +31,83 @@ around can later use the same seams with no engine change.
   spends no turn. The manager plans in the same tick, and the first step runs
   on the next.
 - **`go home` again while traveling changes nothing.** The manager keeps a
-  pursuit whose goal is unchanged.
+  pursuit whose goal and principal are unchanged.
 
 ## Running the goal
 
 The manager runs the goal as it runs an NPC's: one action per tick, a replan
-after a refused step. The reference app's `pursue` system sets the policy
-before each manager tick:
+after a refused step. The reference app's `home::end_trips` runs at the start of
+its `pursue` system and ends each trip that is over:
 
-- **Arrived.** The actor is home: release the goal and tell the player.
-- **No route.** The pursuit is abandoned: release it and say "You can't find
-  your way home."
-- **The player acted.** A command that performed an action cancels the goal:
-  "You stop heading home." A command that performs nothing, such as
-  `look` or `say`, or one that was refused, leaves the goal running.
+- **The player acted.** A command that performed an action cancels the trip:
+  "You stop heading home." A command that performs nothing, such as `look` or
+  `say`, or one that was refused, leaves it running.
+- **Arrived.** The actor is home: "You are home."
+- **No route.** The pursuit is abandoned: "You can't find your way home."
 - **Stopped.** A handler broke its contract and the manager logged the error:
-  release the goal and tell the player it stopped.
-- **The connection closed.** The engine ends the goal (below).
+  "Something stops you on your way home."
+- **The connection closed.** The manager ends the pursuit (below).
 
-The reference app's `pursue` now drops the pursuit of every controlled body, so
-a drive does not fight the player. It keeps a pursuit that has a principal
-connection, which marks it as the player's own goal.
+Every pursuit with a principal is a trip home, because `go home` is the only
+player goal. A controller halts a creature's own pursuit, so its drives do not
+fight the player; `pursue` keeps a pursuit with a principal, which is the
+player's own.
 
-Pursuits are not persisted, so a goal ends with a reboot, as the connection
-that issued it does.
+Pursuits are not persisted, so a trip ends with a reboot, as the connection that
+started it does.
 
-## Gap 1: one action per tick across both paths
+## One action per tick across both paths
 
-The command queue records who acted this tick in `Dispatch::acted`, in
-`musce_host`. Systems run after the queue and the inbox drain, and the manager
-cannot see that record. A player who types `get coin` while a goal runs would
-act twice in one tick.
+The command queue records who acted this tick in `musce_host`, and systems run
+after the queue and the inbox drain. The host hands systems a `SessionView` of
+the session floor for the tick:
 
-The host gives systems a read-only view of the session floor for the tick:
+- `SystemCtx::acted(actor)`: whether the actor performed an action through
+  command dispatch this tick.
+- `SystemCtx::verdict_of(conn)`: the connection's current verdict, `None` when
+  it is closed.
 
-- `SystemCtx::acted(actor) -> bool`: whether the actor performed an action
-  through dispatch this tick.
-- `SystemCtx::verdict_of(conn) -> Option<Verdict>`: the connection's current
-  verdict, `None` when it is closed (used by gap 2).
-
-`run_systems` takes the view from the host. `SystemCtx::new` keeps its
-signature and starts with an empty view (no actor acted, no connection open),
-so the tests and benches that build one are unchanged.
+`run_systems` takes the view from the host. `SystemCtx::new` starts with
+`NoSessions`, an empty view, and `with_sessions` replaces it.
 
 `Manager::tick` gives no turn to an actor that acted. Typed commands run before
 systems in a tick, so a typed action wins the tick and the pursuit waits. The
-rule is the engine's; cancelling the goal is the app's policy on top of it.
-Holding typed commands while a goal runs was the other option, and it is
-wrong: a player could not answer an attack mid-route.
+rule is the engine's; cancelling the trip is the app's policy on top of it. The
+queue does not hold typed commands while a pursuit runs, so a player can answer
+an attack mid-route.
 
-## Gap 2: the player's verdict
+## The player's verdict
 
-`Manager::run` takes one `Verdict` for every pursuit, and the reference app
-passes `Verdict::guest()`. A player's pursuit must plan and act under the
-player's own capabilities, or it plans through an affordance the player may not
-use. The reference app hides the gap only because every affordance is
-`gate Open`.
+A pursuit plans and acts under a verdict, and gates are checked against it. A
+player's pursuit uses the player's capabilities, as a typed command does.
 
 - `Manager::pursue_as(actor, goal, conn)` starts a pursuit with a principal
   connection, the one the verb's `Ctx::conn` names.
 - Each planning run and turn of that pursuit reads `ctx.verdict_of(conn)`, so a
-  quell, grant, or revoke applies at once, as it does for a typed command.
-  Authority stays per account, not per body ([authorization](../authorization.md)).
+  quell, grant, or revoke applies at once. Authority stays per account, not per
+  body ([authorization](../authorization.md)).
 - A closed connection ends the pursuit: the manager releases it.
-- A pursuit with no principal runs under the verdict `run` takes, so
-  `Manager::run` keeps its signature and NPCs keep the app's chosen verdict.
-- `Manager::principal(actor) -> Option<ConnectionId>` lets the app tell a
-  player's goal from an NPC's.
-
-## Pursuit state
-
-Only `Manager::abandoned` is public, so the app cannot see a stopped pursuit,
-and a player's goal would sit silent after a contract error.
-`Manager::state(actor)` returns the pursuit's state (running, abandoned, or
-stopped), so the app can tell the player. `abandoned` stays, because the
-magpie compares its goal.
+- A pursuit with no principal runs under the verdict `Manager::run` takes, so
+  NPCs keep the app's chosen verdict.
+- `Manager::principals` lists each pursuit with a principal and its connection.
+- `Manager::state` reports whether a pursuit runs, was abandoned, or stopped,
+  so a player's trip never stops in silence.
 
 ## Tests
 
-Each fails on today's code:
-
 - **Manager:** an actor that acted gets no turn; a principal's pursuit plans
-  through a gated affordance only while its connection holds the cap; a
-  closed connection releases the pursuit; `state` reports a stopped pursuit.
-- **Host:** a typed action and a running goal in the same tick perform one
-  action.
-- **Reference app** (play session): after `sethome` in the garden, `go home`
-  from the cellar reaches the garden one step per tick; a typed `south`
-  mid-route cancels it; `look` does not; `go home` with no home refuses; a home
-  behind a locked exit reports no route; a home survives a reload.
+  through a gated affordance only while its connection holds the cap; a closed
+  connection ends the pursuit; `state` reports a stopped pursuit.
+- **Host:** systems see who acted this tick and which connections are open.
+- **Reference app:** `go home` walks home one step per tick; the player's own
+  action stops the trip; no home refuses; a home behind a locked exit reports
+  no route; a piloted body keeps its trip; a home survives a reload. Over the
+  wire, a trip reaches home through a `look` and a typed step stops it.
 
-## Docs to update when built
-
-[command-dispatch.md](../command-dispatch.md) (the acted view),
-[planning-manager.md](planning-manager.md) (principal, verdict, skipped turns),
-[authorization.md](../authorization.md) (a pursuit under a player's verdict),
-and the agency [README](README.md) (goal commands built).
-
-## Later, app-side
+## Staff orders
 
 A staff verb that orders an NPC, such as `@order magpie go home`, chooses its
 authority: `pursue_as` with the staff connection runs the order under staff
 capabilities and ends it when staff disconnects; `pursue` runs it under the
-NPC's verdict and outlives the session. Neither needs engine work.
+NPC's verdict and outlives the session. Neither needs engine work. None is
+built.

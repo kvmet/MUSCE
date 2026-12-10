@@ -211,7 +211,7 @@ not a second semantic model.
   (built; the reference memory and search built, the truth rung proposed;
   common knowledge is app policy).
 - [goal-commands.md](goal-commands.md): `go home` as a player goal, and the
-  engine seams it needs (proposed).
+  engine seams it uses.
 - [../affordances.md](../affordances.md): engine-owned canonical representation.
 - [../affordance-authoring.md](../affordance-authoring.md): Rust macro syntax and
   generated typed handler interface.
@@ -221,8 +221,8 @@ not a second semantic model.
 
 ## A controlled session as a drive
 
-> Status: built for typed and pointed commands. Goal commands are proposed in
-> [goal-commands.md](goal-commands.md).
+> Status: built, for typed and pointed commands and the one goal command,
+> `go home` ([goal-commands.md](goal-commands.md)).
 
 A player's commands run through the
 [command queue](../command-dispatch.md#the-command-queue): in order, at one
@@ -234,9 +234,9 @@ body's NPC pursuits are released, so its drives do not compete with the player.
 The queue stores commands, not routes. Each command resolves its names when it
 runs, from the world as it is then, so nothing goes stale while it waits.
 
-Proposed: `go home` hands the route to a home set with `sethome` to the
-planning manager, which runs it one action per tick under the player's verdict.
-It is the only goal command; see [goal-commands.md](goal-commands.md).
+`go home` hands the route to a home set with `sethome` to the planning manager,
+which runs it one action per tick under the player's verdict. It is the only
+goal command; see [goal-commands.md](goal-commands.md).
 
 Rendering reads two seams: the command, which is what the actor set out to do,
 and the event a commit emits. Event payloads stay domain data, so the text

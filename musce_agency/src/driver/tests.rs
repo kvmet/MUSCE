@@ -165,6 +165,15 @@ pub(crate) struct ExecutionFixture {
 }
 
 pub(crate) fn execution_fixture(with_take: bool, refuse_bad: bool) -> ExecutionFixture {
+    gated_fixture(with_take, refuse_bad, Gate::Open)
+}
+
+/// [`execution_fixture`] with `finish` behind `finish_gate`.
+pub(crate) fn gated_fixture(
+    with_take: bool,
+    refuse_bad: bool,
+    finish_gate: Gate,
+) -> ExecutionFixture {
     let mut world = World::new();
     let actor = world.spawn(EntityBuilder::new()).unwrap();
     let item = world.spawn(EntityBuilder::new()).unwrap();
@@ -266,7 +275,7 @@ pub(crate) fn execution_fixture(with_take: bool, refuse_bad: bool) -> ExecutionF
             entity: Term::Actor,
             component: marker.clone(),
         }],
-        Gate::Open,
+        finish_gate,
         Resolution::Contested,
     );
     builder

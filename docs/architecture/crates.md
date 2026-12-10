@@ -79,7 +79,9 @@
   admin frames), `Ctx` and its public emit API (the surface an app's verbs
   program against), `SystemCtx` and the `System` type (the tick-loop analogue of
   `Ctx`/`VerbFn`: a system mutates through `apply` and emits room-addressed
-  output, with both clocks and no actor), the conn->actor audience index
+  output, with both clocks and no actor), `SessionView` (the session floor a
+  system reads: who acted this tick and each open connection's verdict), the
+  conn->actor audience index
   (`Actors`, derived from the floor's session attachments resolved through
   `Focus`), and the sim-side audience resolver.
 - `musce_macros`: the dependency-light procedural authoring front end. It parses

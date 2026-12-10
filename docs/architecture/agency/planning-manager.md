@@ -76,9 +76,11 @@ What the actor does while its request waits depends on the request:
 `Manager::run` takes the manager out of the world's resource store, runs one
 tick, and puts it back:
 
-1. Drop the pursuit of each destroyed actor.
+1. Drop the pursuit of each destroyed actor, and of each closed principal
+   connection.
 2. Request a staleness replan for each actor whose interval has passed.
-3. Run one turn for each actor with a route. A turn's dispatch, perform, and
+3. Run one turn for each actor with a route that did not act through command
+   dispatch this tick. A turn's dispatch, perform, and
    commit check run back to back, because the check reads the world as dispatch
    saw it.
 4. Plan the queued requests, oldest first, within the tick's budget. A route
@@ -87,7 +89,11 @@ tick, and puts it back:
 The app pursues, replans, and releases through `Manager::scoped`, which puts
 the manager back when its closure returns. `Manager::abandoned` gives the goal
 of an actor whose last request found no route, so a drive can give that goal up
-instead of waiting on the staleness retry. The app passes the verdict, the
+instead of waiting on the staleness retry. `Manager::state` reports whether a
+pursuit runs, was abandoned, or stopped. `Manager::pursue_as` starts a pursuit
+under a principal connection: each turn and request reads that connection's
+verdict from the session floor, and `Manager::principals` lists these pursuits
+([goal commands](goal-commands.md)). The app passes the default verdict, the
 weights, and a `KnowledgePolicy` to each tick, so each request and turn reads
 the actor's current knowledge. A turn reads only what the actor perceives; a
 request also reads its rungs ([movement](movement.md)). The manager holds each

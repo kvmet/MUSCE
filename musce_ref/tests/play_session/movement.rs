@@ -227,3 +227,54 @@ async fn possess_then_pilot_drives_a_created_thing() {
     shutdown.store(true, Ordering::Relaxed);
     let _ = handle.await.unwrap();
 }
+
+/// `go home` over the wire: the trip walks from the cellar to the garden home
+/// with a `look` along the way, and a typed step mid-route stops it.
+#[tokio::test]
+async fn go_home_walks_home_and_a_typed_step_stops_it() {
+    let addr = free_port().await;
+    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let config = test_config(addr, Duration::from_millis(10));
+    let handle = tokio::spawn(run(
+        store.clone(),
+        config,
+        shutdown.clone(),
+        musce_ref::app(),
+    ));
+
+    let (mut reader, mut writer) = connect(addr).await;
+    let _welcome = read_burst(&mut reader).await;
+    send(&mut writer, "@play").await;
+    let _played = read_burst(&mut reader).await;
+
+    send(&mut writer, "north\nsethome\nsouth\ndown").await;
+    let homed = read_burst(&mut reader).await;
+    assert!(
+        homed.contains("This is your home now."),
+        "sethome confirmation, got: {homed:?}"
+    );
+
+    send(&mut writer, "go home\nlook").await;
+    let trip = read_burst(&mut reader).await;
+    assert!(trip.contains("You set off for home."), "got: {trip:?}");
+    let garden = trip
+        .rfind("walled garden")
+        .expect("the trip reaches the garden");
+    let home = trip.find("You are home.").expect("the trip ends at home");
+    assert!(garden < home, "arrival before the trip ends, got: {trip:?}");
+
+    send(&mut writer, "south\ndown").await;
+    let _back_down = read_burst(&mut reader).await;
+    send(&mut writer, "go home\nup").await;
+    let stopped = read_burst(&mut reader).await;
+    assert!(
+        stopped.contains("You stop heading home."),
+        "a typed step stops the trip, got: {stopped:?}"
+    );
+    assert!(!stopped.contains("walled garden"), "got: {stopped:?}");
+
+    shutdown.store(true, Ordering::Relaxed);
+    let _ = handle.await.unwrap();
+}

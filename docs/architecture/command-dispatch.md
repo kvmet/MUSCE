@@ -80,7 +80,9 @@ per-connection queue in `musce_host` and run in arrival order:
 - **One action per actor per tick.** A command that performs an action spends
   its actor's action for the tick. The queue stops there and resumes at the start
   of the next tick, before that tick's new input. The planning manager gives an
-  NPC the same pace.
+  NPC the same pace. Systems read who acted through `SystemCtx::acted`, and the
+  manager gives no turn to an actor that acted, so a typed action and a pursuit
+  never both act for one actor in one tick.
 - **Names resolve when the command runs.** Each command reads the world the
   commands before it left, so a speedwalk `north`, `south` sent in one write finds
   the garden's south exit.

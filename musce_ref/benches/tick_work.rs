@@ -15,7 +15,7 @@ use std::hint::black_box;
 use std::time::SystemTime;
 
 use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_main};
-use musce::action::{Actors, AffordanceRegistry, System, run_systems};
+use musce::action::{Actors, AffordanceRegistry, NoSessions, System, run_systems};
 use musce::world::World;
 use musce::{Register, Seed};
 
@@ -51,6 +51,7 @@ fn tick_work(c: &mut Criterion) {
                         affordances,
                         systems,
                         |_| Actors::default(),
+                        &NoSessions,
                         t,
                         SystemTime::UNIX_EPOCH,
                         &mut |o| {

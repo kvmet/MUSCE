@@ -31,6 +31,7 @@ mod offers;
 pub mod perform;
 mod registry;
 pub mod schema;
+mod sessions;
 pub mod state;
 
 use musce_core::{EntityId, World};
@@ -44,6 +45,7 @@ pub use dispatch::{CommandTable, Gate, VerbFn, dispatch_command, dispatch_perfor
 pub use event::{Audience, Delivery, Event};
 pub use gauge::{GaugeDirection, GaugeId, GaugeLevel, GaugeTarget};
 pub use meter::{Abort, Exhausted, Meter};
+pub use musce_proto::ConnectionId;
 pub use mutation::{ApplyError, Mutation, MutationKind, apply};
 pub use offers::{BindingError, ClassifiedOffer, InputCandidates, OfferProposal, OfferStatus};
 pub use perform::{
@@ -52,6 +54,7 @@ pub use perform::{
     PerformOutcome, Refusal, RegistryError, SchemaError, TypedHandlerOutcome,
 };
 pub use registry::CapRegistry;
+pub use sessions::{NoSessions, SessionView};
 
 /// The actor's own description, for floor confirmations like "You are now X."
 /// `None` if the entity has no description. This is a plain component read, not

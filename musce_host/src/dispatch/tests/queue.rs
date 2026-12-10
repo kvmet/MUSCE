@@ -22,7 +22,13 @@ fn note(ctx: &mut Ctx, _args: &str) {
 /// A played session whose table has `ping` (performs an action), `balk` (refuses),
 /// and `note` (neither).
 fn session() -> (World, Dispatch, ConnectionId) {
+    session_with(Vec::new())
+}
+
+/// [`session`], running `systems` each tick.
+fn session_with(systems: Vec<musce_action::System>) -> (World, Dispatch, ConnectionId) {
     let mut app = test_app();
+    app.systems = systems;
     let mut commands = CommandTable::new();
     commands.register("ping", Gate::Open, ping);
     commands.register("balk", Gate::Open, balk);
@@ -144,4 +150,74 @@ fn a_disconnect_drops_the_queue() {
         &mut |_| {},
     );
     assert!(dispatch.queues.is_empty());
+}
+
+/// What a system saw of the session floor: whether the played body acted, and
+/// whether connection 1 is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Seen {
+    acted: bool,
+    open: bool,
+}
+
+/// The played body, for [`observe`].
+#[derive(Clone, Copy)]
+struct Played(EntityId);
+
+fn observe(ctx: &mut musce_action::SystemCtx) {
+    let Played(actor) = *ctx.world.resource::<Played>().unwrap();
+    let seen = Seen {
+        acted: ctx.acted(actor),
+        open: ctx.verdict_of(ConnectionId(1)).is_some(),
+    };
+    ctx.world.insert_resource(seen);
+}
+
+fn seen(dispatch: &Dispatch, world: &mut World) -> Seen {
+    dispatch.run_systems(
+        world,
+        &TickCtx {
+            tick: 1,
+            now: std::time::SystemTime::UNIX_EPOCH,
+        },
+        &mut |_| {},
+    );
+    *world.resource::<Seen>().unwrap()
+}
+
+#[test]
+fn systems_see_who_acted_this_tick_and_which_connections_are_open() {
+    let (mut world, mut dispatch, id) = session_with(vec![observe]);
+    let played = Played(dispatch.floor.character_of(id).unwrap());
+    world.insert_resource(played);
+    let idle = Seen {
+        acted: false,
+        open: true,
+    };
+    assert_eq!(seen(&dispatch, &mut world), idle);
+
+    line(&mut dispatch, &mut world, id, "note");
+    assert_eq!(seen(&dispatch, &mut world), idle);
+
+    line(&mut dispatch, &mut world, id, "ping");
+    assert_eq!(
+        seen(&dispatch, &mut world),
+        Seen {
+            acted: true,
+            open: true,
+        }
+    );
+
+    start_tick(&mut dispatch, &mut world);
+    assert_eq!(seen(&dispatch, &mut world), idle);
+
+    dispatch.handle(
+        Incoming {
+            connection: id,
+            input: Input::Disconnected,
+        },
+        &mut world,
+        &mut |_| {},
+    );
+    assert!(!seen(&dispatch, &mut world).open);
 }

@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashSet, VecDeque};
 
 use musce_action::{
     AffordanceRegistry, Caller, ColdOp, CommandTable, Dispatched, PerformOutcome, RegistryError,
-    dispatch_command, dispatch_perform, run_systems,
+    SessionView, Verdict, dispatch_command, dispatch_perform, run_systems,
 };
 use musce_core::{EntityId, World};
 use musce_proto::{
@@ -28,6 +28,24 @@ use crate::{App, InteractionCtx, TickCtx};
 pub(crate) enum HostOp {
     Cold(ColdOp),
     Account(AccountOp),
+}
+
+/// The session floor as the tick's systems read it.
+struct TickSessions<'a> {
+    floor: &'a Sessions,
+    acted: &'a HashSet<EntityId>,
+}
+
+impl SessionView for TickSessions<'_> {
+    fn acted(&self, actor: EntityId) -> bool {
+        self.acted.contains(&actor)
+    }
+
+    fn verdict_of(&self, conn: ConnectionId) -> Option<Verdict> {
+        self.floor
+            .is_live(conn)
+            .then(|| self.floor.verdict_of(conn))
+    }
 }
 
 /// A bare command waiting in its connection's queue: a typed line or a pointed
@@ -201,6 +219,10 @@ impl Dispatch {
             &self.affordances,
             &self.app.systems,
             |world| self.floor.audience_index(world),
+            &TickSessions {
+                floor: &self.floor,
+                acted: &self.acted,
+            },
             ctx.tick,
             ctx.now,
             &mut deliver(emit),

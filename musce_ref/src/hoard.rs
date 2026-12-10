@@ -25,6 +25,7 @@ use musce::agency::{Arbiter, Goal, Manager};
 use musce::world::{Cascade, Containment, Controls, EntityId, Id, NamedComponent, Relation, World};
 use serde::{Deserialize, Serialize};
 
+use crate::agency::in_room;
 use crate::kinds::Shiny;
 use crate::memory::{Memory, give_up, least_searched};
 
@@ -208,17 +209,9 @@ pub fn seek_drive(world: &World, bird: EntityId) -> Option<Goal> {
         return None;
     }
     Some(Goal {
-        predicate: searching(least_searched(world, bird)?),
+        predicate: in_room(least_searched(world, bird)?),
         urgency: want,
     })
-}
-
-/// The bird is in `room`.
-fn searching(room: EntityId) -> Formula {
-    Formula::all(vec![Condition::LocusOf {
-        entity: Term::Actor,
-        locus: OptionalEntity::Is(Term::Constant(room.into())),
-    }])
 }
 
 /// Whether the bird keeps a memory and knows of no shiny thing it can reach: its
@@ -256,7 +249,7 @@ fn give_up_unreachable(world: &mut World, bird: EntityId) {
     let Some(room) = least_searched(world, bird) else {
         return;
     };
-    let goal = searching(room);
+    let goal = in_room(room);
     if Manager::scoped(world, |manager, _| manager.abandoned(bird) == Some(&goal)) {
         give_up(world, bird, room);
     }
