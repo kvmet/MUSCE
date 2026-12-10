@@ -143,18 +143,16 @@ pub fn consume(ctx: &mut SystemCtx) {
 
 /// Move a creature's pang one scheduled tick: up while hungry, down once fed.
 /// Satisfaction is read from the world here (the [`Fed`] marker `eat` grants); the
-/// drive itself reads only the resulting [`Hunger`].
+/// drive itself reads only the resulting [`Hunger`]. A pang at its floor or ceiling
+/// is not rewritten, so a settled creature does not dirty the next save.
 fn metabolize(world: &mut World, eater: EntityId) {
     if let Some(pang) = world.get::<Hunger>(eater).map(|h| h.pang) {
-        let sated = world.has::<Fed>(eater);
-        world
-            .insert(
-                eater,
-                Hunger {
-                    pang: step_need(pang, sated),
-                },
-            )
-            .expect("a read Hunger belongs to a live eater");
+        let stepped = step_need(pang, world.has::<Fed>(eater));
+        if stepped != pang {
+            world
+                .insert(eater, Hunger { pang: stepped })
+                .expect("a read Hunger belongs to a live eater");
+        }
     }
 }
 
@@ -380,5 +378,23 @@ mod tests {
             "no food within reach, so the pang is never relieved"
         );
         assert!(!f.world.has::<Fed>(f.mouse), "never fed");
+    }
+
+    /// A starving mouse, its pang at the ceiling and nothing to eat, is not
+    /// rewritten by a consume tick, so it stays out of the next save.
+    #[test]
+    fn a_settled_mouse_stays_out_of_the_save() {
+        let mut f = fixture();
+        f.world.remove::<Edible>(f.bread).unwrap();
+        f.world.insert(f.mouse, Hunger { pang: NEED_MAX }).unwrap();
+        tick(&mut f.world, CONSUME_EVERY);
+        f.world.snapshot();
+
+        tick(&mut f.world, CONSUME_EVERY * 2);
+        let saved = f.world.snapshot();
+        assert!(
+            saved.entities.iter().all(|blob| blob.id != f.mouse),
+            "an unchanged mouse was saved again"
+        );
     }
 }
