@@ -38,7 +38,7 @@
 | P1 to P3, P4 | The production subset uses canonical search without node merging. The meter uses Rust operation costs (D4.5). |
 | P6 guided search | T4.7 through T4.10 reviewed on paper. Differential tests cover guided search and travel. See D4.9 through D4.13. |
 | C1 | Conformance to D6.1 premises 2 to 5, each tracked in the map above |
-| C2 | Not on this map: owed by Extension 1 per D6.2, outside Layer 0 |
+| C2 | [X1-T3.3](x1-03-proof.md#x1-t33-progress-with-interference-c2) is outside Layer 0. Production correspondence remains open. |
 
 ## Relation to the language coverage audit
 

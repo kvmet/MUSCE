@@ -180,10 +180,9 @@ retained set, because legality fixes some slots and derived reads (locus,
 presence) are functions of the primitive reads (C-D1.3). An unproved reduction
 is not used (the discipline of D4.7).
 
-Layer 0 atoms read liveness, relation targets, component presence, locus, and
-frontier only. Extension 1 debt: the gauge enum readings that L0.5 admits join
-the committed observation; Extension 1 must then re-prove T5.4 over the enlarged
-read set and enlarge `Post_Q` support accordingly.
+Layer 0 uses liveness, relation targets, component presence, locus and
+frontier. [X1-T3.1](x1-03-proof.md#x1-t31-observation-sufficiency-o2)
+extends the observation to readings, fixed inputs and resolution evidence.
 
 ## D5.5 Mismatch and replanning
 

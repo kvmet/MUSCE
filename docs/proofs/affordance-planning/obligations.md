@@ -14,7 +14,7 @@
 | L3 | Whole-input validation precedes truth-dependent short circuiting; evaluation errors remain errors | Public API implementation | The planner validates whole goals and exclusions. Registration validates guards. Goal and guard evaluation errors propagate through planning and dispatch. See D4.1 and D5.1 in the implementation map. |
 | L4 | Text-local coverage is explicit; current rejection cannot stand in for a domain proof | Sections 1 and 3 | Closed by the Layer 0 boundary: Text is outside the logic (see [layered-language-opinion.md](layered-language-opinion.md)); the elimination proof and public-syntax decision retired with the sort |
 | O1 | Native reads and gauge observations are coherent and stable during evaluation | World and app reader contracts | The world enforces native invariants and planning reads a fixed borrow. Coherent app reads remain a premise. Gauges are outside Layer 0. |
-| O2 | The observation used for continuation distinguishes every fact its proof uses | Sections 2 and 5 | Spec-level discharge written (step 6): D5.4 states the sufficient observation (full committed reads plus frontier, with the authority verdict and witness node as carried inputs) and the invariance criterion for reductions; T5.4 proves sufficiency, with bounded-model flipping pairs per variable read coordinate and no minimality claim, and checks/execution.py witnesses. Per-app reduced validators owe their own invariance proof; Extension 1 must re-prove T5.4 once gauge readings join the observation |
+| O2 | The observation used for continuation distinguishes every fact its proof uses | Sections 2 and 5 | Spec-level discharge written (step 6): D5.4 states the sufficient observation (full committed reads plus frontier, with the authority verdict and witness node as carried inputs) and the invariance criterion for reductions; T5.4 proves sufficiency, with bounded-model flipping pairs per variable read coordinate and no minimality claim, and checks/execution.py witnesses. Per-app reduced validators owe their own invariance proof; X1-T3.1 covers the enlarged observation on paper |
 | S1 | Joint final effects, frame, native aliases, cascades, Focus, and locus have compatible semantics | Section 2 | Rewritten as C-D2.1 to C-D2.10 and C-T2.1 to C-T2.4; reviewed and approved (step 2) |
 | S2 | Gauge appearance, disappearance, correlated readers, and dead subjects obey the modeled frame | Extension 1 and app conformance tests | Deferred to Extension 1; pre-rewrite nominal relation T2.4 reviewed at old numbering, app conformance remains separate |
 | R1 | PlanArgument typing, producer scope, binding, liveness, and freshness compose | Section 3 | Rewritten as C-D3.1 to C-D3.5 and C-T3.1 to C-T3.3; reviewed and approved (step 3); execution checks remain E1 |
@@ -29,16 +29,15 @@
 | E1 | Each executed step has resolved valid arguments and current authority and guards | Section 5 | D5.1 and T5.1 cover current dispatch. The driver resolves the occurrence and slot, checks live conditions with the current verdict, then checks exclusions. The performer validates the concrete tuple. |
 | E2 | Mismatches invalidate unsupported continuations; errors remain distinguishable | Section 5 | T5.2 and T5.3 cover rebasing and suffix discard. Rust distinguishes blocked, excluded and stale steps. A refusal after a tracked write is an error. A mismatch stops the pursuit. The allocation restriction is recorded under D5.3. |
 | C1 | Section theorems compose without strengthening modeled success into actual success | Section 6 | T6.1 reviewed under D6.1. Lean checks composition for supplied routes, including expanded travel labels in `c1_travel`. Search and execution in Rust remain subject to the [production premises](implementation-correspondence.md). |
-| C2 | Repeated Up/Down reaches the endpoint under explicit progress and applicability assumptions | Section 6; effects are Extension 1 | Form stated as D6.2 (start in range with continued liveness and readability, progress, applicability and support, bounded reach of `Endpoint(s, g, Max)`; `Down`/`Min` is the order dual); proof owed by Extension 1 under X1 numbering; the rank lemma was pre-rewrite T2.5, reviewed at old numbering and preserved in checks/extension1_gauges.py; its applicability and support halves have no existing proof |
+| C2 | Bound progress toward a one-sided threshold under interference | X1 Section 3 | [X1-T3.3](x1-03-proof.md#x1-t33-progress-with-interference-c2) reviewed on paper. Continued applicability and sufficient progress depend on the pursuit. |
 
 O2 is required by E2 and C1. Section 5 specifies the coherent actual result and
 state observations at the committed boundary (D5.2, D5.3), including the
 allocation frontier; raw gauge readings left the core with the sorts, so the
 Layer 0 sufficiency statement (D5.4, T5.4) ranges over C-D1.3 reads and frontier
 alone. A smaller observation is valid only under D5.4's invariance condition.
-Extension 1 must enlarge the observation with the suffix's gauge readings and
-re-prove T5.4 over the enlarged set. Current input liveness, authority, and
-guards remain separate dispatch obligations (E1, D5.1).
+Current input liveness, authority and guards remain separate dispatch
+obligations (E1, D5.1).
 This concerns modeled facts; it does not promise detection of every hidden handler
 side effect. O1 supplies coherent reads, not their sufficiency for continuation.
 
@@ -57,11 +56,11 @@ are reviewed on paper with bounded checks. Lean and Rust remain open.
 - X1-T2.3 covers bounded search and cutoffs. X1-T2.4 requires reader
   and cost invariance for canonical allocation. Layer 0 filtering and
   walk compression have no X1 preservation proof.
-- O2 and C1 must validate actual result roles, distinguish surprises from
-  broken promises, check fixed fields and justify suffixes after a commit.
-  With successor-dependent weights, unchanged labels alone cannot preserve
-  the cost after rebasing. C2 needs the progress and interference argument
-  in the [register](rework-register.md#layer-1-decisions).
+- [X1-T2.5 and X1-T2.6](x1-02-continuation.md) extend search to conditional
+  exclusions and revalidate the remaining labels without repricing.
+- [X1-T3.1 through X1-T3.3](x1-03-proof.md) cover O2, C1 and C2 on paper.
+  Production must establish the enlarged observation, faithful resolution
+  reports and the timing of checks before reactions.
 
 ## Restrictions requiring justification
 

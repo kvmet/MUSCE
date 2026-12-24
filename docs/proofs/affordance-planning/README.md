@@ -5,7 +5,7 @@
 > separates machine proofs from the paper results T4.7 to T4.10.
 > [Production correspondence](implementation-correspondence.md) records
 > the narrower Rust contracts. [Extension 1](#extension-1) is reviewed
-> on paper through transitions and planning. Execution remains open.
+> on paper through X1-T3.3. Rust and Lean coverage remain open.
 
 This package defines the intended predicate, planning, and execution contract for
 `musce_action` and `musce_agency`. It is the implementation target. Architecture
@@ -57,9 +57,9 @@ tests move to Extension 1 gauge equality atoms.
   learning, defaults, and adjustments. Its cost callback receives concrete Known
   values or unresolved ResultRef inputs. Costs are fixed for one query. Macros
   and schemas carry no weight hints or runtime success percentages.
-- Actual state is authoritative after every attempt. Failed predictions require
-  observation and replanning. Arbitrary failures need no exhaustive effect list.
-  Validation and programming errors remain explicit errors.
+- Actual state is authoritative after every attempt. X1 revalidates the
+  remaining steps after a surprise and replans if needed. Failure lists
+  can be open. Validation and programming errors remain explicit errors.
 - Search bounds and work exhaustion are visible. No completeness claim may turn
   exhausted work into a proof that a route does not exist.
 
@@ -94,19 +94,19 @@ theorems carry the detail; Section 4's later revisions are in the
 ## Extension 1
 
 The [Layer 1 register](rework-register.md#layer-1-decisions) records the
-agreed design. Review each part before implementing the corresponding rules.
+agreed design.
 
-| Part | Status | Review questions |
+| Part | Status | Scope and limits |
 | --- | --- | --- |
 | 1. [State vocabulary and evaluation](x1-01-state-and-evaluation.md) | Reviewed on paper | Check reader conformance before using X1-T2.4. |
-| 2A. [Action goals](x1-02-planning.md#x1-d25-queries-edges-and-goals) and [selection](x1-02-transitions.md#x1-d21-two-uses-of-a-declaration) | Reviewed on paper | Which resolutions complete an action request? |
-| 2B. [Transitions](x1-02-transitions.md) | Reviewed on paper | How does commit validation check fixed inputs and result roles? |
-| 2C. [Search and cost](x1-02-planning.md) | Reviewed on paper | When does a changed successor require repricing? |
-| 3. Execution and progress | Next discussion | How does the driver distinguish a surprise from a broken promise? Check achievement before cleanup, decide when to keep a suffix, extend C1 and bound progress under interference for [C2](06-composition.md#d62-endpoint-pursuit-c2-form-only-owed-by-extension-1). |
+| 2A. [Action goals](x1-02-planning.md#x1-d25-queries-edges-and-goals) and [selection](x1-02-transitions.md#x1-d21-two-uses-of-a-declaration) | Reviewed on paper | See [action goals](#action-goals) for execution semantics. |
+| 2B. [Transitions](x1-02-transitions.md) | Reviewed on paper | [X1-D3.3](x1-03-execution.md#x1-d33-resolution-and-publication) checks fixed inputs and active roles. |
+| 2C. [Search and cost](x1-02-planning.md) | Reviewed on paper | C1 preserves the predicted trace cost. |
+| 3A. [Action completion](x1-03-execution.md#x1-d34-achievement-and-continuation) | Reviewed on paper | A matching valid commit completes one request before cleanup. |
+| 3B. [Conditional exclusions and revalidation](x1-02-continuation.md) | Reviewed on paper | Replay uses actual bindings. A cutoff discards the tail. |
+| 3C. [Execution](x1-03-execution.md) and [proofs](x1-03-proof.md) | Reviewed on paper | O2, C1 and the C2 progress bound under interference. |
 
-Use the reference health gauge to check thresholds, a shirt and its colour
-to check equality, and a consumable to check the timing of achievement.
-The [obligations](obligations.md#extension-1) track the remaining evidence.
+See the [remaining obligations](obligations.md#extension-1).
 
 ### Action goals
 
@@ -123,31 +123,54 @@ prerequisites, but satisfying the guards alone leaves the action undone.
   silently replace him. The message is supplied execution data. A request
   for any matching person leaves the choice of witness open.
 
-Pair a partial action with a formula over its inputs. Keep supplied bindings
-fixed and let the planner fill open Entity inputs. Check the goal's constraints
-alongside the action's guards. A guard applies to every use of the action.
-A constraint such as `Distinct(item, favourite)` applies to this request.
+The planner fills open Entity inputs while keeping supplied bindings fixed.
+Guards apply to every use. A constraint such as `Distinct(item, favourite)`
+applies to this request.
 
-The reference [tell verb](../../../musce_ref/src/verbs/social.rs) has no
-registered action schema yet. The [current planner](../../../musce_agency/src/plan.rs)
-excludes actions with Text inputs even when the caller supplies the text.
-In the execution discussion, settle which outcomes complete one request
-and when a repeated offer starts a new one.
+The [tell verb](../../../musce_ref/src/verbs/social.rs) has no action schema.
+The [Rust planner](../../../musce_agency/src/plan.rs) excludes Text inputs.
 
-### Action selection
+A matching action completes one `Perform` request on any valid committed
+resolution, including a gameplay failure or an unlisted outcome allowed
+by an open table. A block, refusal or contract violation cannot complete
+the request. Repeating an offer during the same pursuit refreshes urgency
+without restarting the pursuit. Completion ends the pursuit and reports
+the outcome to the app. Offering the same action goal again after
+completion starts a fresh pursuit. The app controls repetition and timing.
 
-> Status: [X1-D2.1](x1-02-transitions.md) is reviewed on paper. Execution remains open.
+The app can offer separate affordances for different uses of one action.
+[X1-D2.1](x1-02-transitions.md) defines predicted and actual result roles.
 
-A strike can lower health as intended while leaving a guard alive. If the
-next step depended on the guard dying, replan. Another strike may still
-be useful. The app can offer separate affordances for different uses of
-one action and reflect experience in future weights.
+### Continuation and replanning
 
-### Outcomes and hypothetical state
+> Status: [Execution proofs](x1-03-proof.md) are reviewed on paper.
 
-[Result roles and templates](x1-02-transitions.md) determine what the next
-step can refer to and what the planner predicts about each new entity.
-Section 3 must handle an actual result that differs from the prediction.
+After a valid but unexpected commit, check achievement first. If the goal
+remains open, simulate the remaining planned actions from the observed
+state with the actual result bindings. Keep the sequence only if some
+modeled continuation reaches the goal. Check live applicability at dispatch.
+
+The app sets a separate revalidation budget. If no continuation works or
+the budget runs out, discard the sequence and queue a fresh plan through
+the manager. Report a cutoff as `Exhausted`. Zero budget skips revalidation.
+The app decides whether to keep pursuing the goal. Contract violations
+stop execution as errors.
+
+The reported cost belongs to the predicted trace. Revalidation checks
+feasibility without repricing. The driver does not monitor weights or
+trigger a replan on cost changes alone. A periodic or app-requested
+replan uses fresh weights. Express hard limits in guards.
+
+Only a handler refusal automatically excludes the exact action until
+refresh. The app can supply exclusions per request using the partial
+action and optional formula from `Perform`. Exclude a candidate if any
+rule matches its resolved inputs and holds before the step. An unconditional
+rule with no bound inputs excludes the whole affordance. Charge evaluation
+during planning and recheck at dispatch. The app controls the duration.
+
+Planning guards, goals and exclusions read the same modeled observation.
+The app owns perception, beliefs and discovery. Limiting witnesses does
+not hide facts about a bound entity. Dispatch enforces live requirements.
 
 ### Search and cost
 
@@ -170,7 +193,7 @@ specifies algorithms independently of their eventual Rust implementation.
 | 3 | [Arguments and allocation](03-arguments-and-allocation.md), [finite representation](03-finite-representation.md), and [proof](03-representation-proof.md) | Entity-only core; C-T3.4 relabeling lemma (over completed traces; pins `N union B union E`, exclusions, weights, frontier; allocation canonicalization under C-T3.6, merging deferred), C-T3.5 on the exact unreduced representation, Text/Symbol equality retired; checks passed; four review rounds applied; approved (register step 3) |
 | 4 | [Bounded planning](04-bounded-planning.md), [reduced planning](04-reduced-planning.md), and [proof](04-planning-proof.md): soundness, completeness, costs, termination, and budgets; [guided search](04-guided-search.md), [estimators](04-estimators.md), and proofs ([search](04-guided-search-proof.md), [relaxation](04-relaxation-proof.md), [relevance](04-relevance-proof.md)) at the entry point; [walks](04-walks.md) and [proof](04-walks-proof.md) for a request over rooms | Entity-only core; search over the exact unreduced representation; T4.6 covers canonical search. Guided search and travel reviewed on paper (P6) |
 | 5 | [Execution](05-execution.md) and [proof](05-execution-proof.md): dispatch, commit boundary, actual result binding, continuation, observation sufficiency, replanning, and error boundaries | New construction over the core; D5.1 to D5.6, T5.1 to T5.4; O2 spec-level discharge; checks passed; reviewed and approved (register step 6) |
-| 6 | [Composition](06-composition.md), [proof](06-composition-proof.md), and [implementation correspondence](implementation-correspondence.md): named composition premises, the combined theorem, the deferred C2 form, and the coverage map | New construction; D6.1, D6.2 (Extension 1 form), T6.1 (C1), and the criterion-6 map; checks passed; reviewed and approved (register step 7); guided and travel cases reviewed |
+| 6 | [Composition](06-composition.md), [proof](06-composition-proof.md), and [implementation correspondence](implementation-correspondence.md): named composition premises, the combined theorem, the X1 progress bound, and the coverage map | New construction; D6.1, D6.2 (X1-T3.3), T6.1 (C1), and the criterion-6 map; checks passed; reviewed and approved (register step 7); guided and travel cases reviewed |
 
 Maintain the [obligation register](obligations.md). An open obligation stays an
 explicit premise. Record the next section here so work can resume across sessions.
@@ -271,5 +294,5 @@ initial observation and frontier and no outside commit through the final read. T
 canonical allocations and publishes bindings only after support. See the
 [map](implementation-correspondence.md) for the boundaries of this claim.
 
-Extension 1 owns gauge planning and C2. A future node merge needs D4.7's
+Extension 1 covers gauge planning and C2. A future node merge needs D4.7's
 congruence proof before use.

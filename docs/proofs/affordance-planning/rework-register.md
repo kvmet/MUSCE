@@ -1,8 +1,8 @@
 # Layer 0 rework register
 
-> Status: Layer 0 reviewed through T6.1 under D6.1. The
-> [Layer 1 decisions](#layer-1-decisions) guide the next specification.
-> Extension 1 proofs and planner integration remain open.
+> Status: Layer 0 reviewed through T6.1 under D6.1.
+> [Extension 1](#layer-1-decisions) reviewed on paper through X1-T3.3.
+> Rust and Lean coverage for X1 remain open.
 
 The package is being rewritten to the Entity-only core proposed in
 [layered-language-opinion.md](layered-language-opinion.md). The opinion doc's
@@ -121,8 +121,9 @@ belief roots) are in the
 
 > Status: Agreed design for Extension 1. [Section 1](x1-01-state-and-evaluation.md)
 > is reviewed on paper. [Transitions and planning](README.md#extension-1)
-> are reviewed on paper. The [current contracts](../../architecture/affordance-contracts.md)
-> still govern Layer 0. In particular, its advertised effects remain binding.
+> and [execution](x1-03-execution.md) are reviewed through X1-T3.3. The
+> [current contracts](../../architecture/affordance-contracts.md) still
+> govern Layer 0. Its advertised effects remain binding.
 
 **State.** Measures and state attributes share a finite set of named values
 per gauge. Both support `Is`, `IsNot`, `IsSet`, `IsUnset`, `Set` and `Clear`.
@@ -178,6 +179,11 @@ to pursuit.
   Creation cannot shift an absent reading. Destruction removes the subject's
   readings and can change readings on surviving subjects.
 
+**Achievement and knowledge.** The app chooses whether a state goal
+requires a world fact, the actor's knowledge of that fact, or both.
+Another actor can satisfy a world goal without informing the pursuer.
+Require evidence of knowledge only when the goal asks for it.
+
 **Achievement and maintenance.** Check the goal before each turn and again
 after validating a resolved action, before later reactions. For example,
 a dose can become empty during use and a cleanup reaction can remove the
@@ -191,44 +197,36 @@ why a run ended. A budget cutoff or replan limit says nothing about whether
 the goal is reachable. The app decides whether the NPC keeps the goal,
 when to retry and when to give up.
 
-**Bounded progress.** Count only supported commits that move the reading
-strictly toward a one-sided target. If the subject stays live and readable
-and no intervening change reverses progress, each such commit closes at
-least one remaining region boundary until the target holds. This bounds
-the number of progress commits needed. Attempts can fail indefinitely,
-and the app can stop pursuit at any time.
+**Bounded progress (C2).** Fix a live, readable subject and a one-sided
+measure threshold. Let `d` count the region boundaries remaining to reach
+the threshold, zero once satisfied. Through the first achievement check
+that succeeds, count supported commits that strictly reduce `d` as `P`.
+Sum all increases in `d` as `R`, including setbacks from the actor's own
+actions and changes between turns. Each counted commit removes at least
+one boundary, so every prefix satisfies `P + d ≤ initial d + R`.
+
+If total setbacks are bounded by `B`, then `initial d + B` progress
+commits suffice to reach the threshold. Check an initially satisfied
+goal immediately. Misses can continue indefinitely. The bound
+assumes continued liveness and readability and imposes no runtime counter,
+time limit or obligation to keep trying.
 
 **Open work.**
 
 1. Check reader and weight conformance before using
    [canonical allocation](x1-02-planning.md#x1-t24-canonical-allocation-is-conditional).
    Prove any estimator cuts and travel compression against X1 before reuse.
-2. Extend committed observations and reprove T5.4. Check fixed inputs
-   at commit. Decide which outcomes complete an action goal and when a
-   suffix can continue. Extend C1 to distinguish predictions from observed
-   success. Recheck costs after rebasing onto a different successor.
-3. Complete [C2](06-composition.md#d62-endpoint-pursuit-c2-form-only-owed-by-extension-1).
-   Prove the bound under continued applicability, support and the progress
-   assumptions above. Test the counterexample where a healer undoes every
-   strike between turns even though every strike strictly lowers health.
+2. Establish production and Lean correspondence separately. The Rust
+   driver still requires prediction support for every commit.
 
 ### Extension 1 proof evidence
 
-The pre-rewrite gauge vocabulary leaves Layer 0 with Section 2's rework: the
-gauge rows of old D2.3, the gauge relation and frame of old D2.5 together with
-the old D2.2 reader permissions and Create-time availability claims, the
-compatibility theorem of old T2.4, and the ordinal-progress rank lemma of old
-T2.5. The C2 endpoint pursuit depends on that rank lemma. Like old D2.5, the
-extension concerns finite ordinal action transitions; Kuipers's
-[QSIM theorem](https://web.eecs.umich.edu/~kuipers/research/pubs/Kuipers-aij-86.html)
-concerns abstractions of differential equations and supplies no proof of them.
-The pre-rewrite gauge
-checks are preserved and still executable in
-[checks/extension1_gauges.py](checks/extension1_gauges.py): 32,896 clause-set
-comparisons and 65,280 strict ordered-pair rank steps exhaust the old
-endpoint-value semantics over readings `{None, 0..255}`, and 2 deliberate
-mutants are detected; Extension 1's measure chains must re-derive them under X1
-numbering or replace them.
+The [X1 bounded checks](x1-03-proof.md#evidence-and-limits) exercise
+revalidation, observed achievement and progress under interference.
+The [earlier gauge checks](checks/extension1_gauges.py) cover a separate
+256-level vocabulary. X1-T3.3 uses the registered finite order and
+excludes absence. Its progress argument depends only on crossed region
+boundaries.
 
 Text and Symbol result machinery is not an Extension 1 obligation: the opinion
 keeps them execution-layer wire and handler types the logic never sees, so the

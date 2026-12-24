@@ -10,6 +10,9 @@
 > [planning manager](planning-manager.md) holds drivers across ticks and runs
 > one turn per tick. The support check reads only the slots the commit wrote
 > (see [Checking a commit](#checking-a-commit)).
+> [X1 Section 3](../../proofs/affordance-planning/x1-03-execution.md) is a
+> paper specification. Action goals, conditional exclusions and revalidation
+> after a valid surprise remain unbuilt.
 
 The driver is the executing half of agency. Given the goal an actor pursues, it
 asks the planner for a transient route, runs its steps through the app's shared

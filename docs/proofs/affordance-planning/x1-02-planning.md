@@ -9,7 +9,9 @@ Guided search returns a witnessed route at its predicted cost.
 ## X1-D2.5 Queries, edges and goals
 
 Use [D4.1 and D4.2](04-bounded-planning.md) with X1-D2.1 through X1-D2.4.
-Replace C-D3.8 pricing with X1-D2.6. Keep its resolved exclusions.
+Replace C-D3.8 pricing with X1-D2.6. [X1-D2.8](x1-02-continuation.md) extends
+exact exclusions to conditional rules. X1-T2.5 proves the search
+properties for the extended case.
 Use the exact node `(X,F,Bnd,p)` with all fixed inputs. Keep the horizon
 in action occurrences. Validate the whole query before testing any goal.
 Select one goal form.
@@ -41,7 +43,7 @@ only for the matching terminal edge. No formula reads the payload, no
 search generates strings and all result roles remain Entity. Other
 admission rules still apply. A valid but policy-excluded action contributes
 no edge. A matching `Perform(smoke())` step can leave the state unchanged.
-Section 3 decides whether an actual attempt completes the request.
+[Section 3](x1-03-execution.md) defines completion on an actual attempt.
 
 ## X1-D2.6 Costs and plan identity
 

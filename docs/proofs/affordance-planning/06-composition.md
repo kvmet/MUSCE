@@ -1,15 +1,14 @@
 # 6. Composition (Layer 0)
 
-> Status: Reviewed. T6.1 is conditional on D6.1. C2 is a target for
-> Extension 1. See [production correspondence](implementation-correspondence.md).
+> Status: Layer 0 reviewed. T6.1 is conditional on D6.1. The X1 paper
+> proof of C2 is reviewed. See [production correspondence](implementation-correspondence.md).
 
 Sections 1 through 5 are approved separately: the language and its evaluation,
 nominal transitions, the finite representation, bounded route search, and
 execution against committed state. This section states the assumptions under
 which those results compose, proves the combined correctness theorem C1
 (T6.1, in the [composition proof](06-composition-proof.md)) over exactly those
-assumptions, records the endpoint-pursuit theorem C2 as a form whose proof is
-owed by Extension 1, and anchors the coverage audit in
+assumptions, identifies the X1 endpoint result and anchors the coverage audit in
 [implementation correspondence](implementation-correspondence.md). No claim
 here strengthens modeled success into actual success.
 
@@ -53,37 +52,14 @@ The executed handler's correctness is not a premise. A commit outside every
 `Post_Q` successor finds no supporter, yields `Mismatch`, and produces no
 success claim (T5.3): the support test replaces that trust.
 
-## D6.2 Endpoint pursuit (C2): form only, owed by Extension 1
+## D6.2 Endpoint pursuit (C2)
 
-Layer 0 has no gauge atoms or direction effects, so C2 cannot be stated over
-core vocabulary. Its form, so the eventual proof has a fixed target:
-
-Fix an Extension 1 measure chain `g` over a live subject `s`, with a totally
-ordered finite reading range and legal endpoint values `Min` and `Max`, and an
-action whose effect on `g` is `Up`. Assume, as Extension 1 theorems under X1
-numbering: (start) the initial committed observation has a defined `g` reading
-inside the range, and through every nonterminal step the subject stays live
-and the reading stays defined and in range; (progress) whenever the reading is
-below `Max` and the action
-commits, the reading strictly increases; (applicability) while the reading is
-below `Max` and the subject is live, the action is dispatchable (D5.1) and its
-commit is supported (D5.3). Then repeated committed execution reaches a
-committed observation where `Endpoint(s, g, Max)` holds, within a number of
-steps bounded by the size of the reading range. The `Down`/`Min` form is the
-order dual. The start clause and continued readability are premises, not
-conclusions: without them the implications hold vacuously and the endpoint is
-never reached. Whether an undefined reading lies inside the range or forms a
-separate applicability case is an Extension 1 decision the form leaves open;
-the preserved checks' semantics include such a reading.
-
-The rank lemma behind the bounded reach was reviewed at pre-rewrite numbering
-(old
-T2.5) and its bounded checks are preserved in
-[checks/extension1_gauges.py](checks/extension1_gauges.py); Extension 1 must
-re-derive it under X1 numbering or replace it, and must prove the applicability
-and support halves, which nothing existing supplies. No Layer 0 proof is
-claimed here; Kuipers's QSIM theorem concerns abstractions of differential
-equations and does not prove these finite transitions.
+Layer 0 has no gauge atoms or directional effects.
+[X1-T3.3](x1-03-proof.md#x1-t33-progress-with-interference-c2) supplies
+the paper argument for either endpoint and for interior one-sided
+thresholds. It bounds progress commits under continued readability and
+bounded reversals. Applicability, successful dispatch and the occurrence
+of enough progress commits require separate evidence for the pursuit.
 
 ## Source correspondence
 

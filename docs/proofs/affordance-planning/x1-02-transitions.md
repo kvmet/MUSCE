@@ -84,7 +84,8 @@ Reject a predicted change to any such input, including one forced by a
 component edit. A dying subject loses its inputs. At commit the engine must
 check the same rule even for in-place edits or replacement that leaves
 presence and all region IDs unchanged. Outside edits between turns require
-fresh observation. Section 3 owes the check at the commit boundary.
+fresh observation. [X1-D3.3](x1-03-execution.md#x1-d33-resolution-and-publication)
+checks fixed inputs at the commit boundary.
 
 Each predicted Create role names at most one finite app template.
 Copy its components, native links, fixed fields and opaque readings
