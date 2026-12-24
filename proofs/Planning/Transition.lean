@@ -32,6 +32,15 @@ def view (node : Node R F S) : View R F S where
 def readings (node : Node R F S) : Readings S :=
   m.readers.read (m.base (view m node)) node.core.live
 
+def readerInputs (node : Node R F S) (g : G) (e : Entity) :=
+  m.readers.inputs (m.base (view m node)) node.core.live g e
+
+theorem reading_preserved {a b : Node R F S} {g : G} {e : Entity}
+    (same : readerInputs m a g e = readerInputs m b g e) :
+    readings m a g e = readings m b g e := by
+  unfold readings
+  rw [Readers.read_inputs, Readers.read_inputs, ← readerInputs, ← readerInputs, same]
+
 theorem same_readings {a b : Node R F S} (same : view m a = view m b) :
     readings m a = readings m b := by
   have core : a.core = b.core := congrArg View.core same

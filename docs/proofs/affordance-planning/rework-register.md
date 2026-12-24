@@ -6,7 +6,8 @@
 > Section 2 declarations and [templates](lean-coverage.md#x1-templates) are reviewed.
 > [Modeled state](lean-coverage.md#x1-modeled-state) is reviewed.
 > [Ordinary result binding](lean-coverage.md#x1-ordinary-results) is reviewed.
-> [Native construction](lean-coverage.md#x1-native-construction) is reviewed in Lean.
+> [Native construction](lean-coverage.md#x1-native-construction) and
+> [reader dependencies](lean-coverage.md#x1-reader-dependencies) are reviewed in Lean.
 
 The package is being rewritten to the Entity-only core proposed in
 [layered-language-opinion.md](layered-language-opinion.md). The opinion doc's

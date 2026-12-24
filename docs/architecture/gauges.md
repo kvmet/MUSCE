@@ -79,9 +79,9 @@ Register gauges on the [state registry](../../musce_action/src/state/gauges.rs).
   the error. Only a failed meter charge can signal exhaustion.
 - The callback can enumerate live identities, check component presence,
   follow a relation, project a fixed field, or read another gauge.
-  It must terminate and give the same answer for the same subject and
-  declared inputs. The app must include all inputs that affect membership.
-  The formula's witness domain only restricts local variables.
+  Readers must terminate. Declare every dependency that affects membership.
+  Equal [inputs](../proofs/affordance-planning/lean-coverage.md#x1-reader-dependencies)
+  for one subject give equal readings. Witness limits apply only to formula locals.
 
 `FixedField` projects a value from a typed component. A modeled node
 checks presence first. A typed belief supplies the component when present.

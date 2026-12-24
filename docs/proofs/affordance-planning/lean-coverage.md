@@ -127,6 +127,25 @@ The next proof must compose frontier and result enumeration with native
 construction, fixed inputs and the joint gauge choices. Trace preservation,
 metering and Rust correspondence remain separate obligations.
 
+## X1 reader dependencies
+
+> Status: The reader preservation part of X1-T2.1 is reviewed.
+
+[Evaluation.lean](../../../proofs/Planning/Evaluation.lean) separates
+`Readers.gather` from `Readers.run`. Each gauge defines its own input type.
+Gathering can use declared base data and earlier gauges at the same node.
+`read_inputs` factors the reading through the subject's inputs. A nonlive
+subject has no inputs. A live subject can receive inputs and return absence.
+
+[Transition.lean](../../../proofs/Planning/Transition.lean) proves
+`reading_preserved` for one subject and gauge across arbitrary modeled
+nodes. The app must supply faithful inputs, including query membership
+and the requested values for each match. Rust enforcement remains separate.
+
+[ReaderTests.lean](../../../proofs/Planning/ReaderTests.lean) moves a book
+between packs. The third pack keeps its load. The room selects empty
+packs by their load, so its membership changes even when its answer stays true.
+
 ## Section 1
 
 | Item | Lean | Verdict |

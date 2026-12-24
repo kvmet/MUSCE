@@ -5,6 +5,7 @@
 > are reviewed. [Modeled state](lean-coverage.md#x1-modeled-state) is reviewed.
 > [Ordinary result binding](lean-coverage.md#x1-ordinary-results) is reviewed.
 > [Native construction](lean-coverage.md#x1-native-construction) is reviewed in Lean.
+> [Reader dependencies](lean-coverage.md#x1-reader-dependencies) are reviewed in Lean.
 > Full X1-T2.1 and X1-T2.2 proofs remain open.
 
 Use [X1 observations](x1-01-state-and-evaluation.md), the
@@ -219,8 +220,10 @@ impossible tables. For each opaque slot the finite filter
 tests the defining relation. Every admissible tuple occurs in the product,
 including the unique empty tuple. X1-T1.1 gives one derived extension per
 tuple. The final test retains exactly those satisfying all clauses. This
-proves both inclusions and termination. Induction on the dependency order
-preserves each result with equal subject liveness, inputs and membership.
+proves both inclusions and termination. Gather inputs for each live subject
+using earlier readings from the same node. Include the members of each
+query and their requested values. Equal inputs for a surviving subject
+give equal readings even when unrelated facts change.
 Correlated derived readings cannot be chosen independently.
 
 **Consequences.** At Critical, Up admits Hurt and Sound. Both meet

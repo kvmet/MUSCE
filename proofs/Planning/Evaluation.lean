@@ -23,8 +23,10 @@ structure Readers (S : G → Scale) where
   rank : G → Nat
   deps : G → Finset G
   earlier : ∀ g d, d ∈ deps g → rank d < rank g
-  run : (g : G) → Base g → Entity →
-    ((d : {d // d ∈ deps g}) → Entity → Option (S d.val).Value) → Option (S g).Value
+  Input : G → Type
+  gather : (g : G) → Base g → Entity →
+    ((d : {d // d ∈ deps g}) → Entity → Option (S d.val).Value) → Input g
+  run : (g : G) → Entity → Input g → Option (S g).Value
 
 namespace Readers
 
@@ -32,20 +34,20 @@ variable (r : Readers S) (base : (g : G) → r.Base g) (live : Finset Entity)
 
 def read (g : G) (e : Entity) : Option (S g).Value :=
   if e ∈ live then
-    r.run g (base g) e (fun d => fun x => read d.val x)
+    r.run g e (r.gather g (base g) e (fun d => fun x => read d.val x))
   else none
 termination_by r.rank g
 decreasing_by exact r.earlier g _ d.property
 
 def Agrees (v : Readings S) : Prop :=
   ∀ g e, v g e = if e ∈ live then
-    r.run g (base g) e (fun d => v d.val) else none
+    r.run g e (r.gather g (base g) e (fun d => v d.val)) else none
 
 theorem unique {v : Readings S} (h : r.Agrees base live v) (g : G) (e : Entity) :
     v g e = r.read base live g e := by
   rw [h g e, read]
   split
-  · congr 1
+  · congr 2
     funext d x
     exact unique h d.val x
   · rfl
@@ -56,6 +58,16 @@ theorem x1_t1_1 : ∃! v, r.Agrees base live v := by
   refine ⟨r.read base live, ?_, fun _ h => funext fun g => funext (r.unique base live h g)⟩
   intro g e
   rw [read]
+
+/-- A live subject supplies its own query members and values, even if the reading is absent. -/
+def inputs (g : G) (e : Entity) : Option (r.Input g) :=
+  if e ∈ live then some (r.gather g (base g) e (fun d => r.read base live d.val))
+  else none
+
+theorem read_inputs (g : G) (e : Entity) :
+    r.read base live g e = (r.inputs base live g e).bind (r.run g e) := by
+  rw [read, inputs]
+  split <;> rfl
 
 end Readers
 
