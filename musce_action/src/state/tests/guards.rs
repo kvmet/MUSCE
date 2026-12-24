@@ -454,6 +454,93 @@ fn scene(
 }
 
 #[test]
+fn only_forward_reads_determine_an_input() {
+    let registered = registered();
+    let mut world = World::new();
+    world.register_relation::<Likes>();
+    let mut builder = EntityBuilder::new();
+    builder.add(Locus);
+    let room = world.spawn(builder).unwrap();
+    let actor = entity(&mut world);
+    let coin = entity(&mut world);
+    let key = entity(&mut world);
+    world.move_entity(actor, room).unwrap();
+    world.move_entity(coin, actor).unwrap();
+    world.move_entity(key, actor).unwrap();
+    world.relate::<Likes>(actor, coin).unwrap();
+    world.relate::<Likes>(coin, actor).unwrap();
+    world.relate::<Likes>(room, actor).unwrap();
+
+    let x = ParameterId::new("x").unwrap();
+    let bind = |guards: Vec<Vec<Condition>>| {
+        let schema = AffordanceSchema::new(
+            AffordanceId::new("test").unwrap(),
+            "Test",
+            vec![input("x", 0)],
+            guards
+                .into_iter()
+                .map(|conditions| Guard::new(Formula::all(conditions), "no"))
+                .collect::<Vec<_>>(),
+            Vec::new(),
+            Gate::Open,
+            Resolution::Deterministic,
+        );
+        bind_by_guards(
+            &registered.state,
+            &Node::new(&world),
+            &schema,
+            actor,
+            &[],
+            &x,
+            ActorPlace::AtNode,
+            &mut Meter::new(u64::MAX),
+        )
+        .unwrap()
+    };
+    let relation = |source, relation: &RelationId, target| Condition::RelationTarget {
+        source,
+        relation: relation.clone(),
+        target: OptionalEntity::Is(target),
+    };
+    let input = Term::Input(x.clone());
+    let constant = |id| Term::Constant(Value::Entity(id));
+    let liked = relation(Term::Actor, &registered.likes, input.clone());
+    let held = relation(input.clone(), &registered.containment, Term::Actor);
+    let likes_actor = relation(input.clone(), &registered.likes, Term::Actor);
+    let here = Condition::LocusOf {
+        entity: Term::Actor,
+        locus: OptionalEntity::Is(input.clone()),
+    };
+
+    use Binding::*;
+    assert_eq!(bind(vec![]), Unconstrained);
+    assert_eq!(bind(vec![vec![liked.clone()]]), Determined(coin));
+    assert_eq!(bind(vec![vec![here.clone()]]), Determined(room));
+    let parent = relation(Term::Actor, &registered.containment, input.clone());
+    assert_eq!(bind(vec![vec![here.clone(), parent]]), Determined(room));
+    let unset = relation(constant(key), &registered.likes, input.clone());
+    assert_eq!(bind(vec![vec![unset]]), Impossible);
+    let empty = relation(input.clone(), &registered.containment, constant(key));
+    assert_eq!(bind(vec![vec![empty]]), Impossible);
+    let alone = relation(input, &registered.containment, constant(room));
+    assert_eq!(bind(vec![vec![alone]]), Candidates(BTreeSet::from([actor])));
+    assert_eq!(
+        bind(vec![vec![held.clone(), likes_actor]]),
+        Candidates(BTreeSet::from([coin]))
+    );
+    assert_eq!(
+        bind(vec![vec![held.clone()], vec![liked.clone()]]),
+        Determined(coin)
+    );
+    assert_eq!(
+        bind(vec![vec![liked.clone(), held.clone()]]),
+        Determined(coin)
+    );
+    assert_eq!(bind(vec![vec![here.clone(), held]]), Impossible);
+    assert_eq!(bind(vec![vec![here], vec![liked]]), Impossible);
+}
+
+#[test]
 fn binding_keeps_every_value_the_guards_allow() {
     let registered = registered();
     let state = &registered.state;
@@ -482,7 +569,8 @@ fn binding_keeps_every_value_the_guards_allow() {
             ActorPlace::AtNode,
             &mut Meter::new(u64::MAX),
         )
-        .unwrap() else {
+        .unwrap()
+        .into_candidates() else {
             continue;
         };
         let holds = |left: EntityId, right: EntityId| {
@@ -567,7 +655,8 @@ fn free_binding_and_stations_cover_every_room_the_actor_can_reach() {
             ActorPlace::Free,
             meter,
         )
-        .unwrap();
+        .unwrap()
+        .into_candidates();
         let rooms = stations(state, &node, schema, actor, &chosen, meter).unwrap();
         if !node.contains(actor) {
             continue;

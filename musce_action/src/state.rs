@@ -27,7 +27,7 @@ mod reads;
 mod successor;
 mod validation;
 pub use belief::BeliefError;
-pub use binding::{ActorPlace, bind_by_guards, stations};
+pub use binding::{ActorPlace, Binding, bind_by_guards, stations};
 pub use observation::{Baseline, Expected, Reading, Slot};
 pub use reads::{Node, StateReads};
 pub use successor::{Successor, SuccessorError};

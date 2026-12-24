@@ -375,7 +375,7 @@ impl Query<'_> {
                     meter,
                 )
                 .map_err(evaluation)?
-                else {
+                .into_candidates() else {
                     return Ok(None);
                 };
                 let known = knowns[slot];

@@ -102,11 +102,62 @@ fn places_actor(condition: &Condition) -> Option<&Term> {
     }
 }
 
-/// The values `parameter` may take at `node` for every guard of `schema` to
-/// hold, given the values of `chosen`, or `None` when no guard condition
-/// binds it. Every value for which the guards hold is in the set, so a caller
-/// may test only its members. Under `ActorPlace::Free` the set holds every
-/// value for which the guards hold at the end of any walk.
+/// What relation and locus conditions establish about one Entity input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Binding {
+    /// No condition binds this input given the choices so far.
+    Unconstrained,
+    /// No value satisfies the binding conditions.
+    Impossible,
+    /// A forward read fixes the input to this target or locus.
+    Determined(EntityId),
+    /// A reverse lookup still leaves a choice when only one entity matches.
+    Candidates(BTreeSet<EntityId>),
+}
+
+impl Binding {
+    /// The planner filters known values by this set. `None` keeps every value.
+    pub fn into_candidates(self) -> Option<BTreeSet<EntityId>> {
+        match self {
+            Self::Unconstrained => None,
+            Self::Impossible => Some(BTreeSet::new()),
+            Self::Determined(id) => Some(BTreeSet::from([id])),
+            Self::Candidates(values) => Some(values),
+        }
+    }
+
+    fn candidates(values: BTreeSet<EntityId>) -> Self {
+        if values.is_empty() {
+            Self::Impossible
+        } else {
+            Self::Candidates(values)
+        }
+    }
+
+    fn intersect(self, other: Self) -> Self {
+        use Binding::*;
+        match (self, other) {
+            (Impossible, _) | (_, Impossible) => Impossible,
+            (Unconstrained, bound) | (bound, Unconstrained) => bound,
+            (Determined(a), Determined(b)) if a == b => Determined(a),
+            (Determined(_), Determined(_)) => Impossible,
+            (Determined(id), Candidates(values)) | (Candidates(values), Determined(id)) => {
+                if values.contains(&id) {
+                    Determined(id)
+                } else {
+                    Impossible
+                }
+            }
+            (Candidates(a), Candidates(b)) => {
+                Self::candidates(a.intersection(&b).copied().collect())
+            }
+        }
+    }
+}
+
+/// Bind `parameter` at `node` given the values of `chosen`. Every value for
+/// which the guards hold survives binding. Under `ActorPlace::Free` this
+/// includes every value allowed at the end of any walk.
 ///
 /// A condition binds the parameter when it is `RelationTarget` or `LocusOf`
 /// with the parameter on one side and, on the other, the actor, a constant, a
@@ -123,11 +174,11 @@ pub fn bind_by_guards(
     parameter: &ParameterId,
     place: ActorPlace,
     meter: &mut Meter,
-) -> Result<Option<BTreeSet<EntityId>>, Abort<EvaluationError>> {
+) -> Result<Binding, Abort<EvaluationError>> {
     let walked = Walked::read(state, node, actor, place, meter)?;
-    let mut bound: Option<BTreeSet<EntityId>> = None;
+    let mut bound = Binding::Unconstrained;
     for guard in schema.guards() {
-        let Some(values) = bind_in(
+        let binding = bind_in(
             state,
             node,
             guard.formula(),
@@ -135,14 +186,8 @@ pub fn bind_by_guards(
             parameter,
             &walked,
             meter,
-        )?
-        else {
-            continue;
-        };
-        bound = Some(match bound {
-            Some(earlier) => earlier.intersection(&values).copied().collect(),
-            None => values,
-        });
+        )?;
+        bound = bound.intersect(binding);
     }
     Ok(bound)
 }
@@ -179,11 +224,11 @@ fn bind_in(
     parameter: &ParameterId,
     walked: &Walked,
     meter: &mut Meter,
-) -> Result<Option<BTreeSet<EntityId>>, Abort<EvaluationError>> {
+) -> Result<Binding, Abort<EvaluationError>> {
     let fixed = fix_locals(state, node, formula, chosen, walked, meter)?;
     let value = |term: &Term| known_value(term, walked.actor, chosen, &fixed);
     let is_parameter = |term: &Term| matches!(term, Term::Input(id) if id == parameter);
-    let mut bound: Option<BTreeSet<EntityId>> = None;
+    let mut bound = Binding::Unconstrained;
     for condition in formula.conditions() {
         // `None` for `LocusOf`, which reads the locus slot.
         let (source, relation, target) = match condition {
@@ -198,7 +243,7 @@ fn bind_in(
             } => (entity, None, target),
             _ => continue,
         };
-        let values = if is_parameter(source) {
+        let binding = if is_parameter(source) {
             let Some(target) = value(target) else {
                 continue;
             };
@@ -211,7 +256,8 @@ fn bind_in(
             if target.is_some() {
                 values.extend(walked.movers(relation));
             }
-            values
+            meter.charge_n(values.len() as u64)?;
+            Binding::candidates(values)
         } else if is_parameter(target) {
             let Some(source) = value(source) else {
                 continue;
@@ -225,15 +271,17 @@ fn bind_in(
                 (Some(source), Some(relation)) => node.relation_target(state, relation, source),
                 (Some(source), None) => node.locus(state, source),
             };
-            read.map_err(Abort::Error)?.into_iter().collect()
+            match read.map_err(Abort::Error)? {
+                Some(id) => {
+                    meter.charge()?;
+                    Binding::Determined(id)
+                }
+                None => Binding::Impossible,
+            }
         } else {
             continue;
         };
-        meter.charge_n(values.len() as u64)?;
-        bound = Some(match bound {
-            Some(earlier) => earlier.intersection(&values).copied().collect(),
-            None => values,
-        });
+        bound = bound.intersect(binding);
     }
     Ok(bound)
 }

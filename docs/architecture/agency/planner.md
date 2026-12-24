@@ -18,12 +18,19 @@ otherwise branch over every live entity. `Query::labels` builds the
 applicable labels at a modeled node: each admitted schema with each tuple of the
 input's Known values and a `ResultRef` to every earlier declared result, each
 resolved through the store, then checked by `AffordanceRegistry::blocked` at the
-node over the query's witness domain, then against the exclusions. A slot that
-a guard's relation or locus condition pins, such as an exit that
-`exit LeadsFrom here` names or an item `same_locus` places, first takes only the
-values that condition reads at the node, through a relation's forward slot or
-reverse index or a locus's contents (`bind_by_guards`). The labels are the same;
-a room's exits cost its exit count, not the map's size. A step after a walk
+node over the query's witness domain, then against the exclusions.
+
+`bind_by_guards` returns a `Binding` for one Entity input. A forward read of
+a relation target or locus gives `Determined(id)`. A reverse lookup gives
+`Candidates`, even if only one entity survives the intersection of all
+lookups. A determined value stays determined if every other binding allows it.
+An empty intersection or missing target gives `Impossible`. If no condition
+binds the input, the result is `Unconstrained`.
+
+The planner uses `Binding::into_candidates()` to filter Known values in their
+original order. A determined value gives a singleton set, `Impossible` an
+empty set, and `Unconstrained` leaves all Known values eligible. Every result
+reference remains a candidate. A step after a walk
 binds the same way with the actor's place free (`ActorPlace::Free`): what a
 walk moves, the actor's containment and the locus of the actor and what it
 carries, binds nothing ([movement](movement.md)). A reference

@@ -777,5 +777,5 @@ fn every_guard_that_binds_an_input_narrows_it() {
         &mut Meter::new(u64::MAX),
     )
     .unwrap();
-    assert_eq!(bound, Some(std::collections::BTreeSet::new()));
+    assert_eq!(bound, musce_action::state::Binding::Impossible);
 }

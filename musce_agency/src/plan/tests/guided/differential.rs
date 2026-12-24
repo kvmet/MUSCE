@@ -496,6 +496,7 @@ fn binds_a_first_input(query: &Query<'_>, node: &Node<'_>) -> bool {
             &mut Meter::new(u64::MAX),
         )
         .unwrap()
+        .into_candidates()
         .is_some_and(|bound| bound.len() < known)
     })
 }

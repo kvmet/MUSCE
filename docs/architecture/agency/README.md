@@ -114,8 +114,8 @@ actions and converge on this one form.
 ## Knowledge and binding
 
 The planner binds entity inputs only from the Known values the caller supplies
-and from results earlier steps create. Knowledge is gameplay: the planner never
-scans a global index to discover an unknown object.
+and from results earlier steps create. Even when a guard determines an input,
+the [planner](planner.md) uses that value only to narrow the Known values.
 
 The current truth about a known entity is read when planning and again when
 executing, except at a knowledge rung's root, where the app's beliefs replace
