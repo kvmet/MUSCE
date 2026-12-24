@@ -65,11 +65,13 @@ lists the theorems and the CPU limited check.
 [Planning/Fixed.lean](Planning/Fixed.lean) constructs fixed inputs after native repair.
 [Planning/Gauges.lean](Planning/Gauges.lean) enumerates joint gauge assignments.
 [Planning/Bindings.lean](Planning/Bindings.lean) enumerates frontiers and result tuples.
+[Planning/Successors.lean](Planning/Successors.lean) proves X1-T2.1 for one applicable label.
 [Planning/BindingTests.lean](Planning/BindingTests.lean) checks allocation, aliases and filters.
 [Planning/NativeTests.lean](Planning/NativeTests.lean) checks template pins and repairs.
 [Planning/ReaderTests.lean](Planning/ReaderTests.lean) checks Load and query membership.
 [Planning/FixedTests.lean](Planning/FixedTests.lean) checks Mass and Load across repairs.
 [Planning/GaugeTests.lean](Planning/GaugeTests.lean) checks correlated readings and slot order.
+[Planning/SuccessorTests.lean](Planning/SuccessorTests.lean) follows a created book across two actions.
 With L0 built, run the checks in order from `proofs/`.
 
 ```sh
@@ -84,11 +86,13 @@ LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Transition
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Fixed.olean Planning/Fixed.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Gauges.olean Planning/Gauges.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Bindings.olean Planning/Bindings.lean
+LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Successors.olean Planning/Successors.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 Planning/BindingTests.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 Planning/NativeTests.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/ReaderTests.olean Planning/ReaderTests.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 Planning/FixedTests.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 Planning/GaugeTests.lean
+LEAN_NUM_THREADS=2 lake env lean -j2 Planning/SuccessorTests.lean
 ```
 
 ## L0: the affordance-planning formalization

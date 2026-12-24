@@ -52,8 +52,8 @@ and [committed promises](../../../musce_action/src/contract.rs) with
 [crafting and healing tests](../../../musce_ref/tests/outcomes.rs).
 The Lean model assumes coherent readings. The Rust oracle checks freshness
 and distinctness of created identities. [Native construction](#x1-native-construction)
-covers repairs for supplied bindings. Full successor enumeration remains
-open. The model does not certify the Rust registration algorithm.
+covers repairs for supplied bindings. The model does not certify the
+Rust registration algorithm.
 
 ## X1 templates
 
@@ -82,7 +82,7 @@ directional order after filtering. `unchanged` covers inheritance and death.
 same pair of observations. `examples` checks shifts and absence on the Load
 scale. [Fixed input construction](x1-02-transitions.md#fixed-input-construction)
 assumes coherent inputs and a certified native candidate.
-Full enumeration and core preservation remain open.
+The [joint gauge proof](x1-02-transitions.md#joint-gauge-enumeration) covers complete assignments.
 
 ## X1 ordinary results
 
@@ -101,7 +101,7 @@ tuple membership. The native construction takes the resulting tuple as input.
 ## X1 native construction
 
 > Status: The native construction and transition definitions are reviewed.
-> Full X1-T2.1 and X1-T2.2 remain open.
+> [X1-T2.1](x1-02-transitions.md#x1-t21-exact-successors-and-frame) is reviewed. X1-T2.2 remains open.
 
 [Native.lean](../../../proofs/Planning/Native.lean) works at supplied
 bindings and frontier values. `Patch.certified` checks allocation against
@@ -124,9 +124,9 @@ either endpoint with an observably equal state preserves the relation.
 
 [NativeTests.lean](../../../proofs/Planning/NativeTests.lean) checks the
 pin rule, defaults, overrides, conflicts and all three destruction policies.
-X1-T2.1 must compose allocation, bindings, native repair, fixed inputs and
-[joint gauge enumeration](x1-02-transitions.md#joint-gauge-enumeration).
-Trace preservation, metering and Rust correspondence remain separate obligations.
+[Successors.lean](../../../proofs/Planning/Successors.lean) proves membership
+and preservation for one applicable label. [SuccessorTests.lean](../../../proofs/Planning/SuccessorTests.lean)
+checks two actions, both filters, stale template links and a fixed field conflict.
 
 ## X1 reader dependencies
 

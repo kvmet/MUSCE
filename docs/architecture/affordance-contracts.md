@@ -103,6 +103,8 @@ cover the two filters, candidate order and stopping.
 Rust assigns fresh IDs from the frontier in order of each role's last Create.
 The [Lean reference](../proofs/affordance-planning/lean-coverage.md#x1-allocation-and-results)
 allows every certified assignment, including gaps for temporary allocations.
+Its [successor proof](../proofs/affordance-planning/x1-02-transitions.md#x1-t21-exact-successors-and-frame)
+covers both supplied result domains and the full identity space.
 Overflow or a dead Create result rules out the candidate. Destruction
 ignores unallocated IDs. Effects are normalized by resolved slot.
 A relation-link component write is a relation clause and `SetComponent(Id)`

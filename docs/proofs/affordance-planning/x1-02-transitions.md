@@ -9,7 +9,7 @@
 > [Allocation and result enumeration](lean-coverage.md#x1-allocation-and-results) and
 > [fixed input construction](#fixed-input-construction) are reviewed in Lean.
 > [Joint gauge enumeration](#joint-gauge-enumeration) is reviewed in Lean.
-> Full X1-T2.1 and X1-T2.2 proofs remain open.
+> The Lean proof of X1-T2.1 is reviewed. X1-T2.2 remains open.
 
 Use [X1 observations](x1-01-state-and-evaluation.md), the
 [core transition](02-transitions.md) and [allocation](03-arguments-and-allocation.md).
@@ -242,24 +242,23 @@ X1-D2.4 terminates and enumerates exactly the predictions satisfying the
 allocation, frame and joint clauses. A surviving subject keeps each
 derived reading whose inputs are unchanged.
 
-**Proof.** The active role set is finite. C-T3.3 and C-D3.9 enumerate all
-certified frontier and binding choices. X1-T1.2 applied with the bound
-result terms keeps exactly the tuples meeting both filters. Expansion supplies
-one initial patch per template. C-T2.1 and C-T2.2 operate on that patched
-graph regardless of which edges came from defaults. The C-T2.3 argument
-applies with the expanded patch as the starting table for births. Final
-validation retains exactly the native tables satisfying the explicit
-clauses, as in C-T2.4. Fixed fields are forced on old survivors and
-specified at birth. Rejecting incompatible presence removes only
-impossible tables. For each opaque slot the finite filter
-tests the defining relation. Every admissible tuple occurs in the product,
-including the unique empty tuple. X1-T1.1 gives one derived extension per
-tuple. The final test retains exactly those satisfying all clauses. This
-proves both inclusions and termination. Gather inputs for each live subject
-using earlier readings from the same node. Include the members of each
-query and their requested values. Equal inputs for a surviving subject
-give equal readings even when unrelated facts change.
-Correlated derived readings cannot be chosen independently.
+**Proof.** [Successors.lean](../../../proofs/Planning/Successors.lean) starts
+with one applicable label, scoped filters, a valid role partition and
+registered templates assigned only to Create roles. `liveTargets_iff` checks
+every template target on the predecessor, even if an effect replaces it.
+`bindings_exact` covers all certified allocations and both filters.
+`expand_exact` combines native repair over complete vocabularies with
+`complete_exact` for fixed inputs and joint gauges. Each loop uses a finite
+list. X1-T1.1 gives each assignment a unique derived extension.
+
+`successors_exact` proves both inclusions for finite app domains of numeric
+IDs. The last trace entry ties the supplied tuple to the same prediction.
+`x1_t2_1` takes all IDs and gives exactly `predicts` up to `observable`.
+With acyclic containment and valid aliases, `successor_preserves` establishes
+native coherence, the next frontier, fixed input availability, trace extension
+and every joint clause. Equal reader inputs, including query membership,
+preserve readings. Global uniqueness, metering and Rust correspondence
+remain separate from membership.
 
 **Consequences.** At Critical, Up admits Hurt and Sound. Both meet
 `AtLeast(Hurt)`, only one meets `AtLeast(Sound)`. Intersecting with
