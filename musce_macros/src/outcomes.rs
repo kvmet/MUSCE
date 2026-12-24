@@ -69,6 +69,20 @@ pub(super) fn take_templates(part: &mut Part, templates: &mut Vec<(Ident, LitStr
     Ok(())
 }
 
+impl Lowering<'_> {
+    pub(super) fn select_roles(&mut self, def: &Definition, part: &Part) {
+        self.parameters.retain(|name, (_, mode)| {
+            *mode == ParameterMode::Input
+                || def
+                    .guarantees
+                    .roles
+                    .iter()
+                    .chain(&part.roles)
+                    .any(|p| p.name.unraw() == name.as_str())
+        });
+    }
+}
+
 pub(super) fn contract(def: &Definition, lowering: &mut Lowering<'_>) -> Result<TokenStream2> {
     let templates = def.templates.iter().map(|(role, id)| {
         let role = role.to_string();
@@ -79,15 +93,7 @@ pub(super) fn contract(def: &Definition, lowering: &mut Lowering<'_>) -> Result<
     });
     let mut part = |part: &Part| -> Result<TokenStream2> {
         let all = lowering.parameters.clone();
-        lowering.parameters.retain(|name, (_, mode)| {
-            *mode == ParameterMode::Input
-                || def
-                    .guarantees
-                    .roles
-                    .iter()
-                    .chain(&part.roles)
-                    .any(|p| p.name.unraw() == name.as_str())
-        });
+        lowering.select_roles(def, part);
         let effects = part
             .effects
             .iter()

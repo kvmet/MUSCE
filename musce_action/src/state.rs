@@ -33,7 +33,9 @@ use gauges::GaugeEntry;
 pub use gauges::{Dependency, FixedField, GaugeInputs, GaugeKind, GaugeResult};
 pub use observation::{Baseline, Expected, Reading, Slot};
 pub use reads::{Node, StateReads};
-pub use successor::{Successor, SuccessorError};
+pub use successor::{
+    CandidateContext, Candidates, ResultCandidates, ResultRequest, Successor, SuccessorError,
+};
 pub use templates::{EntityTemplate, RegisteredTemplate};
 
 #[cfg(test)]
@@ -549,18 +551,7 @@ impl StateRegistry {
         if formula.reads_gauge() {
             self.validate_gauge_formula(formula, schema, action, meter)?;
         }
-        let mut locals = HashMap::new();
-        self.evaluate_locals(
-            0,
-            formula,
-            schema,
-            action,
-            outcome,
-            reads,
-            domain,
-            &mut locals,
-            meter,
-        )
+        self.evaluate_locals(formula, schema, action, outcome, reads, domain, meter)
     }
 
     /// Check a formula against this vocabulary and `schema`'s parameters without
@@ -590,83 +581,61 @@ impl StateRegistry {
     #[allow(clippy::too_many_arguments)]
     fn evaluate_locals<S: StateReads + ?Sized>(
         &self,
-        at: usize,
         formula: &Formula,
         schema: &AffordanceSchema,
         action: &Action,
         outcome: Option<&ActionResults>,
         reads: &S,
         domain: WitnessDomain<'_>,
-        locals: &mut HashMap<LocalId, Value>,
         meter: &mut Meter,
     ) -> Result<bool, Abort<EvaluationError>> {
-        let Some(local) = formula.locals().get(at) else {
-            for condition in formula.conditions() {
-                meter.charge()?;
-                let holds = if let Condition::Gauge {
-                    entity,
-                    gauge,
-                    test,
-                } = condition
-                {
-                    let resolve = |t| {
-                        self.entity(t, schema, action, outcome, locals)
-                            .map_err(Abort::Error)
-                    };
-                    let left = reads.gauge_metered(self, gauge, resolve(entity)?, meter)?;
-                    let right = if let GaugeTest::Compare(_, other) = test {
-                        reads.gauge_metered(self, gauge, resolve(other)?, meter)?
-                    } else {
-                        None
-                    };
-                    self.test_gauge(gauge, test, left, right)
-                        .map_err(Abort::Error)?
-                } else {
-                    self.evaluate_condition(condition, schema, action, outcome, reads, locals)
-                        .map_err(Abort::Error)?
+        let mut locals = HashMap::new();
+        let mut stack = Vec::new();
+        'search: loop {
+            if let Some(local) = formula.locals().get(stack.len()) {
+                let values = match self.fixed_candidates(
+                    local, formula, schema, action, outcome, reads, domain, &locals, meter,
+                )? {
+                    Some(values) => values,
+                    None => {
+                        if outcome.is_some() || formula.reads_gauge() {
+                            meter.charge_n(match domain {
+                                WitnessDomain::Live => reads.live_scan_cost(),
+                                WitnessDomain::LiveKnown(known) => known.len() as u64,
+                            })?;
+                        }
+                        self.local_candidates(local.id(), local.sort(), reads, domain)
+                            .map_err(Abort::Error)?
+                    }
                 };
-                if !holds {
-                    return Ok(false);
+                stack.push((local.id(), values.into_iter()));
+            } else {
+                let resolve = |term: &Term| self.resolve(term, schema, action, outcome, &locals);
+                let mut holds = true;
+                for condition in formula.conditions() {
+                    meter.charge()?;
+                    if !self.evaluate_condition(condition, resolve, reads, meter)? {
+                        holds = false;
+                        break;
+                    }
+                }
+                if holds {
+                    return Ok(true);
                 }
             }
-            return Ok(true);
-        };
 
-        let candidates = match self.fixed_candidates(
-            local, formula, schema, action, outcome, reads, domain, locals, meter,
-        )? {
-            Some(candidates) => candidates,
-            None => {
-                if formula.reads_gauge() {
-                    meter.charge_n(match domain {
-                        WitnessDomain::Live => reads.live_scan_cost(),
-                        WitnessDomain::LiveKnown(known) => known.len() as u64,
-                    })?;
+            // A deeper local can depend on any earlier binding.
+            while let Some((id, choices)) = stack.last_mut() {
+                if let Some(value) = choices.next() {
+                    meter.charge()?;
+                    locals.insert((*id).clone(), value);
+                    continue 'search;
                 }
-                self.local_candidates(local.id(), local.sort(), reads, domain)
-                    .map_err(Abort::Error)?
+                locals.remove(*id);
+                stack.pop();
             }
-        };
-        for candidate in candidates {
-            meter.charge()?;
-            locals.insert(local.id().clone(), candidate);
-            if self.evaluate_locals(
-                at + 1,
-                formula,
-                schema,
-                action,
-                outcome,
-                reads,
-                domain,
-                locals,
-                meter,
-            )? {
-                locals.remove(local.id());
-                return Ok(true);
-            }
+            return Ok(false);
         }
-        locals.remove(local.id());
-        Ok(false)
     }
 
     fn local_candidates<S: StateReads + ?Sized>(
@@ -703,69 +672,66 @@ impl StateRegistry {
     fn evaluate_condition<S: StateReads + ?Sized>(
         &self,
         condition: &Condition,
-        schema: &AffordanceSchema,
-        action: &Action,
-        outcome: Option<&ActionResults>,
+        resolve: impl Fn(&Term) -> Result<Value, EvaluationError>,
         reads: &S,
-        locals: &HashMap<LocalId, Value>,
-    ) -> Result<bool, EvaluationError> {
+        meter: &mut Meter,
+    ) -> Result<bool, Abort<EvaluationError>> {
+        let value = |term: &Term| resolve(term).map_err(Abort::Error);
+        let entity_id = |term: &Term| {
+            let v = value(term)?;
+            v.as_entity()
+                .ok_or_else(|| Abort::Error(EvaluationError::ExpectedEntity(v.sort())))
+        };
+        let matches = |actual: Option<EntityId>, target: &OptionalEntity| {
+            Ok(match target {
+                OptionalEntity::Is(term) => actual == Some(entity_id(term)?),
+                OptionalEntity::IsUnset => actual.is_none(),
+                OptionalEntity::IsNot(term) => actual != Some(entity_id(term)?),
+            })
+        };
         match condition {
             Condition::RelationTarget {
                 source,
                 relation,
                 target,
             } => {
-                let source = self.entity(source, schema, action, outcome, locals)?;
-                let actual = reads.relation_target(self, relation, source)?;
-                self.optional_entity(actual, target, schema, action, outcome, locals)
+                let actual = reads
+                    .relation_target(self, relation, entity_id(source)?)
+                    .map_err(Abort::Error)?;
+                matches(actual, target)
             }
             Condition::ComponentPresent {
                 entity,
                 component,
                 present,
             } => {
-                let entity = self.entity(entity, schema, action, outcome, locals)?;
-                Ok(reads.component_present(self, component, entity)? == *present)
+                let actual = reads
+                    .component_present(self, component, entity_id(entity)?)
+                    .map_err(Abort::Error)?;
+                Ok(actual == *present)
             }
             Condition::LocusOf { entity, locus } => {
-                let entity = self.entity(entity, schema, action, outcome, locals)?;
-                self.optional_entity(
-                    reads.locus(self, entity)?,
-                    locus,
-                    schema,
-                    action,
-                    outcome,
-                    locals,
-                )
+                let actual = reads.locus_metered(self, entity_id(entity)?, meter)?;
+                matches(actual, locus)
             }
-            Condition::Gauge { .. } => unreachable!("gauge reads require the evaluation meter"),
+            Condition::Gauge {
+                entity,
+                gauge,
+                test,
+            } => {
+                let left = reads.gauge_metered(self, gauge, entity_id(entity)?, meter)?;
+                let right = if let GaugeTest::Compare(_, other) = test {
+                    reads.gauge_metered(self, gauge, entity_id(other)?, meter)?
+                } else {
+                    None
+                };
+                self.test_gauge(gauge, test, left, right)
+                    .map_err(Abort::Error)
+            }
             Condition::Exists { entity, exists } => {
-                let entity = self.entity(entity, schema, action, outcome, locals)?;
-                Ok(reads.contains(entity) == *exists)
+                Ok(reads.contains(entity_id(entity)?) == *exists)
             }
-            Condition::Distinct { left, right } => Ok(self
-                .resolve(left, schema, action, outcome, locals)?
-                != self.resolve(right, schema, action, outcome, locals)?),
-        }
-    }
-
-    fn optional_entity(
-        &self,
-        actual: Option<EntityId>,
-        constraint: &OptionalEntity,
-        schema: &AffordanceSchema,
-        action: &Action,
-        outcome: Option<&ActionResults>,
-        locals: &HashMap<LocalId, Value>,
-    ) -> Result<bool, EvaluationError> {
-        match constraint {
-            OptionalEntity::Is(term) => {
-                Ok(actual == Some(self.entity(term, schema, action, outcome, locals)?))
-            }
-            OptionalEntity::IsUnset => Ok(actual.is_none()),
-            OptionalEntity::IsNot(term) => {
-                Ok(actual != Some(self.entity(term, schema, action, outcome, locals)?))
-            }
+            Condition::Distinct { left, right } => Ok(value(left)? != value(right)?),
         }
     }
 

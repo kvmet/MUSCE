@@ -50,7 +50,41 @@ pub trait StateReads: sealed::Sealed {
         &self,
         state: &StateRegistry,
         entity: EntityId,
-    ) -> Result<Option<EntityId>, EvaluationError>;
+    ) -> Result<Option<EntityId>, EvaluationError> {
+        match self.locus_metered(state, entity, &mut Meter::new(u64::MAX)) {
+            Ok(result) => Ok(result),
+            Err(Abort::Error(error)) => Err(error),
+            Err(Abort::Exhausted) => unreachable!("a containment chain fits in the identity space"),
+        }
+    }
+
+    /// The caller charges the slot read. Each ancestor costs one more unit.
+    fn locus_metered(
+        &self,
+        state: &StateRegistry,
+        entity: EntityId,
+        meter: &mut Meter,
+    ) -> Result<Option<EntityId>, Abort<EvaluationError>> {
+        let containment = RelationId::new(Containment::TARGET_TAG).expect("static id");
+        let marker =
+            ComponentId::new(<Locus as musce_core::Component>::STORED_AS).expect("static id");
+        let parent = |source| {
+            self.relation_target(state, &containment, source)
+                .map_err(Abort::Error)
+        };
+        let mut current = parent(entity)?;
+        while let Some(ancestor) = current {
+            meter.charge()?;
+            if self
+                .component_present(state, &marker, ancestor)
+                .map_err(Abort::Error)?
+            {
+                return Ok(Some(ancestor));
+            }
+            current = parent(ancestor)?;
+        }
+        Ok(None)
+    }
 
     fn gauge(&self, state: &StateRegistry, gauge: &GaugeId, entity: EntityId) -> GaugeResult {
         match self.gauge_metered(state, gauge, entity, &mut Meter::new(u64::MAX)) {
@@ -313,24 +347,6 @@ impl StateReads for Node<'_> {
                 .copied()
                 .unwrap_or(base),
         })
-    }
-
-    fn locus(
-        &self,
-        state: &StateRegistry,
-        entity: EntityId,
-    ) -> Result<Option<EntityId>, EvaluationError> {
-        let containment = RelationId::new(Containment::TARGET_TAG).expect("static id");
-        let marker =
-            ComponentId::new(<Locus as musce_core::Component>::STORED_AS).expect("static id");
-        let mut current = self.relation_target(state, &containment, entity)?;
-        while let Some(ancestor) = current {
-            if self.component_present(state, &marker, ancestor)? {
-                return Ok(Some(ancestor));
-            }
-            current = self.relation_target(state, &containment, ancestor)?;
-        }
-        Ok(None)
     }
 
     fn gauge_metered(

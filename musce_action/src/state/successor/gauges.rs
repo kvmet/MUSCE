@@ -28,10 +28,6 @@ impl Requirement {
     }
 }
 
-pub(super) fn error(e: EvaluationError) -> Abort<SuccessorError> {
-    Abort::Error(SuccessorError::Evaluation(e))
-}
-
 fn rank(
     state: &StateRegistry,
     node: &Node<'_>,
@@ -40,12 +36,9 @@ fn rank(
 ) -> Charged<Option<usize>> {
     let value = node
         .gauge_metered(state, &key.1, key.0, meter)
-        .map_err(|e| match e {
-            Abort::Exhausted => Abort::Exhausted,
-            Abort::Error(e) => error(e),
-        })?;
+        .map_err(evaluation_abort)?;
     value
-        .map(|v| state.value_index(&key.1, &v).map_err(error))
+        .map(|v| state.value_index(&key.1, &v).map_err(evaluation_error))
         .transpose()
 }
 
@@ -91,25 +84,25 @@ impl Constraints {
         parent: &Node<'w>,
         mut child: Node<'w>,
         meter: &mut Meter,
-        mut emit: impl FnMut(Node<'w>),
-    ) -> Charged<()> {
+        mut emit: impl FnMut(Node<'w>, &mut Meter) -> ControlFlow<()>,
+    ) -> Charged<ControlFlow<()>> {
         let mut choices = Vec::new();
         let mut derived = Vec::new();
         for (key, req) in &self.0 {
             meter.charge()?;
             if req.conflict {
-                return Ok(());
+                return Ok(ControlFlow::Continue(()));
             }
             let entry = &state.gauges[&key.1];
             if !child.contains(key.0) {
                 if !req.holds(None, None) {
-                    return Ok(());
+                    return Ok(ControlFlow::Continue(()));
                 }
                 continue;
             }
             let prior = if req.direction.is_some() {
                 let Some(rank) = rank(state, parent, key, meter)? else {
-                    return Ok(());
+                    return Ok(ControlFlow::Continue(()));
                 };
                 Some(rank)
             } else {
@@ -119,7 +112,7 @@ impl Constraints {
                 derived.push((key, req, prior));
             } else if let Some(value) = req.assignment {
                 if !req.holds(prior, value) {
-                    return Ok(());
+                    return Ok(ControlFlow::Continue(()));
                 }
                 child
                     .gauge_edits
@@ -133,7 +126,7 @@ impl Constraints {
                     &entry.regions[start + 1..]
                 };
                 if regions.is_empty() {
-                    return Ok(());
+                    return Ok(ControlFlow::Continue(()));
                 }
                 choices.push(Choice {
                     key,
@@ -144,8 +137,8 @@ impl Constraints {
             }
         }
         if choices.is_empty() && derived.is_empty() {
-            emit(child);
-            return Ok(());
+            meter.charge()?;
+            return Ok(emit(child, meter));
         }
         loop {
             meter.charge()?;
@@ -163,7 +156,10 @@ impl Constraints {
                 }
             }
             if valid {
-                emit(child.clone());
+                meter.charge()?;
+                if emit(child.clone(), meter).is_break() {
+                    return Ok(ControlFlow::Break(()));
+                }
             }
             let mut more = false;
             for choice in choices.iter_mut().rev() {
@@ -176,7 +172,7 @@ impl Constraints {
                 choice.index = 0;
             }
             if !more {
-                return Ok(());
+                return Ok(ControlFlow::Continue(()));
             }
         }
     }

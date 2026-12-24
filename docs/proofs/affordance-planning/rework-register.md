@@ -5,6 +5,7 @@
 > Section 1 has reviewed Rust and [Lean](lean-coverage.md#x1-section-1) implementations.
 > Section 2 declarations and [templates](lean-coverage.md#x1-templates) are reviewed.
 > [Modeled state](lean-coverage.md#x1-modeled-state) is reviewed.
+> [Ordinary result binding](lean-coverage.md#x1-ordinary-results) is reviewed.
 
 The package is being rewritten to the Entity-only core proposed in
 [layered-language-opinion.md](layered-language-opinion.md). The opinion doc's
@@ -222,9 +223,8 @@ time limit or obligation to keep trying.
 1. Check reader and weight conformance before using
    [canonical allocation](x1-02-planning.md#x1-t24-canonical-allocation-is-conditional).
    Prove any estimator cuts and travel compression against X1 before reuse.
-2. Bind ordinary results over app supplied candidates. Filter bindings with
-   the condition language on the predecessor. Keep the reference domain
-   unrestricted. Emit successors incrementally and charge rejected choices.
+2. Check [app domains and filters](x1-02-transitions.md#x1-d24-predicted-successor-enumeration)
+   under renaming before admitting ordinary roles to search.
 3. Prove X1-T2.1 and X1-T2.2, then complete search and Section 3. Establish
    production correspondence separately. The Rust driver still requires
    prediction support for every commit.

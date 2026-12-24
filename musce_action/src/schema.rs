@@ -585,6 +585,7 @@ pub struct AffordanceSchema {
     parameters: Box<[Parameter]>,
     guards: Box<[Guard]>,
     contract: Contract,
+    result_constraint: Option<Formula>,
     gate: Gate,
     resolution: Resolution,
     discovery: Option<Box<[UsagePart]>>,
@@ -606,6 +607,7 @@ impl AffordanceSchema {
             parameters: parameters.into(),
             guards: guards.into(),
             contract,
+            result_constraint: None,
             gate,
             resolution,
             discovery: None,
@@ -641,6 +643,16 @@ impl AffordanceSchema {
             gate,
             resolution,
         )
+    }
+
+    /// Filter predicted bindings against the predecessor. Dispatch uses guards.
+    pub fn with_result_constraint(mut self, formula: Formula) -> Self {
+        self.result_constraint = Some(formula);
+        self
+    }
+
+    pub fn result_constraint(&self) -> Option<&Formula> {
+        self.result_constraint.as_ref()
     }
 
     pub fn with_discovery(mut self, parts: impl Into<Box<[UsagePart]>>) -> Self {

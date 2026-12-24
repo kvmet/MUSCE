@@ -268,10 +268,12 @@ fn bind_in(
             meter.charge()?;
             let read = match (source, relation) {
                 (None, _) => Ok(None),
-                (Some(source), Some(relation)) => node.relation_target(state, relation, source),
-                (Some(source), None) => node.locus(state, source),
+                (Some(source), Some(relation)) => node
+                    .relation_target(state, relation, source)
+                    .map_err(Abort::Error),
+                (Some(source), None) => node.locus_metered(state, source, meter),
             };
-            match read.map_err(Abort::Error)? {
+            match read? {
                 Some(id) => {
                     meter.charge()?;
                     Binding::Determined(id)
@@ -371,10 +373,12 @@ fn fix_locals(
             };
             meter.charge()?;
             let read = match relation {
-                None => node.locus(state, entity),
-                Some(relation) => node.relation_target(state, relation, entity),
+                None => node.locus_metered(state, entity, meter),
+                Some(relation) => node
+                    .relation_target(state, relation, entity)
+                    .map_err(Abort::Error),
             };
-            fixed.insert(local.clone(), read.map_err(Abort::Error)?);
+            fixed.insert(local.clone(), read?);
             changed = true;
         }
         if !changed {

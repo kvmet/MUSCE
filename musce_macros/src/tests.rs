@@ -309,3 +309,25 @@ fn only_active_roles_can_be_used_and_shared_roles_have_one_sort() {
         assert!(error.contains(diagnostic), "{source}: {error}");
     }
 }
+
+#[test]
+fn prediction_filters_can_only_name_active_results() {
+    let source = r#"
+        search(chest: Entity) {
+            intent -> (found: Entity) {}
+            predict_when all { distinct(found, chest); found.has_component(Item); };
+            outcomes { success = intent; failure -> (scrap: Entity) {} }
+            gate Open;
+            resolution Deterministic;
+            execute execute_search;
+        }
+    "#;
+    assert!(
+        expands(source)
+            .unwrap()
+            .to_string()
+            .contains("with_result_constraint")
+    );
+    let err = expands(&source.replace("distinct(found", "distinct(scrap")).unwrap_err();
+    assert!(err.to_string().contains("undeclared value"));
+}

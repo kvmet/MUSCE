@@ -166,11 +166,75 @@ impl<'a> Lowering<'a> {
         ))
     }
 
+    fn formula(&mut self, formula: &FormulaDecl, allow_results: bool) -> Result<TokenStream2> {
+        let mut locals = HashMap::new();
+        let expressions = match formula {
+            FormulaDecl::One(expression) => vec![expression],
+            FormulaDecl::Block { local, conditions } => {
+                if let Some(local) = local {
+                    validate_identifier(&local.name, "local")?;
+                    let name = local.name.unraw().to_string();
+                    if name == "Actor" {
+                        return Err(syn::Error::new(
+                            local.name.span(),
+                            "Actor is supplied by the execution context and cannot be a formula local",
+                        ));
+                    }
+                    if name.starts_with("__musce_") {
+                        return Err(syn::Error::new(
+                            local.name.span(),
+                            "local names beginning with __musce_ are reserved",
+                        ));
+                    }
+                    if matches!(local.sort, Sort::Text) {
+                        return Err(syn::Error::new(
+                            local.name.span(),
+                            "Text locals are not enumerable",
+                        ));
+                    }
+                    if self.parameters.contains_key(&name) {
+                        return Err(syn::Error::new(
+                            local.name.span(),
+                            "a formula local cannot shadow a parameter",
+                        ));
+                    }
+                    locals.insert(name, local.sort.clone());
+                }
+                conditions.iter().collect()
+            }
+        };
+
+        let mut formula_locals = Vec::new();
+        if let FormulaDecl::Block {
+            local: Some(local), ..
+        } = formula
+        {
+            let name = local.name.unraw().to_string();
+            let sort = local.sort.schema_sort();
+            formula_locals.push(quote!(::musce::action::schema::Local::new(
+                ::musce::action::schema::LocalId::new(#name)
+                    .expect("macro-validated local id"),
+                #sort,
+            )));
+        }
+        let mut conditions = Vec::new();
+        for expression in expressions {
+            let lowered = self.lower_condition(expression, &locals, false, allow_results)?;
+            formula_locals.extend(lowered.locals);
+            conditions.extend(lowered.conditions);
+        }
+        Ok(quote!(::musce::action::schema::Formula::new(
+            vec![#(#formula_locals),*],
+            vec![#(#conditions),*],
+        )))
+    }
+
     fn lower_condition(
         &mut self,
         expression: &Expr,
         locals: &HashMap<String, Sort>,
         negated: bool,
+        allow_results: bool,
     ) -> Result<LoweredConditions> {
         if let Expr::Call(call) = unparen(expression) {
             let function = expression_path(&call.func, "expected a condition function")?;
@@ -183,7 +247,7 @@ impl<'a> Lowering<'a> {
             match name.to_string().as_str() {
                 "not" => {
                     let argument = one_argument(call, "not")?;
-                    return self.lower_condition(argument, locals, !negated);
+                    return self.lower_condition(argument, locals, !negated, allow_results);
                 }
                 "distinct" => {
                     if negated {
@@ -193,8 +257,8 @@ impl<'a> Lowering<'a> {
                         ));
                     }
                     let [left, right] = two_arguments(call, "distinct")?;
-                    let left = self.term(left, locals, false)?;
-                    let right = self.term(right, locals, false)?;
+                    let left = self.term(left, locals, allow_results)?;
+                    let right = self.term(right, locals, allow_results)?;
                     return Ok(LoweredConditions::one(quote!(
                         ::musce::action::schema::Condition::Distinct {
                             left: #left,
@@ -210,8 +274,8 @@ impl<'a> Lowering<'a> {
                         ));
                     }
                     let [left, right] = two_arguments(call, "same_locus")?;
-                    let left = self.term(left, locals, false)?;
-                    let right = self.term(right, locals, false)?;
+                    let left = self.term(left, locals, allow_results)?;
+                    let right = self.term(right, locals, allow_results)?;
                     let local_name = format!("__musce_same_locus_{}", self.synthetic_local);
                     self.synthetic_local += 1;
                     let local_id = quote!(::musce::action::schema::LocalId::new(#local_name)
@@ -253,7 +317,7 @@ impl<'a> Lowering<'a> {
                 "unsupported condition; use the closed affordance vocabulary",
             ));
         };
-        self.lower_method_condition(call, locals, negated)
+        self.lower_method_condition(call, locals, negated, allow_results)
     }
 
     fn lower_method_condition(
@@ -261,16 +325,17 @@ impl<'a> Lowering<'a> {
         call: &ExprMethodCall,
         locals: &HashMap<String, Sort>,
         negated: bool,
+        allow_results: bool,
     ) -> Result<LoweredConditions> {
         let method = call.method.to_string();
-        let entity = self.term(&call.receiver, locals, false)?;
+        let entity = self.term(&call.receiver, locals, allow_results)?;
         let args: Vec<_> = call.args.iter().collect();
         let condition = match method.as_str() {
             "relation_is" | "relation_is_not" => {
                 require_argument_count(call, 2)?;
                 let relation = expression_path(args[0], "expected a relation type path")?.clone();
                 let field = self.relation(relation);
-                let target = self.term(args[1], locals, false)?;
+                let target = self.term(args[1], locals, allow_results)?;
                 let is_not = (method == "relation_is_not") ^ negated;
                 let target = if is_not {
                     quote!(::musce::action::schema::OptionalEntity::IsNot(#target))
@@ -315,7 +380,7 @@ impl<'a> Lowering<'a> {
             }
             "at_locus" | "not_at_locus" => {
                 require_argument_count(call, 1)?;
-                let locus = self.term(args[0], locals, false)?;
+                let locus = self.term(args[0], locals, allow_results)?;
                 let is_not = (method == "not_at_locus") ^ negated;
                 let locus = if is_not {
                     quote!(::musce::action::schema::OptionalEntity::IsNot(#locus))
@@ -374,7 +439,7 @@ impl<'a> Lowering<'a> {
                                 "expected Eq, Ne, Lt, Le, Gt or Ge",
                             ));
                         }
-                        let other = self.term(args[2], locals, false)?;
+                        let other = self.term(args[2], locals, allow_results)?;
                         quote!(Compare(::musce::action::schema::Comparison::#op, #other))
                     }
                     _ => {
@@ -588,73 +653,19 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
 
     let mut guards = Vec::new();
     for guard in &definition.guards {
-        let mut locals = HashMap::new();
-        let expressions = match &guard.formula {
-            FormulaDecl::One(expression) => vec![expression],
-            FormulaDecl::Block { local, conditions } => {
-                if let Some(local) = local {
-                    validate_identifier(&local.name, "local")?;
-                    let name = local.name.unraw().to_string();
-                    if name == "Actor" {
-                        return Err(syn::Error::new(
-                            local.name.span(),
-                            "Actor is supplied by the execution context and cannot be a formula local",
-                        ));
-                    }
-                    if name.starts_with("__musce_") {
-                        return Err(syn::Error::new(
-                            local.name.span(),
-                            "local names beginning with __musce_ are reserved",
-                        ));
-                    }
-                    if matches!(local.sort, Sort::Text) {
-                        return Err(syn::Error::new(
-                            local.name.span(),
-                            "Text locals are not enumerable",
-                        ));
-                    }
-                    if lowering.parameters.contains_key(&name) {
-                        return Err(syn::Error::new(
-                            local.name.span(),
-                            "a formula local cannot shadow a parameter",
-                        ));
-                    }
-                    locals.insert(name, local.sort.clone());
-                }
-                conditions.iter().collect()
-            }
-        };
-
-        let mut formula_locals = Vec::new();
-        if let FormulaDecl::Block {
-            local: Some(local), ..
-        } = &guard.formula
-        {
-            let name = local.name.unraw().to_string();
-            let sort = local.sort.schema_sort();
-            formula_locals.push(quote!(::musce::action::schema::Local::new(
-                ::musce::action::schema::LocalId::new(#name)
-                    .expect("macro-validated local id"),
-                #sort,
-            )));
-        }
-        let mut conditions = Vec::new();
-        for expression in expressions {
-            let lowered = lowering.lower_condition(expression, &locals, false)?;
-            formula_locals.extend(lowered.locals);
-            conditions.extend(lowered.conditions);
-        }
+        let formula = lowering.formula(&guard.formula, false)?;
         let reason = &guard.reason;
-        guards.push(quote!(::musce::action::schema::Guard::new(
-            ::musce::action::schema::Formula::new(
-                vec![#(#formula_locals),*],
-                vec![#(#conditions),*],
-            ),
-            #reason,
-        )));
+        guards.push(quote!(::musce::action::schema::Guard::new(#formula, #reason)));
     }
 
     let contract = outcomes::contract(&definition, &mut lowering)?;
+    let result_constraint = if let Some(formula) = &definition.result_constraint {
+        lowering.select_roles(&definition, &definition.intent);
+        let formula = lowering.formula(formula, true)?;
+        Some(quote!(.with_result_constraint(#formula)))
+    } else {
+        None
+    };
 
     let resolution = match definition.resolution.to_string().as_str() {
         "Deterministic" => quote!(::musce::action::schema::Resolution::Deterministic),
@@ -802,7 +813,7 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
                     #contract,
                     #gate,
                     #resolution,
-                )#discovery
+                )#result_constraint #discovery
             }
 
             fn decode_inputs(

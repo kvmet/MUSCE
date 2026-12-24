@@ -148,10 +148,11 @@ extends to successful X1 traces under the following premises. It preserves
 plan keys and predicted costs. It need not preserve order or work to cutoff.
 
 1. Retain both core premises. Include identities named by requests,
-   templates, fixed data, readers, exclusions and callback context in
-   the initial frontier check. Keep payloads fixed.
-2. For the core permutations and frontier compaction, template expansion,
-   fixed-field transport, membership and readers commute with renaming.
+   providers, result filters, templates, fixed data, readers, exclusions
+   and callback context in the initial frontier check. Keep payloads fixed.
+2. Under the core permutations and frontier compaction, renaming must
+   preserve ordinary candidate membership and both result filters.
+   Template expansion, fixed fields, membership and readers commute with renaming.
    Transport Entity fields as identities. Keep gauge and value IDs fixed.
 3. The weight on corresponding modeled pairs is invariant under that
    transport and frontier change, with the snapshot held fixed.
@@ -160,7 +161,8 @@ plan keys and predicted costs. It need not preserve order or work to cutoff.
 all births to the successive canonical slots in Create order. Earlier
 ordinary results move with their later uses. The initial node is fixed.
 At each step the certificate follows by the same capacity argument.
-Active role keys and labels stay fixed. C-T2.1 through C-T2.3 commute
+Active role keys and labels stay fixed. Premise 2 preserves domain membership
+and the truth of both result filters. C-T2.1 through C-T2.3 commute
 with transport because normalized assignments and every repair use
 identity equality and the transported graph. Fixed values move by premise
 2. Optional opaque choices satisfy identical clauses at the transported

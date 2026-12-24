@@ -8,10 +8,6 @@
 > `take_from`, `drop`, `put`, `eat`, `give`, `go`, `say`, and `attack` affordances exercise generated
 > registration, binding, execution, and narration.
 
-The authoring language resembles a typed function signature with a logical
-contract around an ordinary Rust implementation. It removes parameter-id and
-type-erasure bookkeeping without creating another semantic model.
-
 ## Declaration shape
 
 ```rust
@@ -63,11 +59,8 @@ in the template. Omit only entities determined by the guards, as in
 `discover "go {exit}";` where `exit.relation_is(LeadsTo, destination)`
 supplies the destination. A usage must fit on one line with matched braces.
 
-Each `requires` entry is an ordered guard written as
-`condition => refusal_reason`. Together the conditions form the affordance's
-conjunctive precondition. Perform reports the first failed guard in declaration
-order; the planner reads only the conditions, and the refusal prose never
-affects planning.
+Write guards as `condition => refusal_reason` under `requires`. All must
+hold. Perform reports the first failed guard in declaration order.
 
 Only `gate`, `resolution` and `execute` are required. Omitted guards, guarantees,
 intent and outcomes are empty. Guarantees apply to every commit. Planner-eligible
@@ -158,6 +151,11 @@ from a gauge's symbolic id.
 
 Declare each role where it applies. The macro assigns one `ParameterId` to
 each name and checks that repeated declarations agree on the sort.
+For an ordinary Entity result, put `predict_when` after guarantees and
+intent, before outcomes. For example, `guarantees -> (found: Entity) {}`
+can use `predict_when found.relation_is(Containment, chest);`. Use the
+guard formula syntax with access to all predicted roles. This filter
+only affects [prediction](affordance-contracts.md#modeled-state).
 
 ```rust
 affordance! {

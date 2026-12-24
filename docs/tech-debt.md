@@ -3,20 +3,6 @@
 Work left for later on purpose. Each item says what it is, why it waits, and
 what done looks like. Delete an item when it is done.
 
-## Destroying an unallocated ID blocks a later Create
-
-Call [`StateRegistry::successors`](../musce_action/src/state/successor.rs)
-with `Destroy` on a constant equal to `World::next_id()`. The node records
-the unused ID as dead. A plain `Create` from that node returns no successors.
-The same `Create` from the original node returns one.
-
-Layer 0 rejects constants at or above the frontier before search. Address
-this before relying on direct successors with unrestricted constants.
-
-Done when a regression test shows that destroying an unallocated ID leaves
-the next creation's binding, liveness and frontier unchanged relative to
-creating from the original node. A real destruction must still take effect.
-
 ## `too_many_arguments` allows
 
 Twelve functions silence `clippy::too_many_arguments`. Some take arguments that

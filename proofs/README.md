@@ -59,6 +59,7 @@ lists the theorems and the CPU limited check.
 [X1 declarations](../docs/proofs/affordance-planning/lean-coverage.md#x1-declarations).
 [Planning/Templates.lean](Planning/Templates.lean) covers creation defaults.
 [Planning/Modeled.lean](Planning/Modeled.lean) covers fixed inputs and gauge choices.
+[Planning/Results.lean](Planning/Results.lean) covers ordinary binding and both filters.
 With L0 built, run the checks in order from `proofs/`.
 
 ```sh
@@ -67,6 +68,7 @@ LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Evaluation
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Contracts.olean Planning/Contracts.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Templates.olean Planning/Templates.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 Planning/Modeled.lean
+LEAN_NUM_THREADS=2 lake env lean -j2 Planning/Results.lean
 ```
 
 ## L0: the affordance-planning formalization

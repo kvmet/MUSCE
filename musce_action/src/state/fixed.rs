@@ -14,7 +14,7 @@ use crate::schema::{
 impl StateRegistry {
     /// The only candidate `local` can take for `formula` to hold, when a
     /// condition fixes it from a term already known, or `None` when no
-    /// condition does. Charges one unit for the read.
+    /// condition does. Charge the read and each ancestor visited.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn fixed_candidates<S: StateReads + ?Sized>(
         &self,
@@ -51,16 +51,18 @@ impl StateRegistry {
                 return Ok(None);
             };
             let read = match condition {
-                Condition::LocusOf { .. } => reads.locus(self, subject),
-                Condition::RelationTarget { relation, .. } => {
-                    reads.relation_target(self, relation, subject)
-                }
+                Condition::LocusOf { .. } => reads.locus_metered(self, subject, meter),
+                Condition::RelationTarget { relation, .. } => reads
+                    .relation_target(self, relation, subject)
+                    .map_err(Abort::Error),
                 _ => unreachable!("only the two fixing conditions reach the read"),
             };
-            let Ok(value) = read else {
-                return Ok(None);
+            let value = match read {
+                Ok(value) => value,
+                Err(Abort::Error(_)) => return Ok(None),
+                Err(Abort::Exhausted) => return Err(Abort::Exhausted),
             };
-            if formula.reads_gauge()
+            if (outcome.is_some() || formula.reads_gauge())
                 && value.is_some()
                 && let WitnessDomain::LiveKnown(known) = domain
             {

@@ -358,10 +358,9 @@ fn a_fixed_local_charges_its_read_and_one_candidate() {
             &mut Meter::new(budget),
         )
     };
-    // The read, the one candidate, and the condition: 3 units of the 13 the
-    // six live candidates would take.
-    assert_eq!(run(3), Ok(true));
-    assert_eq!(run(2), Err(Abort::Exhausted));
+    // The shortcut and the condition each visit the room once.
+    assert_eq!(run(5), Ok(true));
+    assert_eq!(run(4), Err(Abort::Exhausted));
 }
 
 /// A drawn world, the changes a node makes to it, and a one-guard schema

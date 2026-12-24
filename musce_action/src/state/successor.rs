@@ -8,6 +8,7 @@
 //! Controls edge on its path changed.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::ops::ControlFlow;
 
 use musce_core::{Cascade, Containment, Controls, EntityId, Focus, Relation, RelationError};
 
@@ -19,6 +20,8 @@ use crate::schema::{
 };
 
 mod gauges;
+mod results;
+pub use results::{CandidateContext, Candidates, ResultCandidates, ResultRequest};
 #[cfg(test)]
 mod tests;
 
@@ -30,8 +33,7 @@ pub enum SuccessorError {
     /// The world registers no relation under this tag.
     UnknownRelationKind(RelationId),
     InvalidTemplate(String),
-    /// The construction binds only Create results, and no Create names this
-    /// result.
+    /// Only Entity roles can enter the prediction.
     UnmodeledResult(ParameterId),
 }
 
@@ -81,11 +83,19 @@ struct Patch {
 
 type Charged<T> = Result<T, Abort<SuccessorError>>;
 
+fn evaluation_error(error: EvaluationError) -> Abort<SuccessorError> {
+    Abort::Error(SuccessorError::Evaluation(error))
+}
+
+fn evaluation_abort(error: Abort<EvaluationError>) -> Abort<SuccessorError> {
+    match error {
+        Abort::Exhausted => Abort::Exhausted,
+        Abort::Error(e) => evaluation_error(e),
+    }
+}
+
 impl StateRegistry {
-    /// Every successor under one action, including joint gauge choices and
-    /// targets for each relation slot the effects require set but do not pin.
-    /// An empty list means the effects cannot hold together, or the identity
-    /// space cannot hold the Create results.
+    /// Collect successors without ordinary result candidates.
     pub fn successors<'w>(
         &self,
         node: &Node<'w>,
@@ -93,18 +103,49 @@ impl StateRegistry {
         action: &Action,
         meter: &mut Meter,
     ) -> Charged<Vec<Successor<'w>>> {
-        let created = creation_order(schema, meter)?;
-        meter.charge()?;
-        let mut base = node.clone();
-        let Some(born) = base.allocate(created.len()) else {
-            return Ok(Vec::new());
-        };
-        let outcome = bind_results(schema, &created, &born)?;
-        let mut patch = self.normalize(schema, action, &outcome, meter)?;
-        patch.must_live.extend(&born);
+        let mut out = Vec::new();
+        let _ = self.visit_successors(
+            node,
+            schema,
+            action,
+            ResultRequest::default(),
+            meter,
+            |s, _| {
+                out.push(s);
+                ControlFlow::Continue(())
+            },
+        )?;
+        Ok(out)
+    }
+}
+
+struct Prediction<'a, 'w> {
+    state: &'a StateRegistry,
+    node: &'a Node<'w>,
+    schema: &'a AffordanceSchema,
+    action: &'a Action,
+}
+
+impl<'w> Prediction<'_, 'w> {
+    fn expand(
+        &self,
+        mut base: Node<'w>,
+        born: &[EntityId],
+        outcome: &ActionResults,
+        meter: &mut Meter,
+        emit: &mut impl FnMut(Successor<'w>, &mut Meter) -> ControlFlow<()>,
+    ) -> Charged<ControlFlow<()>> {
+        let Self {
+            state,
+            node,
+            schema,
+            action,
+        } = *self;
+        let mut patch = state.normalize(schema, action, outcome, meter)?;
+        patch.must_live.extend(born);
         for (role, id) in &schema.contract().templates {
             meter.charge()?;
-            let template = self.templates.get(id).ok_or_else(|| {
+            let template = state.templates.get(id).ok_or_else(|| {
                 Abort::Error(SuccessorError::InvalidTemplate(format!(
                     "unknown template {id}"
                 )))
@@ -122,7 +163,7 @@ impl StateRegistry {
                 meter.charge()?;
                 let key = (entity, relation.clone());
                 if !node.contains(target) {
-                    return Ok(Vec::new());
+                    return Ok(ControlFlow::Continue(()));
                 }
                 if let Some(clauses) = patch.relations.get_mut(&key) {
                     clauses.default = Some(target);
@@ -132,11 +173,11 @@ impl StateRegistry {
             }
         }
         let Some(slots) = resolve_slots(&base, &patch) else {
-            return Ok(Vec::new());
+            return Ok(ControlFlow::Continue(()));
         };
-        let components: Vec<_> = match resolve_components(self, node.frontier, &base, &patch) {
+        let components: Vec<_> = match resolve_components(state, node.frontier, &base, &patch) {
             Some(components) => components,
-            None => return Ok(Vec::new()),
+            None => return Ok(ControlFlow::Continue(())),
         };
         let open: Vec<usize> = (0..slots.len())
             .filter(|&i| matches!(slots[i].1, Slot::Present(None)))
@@ -145,13 +186,13 @@ impl StateRegistry {
         let live = if open.is_empty() {
             Vec::new()
         } else {
+            meter.charge_n(base.live_scan_cost())?;
             base.live()
         };
         if !open.is_empty() && live.is_empty() {
-            return Ok(Vec::new());
+            return Ok(ControlFlow::Continue(()));
         }
         let mut choice = vec![0usize; open.len()];
-        let mut out = Vec::new();
         loop {
             meter.charge()?;
             let mut targets: Vec<((EntityId, RelationId), Option<EntityId>)> = slots
@@ -164,21 +205,31 @@ impl StateRegistry {
                 targets[slot].1 = Some(live[choice[at]]);
             }
             if let Some(child) = build(&base, &slots, &targets, &components, &patch, meter)?
-                && self.fixed_preserved(node, &child, &components, meter)?
+                && state.fixed_preserved(node, &child, &components, meter)?
             {
-                patch.gauges.expand(self, node, child, meter, |node| {
-                    out.push(Successor {
-                        results: outcome.clone(),
-                        node,
-                    });
-                })?;
+                let flow = patch
+                    .gauges
+                    .expand(state, node, child, meter, |node, meter| {
+                        emit(
+                            Successor {
+                                results: outcome.clone(),
+                                node,
+                            },
+                            meter,
+                        )
+                    })?;
+                if flow.is_break() {
+                    return Ok(flow);
+                }
             }
             if !advance(&mut choice, live.len()) {
-                return Ok(out);
+                return Ok(ControlFlow::Continue(()));
             }
         }
     }
+}
 
+impl StateRegistry {
     fn fixed_preserved(
         &self,
         before: &Node<'_>,
@@ -195,7 +246,7 @@ impl StateRegistry {
             {
                 let previous = before
                     .component_present(self, id, *entity)
-                    .map_err(|e| Abort::Error(SuccessorError::Evaluation(e)))?;
+                    .map_err(evaluation_error)?;
                 if previous != *present {
                     return Ok(false);
                 }
@@ -215,17 +266,15 @@ impl StateRegistry {
         let entity = |term: &Term| -> Result<EntityId, Abort<SuccessorError>> {
             let value = self
                 .resolve_ground_term(term, schema, action, Some(outcome))
-                .map_err(|error| Abort::Error(SuccessorError::Evaluation(error)))?;
+                .map_err(evaluation_error)?;
             value.as_entity().ok_or_else(|| {
                 Abort::Error(SuccessorError::Evaluation(EvaluationError::ExpectedEntity(
                     value.sort(),
                 )))
             })
         };
-        let kind = |component: &ComponentId| {
-            self.component_kind(component)
-                .map_err(|error| Abort::Error(SuccessorError::Evaluation(error)))
-        };
+        let kind =
+            |component: &ComponentId| self.component_kind(component).map_err(evaluation_error);
         for effect in schema.contract().prediction().effects() {
             meter.charge()?;
             match effect {
@@ -286,14 +335,14 @@ impl StateRegistry {
                     gauge,
                     value,
                 } => {
-                    let rank = self.value_index(gauge, value).map_err(gauges::error)?;
+                    let rank = self.value_index(gauge, value).map_err(evaluation_error)?;
                     patch.gauges.assign(entity(subject)?, gauge, Some(rank));
                 }
                 Effect::ClearGauge {
                     entity: subject,
                     gauge,
                 } => {
-                    self.gauge_size(gauge).map_err(gauges::error)?;
+                    self.gauge_size(gauge).map_err(evaluation_error)?;
                     patch.gauges.assign(entity(subject)?, gauge, None);
                 }
                 Effect::ShiftGauge {
@@ -301,7 +350,7 @@ impl StateRegistry {
                     gauge,
                     direction,
                 } => {
-                    self.require_measure(gauge).map_err(gauges::error)?;
+                    self.require_measure(gauge).map_err(evaluation_error)?;
                     patch.gauges.shift(entity(subject)?, gauge, *direction);
                 }
             }
@@ -339,25 +388,6 @@ fn creation_order<'s>(
         }
     }
     Ok(order)
-}
-
-/// Bind the predicted roles in Create order.
-fn bind_results(
-    schema: &AffordanceSchema,
-    created: &[&ParameterId],
-    born: &[EntityId],
-) -> Charged<ActionResults> {
-    let bindings: BTreeMap<_, _> = created
-        .iter()
-        .zip(born)
-        .map(|(&id, &entity)| (id.clone(), Value::Entity(entity)))
-        .collect();
-    for id in schema.contract().prediction().roles() {
-        if !bindings.contains_key(id) {
-            return Err(Abort::Error(SuccessorError::UnmodeledResult(id.clone())));
-        }
-    }
-    Ok(ActionResults::new(bindings))
 }
 
 fn link_relation(tag: &str) -> RelationId {
@@ -541,7 +571,13 @@ fn build<'w>(
 /// source whose `DespawnSources` target dies, until no more die. A root that is
 /// already dead has no live source, so it adds nothing.
 fn closure(node: &Node<'_>, roots: &[EntityId], meter: &mut Meter) -> Charged<BTreeSet<EntityId>> {
-    let mut dead: BTreeSet<EntityId> = roots.iter().copied().collect();
+    let mut dead = BTreeSet::new();
+    for &entity in roots {
+        meter.charge()?;
+        if node.contains(entity) {
+            dead.insert(entity);
+        }
+    }
     let mut pending: Vec<EntityId> = dead.iter().copied().collect();
     let cascading: Vec<RelationId> = node
         .world()

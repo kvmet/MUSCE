@@ -28,7 +28,7 @@ use crate::state::{
 mod validation;
 
 use validation::validate_schema;
-pub(crate) use validation::{validate_formula, validate_signature};
+pub(crate) use validation::{validate_formula, validate_result_constraint, validate_signature};
 
 #[cfg(test)]
 mod tests;

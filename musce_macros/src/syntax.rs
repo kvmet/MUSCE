@@ -8,6 +8,7 @@ mod kw {
     syn::custom_keyword!(requires);
     syn::custom_keyword!(guarantees);
     syn::custom_keyword!(intent);
+    syn::custom_keyword!(predict_when);
     syn::custom_keyword!(outcomes);
     syn::custom_keyword!(exhaustive);
     syn::custom_keyword!(gate);
@@ -27,6 +28,7 @@ pub(crate) struct Definition {
     pub(crate) guarantees: Part,
     pub(crate) templates: Vec<(Ident, LitStr)>,
     pub(crate) intent: Part,
+    pub(crate) result_constraint: Option<FormulaDecl>,
     pub(crate) outcomes: Vec<(Ident, Part)>,
     pub(crate) exhaustive: bool,
     pub(crate) discover: Option<LitStr>,
@@ -88,6 +90,14 @@ impl Parse for Definition {
         for part in std::iter::once(&mut guarantees).chain(intent.iter_mut()) {
             crate::outcomes::take_templates(part, &mut templates)?;
         }
+        let result_constraint = if body.peek(kw::predict_when) {
+            body.parse::<kw::predict_when>()?;
+            let formula = body.parse()?;
+            body.parse::<Token![;]>()?;
+            Some(formula)
+        } else {
+            None
+        };
         let exhaustive = body.parse::<Option<kw::exhaustive>>()?.is_some();
         let mut outcomes = Vec::new();
         if exhaustive || body.peek(kw::outcomes) {
@@ -162,6 +172,7 @@ impl Parse for Definition {
             guarantees,
             templates,
             intent,
+            result_constraint,
             outcomes,
             exhaustive,
             discover,
@@ -287,7 +298,7 @@ pub(crate) struct GuardDecl {
     pub(crate) reason: LitStr,
 }
 
-impl Parse for GuardDecl {
+impl Parse for FormulaDecl {
     fn parse(input: ParseStream<'_>) -> Result<Self> {
         let formula = if input.peek(kw::exists) {
             input.parse::<kw::exists>()?;
@@ -314,6 +325,13 @@ impl Parse for GuardDecl {
         } else {
             FormulaDecl::One(input.parse()?)
         };
+        Ok(formula)
+    }
+}
+
+impl Parse for GuardDecl {
+    fn parse(input: ParseStream<'_>) -> Result<Self> {
+        let formula = input.parse()?;
         input.parse::<Token![=>]>()?;
         let reason = input.parse()?;
         input.parse::<Token![;]>()?;

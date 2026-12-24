@@ -83,6 +83,21 @@ same pair of observations. `examples` checks shifts and absence on the Load
 scale. The model assumes coherent inputs and a repaired native candidate.
 Full enumeration and core preservation remain open.
 
+## X1 ordinary results
+
+> Status: [Results.lean](../../../proofs/Planning/Results.lean) covers the
+> role product and predecessor filters in X1-D2.4. Both are reviewed.
+
+`tuples_exact` gives membership for a list of distinct ordinary roles.
+`exact_roles` and `predicted_roles` combine the fixed Create bindings with
+the product to cover exactly the active roles. `unrestricted` embeds bounded
+app domains in the full identity space. `resolved` supplies a binding for
+each result term in scope. `predict_exact` uses X1-T1.2 for both formulas
+on the same predecessor. The proof assumes registered vocabulary, scoped
+formulas, a valid role partition and supplied finite domains. It covers
+tuple membership. Allocation, native repairs, joint gauge enumeration and
+metered traversal still need the full transition proof.
+
 ## Section 1
 
 | Item | Lean | Verdict |

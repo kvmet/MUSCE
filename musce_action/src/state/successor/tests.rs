@@ -11,6 +11,7 @@ use crate::{Abort, Gate, GaugeDirection, GaugeId, Meter};
 
 mod create;
 mod gauges;
+mod results;
 mod scenarios;
 
 struct Likes;

@@ -249,3 +249,38 @@ mod open_outcome {
         ));
     }
 }
+
+affordance! {
+    search(chest: Entity) {
+        guarantees -> (found: Entity) {}
+        predict_when found.relation_is(musce::world::Containment, chest);
+        gate Open;
+        resolution Deterministic;
+        execute search;
+    }
+}
+
+fn search(_: &mut PerformCtx<'_>, input: &SearchInputs) -> TypedHandlerOutcome<SearchResults> {
+    TypedHandlerOutcome::committed(SearchResults { found: input.chest })
+}
+
+#[test]
+fn a_prediction_filter_is_neither_a_guard_nor_a_promise() {
+    let mut world = World::new();
+    let actor = world.spawn(EntityBuilder::new()).unwrap();
+    let chest = world.spawn(EntityBuilder::new()).unwrap();
+    let mut state = StateRegistry::new();
+    let definition = Search::register(&mut state).unwrap();
+    assert!(definition.schema().result_constraint().is_some());
+    let mut builder = AffordanceRegistryBuilder::new(state);
+    builder.register_typed(definition).unwrap();
+    let registry = builder.build(&world).unwrap();
+    let action = search_action(actor, chest);
+    let before = EffectOracle::capture(&registry, &world, &action).unwrap();
+    let result = perform(&registry, &mut world, &action);
+    assert_eq!(
+        result.bindings()[&ParameterId::new("found").unwrap()].as_entity(),
+        Some(chest)
+    );
+    before.verify(&registry, &world, &result).unwrap();
+}

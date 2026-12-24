@@ -55,20 +55,18 @@ that the budget ran out: it never makes a guard false or a route absent. The
 charge per unit of work is Rust's own; the planning proofs fix only that a
 completed answer is the specified answer.
 
-`StateRegistry::evaluate_metered` charges one unit per condition read and one per
-local candidate bound, and stops at the first false condition. Gauge
-formulas also charge for validating parameters, locals and conditions,
-each gauge read, each declared input read and each identity in a scanned
-domain. A scan of known identities includes those that are no longer live.
-A fixed witness shortcut stops at an earlier gauge condition to preserve
-reader errors. A local that a
-`LocusOf(u, Is(l))` or `RelationTarget(u, r, Is(l))` condition fixes from a term
-already known takes only the value that read gives, for one more unit, since the
-condition holds for no other. Its
-`WitnessDomain` is `Live` (every live entity) or `LiveKnown` (the live members of
-a supplied set), the two Entity local domains of C-D1.5. `evaluate`, which
-dispatch, offers, and the effect oracle call, is the same evaluator under a budget
-no call can spend, so every guard check runs one function.
+`StateRegistry::evaluate_metered` uses an explicit stack for local bindings.
+It charges one unit per candidate bound and condition tested, stopping at
+the first false condition. A `LocusOf` lookup also charges one unit per
+ancestor visited. If `LocusOf` or `RelationTarget` fixes a local, the
+evaluator charges the lookup and tries only the resulting value. The
+shortcut stops at an earlier gauge condition to preserve reader errors.
+
+Gauge formulas and prediction filters also pay for validation and domain
+scans. A scan of known identities includes those that are no longer live.
+Each gauge read and declared input read costs one unit. `WitnessDomain`
+selects all live entities or the live members of a supplied set.
+Dispatch, offers and the effect oracle use `evaluate` with an unlimited budget.
 
 `AffordanceRegistry::blocked` is the performer's pre-handler check: actor and
 Entity-input liveness, then the gate, then the guards in order, returning the
@@ -78,14 +76,10 @@ it at a modeled node, so the two cannot disagree on applicability.
 
 ## Modeled state
 
-`evaluate_metered` reads through the sealed `StateReads` trait, implemented by
-`World` and by `Node`. A `Node` is a borrowed `World` plus a sparse delta: deaths,
-relation targets keyed by source and tag, and stored-component presence keyed by
-entity and tag. A slot the delta does not name reads from the world, so a planning
-step copies only what it changes. A dead entity reads as absent, with no relation
-targets and no components. A node also carries an allocation frontier, which
-starts at `World::next_id`, and the identities it has allocated, which start
-live with any [template defaults](affordances.md#creation-templates).
+`evaluate_metered` reads either a `World` or a `Node` through `StateReads`.
+A node borrows the world and records sparse edits. Dead entities have no
+components or links. Allocation starts at `World::next_id` with any
+[template defaults](affordances.md#creation-templates).
 Explicit assignments replace defaults. Link presence keeps a default
 target until repair. After repair only explicit clauses must hold.
 Id and relation-link presence derive from liveness and
@@ -98,19 +92,21 @@ sets one relation target or stored component and keeps the node coherent: it
 refuses a dead endpoint, a cycle in an acyclic relation, liveness, the identity
 and link components, and Controls and Focus.
 
-`successors(node, schema, action, meter)` returns every successor of one
-action (C-D2.4 to C-D2.9), each with the result binding that reaches it.
-Create results take canonical identities (D4.8): each Create parameter, in the
-order of its last Create effect, gets the next identity from the frontier, and
-the successor's frontier advances past them. A frontier past `u64::MAX` gives
-no successor. Every Create result must be live at the end. The planner admits a schema only if each
-result has a Create. Direct successor construction reports `UnmodeledResult`
-for any ordinary result. Execution still accepts ordinary typed results. Effects are normalized by resolved slot:
-a relation-link component write is a relation clause and `SetComponent(Id)`
+`StateRegistry::visit_successors` visits one prediction at a time.
+Pass a [ResultRequest](../../musce_action/src/state/successor/results.rs)
+with an app provider for ordinary Entity roles. Without one, an action
+requiring such a role has no predictions. `successors` collects with no
+provider. The planner still requires Create for every result.
+[Binding rules](../proofs/affordance-planning/x1-02-transitions.md#x1-d24-predicted-successor-enumeration)
+cover the two filters, candidate order and stopping.
+
+Each Create takes a fresh ID at the frontier in last Create order.
+Overflow or a dead Create result rules out the candidate. Destruction
+ignores unallocated IDs. Effects are normalized by resolved slot.
+A relation-link component write is a relation clause and `SetComponent(Id)`
 requires a live entity. Clauses on one slot must agree, and a positive clause
 needs live endpoints. A slot required set but not pinned yields one successor
-per live target. An empty list means the effects cannot hold together; it is
-never an error. `Destroy` and `RemoveComponent(Id)` are death roots. The
+per live target. An empty list means no prediction qualified. `Destroy` and `RemoveComponent(Id)` are death roots. The
 closure kills every live source whose `DespawnSources` target dies, over the
 patched graph, so an explicit detach in the same action rescues a source. Each
 survivor pointing into the dead set is then repaired from the patched graph:

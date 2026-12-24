@@ -109,7 +109,7 @@ fn the_identity_space_bounds_allocation() {
 }
 
 #[test]
-fn a_result_no_create_binds_is_an_error() {
+fn an_ordinary_result_without_a_provider_has_no_successor() {
     let fx = fixture([None; 3], [None; 3], false);
     let result = Parameter::new(made(0), "made", ValueSort::Entity, None).unwrap();
     let schema = AffordanceSchema::guaranteed(
@@ -131,6 +131,39 @@ fn a_result_no_create_binds_is_an_error() {
                 &mut Meter::new(u64::MAX)
             )
             .map(|nodes| nodes.len()),
-        Err(Abort::Error(SuccessorError::UnmodeledResult(made(0))))
+        Ok(0)
     );
+}
+
+#[test]
+fn destroying_an_unallocated_identity_leaves_the_next_birth_intact() {
+    let fx = fixture([None; 3], [None; 3], false);
+    let root = Node::new(&fx.world);
+    let future = EntityId(fx.world.next_id());
+    let destroy = AffordanceSchema::guaranteed(
+        AffordanceId::new("destroy").unwrap(),
+        "Destroy",
+        vec![],
+        vec![],
+        vec![Effect::Destroy {
+            entity: Term::Constant(future.into()),
+        }],
+        Gate::Open,
+        Resolution::Deterministic,
+    );
+    let run = |node, schema: &AffordanceSchema| {
+        let action = Action::new(schema.id().clone(), fx.ids[0], vec![]);
+        fx.state
+            .successors(node, schema, &action, &mut Meter::new(500))
+            .unwrap()
+            .pop()
+            .unwrap()
+    };
+    let removed = run(&root, &destroy);
+    let create = create_schema(&fx, 1);
+    let expected = run(&root, &create);
+    let actual = run(&removed.node, &create);
+    assert_eq!(actual.results, expected.results);
+    assert_eq!(actual.node.frontier, expected.node.frontier);
+    assert!(actual.node.contains(future));
 }

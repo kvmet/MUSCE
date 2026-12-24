@@ -89,7 +89,8 @@ These hold across every subsystem:
   and schema validation. *(Built: canonical identifiers, typed values and
   input declarations, role bindings, guarantees, intent, outcome tables,
   [creation templates](affordances.md#creation-templates) for live and modeled births,
-  results, typed state-reader registration, closed-condition evaluation, finite
+  [ordinary result binding](affordance-contracts.md#modeled-state) for direct predictions,
+  typed state-reader registration, closed-condition evaluation, finite
   symbol domains, qualitative gauge regions, immutable schema/handler
   registration, structural schema validation, the shared
   performer, its typed execution/observation/narration boundary, and one boot-time

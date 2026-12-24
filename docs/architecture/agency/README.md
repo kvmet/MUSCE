@@ -153,7 +153,9 @@ pass but no successor exists. Both trigger replanning. Live inputs, an admitting
 and true guards require a deterministic affordance to commit; refusal after that point is
 a contract violation, reported as an error. A contested failure triggers
 replanning from live state. A perform error stops the pursuit without replanning.
-Planning admits guarantees alone and requires Create for every result.
+[Direct predictions](../affordance-contracts.md#modeled-state) can bind
+ordinary results from app candidates. Search admits guarantees alone and
+requires Create for every result.
 Opaque affordances and schemas with creation templates stay outside planning.
 A completed search with no route lets a drive give up a goal. Exhaustion
 and the replan limit report separate outcomes.

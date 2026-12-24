@@ -360,3 +360,107 @@ fn layer_zero_excludes_even_guaranteed_creations_with_a_template() {
     assert!(accepts(vec![]));
     assert!(!accepts(vec![(param("item"), template)]));
 }
+
+#[test]
+fn search_binds_an_unknown_item_from_belief_for_take() {
+    use musce_action::state::{
+        CandidateContext, Candidates, Reading, ResultCandidates, ResultRequest, Slot, StateReads,
+    };
+    use std::ops::ControlFlow;
+    struct Contents;
+    impl ResultCandidates for Contents {
+        fn candidates<'a>(&'a self, ctx: CandidateContext<'a>) -> Candidates<'a> {
+            assert_eq!(ctx.role, &param("found"));
+            assert_eq!(ctx.action.inputs(), &[Value::Entity(ctx.known[0])]);
+            Box::new(
+                ctx.before
+                    .live()
+                    .into_iter()
+                    .filter(move |e| !ctx.known.contains(e))
+                    .map(Ok),
+            )
+        }
+    }
+    let search = schema(
+        "search",
+        vec![
+            parameter("chest", ValueSort::Entity, ParameterMode::Input),
+            parameter("found", ValueSort::Entity, ParameterMode::Result),
+        ],
+        vec![],
+        vec![],
+        Gate::Open,
+        Resolution::Deterministic,
+    )
+    .with_result_constraint(Formula::all(vec![Condition::RelationTarget {
+        source: Term::Result(param("found")),
+        relation: containment(),
+        target: OptionalEntity::Is(Term::Input(param("chest"))),
+    }]));
+    let fx = fixture_with(vec![search]);
+    let state = fx.registry.state();
+    let (chest, item) = (fx.first, fx.second);
+    let known = [chest, fx.actor];
+    let search = fx.registry.schema(&id("search")).unwrap();
+    assert!(!admitted(state, search, BOTH));
+    let action = Action::new(search.id().clone(), fx.actor, vec![chest.into()]);
+    let mut meter = Meter::new(1000);
+    let root = Node::observed(&fx.world, state, &mut meter).unwrap();
+    let mut mistaken = root.clone();
+    let run = |node, meter: &mut Meter| {
+        let mut out = Vec::new();
+        let _ = state
+            .visit_successors(
+                node,
+                search,
+                &action,
+                ResultRequest {
+                    candidates: Some(&Contents),
+                    known: &known,
+                    witnesses: WitnessDomain::LiveKnown(&known),
+                    constraint: None,
+                },
+                meter,
+                |s, _| {
+                    out.push(s);
+                    ControlFlow::Continue(())
+                },
+            )
+            .unwrap();
+        out
+    };
+    assert!(run(&root, &mut meter).is_empty());
+    mistaken
+        .believe(
+            state,
+            Slot::Relation(item, containment()),
+            Reading::Target(Some(chest)),
+            &mut meter,
+        )
+        .unwrap();
+    let mut out = run(&mistaken, &mut meter);
+    assert_eq!(out.len(), 1);
+    let step = out.pop().unwrap();
+    let mut bindings = Bindings::default();
+    bindings.record(StepId(0), &step.results);
+    let found = resolve(
+        &PlanArgument::ResultRef {
+            step: StepId(0),
+            result: param("found"),
+        },
+        &bindings,
+    )
+    .unwrap();
+    assert_eq!(found, item);
+    assert!(!known.contains(&found));
+    let take = fx.registry.schema(&id("take")).unwrap();
+    let action = Action::new(take.id().clone(), fx.actor, vec![found.into()]);
+    let out = state
+        .successors(&step.node, take, &action, &mut meter)
+        .unwrap();
+    assert_eq!(
+        out[0].node.relation_target(state, &containment(), item),
+        Ok(Some(fx.actor))
+    );
+    assert_eq!(fx.world.target_of::<Containment>(item), None);
+}

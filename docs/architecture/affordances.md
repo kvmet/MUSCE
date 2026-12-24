@@ -71,11 +71,10 @@ remain available to handlers, narration and disclosure policy.
 The host sends only bound, public, visible results, in declaration order.
 The outcome ID stays inside the engine and app.
 
-The normal authoring surface is the Rust-embedded `affordance!` description
-language specified below. It assigns the compact ids and lowers its typed names
-into this canonical representation. The canonical types remain directly
-constructible by engine internals and tests, but app content should not manually
-coordinate parameter ids or type-erased values.
+An ordinary role has no predicted Create. A schema can attach a
+`with_result_constraint` formula to filter candidate tuples on the
+predecessor. Only [prediction](affordance-contracts.md#modeled-state)
+uses this filter. The handler chooses the actual result.
 
 ## Rust-embedded affordance description language
 
@@ -130,11 +129,10 @@ exists locus:
     AtLocus(item, locus)
 ```
 
-`AtLocus` is evaluated through the engine's transitive `enclosing_locus` query, so
-nesting depth does not change its meaning. It is not a stored relation. If
-the handler needs an existential witness, it becomes an input. A freshly produced
-identity becomes a result. Effects may refer only to `Actor`, inputs, results, and
-constants.
+`AtLocus` finds the nearest containment ancestor marked `Locus`. A handler
+that needs an existential witness takes the witness as an input. A result
+can name an existing entity or a new one. Effects may refer only to
+`Actor`, inputs, results and constants.
 
 ## A closed state algebra
 

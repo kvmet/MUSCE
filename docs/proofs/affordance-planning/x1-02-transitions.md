@@ -3,7 +3,8 @@
 > Status: Rust and [Lean](lean-coverage.md#x1-declarations) cover declaration
 > selection and joint clauses. [Template defaults](lean-coverage.md#x1-templates)
 > are reviewed. [Modeled state](lean-coverage.md#x1-modeled-state) is reviewed.
-> Full enumeration and the X1-T2.1 and X1-T2.2 proofs remain open.
+> [Ordinary result binding](lean-coverage.md#x1-ordinary-results) is reviewed.
+> Full X1-T2.1 and X1-T2.2 proofs remain open.
 
 Use [X1 observations](x1-01-state-and-evaluation.md), the
 [core transition](02-transitions.md) and [allocation](03-arguments-and-allocation.md).
@@ -139,11 +140,41 @@ subjects outside the formula's witness mask.
 ## X1-D2.4 Predicted successor enumeration
 
 For each applicable label use C-D3.9 with the following construction.
-The reference ranges over the entire numeric identity space.
+The reference ranges over the entire numeric identity space. Bind every
+role in guarantees and intent once. The allocation certificate supplies
+the Create bindings. An ordinary role has no Create. Two ordinary roles
+may return the same ID or alias a Create, an input or an earlier result.
+Keep nonlive IDs. Only an explicit condition or effect can require liveness.
+
+**Production domains.** For an applicable action the app supplies one
+finite deterministic stream per ordinary role. The provider sees the
+role, action with resolved inputs, modeled predecessor and registered
+readers, known IDs and the Create bindings. The app decides which hidden
+items the actor might find. Predicting a result makes a `ResultRef`
+available for subsequent steps without extending Known. A missing provider
+or an empty domain rules out this action. Search completeness with these
+restrictions is relative to the supplied domains.
+
+**Joint filters.** Check the declaration and request formulas in that order
+on the predecessor with the whole tuple bound. Apply X1-D1.4 with Entity
+terms and locals, extending formula scope to active predicted roles only.
+Validate both filters before requesting candidates. A Create ID can be
+compared but has no predecessor reading. The witness mask limits locals
+independently of candidate knowledge. Each formula has its own locals.
+Neither filter is a dispatch guard or a promise about the handler.
+
+**Order and work.** Rust allocates canonical Create IDs. Visit ordinary
+roles in guarantee order followed by the remaining intent roles. Preserve
+the first occurrence of each ID per role. The last role varies fastest.
+Cache each stream as needed and charge every pull, duplicate, tuple test
+and emission. Returning `ControlFlow::Break` stops the role, relation and
+gauge loops immediately. The meter bounds engine work. Provider callbacks
+and iterator steps must terminate.
 
 ```text
 for each F' from F through M and each joint predicted role binding:
     require the C-D3.5 certificate for the distinct Create roles
+    require both predecessor filters under the joint binding
     resolve effects, expand templates and normalize aliases
     for each accepted native candidate:
         construct and check fixed fields
@@ -164,7 +195,8 @@ allocation, frame and joint clauses. A surviving subject keeps each
 derived reading whose inputs are unchanged.
 
 **Proof.** The active role set is finite. C-T3.3 and C-D3.9 enumerate all
-certified frontier and binding choices. For each choice expansion supplies
+certified frontier and binding choices. X1-T1.2 applied with the bound
+result terms keeps exactly the tuples meeting both filters. Expansion supplies
 one initial patch per template. C-T2.1 and C-T2.2 operate on that patched
 graph regardless of which edges came from defaults. The C-T2.3 argument
 applies with the expanded patch as the starting table for births. Final
@@ -198,7 +230,7 @@ two packs sharing a single item cannot both contain its mass.
 ## X1-T2.2 Preservation of core predictions
 
 **Claim.** Embed a core schema with its original result tuple and
-effects as the prediction, no extra clauses, empty templates and no added
+effects as the prediction, no extra clauses or filters, empty templates and no added
 fixed fields or gauges. With the same domains, each core edge has exactly
 its old successors under projection, including bindings and frontier.
 
