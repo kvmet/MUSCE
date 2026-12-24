@@ -1,9 +1,8 @@
 # Layer 0 rework register
 
-> Status: steps 1 through 7 of the rewrite to the Entity-only core are approved
-> as specification and proofs, not shipped implementation. The Extension 1
-> obligations recorded here are open. Open [obligations](obligations.md) block
-> the combined theorem.
+> Status: Layer 0 reviewed through T6.1 under D6.1. The
+> [Layer 1 decisions](#layer-1-decisions) guide the next specification.
+> Extension 1 proofs and planner integration remain open.
 
 The package is being rewritten to the Entity-only core proposed in
 [layered-language-opinion.md](layered-language-opinion.md). The opinion doc's
@@ -118,24 +117,103 @@ guard, the free actor containment, goal witness grounding, tied achievers, and
 belief roots) are in the
 [planning rework register](rework-register-planning.md).
 
- with direction effects, state
-attributes with set-to effects) owes, at minimum: conservativity over core
-truth and core-atom transitions; evaluation, frame, and effect-alignment for
-one-sided thresholds and equality atoms; the mixed case of set-to alongside
-direction on one chain; correlated readers and reader stability (O1);
-appearance, disappearance, and dead subjects under Destroy (old S2); the
-comparative atom's frame and establishment rules, including sufficient
-preconditions for direction effects; and goal satisfaction through either
-preserved existing state or a justified establishing transition. Every condition
-use needs a conforming reader; goal use does not require a producer at registration.
+### Layer 1 decisions
 
-The gauge-internal design decisions (the measure versus state-attribute split,
-conforming readers for condition use, and keeping raw level constants out of
-formulas with the one-sided interior threshold proof) are
-[layered-language-opinion.md](layered-language-opinion.md) recommendations,
-ratified when Extension 1 is designed, not now: the Layer 0 core carries no
-gauge atoms or effects, so none is approved specification. See the README's
-Layer 0 decision list, which separates what Sections 1 through 4 approved from these.
+> Status: Agreed design for Extension 1. Formal definitions, proof review
+> and implementation remain open. The [current contracts](../../architecture/affordance-contracts.md)
+> still govern Layer 0. In particular, its advertised effects remain binding.
+
+**State.** Measures and state attributes share a finite set of named values
+per gauge. Both support `Is`, `IsNot`, `IsSet`, `IsUnset`, `Set` and `Clear`.
+Measures add a total order, inclusive one-sided thresholds and strict
+`Up` and `Down`. Raw constants stay outside formulas. Absence lies outside
+the order and satisfies `IsNot(value)`. Comparing two subjects requires
+defined readings of the same gauge. Every condition needs a conforming
+reader. A goal can use an existing value even if no action produces it.
+
+**What an action offers.**
+
+- Intent tells the planner why to try an action. A heal can fall short of a
+  region change or even hurt the patient. Intent alone establishes no fact.
+- Guarantees hold across every resolved outcome, including gameplay failures.
+  A spell can spend mana on every cast. A block or refusal before resolution
+  spends none. A deterministic action must commit once dispatch succeeds.
+- A declared outcome adds promises specific to that outcome. A successful
+  heal can promise `Health Up`. A backlash can promise `Health Down`.
+  Resolution belongs to the app. A gameplay failure can commit changes.
+  A refusal cannot.
+- Outcome lists are open by default. Authors may declare a list exhaustive.
+  An unlisted outcome on an open list must still satisfy every guarantee.
+  Observe the result, discard the unsupported tail and replan if needed.
+  A broken guarantee, a broken promise of the selected outcome or an unlisted
+  outcome on an exhaustive list is a contract violation.
+- Keep an actor's expectations separate from these contracts. An NPC might
+  believe poison heals. Defer beliefs about actions and learning from outcomes
+  until a game needs them. A mistaken belief cannot excuse a broken guarantee.
+
+**Transitions.** Combine guarantees and the selected outcome as simultaneous
+constraints. Two `Up` effects require one strict increase. `Set(Sound)` and
+`Up` require a defined starting value below Sound. Reject static contradictions
+at registration. A contradiction specific to the binding or state rules out
+that modeled outcome. Enumerate all compatible modeled successors. The app
+owns effort estimates. Repetition belongs to pursuit.
+
+**Readers and creation.**
+
+- Derived readers evaluate at the modeled node. Restrict access to declared
+  dependencies, including component and relation queries with bound subjects,
+  fixed values and other modeled readings. Reject dependency cycles. A change
+  to query membership can affect both the old and new owners. Compute derived
+  values first, then check any promises about them. Opaque readers need
+  explicit modeled effects for the planner to predict changes.
+- Fixed inputs such as base mass stay fixed across planned transitions.
+  Check this at the commit boundary, including overwrites and in-place edits.
+  External edits between turns are permitted. Revalidate against live state.
+- New entities start with only declared state. The app defines reusable
+  templates and recipes. The engine validates and instantiates templates and
+  exposes the same initial facts and fixed values to planning. Instances are
+  independent. Defer parameterized templates until a recipe needs them.
+  Creation cannot shift an absent reading. Destruction removes the subject's
+  readings and can change readings on surviving subjects.
+
+**Achievement and maintenance.** Check the goal before each turn and again
+after validating a resolved action, before later reactions. For example,
+a dose can become empty during use and a cleanup reaction can remove the
+empty vial. The driver can observe the empty vial at commit. If the action
+itself destroys the vial, only the final state is observable. A drive can
+request the goal again if the condition later lapses. Death, depletion and
+entity destruction are separate game decisions.
+
+**Persistence and work limits.** The engine bounds planning work and reports
+why a run ended. A budget cutoff or replan limit says nothing about whether
+the goal is reachable. The app decides whether the NPC keeps the goal,
+when to retry and when to give up.
+
+**Bounded progress.** Count only supported commits that move the reading
+strictly toward a one-sided target. If the subject stays live and readable
+and no intervening change reverses progress, each such commit closes at
+least one remaining region boundary until the target holds. This bounds
+the number of progress commits needed. Attempts can fail indefinitely,
+and the app can stop pursuit at any time.
+
+**Open work.**
+
+1. Prove preservation of core truth and transitions. Cover interior
+   thresholds, mixed assignment and direction, and the conditions under
+   which changing one subject establishes a comparison with another.
+2. Define the frame for correlated readers, creation and loss of readings
+   (O1 and S2). Extend committed observations and reprove T5.4. Test changes
+   to fixed values even when component presence and gauge regions stay equal.
+3. Specify how intent guides search, how outcomes identify their result
+   bindings, and when a supported suffix can continue. Test a declared
+   backlash, an unlisted outcome and a broken guarantee separately. Extend
+   C1 without turning predictions into claims of observed success.
+4. Complete [C2](06-composition.md#d62-endpoint-pursuit-c2-form-only-owed-by-extension-1).
+   Prove the bound under continued applicability, support and the progress
+   assumptions above. Test the counterexample where a healer undoes every
+   strike between turns even though every strike strictly lowers health.
+
+### Extension 1 proof evidence
 
 The pre-rewrite gauge vocabulary leaves Layer 0 with Section 2's rework: the
 gauge rows of old D2.3, the gauge relation and frame of old D2.5 together with
