@@ -47,18 +47,21 @@ side effect. O1 supplies coherent reads, not their sufficiency for continuation.
 [Section 1](x1-01-state-and-evaluation.md) defines readings at one node.
 X1-T1.1 through X1-T1.3 are reviewed on paper. The bounded checks cover
 atom truth, selected validation and read errors, witness scope and renaming.
-They do not test app callbacks, dependency evaluation or term resolution.
-Lean counterparts and production correspondence remain open.
+App callbacks, dependency evaluation and term resolution remain untested.
 
-- O1 requires stable opaque projections and terminating derived readers
-  restricted to their declared inputs. Before applying C-T3.6, prove that
-  the actual readers preserve X1-T1.3's renaming premise.
-- S2 must explain how readings appear, change and disappear across a step.
-  A destroyed subject loses every reading. Recompute dependent readings on
-  surviving subjects, including when a query gains or loses a member.
-- O2 and C1 must cover the extended observation and the distinction between
-  an unlisted outcome and a contract violation. C2 still needs the progress
-  and interference argument in the [register](rework-register.md#layer-1-decisions).
+[Transitions](x1-02-transitions.md) and [planning](x1-02-planning.md)
+are reviewed on paper with bounded checks. Lean and Rust remain open.
+
+- O1 and S2 require stable opaque projections, complete reader dependencies
+  and fixed fields. X1-T2.1 and X1-T2.2 cover the frame and core projection.
+- X1-T2.3 covers bounded search and cutoffs. X1-T2.4 requires reader
+  and cost invariance for canonical allocation. Layer 0 filtering and
+  walk compression have no X1 preservation proof.
+- O2 and C1 must validate actual result roles, distinguish surprises from
+  broken promises, check fixed fields and justify suffixes after a commit.
+  With successor-dependent weights, unchanged labels alone cannot preserve
+  the cost after rebasing. C2 needs the progress and interference argument
+  in the [register](rework-register.md#layer-1-decisions).
 
 ## Restrictions requiring justification
 

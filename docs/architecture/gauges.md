@@ -4,6 +4,9 @@
 > excludes gauges. This page describes the ordered gauge API and its
 > intended planning use. [X1 Section 1](../proofs/affordance-planning/x1-01-state-and-evaluation.md)
 > defines the vocabulary for measures and state attributes.
+> [X1 Section 2](../proofs/affordance-planning/x1-02-transitions.md)
+> specifies predicted readings, template defaults and outcome contracts
+> on paper. The live effect contract below still governs Rust.
 
 Component presence and relations describe categorical facts. They do not describe
 an ordered quantity such as health, hunger, temperature, or affinity without

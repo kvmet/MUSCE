@@ -4,8 +4,8 @@
 > rebased execution and the travel corollary. [Lean coverage](lean-coverage.md)
 > separates machine proofs from the paper results T4.7 to T4.10.
 > [Production correspondence](implementation-correspondence.md) records
-> the narrower Rust contracts. [Extension 1](#extension-1) has reviewed
-> definitions and paper proofs for state vocabulary and evaluation.
+> the narrower Rust contracts. [Extension 1](#extension-1) is reviewed
+> on paper through transitions and planning. Execution remains open.
 
 This package defines the intended predicate, planning, and execution contract for
 `musce_action` and `musce_agency`. It is the implementation target. Architecture
@@ -98,9 +98,11 @@ agreed design. Review each part before implementing the corresponding rules.
 
 | Part | Status | Review questions |
 | --- | --- | --- |
-| 1. [State vocabulary and evaluation](x1-01-state-and-evaluation.md) | Reviewed on paper | Before reusing canonical allocation, prove that the readers and transitions preserve the required renamings. |
-| 2. Transitions and planning | Next discussion | Define [action goals](#action-goals) and target binding. How does intent guide search when outcome lists are incomplete? Define the frame for derived readings, fixed inputs and templates. Decide how outcomes bind results and which predictions can justify later steps. |
-| 3. Execution and progress | Discussion after transitions | How does the driver distinguish a surprise from a broken promise? Check achievement before cleanup, decide when to keep a suffix, extend C1 and bound progress under interference for [C2](06-composition.md#d62-endpoint-pursuit-c2-form-only-owed-by-extension-1). |
+| 1. [State vocabulary and evaluation](x1-01-state-and-evaluation.md) | Reviewed on paper | Check reader conformance before using X1-T2.4. |
+| 2A. [Action goals](x1-02-planning.md#x1-d25-queries-edges-and-goals) and [selection](x1-02-transitions.md#x1-d21-two-uses-of-a-declaration) | Reviewed on paper | Which resolutions complete an action request? |
+| 2B. [Transitions](x1-02-transitions.md) | Reviewed on paper | How does commit validation check fixed inputs and result roles? |
+| 2C. [Search and cost](x1-02-planning.md) | Reviewed on paper | When does a changed successor require repricing? |
+| 3. Execution and progress | Next discussion | How does the driver distinguish a surprise from a broken promise? Check achievement before cleanup, decide when to keep a suffix, extend C1 and bound progress under interference for [C2](06-composition.md#d62-endpoint-pursuit-c2-form-only-owed-by-extension-1). |
 
 Use the reference health gauge to check thresholds, a shirt and its colour
 to check equality, and a consumable to check the timing of achievement.
@@ -108,11 +110,10 @@ The [obligations](obligations.md#extension-1) track the remaining evidence.
 
 ### Action goals
 
-> Status: Agreed for the planning discussion. The current planner accepts state goals only.
+> Status: [X1-D2.5](x1-02-planning.md) is reviewed on paper. Rust accepts state goals only.
 
-Support `Perform(action)` alongside a desired state. The planner can find
-the prerequisites, but satisfying the guards alone leaves the action undone.
-How a goal arises is independent of what completes it.
+Support `Perform(action)` alongside state goals. The planner can find the
+prerequisites, but satisfying the guards alone leaves the action undone.
 
 - A habit can request `Perform(smoke())` directly. An app modeling nicotine
   levels can request the same action with urgency based on the actor's state.
@@ -122,12 +123,39 @@ How a goal arises is independent of what completes it.
   silently replace him. The message is supplied execution data. A request
   for any matching person leaves the choice of witness open.
 
+Pair a partial action with a formula over its inputs. Keep supplied bindings
+fixed and let the planner fill open Entity inputs. Check the goal's constraints
+alongside the action's guards. A guard applies to every use of the action.
+A constraint such as `Distinct(item, favourite)` applies to this request.
+
 The reference [tell verb](../../../musce_ref/src/verbs/social.rs) has no
-registered action schema yet. The [current planner](../../../musce_agency/src/plan.rs) excludes actions
-with Text inputs even when the caller supplies the text. Define how the
-terminal action receives that payload and which inputs can remain open.
+registered action schema yet. The [current planner](../../../musce_agency/src/plan.rs)
+excludes actions with Text inputs even when the caller supplies the text.
 In the execution discussion, settle which outcomes complete one request
 and when a repeated offer starts a new one.
+
+### Action selection
+
+> Status: [X1-D2.1](x1-02-transitions.md) is reviewed on paper. Execution remains open.
+
+A strike can lower health as intended while leaving a guard alive. If the
+next step depended on the guard dying, replan. Another strike may still
+be useful. The app can offer separate affordances for different uses of
+one action and reflect experience in future weights.
+
+### Outcomes and hypothetical state
+
+[Result roles and templates](x1-02-transitions.md) determine what the next
+step can refer to and what the planner predicts about each new entity.
+Section 3 must handle an actual result that differs from the prediction.
+
+### Search and cost
+
+[Guided search](x1-02-planning.md#x1-d27-guided-procedure) prices each
+successor. The app sets a default step cost, search and improvement budgets
+and an optional plan cap. With `max_plans = 1`, the first plan wins.
+Different predicted outcomes for the same planned actions count once.
+The result identifies why search stopped even when it returns a route.
 
 ## Construction plan
 

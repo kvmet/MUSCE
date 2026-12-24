@@ -121,7 +121,7 @@ belief roots) are in the
 
 > Status: Agreed design for Extension 1. [Section 1](x1-01-state-and-evaluation.md)
 > is reviewed on paper. [Transitions and planning](README.md#extension-1)
-> come next. The [current contracts](../../architecture/affordance-contracts.md)
+> are reviewed on paper. The [current contracts](../../architecture/affordance-contracts.md)
 > still govern Layer 0. In particular, its advertised effects remain binding.
 
 **State.** Measures and state attributes share a finite set of named values
@@ -152,12 +152,13 @@ reader. A goal can use an existing value even if no action produces it.
   believe poison heals. Defer beliefs about actions and learning from outcomes
   until a game needs them. A mistaken belief cannot excuse a broken guarantee.
 
-**Transitions.** Combine guarantees and the selected outcome as simultaneous
-constraints. Two `Up` effects require one strict increase. `Set(Sound)` and
-`Up` require a defined starting value below Sound. Reject static contradictions
-at registration. A contradiction specific to the binding or state rules out
-that modeled outcome. Enumerate all compatible modeled successors. The app
-owns effort estimates. Repetition belongs to pursuit.
+**Transitions.** Predict from intent and guarantees. Check the selected
+outcome and guarantees as simultaneous constraints. Two `Up` effects
+require one strict increase. `Set(Sound)` and `Up` require a defined starting
+value below Sound. Reject static contradictions at registration. A conflict
+specific to a binding or state rules out that candidate. Enumerate all
+compatible predictions. The app owns effort estimates. Repetition belongs
+to pursuit.
 
 **Readers and creation.**
 
@@ -199,17 +200,14 @@ and the app can stop pursuit at any time.
 
 **Open work.**
 
-1. X1-T1.2 covers core truth at one observation. Prove preservation of core
-   transitions. Cover effects on interior thresholds, mixed assignment and
-   direction, and when changing one subject establishes a comparison.
-2. Define the frame for correlated readers, creation and loss of readings
-   (O1 and S2). Extend committed observations and reprove T5.4. Test changes
-   to fixed values even when component presence and gauge regions stay equal.
-3. Specify how intent guides search, how outcomes identify their result
-   bindings, and when a supported suffix can continue. Test a declared
-   backlash, an unlisted outcome and a broken guarantee separately. Extend
-   C1 without turning predictions into claims of observed success.
-4. Complete [C2](06-composition.md#d62-endpoint-pursuit-c2-form-only-owed-by-extension-1).
+1. Check reader and weight conformance before using
+   [canonical allocation](x1-02-planning.md#x1-t24-canonical-allocation-is-conditional).
+   Prove any estimator cuts and travel compression against X1 before reuse.
+2. Extend committed observations and reprove T5.4. Check fixed inputs
+   at commit. Decide which outcomes complete an action goal and when a
+   suffix can continue. Extend C1 to distinguish predictions from observed
+   success. Recheck costs after rebasing onto a different successor.
+3. Complete [C2](06-composition.md#d62-endpoint-pursuit-c2-form-only-owed-by-extension-1).
    Prove the bound under continued applicability, support and the progress
    assumptions above. Test the counterexample where a healer undoes every
    strike between turns even though every strike strictly lowers health.
