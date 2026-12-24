@@ -35,7 +35,7 @@ and world durability have separate completion gates.
   connections, handshake time, write time, per-connection output, net-to-sim input,
   sim-to-net output, queued account work, credential byte length, and incoming
   messages per tick.
-- A full or stalled connection mailbox closes that slow consumer. A full shared
+- Mailbox overflow or a write timeout closes that connection. A full shared
   output queue stops the sim because silently losing committed narration or replies
   would violate delivery semantics. A per-tick budget of incoming messages keeps
   systems and persistence scheduling live under continuous input.

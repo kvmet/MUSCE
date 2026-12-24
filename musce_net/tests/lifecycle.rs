@@ -3,7 +3,7 @@ use musce_net::{NetworkConfig, TcpListenerConfig, WebSocketListenerConfig};
 use musce_proto::{ClientMsg, EventKind, Incoming, Input, Outgoing};
 use std::net::SocketAddr;
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::Message;
 async fn incoming(rx: &mut tokio::sync::mpsc::Receiver<Incoming>) -> Incoming {
@@ -190,6 +190,60 @@ async fn dropping_network_aborts_live_connections() {
         0
     );
     assert!(TcpListener::bind(addr).await.is_ok());
+}
+
+#[tokio::test]
+async fn shutdown_times_out_with_a_held_outbox_permit() {
+    let (it, mut ir) = tokio::sync::mpsc::channel(8);
+    let (ot, orr) = tokio::sync::mpsc::channel(1);
+    let network = musce_net::start(config(Some("127.0.0.1:0".parse().unwrap()), None), it, orr)
+        .await
+        .unwrap();
+    let client = TcpStream::connect(network.bound().tcp.unwrap())
+        .await
+        .unwrap();
+    incoming(&mut ir).await;
+    let _permit = ot.reserve().await.unwrap();
+
+    let error = tokio::time::timeout(Duration::from_secs(7), network.shutdown())
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(2), client.peek(&mut [0]))
+            .await
+            .unwrap()
+            .unwrap(),
+        0
+    );
+}
+
+#[tokio::test]
+async fn shutdown_drains_a_reply_sent_with_an_outbox_permit() {
+    let (it, mut ir) = tokio::sync::mpsc::channel(8);
+    let (ot, orr) = tokio::sync::mpsc::channel(1);
+    let network = musce_net::start(config(Some("127.0.0.1:0".parse().unwrap()), None), it, orr)
+        .await
+        .unwrap();
+    let mut client = TcpStream::connect(network.bound().tcp.unwrap())
+        .await
+        .unwrap();
+    let id = incoming(&mut ir).await.connection;
+    let permit = ot.reserve().await.unwrap();
+
+    tokio::time::timeout(Duration::from_secs(2), async {
+        let (result, ()) = tokio::join!(network.shutdown(), async {
+            ot.closed().await;
+            permit.send(Outgoing::event(id, EventKind::Feedback, "last"));
+        });
+        result.unwrap();
+        let mut output = String::new();
+        client.read_to_string(&mut output).await.unwrap();
+        assert_eq!(output, "last\r\n");
+    })
+    .await
+    .unwrap();
 }
 
 #[tokio::test]

@@ -270,9 +270,10 @@ Connect needs an identity-provider integration. None is a mandatory next step.
   authoring form (`Event`/`Audience`) lives in `musce_action` next to the resolver.
   Net is the producer of `Incoming` messages and consumer of `Outgoing`; it holds only
   per-connection presentation state.
-- Connection lifecycle rides the inbox as `Input::Connected` /
-  `Client` / `Disconnected`, so the sim has one entry point for allocating, driving,
-  and tearing down a session.
+- The sim receives `Input::Connected`, `Client` and `Disconnected` through one inbox.
+  After the sim exits, established connections can still deliver replies from the cold task.
+- `Output::Close` stops routing to the connection without using a mailbox slot.
+  Net writes queued replies in order before closing the socket.
 - Net routes an `Outgoing`, which names a single connection.
   Resolving `Entity`/`Locus` to the connections that should see an event is
   **sim-side** (it needs world state and the connection-to-entity map), done by the

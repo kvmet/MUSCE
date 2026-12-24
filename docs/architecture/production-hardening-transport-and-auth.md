@@ -14,8 +14,9 @@ because local raw TCP compatibility commands can still contain passwords. Userna
 and password byte limits apply before account work is queued.
 
 Listener binding is atomic and failures propagate before the first tick. Network
-shutdown drains output, cancels pending handshakes, and closes connections with a
-five-second drain deadline. These lifecycle guarantees are built.
+shutdown cancels pending handshakes, then allows five seconds total to drain
+the shared outbox and close connections. See
+[network lifetime](concurrency.md#network-lifetime-and-framing).
 
 Raw TCP lines, WebSocket frames and messages, pending handshakes, live connections,
 handshake time, writes, per-connection output, shared input and output queues,

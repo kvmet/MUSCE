@@ -205,6 +205,46 @@ async fn websocket_speaks_the_json_envelope_both_ways() {
 }
 
 #[tokio::test]
+async fn late_lookup_after_sim_exit_preserves_final_reply() {
+    let (inbox_tx, mut inbox_rx) = tokio::sync::mpsc::channel(1);
+    let (outbox_tx, outbox_rx) = tokio::sync::mpsc::channel(2);
+    let listener = WebSocketListenerConfig::new("127.0.0.1:0".parse().unwrap(), vec![]);
+    let mut config = NetworkConfig::new(None, Some(listener));
+    config.limits.outbound_capacity = 1;
+    let network = musce_net::start(config, inbox_tx, outbox_rx).await.unwrap();
+    let addr = network.bound().ws.unwrap();
+    let tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let (mut client, _) = tokio_tungstenite::client_async(format!("ws://{addr}/"), tcp)
+        .await
+        .unwrap();
+    let id = next_incoming(&mut inbox_rx).await.connection;
+    drop(inbox_rx);
+    client
+        .send(Message::text(r#"{"t":"lookup","q":"snapshot"}"#))
+        .await
+        .unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), client.next())
+            .await
+            .is_err(),
+        "early WebSocket close"
+    );
+
+    outbox_tx
+        .try_send(Outgoing::event(id, EventKind::Feedback, "saved"))
+        .unwrap();
+    outbox_tx.try_send(Outgoing::close(id)).unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        assert_eq!(next_json(&mut client).await["text"], "saved");
+        assert!(matches!(client.next().await, Some(Ok(Message::Close(_)))));
+        client.flush().await.unwrap();
+    })
+    .await
+    .unwrap();
+    network.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn websocket_rejects_an_unapproved_browser_origin_before_connect() {
     let (inbox_tx, mut inbox_rx) = tokio::sync::mpsc::channel::<Incoming>(8);
     let (_event_tx, event_rx) = tokio::sync::mpsc::channel::<Outgoing>(8);

@@ -10,7 +10,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
 
 use musce_proto::{
@@ -60,13 +60,10 @@ pub trait Connection: Send + 'static {
     ) -> impl std::future::Future<Output = io::Result<()>> + Send;
 }
 
-/// `ConnectionId -> mailbox` for every live connection. The accept loop inserts,
-/// the router looks up and removes, the per-connection task removes itself on
-/// exit. Locks are held only for the map op, never across an await.
-#[derive(Clone)]
+/// Removing a slot drops the only sender, so the writer drains before EOF.
 pub(crate) struct ConnectionSlot {
-    messages: mpsc::Sender<Output>,
-    abort: watch::Sender<bool>,
+    messages: mpsc::Sender<ServerMsg>,
+    abort: oneshot::Sender<()>,
 }
 
 pub(crate) type Registry = Arc<Mutex<HashMap<ConnectionId, ConnectionSlot>>>;
@@ -96,7 +93,7 @@ pub(crate) fn spawn_serve<C: Connection>(
         return;
     };
     let (messages, rx) = mpsc::channel(config.outbound_capacity);
-    let (abort, abort_rx) = watch::channel(false);
+    let (abort, abort_rx) = oneshot::channel();
     config
         .registry
         .lock()
@@ -113,16 +110,13 @@ pub(crate) fn spawn_serve<C: Connection>(
     ));
 }
 
-/// Own one connection end to end: announce it, pump input up as `Incoming` messages and
-/// rendered events down to the wire, and tear it down. One `select!` loop over
-/// the two independent halves, so a `Close` (or EOF) ends the task and drops the
-/// socket cleanly. The mailbox `rx` is this connection's slot in the `Registry`.
+/// Announce the connection, drive both halves, then report disconnection.
 pub(crate) async fn serve_connection<C: Connection>(
     id: ConnectionId,
     peer: Option<std::net::SocketAddr>,
     conn: C,
-    mut rx: mpsc::Receiver<Output>,
-    mut abort: watch::Receiver<bool>,
+    rx: mpsc::Receiver<ServerMsg>,
+    abort: oneshot::Receiver<()>,
     config: ServeConfig,
 ) {
     let caps = conn.capabilities();
@@ -147,42 +141,12 @@ pub(crate) async fn serve_connection<C: Connection>(
         return;
     }
 
-    loop {
-        tokio::select! {
-            changed = abort.changed() => {
-                if changed.is_err() || *abort.borrow() {
-                    break;
-                }
-            }
-            input = reader.next_input() => match input {
-                Ok(Some(input)) => {
-                    if config.inbox.send(Incoming { connection: id, input }).await.is_err() {
-                        break; // sim gone
-                    }
-                }
-                Ok(None) => break,                 // client closed
-                Err(e) => {
-                    tracing::debug!(?id, error = %e, "read error; closing connection");
-                    break;
-                }
-            },
-            msg = rx.recv() => match msg {
-                Some(Output::Server(message)) => {
-                    match tokio::time::timeout(config.write_timeout, writer.write(&message)).await {
-                        Ok(Ok(())) => {}
-                        Ok(Err(e)) => {
-                            tracing::debug!(?id, error = %e, "write error; closing connection");
-                            break;
-                        }
-                        Err(_) => {
-                            tracing::debug!(?id, "write timed out; closing connection");
-                            break;
-                        }
-                    }
-                }
-                Some(Output::Close) | None => break, // sim asked to close, or router dropped us
-            },
-        }
+    // A dropped abort sender or closed inbox disables only that branch.
+    // The input future keeps its place in the inbox queue across writes.
+    tokio::select! {
+        Ok(()) = abort => {}
+        Ok(()) = forward_input(id, &mut reader, &config.inbox) => {}
+        () = write_messages(id, &mut writer, rx, config.write_timeout) => {}
     }
 
     match tokio::time::timeout(crate::CLOSE_TIMEOUT, C::close(&mut reader, &mut writer)).await {
@@ -200,81 +164,144 @@ pub(crate) async fn serve_connection<C: Connection>(
         .await;
 }
 
-/// Route one sim message into the destination connection mailbox. Net is a pure
-/// pipe: every `Outgoing` names its connection, so there is no audience to
-/// resolve here.
-pub(crate) fn route_event(out: Outgoing, registry: &Registry) {
-    send_to(registry, out.to, out.output);
+async fn forward_input(
+    id: ConnectionId,
+    reader: &mut impl InputReader,
+    inbox: &mpsc::Sender<Incoming>,
+) -> Result<(), mpsc::error::SendError<Incoming>> {
+    loop {
+        let input = match reader.next_input().await {
+            Ok(Some(input)) => input,
+            Ok(None) => return Ok(()),
+            Err(e) => {
+                tracing::debug!(?id, error = %e, "read error; closing connection");
+                return Ok(());
+            }
+        };
+        let incoming = Incoming {
+            connection: id,
+            input,
+        };
+        inbox.send(incoming).await?;
+    }
 }
 
-/// Look up a mailbox (cloning the sender so the lock drops before sending) and
-/// deliver. A missing id just means the connection already went away.
-fn send_to(registry: &Registry, id: ConnectionId, msg: Output) {
-    let slot = registry.lock().unwrap().get(&id).cloned();
-    if let Some(slot) = slot {
-        match slot.messages.try_send(msg) {
-            Ok(()) => {}
-            Err(mpsc::error::TrySendError::Closed(_)) => {
-                registry.lock().unwrap().remove(&id);
+async fn write_messages(
+    id: ConnectionId,
+    writer: &mut impl MessageWriter,
+    mut rx: mpsc::Receiver<ServerMsg>,
+    write_timeout: Duration,
+) {
+    while let Some(message) = rx.recv().await {
+        match tokio::time::timeout(write_timeout, writer.write(&message)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => {
+                tracing::debug!(?id, error = %e, "write error; closing connection");
+                break;
             }
-            Err(mpsc::error::TrySendError::Full(_)) => {
-                tracing::warn!(
-                    ?id,
-                    "connection output limit reached; closing slow consumer"
-                );
-                registry.lock().unwrap().remove(&id);
-                let _ = slot.abort.send(true);
+            Err(_) => {
+                tracing::debug!(?id, "write timed out; closing connection");
+                break;
             }
+        }
+    }
+}
+
+/// Route one sim message into the destination connection mailbox.
+pub(crate) fn route_event(out: Outgoing, registry: &Registry) {
+    let id = out.to;
+    let mut slots = registry.lock().unwrap();
+    let message = match out.output {
+        Output::Server(message) => message,
+        Output::Close => {
+            slots.remove(&id);
+            return;
+        }
+    };
+
+    let Some(slot) = slots.get(&id) else {
+        return;
+    };
+    match slot.messages.try_send(message) {
+        Ok(()) => {}
+        Err(mpsc::error::TrySendError::Closed(_)) => {
+            slots.remove(&id);
+        }
+        Err(mpsc::error::TrySendError::Full(_)) => {
+            let slot = slots.remove(&id).unwrap();
+            drop(slots);
+            let _ = slot.abort.send(());
+            tracing::warn!(
+                ?id,
+                "connection output limit reached; closing slow consumer"
+            );
         }
     }
 }
 
 pub(crate) fn close_all(registry: &Registry) {
-    let slots = registry
-        .lock()
-        .unwrap()
-        .iter()
-        .map(|(id, slot)| (*id, slot.clone()))
-        .collect::<Vec<_>>();
-    for (id, slot) in slots {
-        if slot.messages.try_send(Output::Close).is_err() {
-            tracing::debug!(?id, "closing connection without draining a full mailbox");
-            registry.lock().unwrap().remove(&id);
-            let _ = slot.abort.send(true);
-        }
-    }
+    registry.lock().unwrap().clear();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use musce_proto::EventKind;
+
+    const ID: ConnectionId = ConnectionId(9);
+
+    fn full_mailbox() -> (Registry, mpsc::Receiver<ServerMsg>, oneshot::Receiver<()>) {
+        let (messages, rx) = mpsc::channel(1);
+        let (abort, abort_rx) = oneshot::channel();
+        let registry = Registry::default();
+        registry
+            .lock()
+            .unwrap()
+            .insert(ID, ConnectionSlot { messages, abort });
+        route_event(
+            Outgoing::event(ID, EventKind::Feedback, "goodbye"),
+            &registry,
+        );
+        (registry, rx, abort_rx)
+    }
 
     #[test]
-    fn full_output_mailbox_removes_and_aborts_connection() {
-        let id = ConnectionId(9);
-        let (messages, _rx) = mpsc::channel(1);
-        let (abort, abort_rx) = watch::channel(false);
-        let registry = Registry::default();
-        registry.lock().unwrap().insert(
-            id,
-            ConnectionSlot {
-                messages: messages.clone(),
-                abort,
-            },
-        );
-        messages.try_send(Output::Close).unwrap();
+    fn close_drains_a_full_mailbox_and_stops_routing() {
+        let (registry, mut rx, mut abort) = full_mailbox();
+        route_event(Outgoing::close(ID), &registry);
+        route_event(Outgoing::event(ID, EventKind::Feedback, "late"), &registry);
+        route_event(Outgoing::close(ID), &registry);
 
-        send_to(
+        assert_eq!(abort.try_recv(), Err(oneshot::error::TryRecvError::Closed));
+        assert!(matches!(rx.try_recv(), Ok(ServerMsg::Event { text, .. }) if text == "goodbye"));
+        assert!(matches!(
+            rx.try_recv(),
+            Err(mpsc::error::TryRecvError::Disconnected)
+        ));
+    }
+
+    #[test]
+    fn shutdown_drains_a_full_mailbox() {
+        let (registry, mut rx, mut abort) = full_mailbox();
+        close_all(&registry);
+
+        assert_eq!(abort.try_recv(), Err(oneshot::error::TryRecvError::Closed));
+        assert!(matches!(rx.try_recv(), Ok(ServerMsg::Event { text, .. }) if text == "goodbye"));
+        assert!(matches!(
+            rx.try_recv(),
+            Err(mpsc::error::TryRecvError::Disconnected)
+        ));
+    }
+
+    #[test]
+    fn excess_data_removes_and_aborts_connection() {
+        let (registry, _rx, mut abort) = full_mailbox();
+        route_event(
+            Outgoing::event(ID, EventKind::Feedback, "excess"),
             &registry,
-            id,
-            Output::Server(ServerMsg::Credentials(musce_proto::CredentialReply {
-                operation: musce_proto::CredentialKind::Login,
-                accepted: false,
-                message: "busy".to_string(),
-            })),
         );
 
-        assert!(!registry.lock().unwrap().contains_key(&id));
-        assert!(*abort_rx.borrow());
+        assert!(!registry.lock().unwrap().contains_key(&ID));
+        abort.try_recv().unwrap();
     }
 }

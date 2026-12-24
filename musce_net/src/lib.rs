@@ -126,8 +126,8 @@ impl Network {
         self.bound
     }
 
-    /// Stop admission, drain queued output, and close connections. A stalled
-    /// connection is aborted after five seconds and shutdown returns an error.
+    /// Stop admission, drain queued output, and close connections. Draining and
+    /// closing share five seconds before shutdown aborts peers and returns `TimedOut`.
     pub async fn shutdown(mut self) -> io::Result<()> {
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
@@ -392,11 +392,11 @@ async fn serve(
     drop(ws);
     handshakes.shutdown().await;
     outbox.close();
-    while let Some(out) = outbox.recv().await {
-        connection::route_event(out, &registry);
-    }
-    connection::close_all(&registry);
     match tokio::time::timeout(CLOSE_TIMEOUT, async {
+        while let Some(out) = outbox.recv().await {
+            connection::route_event(out, &registry);
+        }
+        connection::close_all(&registry);
         while let Some(result) = connections.join_next().await {
             result.map_err(io::Error::other)?;
         }
