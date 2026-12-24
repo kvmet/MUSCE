@@ -61,7 +61,7 @@ These hold across every subsystem:
   `World` resource store it is homed in, its `ComponentChanged`-driven maintenance,
   and the reference spatial consumer (`Xyz` on rooms, `@nearby`). *(Built.)*
 - [command-dispatch.md](command-dispatch.md): the command/action boundary, the
-  `CommandTable` dispatch registry with prefix lookup, and the `Event` output
+  `CommandTable` registry, queued steps and cancellation, and the `Event` output
   channel with per-witness narration, typed NPC observations and per-connection
   render nodes. *(Built.)*
 - [admin-verbs.md](admin-verbs.md): the admin/builder `@`-verbs and the
@@ -118,7 +118,7 @@ These hold across every subsystem:
   knowledge-scoped input binding, and performing routes with replanning.
   *(Categorical planner, arbiter, pursuit driver, planning manager, travel
   across rooms, belief roots, routes through created results, and the
-  reference app's memory and search built; gauge planning deferred; player commands paced through the command queue built, goal commands proposed.)*
+  reference app's memory and search built; gauge planning deferred; the command queue and `go home` built.)*
 - [networking-and-sessions.md](networking-and-sessions.md): transports behind one
   `Connection`, input modes, and the session/control model (embodiment vs modal
   overlay, the account floor, staff multi-puppet). *(Built: bounded raw TCP and

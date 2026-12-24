@@ -244,7 +244,8 @@ drops the commands behind it, and the player replans by typing. A controlled
 body's NPC pursuits are released, so its drives do not compete with the player.
 
 The queue stores commands, not routes. Each command resolves its names when it
-runs, from the world as it is then, so nothing goes stale while it waits.
+runs. A single `go` line can supply multiple steps. The player's `stop`
+clears waiting commands and releases the active pursuit immediately.
 
 `go home` hands the route to a home set with `sethome` to the planning manager,
 which runs it one action per tick under the player's verdict. It is the only

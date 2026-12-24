@@ -47,10 +47,34 @@ impl Gate {
     }
 }
 
+type SplitArgs = fn(&str) -> Result<Vec<String>, &'static str>;
+
+type CancelFn = fn(&mut World, Caller<'_>) -> &'static str;
+
+enum Handler {
+    Single(VerbFn),
+    Sequence(SplitArgs, VerbFn),
+    Cancel(CancelFn),
+}
+
+/// Input routing happens before the host runs any step. The app can split
+/// arguments without seeing the actor or looking ahead into the world.
+pub enum QueueInput {
+    Single,
+    Sequence(Vec<String>),
+    Cancel,
+}
+
+fn split_command(line: &str) -> (&str, &str) {
+    let line = line.trim();
+    line.split_once(char::is_whitespace)
+        .map_or((line, ""), |(word, rest)| (word, rest.trim_start()))
+}
+
 struct Verb {
     name: &'static str,
     gate: Gate,
-    run: VerbFn,
+    handler: Handler,
 }
 
 /// The registry of in-app verbs. Ordered: lookup prefers an exact name, then the
@@ -73,6 +97,26 @@ impl CommandTable {
     /// declarations and must already be nonempty, lowercase parser words; duplicate
     /// exact names are unreachable and therefore rejected.
     pub fn register(&mut self, name: &'static str, gate: Gate, run: VerbFn) {
+        self.insert(name, gate, Handler::Single(run));
+    }
+
+    /// Each argument becomes a separate invocation of this verb with its own gate check.
+    pub fn register_sequence(
+        &mut self,
+        name: &'static str,
+        gate: Gate,
+        split: SplitArgs,
+        run: VerbFn,
+    ) {
+        self.insert(name, gate, Handler::Sequence(split, run));
+    }
+
+    /// Cancellation bypasses turn pacing, so the callback gets no action performer.
+    pub fn register_cancel(&mut self, name: &'static str, cancel: CancelFn) {
+        self.insert(name, Gate::Open, Handler::Cancel(cancel));
+    }
+
+    fn insert(&mut self, name: &'static str, gate: Gate, handler: Handler) {
         assert!(!name.is_empty(), "command name must not be empty");
         assert!(
             !name.chars().any(char::is_whitespace),
@@ -87,7 +131,34 @@ impl CommandTable {
             !self.verbs.iter().any(|verb| verb.name == name),
             "command name {name:?} is already registered"
         );
-        self.verbs.push(Verb { name, gate, run });
+        self.verbs.push(Verb {
+            name,
+            gate,
+            handler,
+        });
+    }
+
+    pub fn prepare(&self, line: &str) -> Result<QueueInput, &'static str> {
+        let (word, args) = split_command(line);
+        let Some(verb) = self.lookup(&word.to_lowercase()) else {
+            return Ok(QueueInput::Single);
+        };
+        match verb.handler {
+            Handler::Single(_) => Ok(QueueInput::Single),
+            Handler::Cancel(_) => Ok(QueueInput::Cancel),
+            Handler::Sequence(split, _) => {
+                let steps = split(args)?;
+                if steps.is_empty() {
+                    return Err("No steps supplied.");
+                }
+                Ok(QueueInput::Sequence(
+                    steps
+                        .into_iter()
+                        .map(|arg| format!("{} {arg}", verb.name))
+                        .collect(),
+                ))
+            }
+        }
     }
 
     fn lookup(&self, word: &str) -> Option<&Verb> {
@@ -120,11 +191,7 @@ pub fn dispatch_command(
     line: &str,
     mut output: Output<'_>,
 ) -> Dispatched {
-    let line = line.trim();
-    let (word, rest) = match line.split_once(char::is_whitespace) {
-        Some((w, r)) => (w, r.trim_start()),
-        None => (line, ""),
-    };
+    let (word, rest) = split_command(line);
 
     // A wordless line is a no-op, not a match. The empty string is a prefix of every
     // verb, so lookup would otherwise fire the first-registered one; the `@`-namespace
@@ -139,7 +206,14 @@ pub fn dispatch_command(
     let dispatched = {
         let mut ctx = Ctx::new(world, affordances, caller, &mut out);
         match table.lookup(&word.to_lowercase()) {
-            Some(verb) if verb.gate.permits(ctx.verdict()) => (verb.run)(&mut ctx, rest),
+            Some(verb) if verb.gate.permits(ctx.verdict()) => match verb.handler {
+                Handler::Single(run) | Handler::Sequence(_, run) => run(&mut ctx, rest),
+                Handler::Cancel(cancel) if rest.is_empty() => {
+                    let message = cancel(ctx.world, caller);
+                    ctx.feedback(message);
+                }
+                Handler::Cancel(_) => ctx.refuse(format!("Use {} by itself.", verb.name)),
+            },
             Some(_) => ctx.refuse("You aren't allowed to do that."),
             None => ctx.refuse(format!("I don't understand \"{word}\".")),
         }

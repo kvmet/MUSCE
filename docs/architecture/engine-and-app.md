@@ -199,7 +199,9 @@ moving files.
   and `dispatch_command` (which both the embodiment and admin frames run through)
   stay engine mechanism; the verbs and their parsing are the app's. Registration
   asserts that each startup declaration is a nonempty lowercase parser word and is
-  not an exact duplicate; ambiguous prefixes remain intentional and use order.
+  not an exact duplicate. Apps can register a sequence parser for one verb
+  and an immediate cancellation callback through the same table. The host owns
+  [queue limits, pacing and cancellation](command-dispatch.md#the-command-queue).
 - **`Ctx` and a public emit API.** The command context takes one `Caller` bundle
   (actor, connection, settings and account-scoped `Verdict`) beside `&mut World` and the
   host-owned affordance registry, preventing

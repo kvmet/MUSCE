@@ -96,9 +96,23 @@ does not commit. `dispatch_command` returns these facts as `Dispatched`. A verb
 calls `Ctx::refuse` for a failure that should stop a burst, such as a missing
 target or exit, and `Ctx::feedback` for a reply that should not.
 
-A connection holds at most `max_queued_commands` (16) waiting commands; one past
-that is dropped with feedback. A disconnect drops the queue. `@`-commands run at
-once: the account floor and the admin frame are outside the queue.
+A connection holds at most `max_queued_commands` (16 by default) waiting
+commands. For a verb registered with `register_sequence`, the app splits the
+arguments without reading the world. The host appends all steps before running
+the first. A syntax error or insufficient space rejects the whole new line
+and leaves earlier commands alone. Each step runs the same verb through the
+ordinary gate and actor checks.
+
+In `musce_ref`, `go n "garden gate" stairs` queues three moves. Each word or
+double-quoted name is one exit. Only a standalone, unquoted `go home` can
+[begin a pursuit](agency/goal-commands.md). A bare direction takes one step
+and rejects extra arguments.
+
+A verb registered with `register_cancel` bypasses the queue, even at capacity.
+On success the host clears all waiting lines and pointed actions for that
+connection. The reference game's `stop` also releases the driven actor's
+current pursuit. Completed actions still count against the turn. A disconnect
+drops the queue. Account and admin commands run outside the queue.
 
 ## Output is the Event channel, not a mutation
 

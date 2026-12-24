@@ -33,6 +33,20 @@ fn session_with(systems: Vec<musce_action::System>) -> (World, Dispatch, Connect
     commands.register("ping", Gate::Open, ping);
     commands.register("balk", Gate::Open, balk);
     commands.register("note", Gate::Open, note);
+    commands.register_sequence(
+        "walk",
+        Gate::Open,
+        |args| Ok(args.split_whitespace().map(str::to_owned).collect()),
+        |ctx, step| {
+            if step == "blocked" {
+                ctx.refuse("Blocked.");
+            } else {
+                ctx.feedback(step);
+                ping(ctx, "");
+            }
+        },
+    );
+    commands.register_cancel("stop", |_, _| "Stopped.");
     commands.register("listen", Gate::Open, |ctx, _| {
         ctx.observe_entity(ctx.actor(), EventKind::Narration, Bell);
     });
@@ -92,6 +106,77 @@ fn a_command_waits_behind_an_earlier_action() {
         conn_texts(&start_tick(&mut dispatch, &mut world)),
         ["noted"]
     );
+}
+
+#[test]
+fn a_sequence_appends_before_any_of_its_steps_run() {
+    let (mut world, mut dispatch, id) = session();
+    assert_eq!(
+        lines(&mut dispatch, &mut world, id, &["walk a b", "WALK c d"]),
+        ["a", "pinged"]
+    );
+    for step in ["b", "c", "d"] {
+        assert_eq!(
+            conn_texts(&start_tick(&mut dispatch, &mut world)),
+            [step, "pinged"]
+        );
+    }
+    assert_eq!(
+        lines(&mut dispatch, &mut world, id, &["walk blocked e f"]),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        conn_texts(&start_tick(&mut dispatch, &mut world)),
+        ["Blocked.", "Dropped 2 waiting commands."]
+    );
+    assert!(start_tick(&mut dispatch, &mut world).is_empty());
+    assert_eq!(
+        lines(&mut dispatch, &mut world, id, &["walk blocked g"]),
+        ["Blocked.", "Dropped 1 waiting command."]
+    );
+}
+
+#[test]
+fn a_sequence_must_fit_in_full_without_disturbing_the_queue() {
+    let (mut world, mut dispatch, id) = session();
+    dispatch.max_queued = 2;
+    let reply = lines(&mut dispatch, &mut world, id, &["walk a b", "walk c d"]);
+    assert_eq!(&reply[..2], ["a", "pinged"]);
+    assert!(reply[2].contains("too many"));
+    assert_eq!(
+        conn_texts(&start_tick(&mut dispatch, &mut world)),
+        ["b", "pinged"]
+    );
+    assert!(start_tick(&mut dispatch, &mut world).is_empty());
+}
+
+#[test]
+fn cancellation_bypasses_a_full_queue_and_preserves_the_spent_turn() {
+    let (mut world, mut dispatch, id) = session();
+    dispatch.max_queued = 2;
+    assert_eq!(
+        lines(&mut dispatch, &mut world, id, &["walk a b"]),
+        ["a", "pinged"]
+    );
+    let click = Perform {
+        affordance: "ping".into(),
+        inputs: Vec::new(),
+    };
+    assert!(perform(&mut dispatch, &mut world, id, click).is_empty());
+    assert_eq!(
+        lines(&mut dispatch, &mut world, id, &["stop later"]),
+        ["Use stop by itself."]
+    );
+    assert_eq!(dispatch.queues[&id].len(), 2);
+    assert_eq!(
+        lines(&mut dispatch, &mut world, id, &["STOP", "note"]),
+        ["Stopped."]
+    );
+    assert_eq!(
+        conn_texts(&start_tick(&mut dispatch, &mut world)),
+        ["noted"]
+    );
+    assert!(start_tick(&mut dispatch, &mut world).is_empty());
 }
 
 #[test]

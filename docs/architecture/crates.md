@@ -92,7 +92,8 @@
   time, and emits only the typed adapters and canonical `musce` affordance types.
 - `musce_ref`: the reference app and the worked example of standing an app up on
   the engine. Owns the bare verbs (`look`, `examine`/`x`, `read`, `inscribe`,
-  `inventory`/`i`, `go`/bare direction, `take`, `drop`, `put`, `eat`, `give`,
+  `inventory`/`i`, `go` sequences, bare directions, `stop`, `sethome`,
+  `take`, `drop`, `put`, `eat`, `give`,
   `pilot`, `release`, `say`, `tell`, `wave`, `attack`/`kill`, `help`) and the
   admin/builder verbs
   (`@tel`/`@goto`/`@summon`/`@create`/`@dig`/`@set`/`@destroy`/`@purge`/`@possess`/`@unpossess`)

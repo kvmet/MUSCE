@@ -62,3 +62,76 @@ fn a_missing_exit_refuses_the_command() {
     );
     assert!(ended.refused && !ended.performed);
 }
+
+#[test]
+fn a_route_uses_the_exit_in_each_room_and_quotes_multiword_names() {
+    use musce::action::{Actors, Output, QueueInput, dispatch_command};
+    let mut f = fixture();
+    let app = crate::app();
+    let registry = (app.affordances)(&f.world, &app.caps).unwrap();
+    let QueueInput::Sequence(lines) = app
+        .commands
+        .prepare(r#"go n "garden gate" bridge"#)
+        .unwrap()
+    else {
+        panic!("expected queued steps");
+    };
+    assert_eq!(lines.len(), 3);
+    link(&mut f.world, f.garden, f.hall, "garden gate");
+    link(&mut f.world, f.hall, f.garden, "bridge");
+    for (line, room) in lines.iter().zip([f.garden, f.hall, f.garden]) {
+        let result = dispatch_command(
+            &app.commands,
+            &mut f.world,
+            &registry,
+            &Actors::default(),
+            Caller::new(f.actor, ConnectionId(1), &Verdict::guest()),
+            line,
+            Output::new(&mut Default::default(), &mut |_| {}),
+        );
+        assert!(result.performed && !result.refused);
+        assert_eq!(f.world.enclosing_locus(f.actor), Some(room));
+    }
+    let out = run(&mut f.world, f.actor, |ctx| {
+        crate::verbs::examine(ctx, "garden gate")
+    });
+    assert!(self_feedback(&out)[0].ends_with(r#"go "garden gate""#));
+}
+
+#[test]
+fn malformed_routes_fail_before_the_first_move() {
+    let commands = crate::verbs::commands();
+    for line in [
+        "go",
+        "go n \"garden gate",
+        "go n \"\"",
+        "go n \"  \"",
+        "go n \"gate\"s",
+        "go n ga\"te",
+    ] {
+        assert!(commands.prepare(line).is_err(), "{line}");
+    }
+}
+
+#[test]
+fn bare_directions_are_single_steps_and_only_standalone_home_starts_a_trip() {
+    use musce::action::QueueInput;
+
+    let mut f = fixture();
+    let out = run(&mut f.world, f.actor, |ctx| {
+        super::super::movement::direction(ctx, "north", "south")
+    });
+    assert_eq!(self_feedback(&out), ["Use go to follow several exits."]);
+    assert_eq!(f.world.enclosing_locus(f.actor), Some(f.hall));
+
+    let commands = crate::verbs::commands();
+    let route = |line| match commands.prepare(line).unwrap() {
+        QueueInput::Sequence(lines) => lines,
+        _ => panic!("expected queued steps"),
+    };
+    assert_eq!(route("go home"), ["go home"]);
+    assert_eq!(route(r#"go "home""#), [r#"go "home""#]);
+    assert_eq!(route("go n home"), ["go n", r#"go "home""#]);
+    let out = run(&mut f.world, f.actor, |ctx| go(ctx, r#""home""#));
+    assert_eq!(self_feedback(&out), ["You can't go that way."]);
+}

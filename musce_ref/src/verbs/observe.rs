@@ -101,7 +101,11 @@ fn commands(ctx: &Ctx<'_>, target: EntityId, query: &str) -> Vec<RenderNode> {
                 command.push(match part {
                     UsagePart::Literal(text) => Text((*text).into()),
                     UsagePart::Input(id) if id == partial.bindings()[0].parameter() => {
-                        Mention(query.into())
+                        if partial.affordance().as_str() == crate::affordances::GO {
+                            Mention(super::movement::exit_argument(query))
+                        } else {
+                            Mention(query.into())
+                        }
                     }
                     UsagePart::Input(id) => Text(format!("<{id}>")),
                 });

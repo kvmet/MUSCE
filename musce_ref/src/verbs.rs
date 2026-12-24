@@ -29,7 +29,7 @@ pub use containers::{give, put};
 pub use control::{pilot, release};
 pub use eat::eat;
 pub use manipulate::{drop, take};
-pub use movement::go;
+pub use movement::{go, stop};
 pub(crate) use observe::describe_room;
 pub use observe::{examine, inventory, look};
 pub use social::{say, tell, wave};
@@ -49,12 +49,24 @@ pub(crate) use books::{Readable, book_key};
 /// `say` needs `sa`).
 pub fn commands() -> CommandTable {
     let mut t = CommandTable::new();
-    t.register("north", Gate::Open, |c, _| go(c, "north"));
-    t.register("south", Gate::Open, |c, _| go(c, "south"));
-    t.register("east", Gate::Open, |c, _| go(c, "east"));
-    t.register("west", Gate::Open, |c, _| go(c, "west"));
-    t.register("up", Gate::Open, |c, _| go(c, "up"));
-    t.register("down", Gate::Open, |c, _| go(c, "down"));
+    t.register("north", Gate::Open, |c, args| {
+        movement::direction(c, "north", args)
+    });
+    t.register("south", Gate::Open, |c, args| {
+        movement::direction(c, "south", args)
+    });
+    t.register("east", Gate::Open, |c, args| {
+        movement::direction(c, "east", args)
+    });
+    t.register("west", Gate::Open, |c, args| {
+        movement::direction(c, "west", args)
+    });
+    t.register("up", Gate::Open, |c, args| {
+        movement::direction(c, "up", args)
+    });
+    t.register("down", Gate::Open, |c, args| {
+        movement::direction(c, "down", args)
+    });
     t.register("look", Gate::Open, look);
     t.register("examine", Gate::Open, examine);
     t.register("x", Gate::Open, examine);
@@ -62,7 +74,8 @@ pub fn commands() -> CommandTable {
     t.register("inscribe", Gate::Open, inscribe);
     t.register("inventory", Gate::Open, inventory);
     t.register("i", Gate::Open, inventory);
-    t.register("go", Gate::Open, go);
+    t.register_sequence("go", Gate::Open, movement::steps, go);
+    t.register_cancel("stop", stop);
     t.register("sethome", Gate::Open, crate::home::sethome);
     t.register("take", Gate::Open, take);
     t.register("drop", Gate::Open, drop);
@@ -88,7 +101,8 @@ pub fn help(ctx: &mut Ctx, _args: &str) {
         "You can: look (or l), look [at] <thing>, look in <container>, \
          examine <thing> (or x) for details and actions, read <thing>, \
          inscribe <thing> <words>, inventory (or i), \
-         go <direction> (or just a direction), sethome, go home, \
+         go <exit> [exit ...] (quote names like \"garden gate\") or a single direction, \
+         stop, sethome, go home, \
          take <item>, drop <item>, \
          put <item> in <container>, eat <food>, give <item> to <someone>, \
          pilot <thing>, release, say <message>, tell <someone> <message>, \

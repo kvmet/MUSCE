@@ -5,8 +5,8 @@
 
 A goal command hands a player's want to the planner: the player names where to
 be, and the [planning manager](planning-manager.md) finds and runs the route.
-`go home` is the only one. Every other player command stays a single typed
-step, because the planner earns its cost on travel, not on `get` or `put`.
+`go home` is the only one. A player who supplies the steps with `go n bridge`
+uses the [command queue](../command-dispatch.md#the-command-queue) directly.
 
 Two engine seams make it possible: the one-action-per-tick rule covers
 pursuits as well as typed commands, and a pursuit can run under a player's
@@ -23,6 +23,7 @@ around can use the same seams with no engine change.
   Named bookmarks, if they come, are a separate component, so one home costs no
   migration later.
 - **`go <exit>` steps.** Exits win, so an exit named `home` still steps.
+  Quoted `"home"` and `home` within a sequence always name exits.
 - **`go home` travels.** When no exit here is named `home`, the actor pursues
   being in its home (`LocusOf` actor is the home).
 - **The verb refuses** with no home set ("You have no home.") and when the
@@ -30,6 +31,8 @@ around can use the same seams with no engine change.
 - **Starting the goal is not an action.** The verb performs nothing, so it
   spends no turn. The manager plans in the same tick, and the first step runs
   on the next.
+- **`stop` cancels immediately.** The app releases the current body's pursuit
+  and any pending replan. The host clears the issuing connection's queue.
 - **`go home` again while traveling changes nothing.** The manager keeps a
   pursuit whose goal and principal are unchanged.
 

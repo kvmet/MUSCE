@@ -51,7 +51,7 @@ pub mod action {
     pub use musce_action::{ApplyError, Mutation, MutationKind, apply};
     pub use musce_action::{Body, Present, RenderError, RenderNode};
     pub use musce_action::{
-        Caller, CommandTable, Gate, VerbFn, dispatch_command, dispatch_perform,
+        Caller, CommandTable, Gate, QueueInput, VerbFn, dispatch_command, dispatch_perform,
     };
     pub use musce_action::{CapId, CapRegistry, CapSet, Verdict};
     pub use musce_action::{

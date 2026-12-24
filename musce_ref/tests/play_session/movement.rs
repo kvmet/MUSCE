@@ -99,6 +99,28 @@ async fn a_speedwalk_resolves_each_step_where_the_last_one_ended() {
         .expect("the walk returns to the hall");
     assert!(garden < hall, "the walk ends in the hall, got: {walked:?}");
 
+    send(&mut writer, "go n s\ngo down up").await;
+    let appended = read_burst(&mut reader).await;
+    let rooms: Vec<_> = appended
+        .lines()
+        .filter(|line| matches!(*line, "Walled Garden" | "Stone Hall" | "Cellar"))
+        .collect();
+    assert_eq!(
+        rooms,
+        ["Walled Garden", "Stone Hall", "Cellar", "Stone Hall"],
+        "{appended:?}"
+    );
+
+    send(&mut writer, "go north west south").await;
+    let refused = read_burst(&mut reader).await;
+    assert!(refused.contains("Walled Garden"), "{refused:?}");
+    assert!(refused.contains("You can't go that way."), "{refused:?}");
+    assert!(
+        refused.contains("Dropped 1 waiting command."),
+        "{refused:?}"
+    );
+    assert!(!refused.contains("Stone Hall"), "{refused:?}");
+
     shutdown.store(true, Ordering::Relaxed);
     let _ = handle.await.unwrap();
 }

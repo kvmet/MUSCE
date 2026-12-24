@@ -9,8 +9,8 @@
 use std::collections::{BTreeMap, HashSet, VecDeque};
 
 use musce_action::{
-    AffordanceRegistry, Caller, ColdOp, CommandTable, Dispatched, PerformOutcome, RegistryError,
-    SessionView, Verdict, dispatch_command, dispatch_perform, run_systems,
+    AffordanceRegistry, Caller, ColdOp, CommandTable, Dispatched, PerformOutcome, QueueInput,
+    RegistryError, SessionView, Verdict, dispatch_command, dispatch_perform, run_systems,
 };
 use musce_core::{EntityId, World};
 use musce_proto::{
@@ -315,27 +315,32 @@ impl Dispatch {
             ));
             return Vec::new();
         }
-        self.enqueue(id, Queued::Perform(perform), world, emit)
+        self.enqueue(id, std::iter::once(Queued::Perform(perform)), world, emit)
     }
 
-    /// Add a bare command to the end of the connection's queue, then run the queue.
+    /// Admit the entire line before running its first step, so a refusal
+    /// also drops the rest of that line.
     fn enqueue(
         &mut self,
         id: ConnectionId,
-        command: Queued,
+        commands: impl ExactSizeIterator<Item = Queued>,
         world: &mut World,
         emit: &mut impl FnMut(Outgoing),
     ) -> Vec<HostOp> {
         let queue = self.queues.entry(id).or_default();
-        if queue.len() >= self.max_queued {
+        if commands.len() > self.max_queued - queue.len() {
             emit(Outgoing::event(
                 id,
                 EventKind::Feedback,
-                "You have too many commands waiting, so that one was dropped.",
+                if commands.len() == 1 {
+                    "You have too many commands waiting, so that one was dropped."
+                } else {
+                    "That would queue too many commands. No steps were added."
+                },
             ));
             return Vec::new();
         }
-        queue.push_back(command);
+        queue.extend(commands);
         self.pump(id, world, emit)
     }
 
@@ -559,7 +564,37 @@ impl Dispatch {
                 .collect()
             }
         } else {
-            self.enqueue(id, Queued::Line(line.to_owned()), world, emit)
+            match self.app.commands.prepare(line) {
+                Ok(QueueInput::Single) => self.enqueue(
+                    id,
+                    std::iter::once(Queued::Line(line.to_owned())),
+                    world,
+                    emit,
+                ),
+                Ok(QueueInput::Sequence(lines)) => {
+                    self.enqueue(id, lines.into_iter().map(Queued::Line), world, emit)
+                }
+                Ok(QueueInput::Cancel) => {
+                    let result = dispatch_through_actor(
+                        &mut self.observations,
+                        &self.floor,
+                        &self.app.commands,
+                        &self.affordances,
+                        id,
+                        line,
+                        world,
+                        emit,
+                    );
+                    if !result.refused {
+                        self.queues.remove(&id);
+                    }
+                    result.cold.into_iter().map(HostOp::Cold).collect()
+                }
+                Err(reason) => {
+                    emit(Outgoing::event(id, EventKind::Feedback, reason));
+                    Vec::new()
+                }
+            }
         }
     }
 }

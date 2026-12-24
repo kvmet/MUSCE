@@ -194,19 +194,19 @@ mod tests {
     fn command(world: &mut World, actor: EntityId, line: &str) -> Vec<String> {
         let affordances = crate::affordances::build(world, &CapRegistry::new()).unwrap();
         let verdict = Verdict::guest();
-        let mut out = musce::action::EventBatch::default();
-        let mut ctx = Ctx::new(
+        let mut replies = Vec::new();
+        musce::action::dispatch_command(
+            &crate::verbs::commands(),
             world,
             &affordances,
+            &Default::default(),
             Caller::new(actor, CONN, &verdict),
-            &mut out,
+            line,
+            musce::action::Output::new(&mut Default::default(), &mut |d| {
+                replies.push(d.body.text(&Default::default()).unwrap());
+            }),
         );
-        let (verb, args) = line.split_once(' ').unwrap_or((line, ""));
-        match verb {
-            "sethome" => sethome(&mut ctx, args),
-            _ => crate::verbs::go(&mut ctx, args),
-        }
-        texts(&out)
+        replies
     }
 
     /// Run the reference app's `pursue` at `tick` over `floor`, returning the
@@ -261,6 +261,24 @@ mod tests {
         assert_eq!(f.world.enclosing_locus(f.player), Some(f.garden));
         assert!(tick(&mut f.world, 4, &IDLE).contains(&"You are home.".to_string()));
         assert_eq!(trips(&f.world), []);
+    }
+
+    #[test]
+    fn stop_releases_the_active_route_before_the_next_step() {
+        let mut f = fixture();
+        command(&mut f.world, f.player, "sethome");
+        f.world.move_entity(f.player, f.cellar).unwrap();
+        command(&mut f.world, f.player, "go home");
+        tick(&mut f.world, 1, &IDLE);
+        tick(&mut f.world, 2, &IDLE);
+        assert_eq!(f.world.enclosing_locus(f.player), Some(f.hall));
+        assert_eq!(
+            command(&mut f.world, f.player, "stop"),
+            ["You stop heading home."]
+        );
+        assert_eq!(trips(&f.world), []);
+        tick(&mut f.world, 3, &IDLE);
+        assert_eq!(f.world.enclosing_locus(f.player), Some(f.hall));
     }
 
     #[test]
