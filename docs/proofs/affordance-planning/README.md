@@ -5,8 +5,8 @@
 > [Production correspondence](implementation-correspondence.md) covers Rust limits.
 > [Extension 1](#extension-1) is reviewed on paper through X1-T3.3.
 > Rust and Lean are reviewed through X1-D2.3 and ordinary result binding in X1-D2.4.
-> The Lean proofs of [X1-T2.1](x1-02-transitions.md#x1-t21-exact-successors-and-frame)
-> and [X1-T2.2](x1-02-transitions.md#x1-t22-preservation-of-core-predictions) are reviewed.
+> Lean is reviewed through [X1-T2.2](x1-02-transitions.md#x1-t22-preservation-of-core-predictions).
+> [X1-T2.3 in Lean](x1-02-planning.md#lean-coverage) awaits review.
 
 This package defines the intended predicate, planning, and execution contract for
 `musce_action` and `musce_agency`. It is the implementation target. Architecture

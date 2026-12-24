@@ -68,6 +68,9 @@ lists the theorems and the CPU limited check.
 [Planning/Successors.lean](Planning/Successors.lean) proves X1-T2.1 for one applicable label.
 [Planning/Core.lean](Planning/Core.lean) embeds Layer 0 states, effects and result bindings.
 [Planning/Preservation.lean](Planning/Preservation.lean) proves X1-T2.2 for successors and routes.
+[Planning/Planner.lean](Planning/Planner.lean) proves X1-T2.3 for guided search.
+The [coverage map](../docs/proofs/affordance-planning/x1-02-planning.md#lean-coverage)
+links the query, core agreement, queue and metering proofs.
 [Planning/BindingTests.lean](Planning/BindingTests.lean) checks allocation, aliases and filters.
 [Planning/NativeTests.lean](Planning/NativeTests.lean) checks template pins and repairs.
 [Planning/ReaderTests.lean](Planning/ReaderTests.lean) checks Load and query membership.
@@ -90,7 +93,12 @@ LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Gauges.ole
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Bindings.olean Planning/Bindings.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Successors.olean Planning/Successors.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Core.olean Planning/Core.lean
-LEAN_NUM_THREADS=2 lake env lean -j2 Planning/Preservation.lean
+LEAN_NUM_THREADS=2 LEAN_IMPORT_WORKERS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Preservation.olean Planning/Preservation.lean
+for name in Query Goals Routes Agreement Guided Coverage Meter Guarantees Edges Work Planner PlannerTests
+do
+  LEAN_NUM_THREADS=2 LEAN_IMPORT_WORKERS=2 lake env lean -j2 \
+    -o ".lake/build/lib/lean/Planning/$name.olean" "Planning/$name.lean" || break
+done
 LEAN_NUM_THREADS=2 lake env lean -j2 Planning/BindingTests.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 Planning/NativeTests.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/ReaderTests.olean Planning/ReaderTests.lean

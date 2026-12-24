@@ -1,6 +1,7 @@
 # X1 Section 2. Action goals and bounded planning
 
-> Status: Reviewed on paper. Rust and Lean coverage remain open.
+> Status: Reviewed on paper. The Lean proof of X1-T2.3 is written, pending
+> review. X1-T2.4 and Rust correspondence remain open.
 
 Use the [predictions](x1-02-transitions.md) over [X1 state](x1-01-state-and-evaluation.md).
 The reference objective remains a cheapest modeled route within the horizon.
@@ -178,6 +179,46 @@ Canonicalization moves it to 2. ID parity can change a reader's answer.
 Frontier advance can change a price even with constant readings.
 Enumerating every advance is impractical at 64 bits. Production needs
 these premises or a separately proved reduction.
+
+## Lean coverage
+
+[Query](../../../proofs/Planning/Query.lean) and [Goals](../../../proofs/Planning/Goals.lean)
+check the query over a registered vocabulary. Payload slots follow declaration
+order. `resolves` covers Known inputs and active references. `allowed_iff`,
+`reached_iff` and `request_iff` connect guards and both goal forms to X1-T1.2.
+[Edges](../../../proofs/Planning/Edges.lean) uses X1-T2.1 with the supplied
+finite domains. `edges_exact` compares observable states. The incoming bit
+records the predecessor test. Only the planned labels enter the plan key.
+
+[Routes](../../../proofs/Planning/Routes.lean) defines success and the
+reference minimum. [Agreement](../../../proofs/Planning/Agreement.lean)
+uses the X1-T2.2 embedding, the original state goal and prefix prices.
+`price_iff` preserves every attainable price. `existence_iff` and
+`minimum_iff` compare the two objectives under that embedding.
+
+[Guided](../../../proofs/Planning/Guided.lean) orders queued traces by
+stable rank, with new entries after existing ties. The termination measure
+counts remaining subtrees. [Coverage](../../../proofs/Planning/Coverage.lean)
+proves that every successful trace either extends a queued prefix or costs
+at least the published best. Only accumulated costs justify the bound.
+
+[Work](../../../proofs/Planning/Work.lean) counts validation, dependency
+reads, witness attempts, candidates, bindings, native repairs and gauge
+choices. [Meter](../../../proofs/Planning/Meter.lean) interprets the
+operation sequence one charge at a time. A diagnostic is indexed by the
+charged operation and its position. The publication history records proof
+evidence. [Guarantees](../../../proofs/Planning/Guarantees.lean) separates
+the two phases at the first publication. `Enough` checks each phase's
+actual demand and their combined demand on the engine.
+
+[Planner](../../../proofs/Planning/Planner.lean) instantiates `x1_t2_3`
+with the X1 enumerator. The premises include a coherent snapshot, a safe
+frontier, registered predictions, bounded providers and conforming readers.
+The procedure models exact natural arithmetic and charged operations.
+Rust data structures, callback internals and runtime costs remain outside
+the proof. [PlannerTests](../../../proofs/Planning/PlannerTests.lean)
+checks payloads, goal forms, ties, duplicate keys, publication cutoffs,
+simultaneous exhaustion and errors during improvement.
 
 ## Evidence and limits
 

@@ -49,7 +49,7 @@ with inventory transfer. Each app still owes reader conformance.
 
 [Transitions](x1-02-transitions.md) and [planning](x1-02-planning.md)
 have reviewed [declarations](lean-coverage.md#x1-declarations) in Lean and Rust.
-Lean covers X1 successor enumeration and core preservation. Metering, search and Rust correspondence remain open.
+Lean covers X1 successor enumeration and core preservation. The [X1-T2.3 proof](x1-02-planning.md#lean-coverage) awaits review. Rust correspondence remains open.
 
 - O1 and S2 require stable opaque projections, complete reader dependencies
   and fixed fields. X1-T2.1 and X1-T2.2 cover the frame and core projection.
