@@ -35,9 +35,10 @@ async fn line_in_event_out() {
         .await
         .unwrap()
         .unwrap();
-    let Input::Connected { security, .. } = first.input else {
+    let Input::Connected { security, caps } = first.input else {
         panic!("expected connected input");
     };
+    assert!(!caps.structured_output);
     assert_eq!(security.transport, TransportKind::RawTcp);
     assert_eq!(security.protection, TransportProtection::Plaintext);
     assert!(security.is_loopback());

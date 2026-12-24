@@ -77,7 +77,9 @@ fn connect_greets() {
     let mut s = Sessions::default();
     let id = ConnectionId(1);
     let mut out = Vec::new();
-    s.connect(id, untrusted(), &mut |o| out.push(o));
+    s.connect(id, untrusted(), Capabilities::default(), &mut |o| {
+        out.push(o)
+    });
     assert!(matches!(
         out.as_slice(),
         [Outgoing { to: c, output: Output::Server(ServerMsg::Event { kind: EventKind::System, .. }) }] if *c == id
@@ -90,7 +92,7 @@ fn quit_emits_close() {
     let mut s = Sessions::default();
     let world = test_world();
     let id = ConnectionId(7);
-    s.connect(id, untrusted(), &mut |_| {});
+    s.connect(id, untrusted(), Capabilities::default(), &mut |_| {});
     let (out, _) = cmd(&mut s, &world, id, "quit");
     assert!(matches!(
         out[0],
@@ -111,7 +113,7 @@ fn play_attaches_through_the_injected_policy() {
     let mut world = test_world();
     let avatar = spawn_avatar(&mut world);
     let id = ConnectionId(3);
-    s.connect(id, untrusted(), &mut |_| {});
+    s.connect(id, untrusted(), Capabilities::default(), &mut |_| {});
     cmd(&mut s, &world, id, "play");
     assert_eq!(s.character_of(id), Some(avatar));
     assert!(s.audience_index(&world).conns_for(avatar).any(|c| c == id));
@@ -123,7 +125,7 @@ fn play_passes_the_authenticated_account_to_app_policy() {
     let mut world = test_world();
     let avatar = spawn_avatar(&mut world);
     let conn = ConnectionId(4);
-    sessions.connect(conn, loopback(), &mut |_| {});
+    sessions.connect(conn, loopback(), Capabilities::default(), &mut |_| {});
 
     let mut out = Vec::new();
     let mut ops = Vec::new();
@@ -154,7 +156,7 @@ fn unknown_at_command_is_unhandled_and_silent() {
     let mut s = Sessions::default();
     let world = test_world();
     let id = ConnectionId(2);
-    s.connect(id, untrusted(), &mut |_| {});
+    s.connect(id, untrusted(), Capabilities::default(), &mut |_| {});
     let mut out = Vec::new();
     let mut ops = Vec::new();
     let handled = s.account_command(
@@ -174,7 +176,7 @@ fn login_raises_an_auth_op_with_username_and_password() {
     let mut s = Sessions::default();
     let world = test_world();
     let id = ConnectionId(1);
-    s.connect(id, loopback(), &mut |_| {});
+    s.connect(id, loopback(), Capabilities::default(), &mut |_| {});
     let (_, ops) = cmd(&mut s, &world, id, "login builder secret");
     assert!(matches!(
         ops.as_slice(),
@@ -188,7 +190,12 @@ fn login_raises_an_auth_op_with_username_and_password() {
 fn typed_login_preserves_password_spaces_and_folds_username_case() {
     let mut sessions = Sessions::default();
     let id = ConnectionId(1);
-    sessions.connect(id, websocket_loopback(), &mut |_| {});
+    sessions.connect(
+        id,
+        websocket_loopback(),
+        Capabilities::default(),
+        &mut |_| {},
+    );
     let mut ops = Vec::new();
     sessions.credentials(
         id,
@@ -215,7 +222,12 @@ fn typed_login_preserves_password_spaces_and_folds_username_case() {
 fn typed_login_rejects_oversized_credentials_before_queueing() {
     let mut sessions = Sessions::new(CredentialLimits { password_bytes: 8 }, Default::default());
     let id = ConnectionId(1);
-    sessions.connect(id, websocket_loopback(), &mut |_| {});
+    sessions.connect(
+        id,
+        websocket_loopback(),
+        Capabilities::default(),
+        &mut |_| {},
+    );
     let mut ops = Vec::new();
     let mut out = Vec::new();
     sessions.credentials(
@@ -259,7 +271,7 @@ fn login_requires_a_password_and_a_local_connection() {
 
     // No password: refused with usage, no op, regardless of peer.
     let bare = ConnectionId(1);
-    s.connect(bare, loopback(), &mut |_| {});
+    s.connect(bare, loopback(), Capabilities::default(), &mut |_| {});
     let (out, ops) = cmd(&mut s, &world, bare, "login builder");
     assert!(ops.is_empty() && !s.is_pending(bare));
     assert!(
@@ -270,7 +282,7 @@ fn login_requires_a_password_and_a_local_connection() {
 
     // Inline credentials are refused outside local raw TCP.
     let remote = ConnectionId(2);
-    s.connect(remote, untrusted(), &mut |_| {});
+    s.connect(remote, untrusted(), Capabilities::default(), &mut |_| {});
     let (out, ops) = cmd(&mut s, &world, remote, "login builder secret");
     assert!(ops.is_empty());
     assert!(!s.is_pending(remote));
@@ -286,7 +298,7 @@ fn account_admin_and_grant_require_the_operator() {
     let mut s = Sessions::default();
     let world = test_world();
     let id = ConnectionId(1);
-    s.connect(id, loopback(), &mut |_| {});
+    s.connect(id, loopback(), Capabilities::default(), &mut |_| {});
 
     // A guest (never bound to su) raises no op.
     let (_, ops) = cmd(&mut s, &world, id, "account new builder pw");
@@ -313,7 +325,7 @@ fn grant_and_revoke_refuse_a_word_after_the_capability() {
     let mut s = Sessions::default();
     let world = test_world();
     let id = ConnectionId(1);
-    s.connect(id, loopback(), &mut |_| {});
+    s.connect(id, loopback(), Capabilities::default(), &mut |_| {});
     s.bind(id, su_authz());
 
     for line in ["grant builder build admin", "revoke builder build admin"] {
@@ -327,7 +339,7 @@ fn password_change_raises_a_set_password_op_for_the_bound_account() {
     let mut s = Sessions::default();
     let world = test_world();
     let id = ConnectionId(1);
-    s.connect(id, loopback(), &mut |_| {});
+    s.connect(id, loopback(), Capabilities::default(), &mut |_| {});
 
     // Unauthenticated: refused, no op.
     let (out, ops) = cmd(&mut s, &world, id, "password old new");
@@ -355,7 +367,7 @@ fn password_change_without_both_arguments_shows_usage() {
     let mut s = Sessions::default();
     let world = test_world();
     let id = ConnectionId(1);
-    s.connect(id, loopback(), &mut |_| {});
+    s.connect(id, loopback(), Capabilities::default(), &mut |_| {});
     s.bind(id, su_authz());
 
     let (out, ops) = cmd(&mut s, &world, id, "password only-old");
@@ -371,7 +383,7 @@ fn password_change_without_both_arguments_shows_usage() {
 fn bind_caches_authorization_and_clears_pending() {
     let mut s = Sessions::default();
     let id = ConnectionId(1);
-    s.connect(id, loopback(), &mut |_| {});
+    s.connect(id, loopback(), Capabilities::default(), &mut |_| {});
     // Simulate an in-flight auth, then a completed one.
     s.map.get_mut(&id).unwrap().pending_auth = true;
     s.bind(id, su_authz());
@@ -387,8 +399,8 @@ fn refresh_updates_every_session_on_that_account() {
     let mut s = Sessions::default();
     let a = ConnectionId(1);
     let b = ConnectionId(2);
-    s.connect(a, loopback(), &mut |_| {});
-    s.connect(b, loopback(), &mut |_| {});
+    s.connect(a, loopback(), Capabilities::default(), &mut |_| {});
+    s.connect(b, loopback(), Capabilities::default(), &mut |_| {});
     let authz = su_authz();
     let account = authz.account;
     s.bind(a, authz);
@@ -419,7 +431,7 @@ fn quell_toggles_suppression() {
     let mut s = Sessions::default();
     let world = test_world();
     let id = ConnectionId(1);
-    s.connect(id, loopback(), &mut |_| {});
+    s.connect(id, loopback(), Capabilities::default(), &mut |_| {});
     s.bind(id, su_authz());
     assert!(s.verdict_of(id).is_su());
     cmd(&mut s, &world, id, "quell");
@@ -498,7 +510,7 @@ fn same_account_reauthentication_preserves_attachment_and_quell() {
     let account = AccountId::generate();
     let mut world = test_world();
     let actor = spawn_avatar(&mut world);
-    sessions.connect(id, loopback(), &mut |_| {});
+    sessions.connect(id, loopback(), Capabilities::default(), &mut |_| {});
     sessions.bind(
         id,
         Authorization {
@@ -527,7 +539,7 @@ fn guest_attachment_is_cleared_on_authentication() {
     let id = ConnectionId(1);
     let mut world = test_world();
     let actor = spawn_avatar(&mut world);
-    sessions.connect(id, loopback(), &mut |_| {});
+    sessions.connect(id, loopback(), Capabilities::default(), &mut |_| {});
     sessions.attach(id, actor);
     sessions.bind(id, su_authz());
     assert_eq!(sessions.character_of(id), None);
@@ -539,7 +551,12 @@ const USERNAME_RULE: &str = "Usernames use 1 to 32 of the characters a-z, 0-9, _
 fn typed_login_username(text: &str) -> Result<Username, String> {
     let mut sessions = Sessions::default();
     let id = ConnectionId(1);
-    sessions.connect(id, websocket_loopback(), &mut |_| {});
+    sessions.connect(
+        id,
+        websocket_loopback(),
+        Capabilities::default(),
+        &mut |_| {},
+    );
     let mut ops = Vec::new();
     let mut out = Vec::new();
     sessions.credentials(
@@ -574,7 +591,7 @@ fn inline_username(command: &str) -> Result<Username, String> {
     let mut sessions = Sessions::default();
     let world = test_world();
     let id = ConnectionId(1);
-    sessions.connect(id, loopback(), &mut |_| {});
+    sessions.connect(id, loopback(), Capabilities::default(), &mut |_| {});
     sessions.bind(id, su_authz());
     let (out, mut ops) = cmd(&mut sessions, &world, id, command);
     match (ops.pop(), conn_texts(&out).pop()) {
@@ -644,7 +661,7 @@ fn inline_credential_commands_refuse_a_word_after_the_last_argument() {
     ] {
         let mut sessions = Sessions::default();
         let id = ConnectionId(1);
-        sessions.connect(id, loopback(), &mut |_| {});
+        sessions.connect(id, loopback(), Capabilities::default(), &mut |_| {});
         sessions.bind(id, su_authz());
         let (out, ops) = cmd(&mut sessions, &world, id, command);
         assert!(ops.is_empty(), "{command:?} raised an op");
@@ -666,7 +683,7 @@ const EMPTY_PASSWORD: &str = "A new password cannot be empty.";
 fn bound_session(security: ConnectionSecurity) -> (Sessions, ConnectionId) {
     let mut sessions = Sessions::default();
     let id = ConnectionId(1);
-    sessions.connect(id, security, &mut |_| {});
+    sessions.connect(id, security, Capabilities::default(), &mut |_| {});
     sessions.bind(id, su_authz());
     (sessions, id)
 }

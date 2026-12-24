@@ -129,6 +129,7 @@ fn direct_perform_cannot_distinguish_a_hidden_target_from_a_missing_one() {
                     Output::Server(ServerMsg::Event {
                         kind: EventKind::Feedback,
                         text,
+                        node: None,
                     }),
             },
         ] = out.as_slice()

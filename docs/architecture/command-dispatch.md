@@ -259,3 +259,14 @@ Text rendering checks depth (32 edges), node count (4096 including list
 entries) and UTF-8 size (64 KiB including separators). On overflow the host
 logs the limit and sends that recipient a short feedback message. Other
 recipients still receive their own layouts. Rendering never reruns an action.
+
+Each event carries `text`. For a connection with `structured_output`, the host
+also includes the validated tree as `node`. Both come from one render call.
+Only the public `RenderNode` crosses this boundary. A mention carries a label
+without an entity ID or a lookup handle. Views, NPC observations and settings
+stay in the sim. Literal feedback, account messages, credential replies, cold
+reads and rendering errors carry no node.
+
+The browser adds one entry to its live log per event. It displays a supported
+tree using escaped text, headings and resolved mentions. If any child is
+unrecognized or the tree is absent, the entire entry uses `text` instead.

@@ -159,7 +159,13 @@ pub enum Lookup {
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum ServerMsg {
     /// Streamed narration/feedback, the same content the text pipe renders.
-    Event { kind: EventKind, text: String },
+    Event {
+        kind: EventKind,
+        text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        node: Option<crate::RenderNode>,
+    },
     /// The reply to [`Lookup::Snapshot`].
     Snapshot(SnapshotData),
     /// The reply to [`Lookup::Offers`].
@@ -289,6 +295,49 @@ pub struct Performed {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn events_keep_the_text_contract_and_only_add_public_nodes() {
+        use crate::{ConnectionId, Outgoing, Output, RenderNode::*};
+        use serde_json::json;
+        let Output::Server(plain) =
+            Outgoing::event(ConnectionId(1), EventKind::Feedback, "OK").output
+        else {
+            panic!()
+        };
+        assert_eq!(
+            serde_json::to_value(plain).unwrap(),
+            json!({"t":"event", "kind":"feedback", "text":"OK"})
+        );
+
+        let node = Paragraphs(vec![
+            Lines(vec![Heading("Hall".into()), Text("A room.".into())]),
+            Inline(vec![
+                Mention("Red".into()),
+                Text(" sees ".into()),
+                List {
+                    items: vec!["a key".into(), "a book".into()],
+                    last_separator: " and ",
+                },
+            ]),
+        ]);
+        let event = ServerMsg::Event {
+            kind: EventKind::Narration,
+            text: node.text().unwrap(),
+            node: Some(node),
+        };
+        assert_eq!(
+            serde_json::to_value(event).unwrap(),
+            json!({
+                "t":"event", "kind":"narration", "text":"Hall\nA room.\n\nRed sees a key and a book",
+                "node":{"kind":"paragraphs","value":[
+                    {"kind":"lines","value":[{"kind":"heading","value":"Hall"},{"kind":"text","value":"A room."}]},
+                    {"kind":"inline","value":[{"kind":"mention","value":"Red"},{"kind":"text","value":" sees "},
+                        {"kind":"list","value":{"items":["a key","a book"],"last_separator":" and "}}]}
+                ]}
+            })
+        );
+    }
 
     #[test]
     fn wire_id_is_a_lossless_decimal_string() {

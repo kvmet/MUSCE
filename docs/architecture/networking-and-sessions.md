@@ -1,7 +1,7 @@
 # Networking and Sessions
 
 > Status: built for raw TCP and WebSocket transport, the authenticated session
-> floor, durable embodiment, structured reads, canonical pointing actions, typed
+> floor, durable embodiment, structured reads and events, canonical actions, typed
 > local browser credentials, Origin enforcement, resource limits, and inbox
 > fairness. Acceptor-owned security facts keep inline credential commands on
 > local raw TCP and reject secrets on plain remote connections. SSH, input-mode
@@ -66,9 +66,11 @@ WebSocket handshakes enforce a configured exact Origin allowlist. A browser requ
 from any other Origin is rejected before `Input::Connected`. Missing Origin can be
 allowed for nonbrowser local clients, but never grants protection or authority.
 
-The host renders each [view](command-dispatch.md) for its recipient. Both
-TCP and WebSocket receive text. A screenreader preference applies independently
-of terminal capabilities and transport security.
+The session keeps `Input::Connected` presentation capabilities separate from
+security facts and account settings. Both transports receive event text.
+WebSocket advertises `structured_output` and also receives the optional public
+[`node`](command-dispatch.md#per-connection-presentation). Screenreader layout
+works independently on either transport.
 
 ### Account settings
 

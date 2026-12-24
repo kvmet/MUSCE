@@ -249,14 +249,104 @@ fn app_settings_reach_the_command_and_each_recipient_independently() {
     (app.seed)(&mut world);
     let mut d = Dispatch::new(app, &world).unwrap();
     let (a, b) = (ConnectionId(1), ConnectionId(2));
+    connect(&mut d, &mut world, b);
+    d.handle(
+        Incoming {
+            connection: a,
+            input: Input::Connected {
+                caps: Capabilities {
+                    structured_output: true,
+                    ..client_caps()
+                },
+                security: musce_proto::ConnectionSecurity::plaintext(
+                    loopback(),
+                    musce_proto::TransportKind::WebSocket,
+                ),
+            },
+        },
+        &mut world,
+        &mut |_| {},
+    );
     for id in [a, b] {
-        connect(&mut d, &mut world, id);
         line(&mut d, &mut world, id, "@play");
     }
     let reply = line(&mut d, &mut world, a, "@settings length l");
     assert!(conn_texts(&reply)[0].contains("long (temporary)"));
     let out = line(&mut d, &mut world, a, "report");
     assert_eq!(out.len(), 2);
-    assert!(out.iter().any(|o| o.to == a && matches!(&o.output, Output::Server(ServerMsg::Event { kind: EventKind::Feedback, text }) if text.contains("too large"))));
-    assert!(out.iter().any(|o| o.to == b && matches!(&o.output, Output::Server(ServerMsg::Event { kind: EventKind::Narration, text }) if text == "short report")));
+    assert!(out.iter().any(|o| o.to == a && matches!(&o.output, Output::Server(ServerMsg::Event { kind: EventKind::Feedback, text, node: None }) if text.contains("too large"))));
+    assert!(out.iter().any(|o| o.to == b && matches!(&o.output, Output::Server(ServerMsg::Event { kind: EventKind::Narration, text, node: None }) if text == "short report")));
+}
+
+#[test]
+fn structure_and_screenreader_layout_are_independent_for_a_shared_body() {
+    struct Greeting {
+        public: String,
+        private: String,
+    }
+    impl Present for Greeting {
+        fn render(&self, settings: &Settings) -> RenderNode {
+            assert_eq!(self.private, "hidden");
+            let mut label = self.public.clone();
+            if settings.get(&SCREENREADER) {
+                label.push('.');
+            }
+            RenderNode::Heading(label)
+        }
+    }
+    let mut app = test_app();
+    app.commands.register("greet", Gate::Open, |ctx, _| {
+        ctx.present_entity(
+            ctx.actor(),
+            EventKind::Narration,
+            Greeting {
+                public: "Red".into(),
+                private: "hidden".into(),
+            },
+        );
+    });
+    let mut world = test_world();
+    (app.seed)(&mut world);
+    let mut dispatch = Dispatch::new(app, &world).unwrap();
+    for id in 0..4 {
+        let conn = ConnectionId(id);
+        let caps = Capabilities {
+            structured_output: id >= 2,
+            ..client_caps()
+        };
+        let security = musce_proto::ConnectionSecurity::plaintext(
+            loopback(),
+            musce_proto::TransportKind::WebSocket,
+        );
+        dispatch.handle(
+            Incoming {
+                connection: conn,
+                input: Input::Connected { caps, security },
+            },
+            &mut world,
+            &mut |_| {},
+        );
+        line(&mut dispatch, &mut world, conn, "@play");
+        if id % 2 == 1 {
+            let reply = line(&mut dispatch, &mut world, conn, "@settings screenreader on");
+            assert!(matches!(
+                reply[0].output,
+                Output::Server(ServerMsg::Event { node: None, .. })
+            ));
+        }
+    }
+    let events = line(&mut dispatch, &mut world, ConnectionId(0), "greet");
+    assert_eq!(events.len(), 4);
+    for id in 0..4 {
+        let event = events.iter().find(|ev| ev.to == ConnectionId(id)).unwrap();
+        let Output::Server(ServerMsg::Event { text, node, .. }) = &event.output else {
+            panic!()
+        };
+        let expected = if id % 2 == 1 { "Red." } else { "Red" };
+        assert_eq!(text, expected);
+        assert_eq!(
+            *node,
+            (id >= 2).then(|| RenderNode::Heading(expected.into()))
+        );
+    }
 }

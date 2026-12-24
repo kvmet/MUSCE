@@ -144,8 +144,8 @@ impl Dispatch {
     ) -> Vec<HostOp> {
         let id = incoming.connection;
         match incoming.input {
-            Input::Connected { security, .. } => {
-                self.floor.connect(id, security, emit);
+            Input::Connected { security, caps } => {
+                self.floor.connect(id, security, caps, emit);
                 Vec::new()
             }
             Input::Disconnected => {
@@ -632,14 +632,15 @@ fn deliver<'a>(
 ) -> impl FnMut(musce_action::Delivery) + 'a {
     move |delivery| {
         let to = delivery.to;
-        let text = match delivery.body {
-            musce_action::Body::Text(text) => text,
+        let (text, node) = match delivery.body {
+            musce_action::Body::Text(text) => (text, None),
             musce_action::Body::View(view) => {
-                if !floor.is_live(to) {
+                let Some(caps) = floor.presentation(to) else {
                     return;
-                }
-                match view.render(floor.settings(to)).text() {
-                    Ok(text) => text,
+                };
+                let tree = view.render(floor.settings(to));
+                match tree.text() {
+                    Ok(text) => (text, caps.structured_output.then_some(tree)),
                     Err(reason) => {
                         tracing::error!(?to, ?reason, "presentation limit exceeded");
                         return emit(Outgoing::event(
@@ -651,7 +652,14 @@ fn deliver<'a>(
                 }
             }
         };
-        emit(Outgoing::event(to, delivery.kind, text));
+        emit(Outgoing::server(
+            to,
+            ServerMsg::Event {
+                kind: delivery.kind,
+                text,
+                node,
+            },
+        ));
     }
 }
 

@@ -58,9 +58,11 @@
   Each direction is one envelope: `Incoming`/`Input` carries a `ClientMsg` or
   connection lifecycle, and `Outgoing`/`Output` carries a `ServerMsg` or a close.
   It also holds `EventKind`, `ConnectionId`, `WireId`, `Capabilities`, connection
-  security facts, and the typed message payloads. The world-addressed authoring form
+  security facts, public `RenderNode` trees, their bounded text conversion and
+  the typed message payloads. The world-addressed authoring form
   (`Event`/`Audience`) lives in `musce_action`, since it never crosses to net.
-- `musce_action` owns the action layer, typed settings, `Present` and render nodes. The
+- `musce_action` owns the action layer, typed settings and `Present`. It reexports
+  `RenderNode` and `RenderError` for apps. The
   mutation path (`apply` over the full `Mutation` set:
   `Move`/`Relate`/`Unrelate`/`Create`/`Destroy`/`SetComponent`/`RemoveComponent`,
   returning the mutation's subject), the `CommandTable` lookup and public `register`,

@@ -44,8 +44,12 @@ npx vite            # dev server; open the printed URL
 - Click the brass drone → `give` asks for its `item` input using the app-supplied
   inventory candidates → pick the coin → the canonical action performs.
 - Click the chest → `give` is greyed with the canonical recipient-guard reason.
-- The command bar (`look`) shares the same log, proving the text path coexists
-  with clicking. That coexistence is the accessibility guarantee.
+- The command bar and pointing actions share one live log. Each event carries
+  `text` and may include a public `node`. The log renders the tree once or uses
+  the text when the tree is absent or unsupported. Mentions are labels only.
+- With the development server running, open `/tests/log.html` to check the
+  mock room view, fallback, markup escaping, focus and refusal reasons.
+  These checks cover the DOM. Speech needs a separate screenreader test.
 - The account panel authenticates and changes passwords through the typed secret
   protocol. Inline credential commands are refused in the browser command bar.
 

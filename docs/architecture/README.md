@@ -122,7 +122,8 @@ These hold across every subsystem:
 - [networking-and-sessions.md](networking-and-sessions.md): transports behind one
   `Connection`, input modes, and the session/control model (embodiment vs modal
   overlay, the account floor, staff multi-puppet). *(Built: bounded raw TCP and
-  WebSocket, Origin policy, acceptor security facts, session floor, and durable
+  WebSocket with structured events, Origin policy, acceptor security facts,
+  session floor, and durable
   `Controls`/`Focus` embodiment; the rest conditional.)*
 - [production-hardening.md](production-hardening.md): built local transport,
   credential, and ordered-save hardening, plus conditional remote auth, resumption,

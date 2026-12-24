@@ -83,7 +83,9 @@ below the action layer as a leaf rather than in a line above `musce_core`.
   letters, digits or underscores. The word `reset` is reserved. Values are single
   words up to 256 bytes. Duplicate keys and invalid defaults fail at registration.
   Verbs read `ctx.settings().get(&SETTING)`. A view reads its recipient's settings
-  in `Present::render`.
+  in `Present::render`. Every field of the returned `RenderNode` is public to
+  that recipient. Keep private data out of the tree. The host chooses the
+  transport representation.
 - **`commands: CommandTable`** the in-app verb registry the embodiment frame
   dispatches against.
 - **`admin: CommandTable`** the `@`-namespace builder verbs, capability-gated and

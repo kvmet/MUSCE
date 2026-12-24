@@ -83,6 +83,7 @@ impl Connection for WsConnection {
         // A WebSocket client can do char-mode (it chooses framing); color and
         // size are unknown until it advertises them.
         Capabilities {
+            structured_output: true,
             color: false,
             line_mode_only: false,
             size: None,

@@ -3,6 +3,7 @@ import type { CredentialReply } from "./CredentialReply";
 import type { EventKind } from "./EventKind";
 import type { Offer } from "./Offer";
 import type { Performed } from "./Performed";
+import type { RenderNode } from "./RenderNode";
 import type { SnapshotData } from "./SnapshotData";
 import type { WireId } from "./WireId";
 
@@ -10,4 +11,4 @@ import type { WireId } from "./WireId";
  * A message to a client: a streamed event or the answer to a typed message,
  * tagged so the client can route it.
  */
-export type ServerMsg = { "t": "event", kind: EventKind, text: string, } | { "t": "snapshot" } & SnapshotData | { "t": "offers", clicked: WireId, offers: Array<Offer>, } | { "t": "performed" } & Performed | { "t": "credentials" } & CredentialReply;
+export type ServerMsg = { "t": "event", kind: EventKind, text: string, node?: RenderNode, } | { "t": "snapshot" } & SnapshotData | { "t": "offers", clicked: WireId, offers: Array<Offer>, } | { "t": "performed" } & Performed | { "t": "credentials" } & CredentialReply;

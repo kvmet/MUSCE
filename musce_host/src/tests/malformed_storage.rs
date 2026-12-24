@@ -133,6 +133,7 @@ async fn cold_read_failure_reports_feedback_and_worker_serves_next_op() {
         let musce_proto::Output::Server(musce_proto::ServerMsg::Event {
             kind: got_kind,
             text: got_text,
+            node: None,
         }) = event_rx.recv().await.unwrap().output
         else {
             panic!("cold operation must return an event");

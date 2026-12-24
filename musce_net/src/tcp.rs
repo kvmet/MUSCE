@@ -139,6 +139,7 @@ impl Connection for TcpConnection {
         // A raw TCP client is line-only and of unknown color/size. SSH and
         // WebSocket will report richer capabilities.
         Capabilities {
+            structured_output: false,
             color: false,
             line_mode_only: true,
             size: None,

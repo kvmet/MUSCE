@@ -7,7 +7,7 @@
   import type { ServerMsg } from "./lib/bindings/ServerMsg";
   import EntityTree from "./components/EntityTree.svelte";
   import Offers from "./components/Offers.svelte";
-  import Log from "./components/Log.svelte";
+  import Log, { type LogEntry } from "./components/Log.svelte";
   import CommandBar from "./components/CommandBar.svelte";
   import CredentialControls from "./components/CredentialControls.svelte";
 
@@ -31,7 +31,9 @@
     inputs: ParameterBinding[];
   } | null>(null);
   let textInput = $state("");
-  let lines = $state<string[]>(["Pointing client. Click a thing to see what you can do to it."]);
+  const lines = $state<LogEntry[]>([
+    { text: "Pointing client. Click a thing to see what you can do to it." },
+  ]);
   let authenticated = $state(false);
 
   // Offers reflect the current selection only: a reply for a since-changed selection
@@ -42,7 +44,7 @@
   conn.subscribe((msg: ServerMsg) => {
     switch (msg.t) {
       case "event":
-        lines = [...lines, msg.text];
+        lines.push(msg);
         break;
       case "snapshot":
         snap = toSnapshot(msg);
@@ -61,7 +63,7 @@
         refresh();
         break;
       case "credentials":
-        lines = [...lines, msg.message];
+        lines.push({ text: msg.message });
         if (msg.operation === "login" && msg.accepted) {
           authenticated = true;
           conn.send({ t: "line", line: "@play" });
@@ -77,7 +79,7 @@
   });
   conn.onClose(() => {
     authenticated = false;
-    lines = [...lines, "(disconnected)"];
+    lines.push({ text: "(disconnected)" });
   });
 
   // Re-read after a mutation: the tree, and the offers for the current selection.
@@ -140,7 +142,7 @@
 
   function say(line: string) {
     if (/^@(login|password|pw)(?:\s|$)|^@account\s+new(?:\s|$)/i.test(line)) {
-      lines = [...lines, "Use the private account controls for credentials."];
+      lines.push({ text: "Use the private account controls for credentials." });
       return;
     }
     conn.send({ t: "line", line });

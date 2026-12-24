@@ -21,7 +21,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 
+mod render;
 mod web;
+pub use render::{RenderError, RenderNode};
 pub use web::{
     AffordanceValue, ClientMsg, CredentialKind, CredentialOp, CredentialReply, Entity,
     InputCandidates, Lookup, Offer, OfferStatus, ParameterBinding, ParameterDecl, ParameterMode,
@@ -52,8 +54,10 @@ pub struct TerminalSize {
 
 /// Per-connection presentation state net holds locally because it owns framing.
 /// The sim reads it (handed up on connect); it never lives in the world.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Capabilities {
+    /// The client can consume a public render tree alongside event text.
+    pub structured_output: bool,
     /// Client can render ANSI color.
     pub color: bool,
     /// Client can only do line-mode (no char/raw keystroke mode). A dumb TCP
@@ -161,6 +165,7 @@ impl Outgoing {
             ServerMsg::Event {
                 kind,
                 text: text.into(),
+                node: None,
             },
         )
     }

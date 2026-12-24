@@ -157,6 +157,7 @@ fn test_app() -> App {
 
 fn client_caps() -> Capabilities {
     Capabilities {
+        structured_output: false,
         color: false,
         line_mode_only: true,
         size: None,

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="UTF-8" />
+  <title>Game output tests</title>
+  <output>Running</output>
+  <main></main>
+  <script type="module">
+    import { mount, tick, unmount } from "svelte";
+    import Log from "../src/components/Log.svelte";
+    import App from "../src/App.svelte";
+
+    const target = document.querySelector("main");
+    const status = document.querySelector("output");
+    function check(condition, message) {
+      if (!condition) {
+        status.textContent = message;
+        throw new Error(message);
+      }
+    }
+
+    const lines = [
+      { text: "Plain" },
+      { text: "Fallback", node: { kind: "inline", value: [
+        { kind: "text", value: "Partial" }, { kind: "unknown" },
+      ] } },
+      { text: "Duplicate", node: { kind: "paragraphs", value: [
+        { kind: "lines", value: [
+          { kind: "heading", value: "Hall" }, { kind: "text", value: "<img>" },
+        ] },
+        { kind: "inline", value: [
+          { kind: "mention", value: "Red" },
+          { kind: "text", value: " sees " },
+          { kind: "list", value: { items: ["a", "b", "c"], last_separator: " and " } },
+        ] },
+      ] } },
+    ];
+    const component = mount(Log, { target, props: { lines } });
+    await tick();
+    const entries = target.querySelector('[role="log"]').children;
+    check(entries.length === 3, "Expected one entry per event");
+    check(entries[0].textContent === "Plain", "Missing plain text");
+    check(entries[1].textContent === "Fallback", "Missing whole event fallback");
+    check(entries[2].textContent === "Hall\n<img>\n\nRed sees a, b and c", "Incorrect layout or duplicate text");
+    check(!target.querySelector("img"), "Text interpreted as markup");
+    await unmount(component);
+
+    history.replaceState(null, "", "?mock");
+    mount(App, { target });
+    await tick();
+    const input = target.querySelector("#command");
+    const log = target.querySelector('[role="log"][aria-live="polite"]');
+    const count = log.children.length;
+    input.focus();
+    input.value = "look";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.form.requestSubmit();
+    await tick();
+    check(document.activeElement === input, "Output moved keyboard focus");
+    check(log.children.length === count + 2, "Expected one echo and one room view");
+    check(log.querySelectorAll("h3").length === 1, "Missing room heading");
+    check(log.lastElementChild.textContent === "a stone hall\nYou see: a brass drone, a wooden chest.", "Incorrect mock view");
+    const chest = [...target.querySelectorAll("nav button")].find(b => b.textContent.includes("chest"));
+    chest.click();
+    await tick();
+    const refusal = target.querySelector('button[aria-disabled="true"]');
+    refusal.focus();
+    check(document.activeElement === refusal && refusal.textContent.includes("You can't give things to that."), "Refusal unavailable to keyboard");
+    status.textContent = "Passed";
+  </script>
+</html>

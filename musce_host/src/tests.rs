@@ -155,6 +155,7 @@ async fn overflow(app: App, connections: u64) -> String {
                 connection: musce_proto::ConnectionId(connection),
                 input: musce_proto::Input::Connected {
                     caps: musce_proto::Capabilities {
+                        structured_output: false,
                         color: false,
                         line_mode_only: true,
                         size: None,

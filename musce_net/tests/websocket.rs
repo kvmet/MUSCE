@@ -69,9 +69,10 @@ async fn websocket_speaks_the_json_envelope_both_ways() {
 
     // The sim hears the connection first, and learns the id it must reply to.
     let connected = next_incoming(&mut inbox_rx).await;
-    let Input::Connected { security, .. } = connected.input else {
+    let Input::Connected { security, caps } = connected.input else {
         panic!("expected connected input");
     };
+    assert!(caps.structured_output);
     assert_eq!(security.transport, TransportKind::WebSocket);
     assert_eq!(security.protection, TransportProtection::Plaintext);
     assert!(security.is_loopback());
@@ -149,6 +150,27 @@ async fn websocket_speaks_the_json_envelope_both_ways() {
     assert_eq!(ev["t"], "event");
     assert_eq!(ev["kind"], "narration");
     assert_eq!(ev["text"], "You see a room.");
+    assert!(ev.get("node").is_none());
+
+    let node = musce_proto::RenderNode::Mention("a hooded courier".into());
+    event_tx
+        .send(Outgoing::server(
+            conn,
+            ServerMsg::Event {
+                kind: EventKind::Narration,
+                text: node.text().unwrap(),
+                node: Some(node),
+            },
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        next_json(&mut client).await,
+        serde_json::json!({
+            "t": "event", "kind": "narration", "text": "a hooded courier",
+            "node": { "kind": "mention", "value": "a hooded courier" }
+        })
+    );
 
     // A sim reply arrives as one `{"t":"offers",...}` frame with the status shape
     // the client renders on.

@@ -37,7 +37,7 @@ export class MockWorld {
   handle(msg: ClientMsg): ServerMsg[] {
     switch (msg.t) {
       case "line":
-        return this.line(msg.line).map((text) => ({ t: "event", kind: "feedback", text }));
+        return this.line(msg.line);
       case "lookup":
         return msg.q === "snapshot"
           ? [{ t: "snapshot", ...this.snapshot() }]
@@ -130,20 +130,37 @@ export class MockWorld {
     return this.entities.get(id)?.name ?? `#${id}`;
   }
 
-  private line(input: string): string[] {
+  private line(input: string): ServerMsg[] {
     const text = input.trim();
+    const feedback = (text: string): ServerMsg => ({ t: "event", kind: "feedback", text });
     if (!text) return [];
-    if (text === "@play") return [`Welcome. You are ${this.name(this.actor)}.`];
-    const echo = `> ${text}`;
+    if (text === "@play") return [feedback(`Welcome. You are ${this.name(this.actor)}.`)];
+    const echo = feedback(`> ${text}`);
     if (text === "look" || text === "l") {
       const room = this.entities.get(this.room)!;
-      const here = room.contents
-        .filter((id) => id !== this.actor)
-        .map((id) => this.name(id))
-        .join(", ");
-      return [echo, room.name, here ? `You see: ${here}.` : "It is empty."];
+      const items = room.contents.filter((id) => id !== this.actor).map((id) => this.name(id));
+      const contents = items.length ? `You see: ${items.join(", ")}.` : "It is empty.";
+      return [echo, {
+        t: "event",
+        kind: "narration",
+        text: `${room.name}\n${contents}`,
+        node: {
+          kind: "lines",
+          value: [
+            { kind: "heading", value: room.name },
+            items.length ? {
+              kind: "inline",
+              value: [
+                { kind: "text", value: "You see: " },
+                { kind: "list", value: { items, last_separator: ", " } },
+                { kind: "text", value: "." },
+              ],
+            } : { kind: "text", value: contents },
+          ],
+        },
+      }];
     }
-    return [echo, "(the graybox only understands 'look' over text for now)"];
+    return [echo, feedback("(the graybox only understands 'look' over text for now)")];
   }
 }
 

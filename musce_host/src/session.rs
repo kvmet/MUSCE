@@ -20,8 +20,8 @@ use musce_action::{Actors, CapSet, Verdict};
 use musce_auth::{AccountId, Username};
 use musce_core::{EntityId, World};
 use musce_proto::{
-    ConnectionId, ConnectionSecurity, CredentialKind, CredentialOp, CredentialReply, EventKind,
-    Outgoing, ServerMsg, TransportKind, TransportProtection,
+    Capabilities, ConnectionId, ConnectionSecurity, CredentialKind, CredentialOp, CredentialReply,
+    EventKind, Outgoing, ServerMsg, TransportKind, TransportProtection,
 };
 
 use crate::ChooseActor;
@@ -55,6 +55,7 @@ struct Session {
     su: bool,
     quelled: bool,
     security: Option<ConnectionSecurity>,
+    presentation: Capabilities,
     pending_auth: bool,
     settings: Settings,
 }
@@ -105,12 +106,14 @@ impl Sessions {
         &mut self,
         id: ConnectionId,
         security: ConnectionSecurity,
+        presentation: Capabilities,
         emit: &mut impl FnMut(Outgoing),
     ) {
         self.map.insert(
             id,
             Session {
                 security: Some(security),
+                presentation,
                 ..Default::default()
             },
         );
@@ -129,6 +132,10 @@ impl Sessions {
     /// Whether this connection has a live session.
     pub fn is_live(&self, id: ConnectionId) -> bool {
         self.map.contains_key(&id)
+    }
+
+    pub fn presentation(&self, id: ConnectionId) -> Option<Capabilities> {
+        self.map.get(&id).map(|s| s.presentation)
     }
 
     pub fn online_count(&self) -> usize {
