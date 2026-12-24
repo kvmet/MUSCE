@@ -3,6 +3,7 @@
 > Status: Layer 0 reviewed through T6.1 under D6.1.
 > [Extension 1](#layer-1-decisions) reviewed on paper through X1-T3.3.
 > Section 1 has reviewed Rust and [Lean](lean-coverage.md#x1-section-1) implementations.
+> Section 2 declarations are reviewed. [Templates](lean-coverage.md#x1-templates) are reviewed.
 
 The package is being rewritten to the Entity-only core proposed in
 [layered-language-opinion.md](layered-language-opinion.md). The opinion doc's
@@ -216,9 +217,14 @@ time limit or obligation to keep trying.
 1. Check reader and weight conformance before using
    [canonical allocation](x1-02-planning.md#x1-t24-canonical-allocation-is-conditional).
    Prove any estimator cuts and travel compression against X1 before reuse.
-2. Continue Section 2 at X1-D2.3 and implement Section 3. Establish production
-   correspondence separately. The Rust driver still requires prediction
-   support for every commit.
+2. Complete X1-D2.3 beyond templates. Check fixed inputs on survivors,
+   enumerate opaque assignments and evaluate derived readings on demand.
+3. Bind ordinary results over app supplied candidates. Filter bindings with
+   the condition language on the predecessor. Keep the reference domain
+   unrestricted. Emit successors incrementally and charge rejected choices.
+4. Prove X1-T2.1 and X1-T2.2, then complete search and Section 3. Establish
+   production correspondence separately. The Rust driver still requires
+   prediction support for every commit.
 
 ### Extension 1 proof evidence
 

@@ -65,6 +65,7 @@ impl fmt::Display for MutationKind {
 /// the core mutation errors.
 #[derive(Debug)]
 pub enum ApplyError {
+    MissingTemplate(String),
     NoSuchEntity {
         operation: MutationKind,
         entity: EntityId,
@@ -91,6 +92,7 @@ impl fmt::Display for ApplyError {
             ApplyError::NoSuchEntity { operation, entity } => {
                 write!(f, "structural error: {operation} has no entity {entity:?}")
             }
+            ApplyError::MissingTemplate(role) => write!(f, "no creation template for role {role}"),
             ApplyError::Relation(e) => write!(f, "structural error: {e}"),
             ApplyError::Mutate(e) => write!(f, "structural error: {e}"),
         }
@@ -100,7 +102,7 @@ impl fmt::Display for ApplyError {
 impl std::error::Error for ApplyError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            ApplyError::NoSuchEntity { .. } => None,
+            ApplyError::NoSuchEntity { .. } | ApplyError::MissingTemplate(_) => None,
             ApplyError::Relation(e) => Some(e),
             ApplyError::Mutate(e) => Some(e),
         }

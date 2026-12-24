@@ -85,9 +85,13 @@ Register gauges on the [state registry](../../musce_action/src/state/gauges.rs).
 
 `FixedField` identifies a projection of one app component. A modeled node
 checks presence at that node and projects the field from the borrowed
-world. A component present only in the model lacks a supplied value and
-causes an error. Template values and enforcement across committed writes
-belong to X1 Sections 2 and 3.
+world for existing entities or the [template](affordances.md#creation-templates)
+for new entities. A missing value for a present component causes an error.
+Registration rejects a predicted component assignment on a Create result
+if the component supplies a fixed field and the template lacks its value.
+After binding, successor construction repeats this check for each new
+identity because a constant can name the same entity as a Create result.
+Enforcement across committed writes belongs to X1 Section 3.
 
 ## Inventory load
 

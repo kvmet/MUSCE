@@ -63,6 +63,10 @@ failure mode, and an opaque affordance is excluded from planning. Rules do not m
 into `apply`: each primitive stays atomic and rule-free, `apply` owns
 structural truth, and affordance contracts own gameplay meaning.
 
+`PerformCtx::spawn_result` uses [creation templates](affordances.md#creation-templates).
+A role without a template returns `ApplyError::MissingTemplate`. The helper
+checks link types and live targets before allocating an identity.
+
 **Narration is shared too, one layer higher.** An affordance's typed narrator
 receives its actor, generated input fields, and successful result fields, so prose
 does not depend on universal participant roles. The canonical performer invokes

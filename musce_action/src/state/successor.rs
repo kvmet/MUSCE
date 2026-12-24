@@ -28,6 +28,7 @@ pub enum SuccessorError {
     Evaluation(EvaluationError),
     /// The world registers no relation under this tag.
     UnknownRelationKind(RelationId),
+    InvalidTemplate(String),
     /// The construction does not model this effect.
     UnmodeledEffect(Effect),
     /// The construction binds only Create results, and no Create names this
@@ -58,13 +59,14 @@ struct RelationClauses {
     targets: BTreeSet<EntityId>,
     unset: bool,
     present: bool,
+    default: Option<EntityId>,
 }
 
 /// A relation slot's final value: fixed by the effects, or any live target.
 #[derive(Clone, Copy)]
 enum Slot {
     Fixed(Option<EntityId>),
-    Choose,
+    Present(Option<EntityId>),
 }
 
 /// The effects of one action, normalized by resolved slot (C-D2.4).
@@ -100,15 +102,44 @@ impl StateRegistry {
         let outcome = bind_results(schema, &created, &born)?;
         let mut patch = self.normalize(schema, action, &outcome, meter)?;
         patch.must_live.extend(&born);
+        for (role, id) in &schema.contract().templates {
+            meter.charge()?;
+            let template = self.templates.get(id).ok_or_else(|| {
+                Abort::Error(SuccessorError::InvalidTemplate(format!(
+                    "unknown template {id}"
+                )))
+            })?;
+            let Some(entity) = outcome.bindings().get(role).and_then(Value::as_entity) else {
+                return Err(Abort::Error(SuccessorError::UnmodeledResult(role.clone())));
+            };
+            base.templates.insert(entity, template.clone());
+            for component in template.components() {
+                meter.charge()?;
+                base.set_component(entity, component.clone(), true);
+            }
+            for (relation, link) in &template.links {
+                let target = link.target;
+                meter.charge()?;
+                let key = (entity, relation.clone());
+                if !node.contains(target) {
+                    return Ok(Vec::new());
+                }
+                if let Some(clauses) = patch.relations.get_mut(&key) {
+                    clauses.default = Some(target);
+                } else {
+                    base.set_relation(entity, relation.clone(), Some(target));
+                }
+            }
+        }
         let Some(slots) = resolve_slots(&base, &patch) else {
             return Ok(Vec::new());
         };
-        let components: Vec<_> = match resolve_components(&base, &patch) {
+        let components: Vec<_> = match resolve_components(self, node.frontier, &base, &patch) {
             Some(components) => components,
             None => return Ok(Vec::new()),
         };
         let open: Vec<usize> = (0..slots.len())
-            .filter(|&i| matches!(slots[i].1, Slot::Choose))
+            .filter(|&i| matches!(slots[i].1, Slot::Present(None)))
             .collect();
         // A whole-world read: only an open slot needs the candidate targets.
         let live = if open.is_empty() {
@@ -126,8 +157,7 @@ impl StateRegistry {
             let mut targets: Vec<((EntityId, RelationId), Option<EntityId>)> = slots
                 .iter()
                 .map(|(key, slot)| match slot {
-                    Slot::Fixed(target) => (key.clone(), *target),
-                    Slot::Choose => (key.clone(), None),
+                    Slot::Fixed(target) | Slot::Present(target) => (key.clone(), *target),
                 })
                 .collect();
             for (at, &slot) in open.iter().enumerate() {
@@ -307,16 +337,17 @@ fn resolve_slots(node: &Node<'_>, patch: &Patch) -> Option<Vec<((EntityId, Relat
             Some(&target) if !node.contains(target) => return None,
             Some(&target) => Slot::Fixed(Some(target)),
             None if clauses.unset => Slot::Fixed(None),
-            None => Slot::Choose,
+            None => Slot::Present(clauses.default),
         };
         slots.push(((*source, relation.clone()), slot));
     }
     Some(slots)
 }
 
-/// Each written component slot's final presence, or `None` when a slot is
-/// both set and removed or a dead entity must hold a component.
+/// Resolve aliases before checking that every fixed field has a value at birth.
 fn resolve_components(
+    state: &StateRegistry,
+    frontier: u64,
     node: &Node<'_>,
     patch: &Patch,
 ) -> Option<Vec<((EntityId, ComponentId), bool)>> {
@@ -331,6 +362,12 @@ fn resolve_components(
                 return None;
             }
             continue;
+        }
+        if present
+            && entity.0 >= frontier
+            && state.missing_fixed_input(component, node.templates.get(entity).map(AsRef::as_ref))
+        {
+            return None;
         }
         components.push(((*entity, component.clone()), present));
     }
@@ -428,7 +465,7 @@ fn build<'w>(
         let actual = child.target_by_tag(relation, *source).map_err(abort)?;
         let holds = match slot {
             Slot::Fixed(target) => actual == *target,
-            Slot::Choose => actual.is_some(),
+            Slot::Present(_) => actual.is_some(),
         };
         if !holds {
             return Ok(None);

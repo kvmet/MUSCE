@@ -15,7 +15,7 @@ use crate::schema::GaugeTest;
 use crate::schema::{
     Action, ActionResults, AffordanceSchema, ComponentId, Condition, Formula, GaugeRegionId,
     LocalId, NameError, OptionalEntity, ParameterId, ParameterMode, RelationId, SymbolDomainId,
-    SymbolId, SymbolValue, Term, Value, ValueSort,
+    SymbolId, SymbolValue, TemplateId, Term, Value, ValueSort,
 };
 
 mod belief;
@@ -25,6 +25,7 @@ mod gauges;
 mod observation;
 mod reads;
 mod successor;
+mod templates;
 mod validation;
 pub use belief::BeliefError;
 pub use binding::{ActorPlace, Binding, bind_by_guards, stations};
@@ -33,6 +34,7 @@ pub use gauges::{Dependency, FixedField, GaugeInputs, GaugeKind, GaugeResult};
 pub use observation::{Baseline, Expected, Reading, Slot};
 pub use reads::{Node, StateReads};
 pub use successor::{Successor, SuccessorError};
+pub use templates::{EntityTemplate, RegisteredTemplate};
 
 #[cfg(test)]
 mod tests;
@@ -54,6 +56,7 @@ struct ComponentEntry {
     read: ComponentReader,
     registered: WorldCheck,
     kind: ComponentKind,
+    has_fixed_fields: bool,
 }
 
 /// How a component's presence relates to the other reads of an observation
@@ -79,6 +82,10 @@ pub enum StateRegistrationError {
         id: String,
         existing: &'static str,
         attempted: &'static str,
+    },
+    InvalidTemplate {
+        id: TemplateId,
+        reason: String,
     },
     DuplicateGauge(String),
     InvalidGauge {
@@ -111,6 +118,9 @@ impl fmt::Display for StateRegistrationError {
                 f,
                 "{kind} id {id:?} is already bound to {existing}, not {attempted}"
             ),
+            StateRegistrationError::InvalidTemplate { id, reason } => {
+                write!(f, "invalid template {id}: {reason}")
+            }
             StateRegistrationError::DuplicateGauge(id) => {
                 write!(f, "gauge id {id:?} is already registered")
             }
@@ -152,7 +162,7 @@ impl fmt::Display for StateActivationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "affordance state vocabulary requires unregistered world types: {}",
+            "affordance state vocabulary is missing world types or link targets: {}",
             self.missing.join(", ")
         )
     }
@@ -265,6 +275,7 @@ pub struct StateRegistry {
     relations: HashMap<RelationId, RelationEntry>,
     components: HashMap<ComponentId, ComponentEntry>,
     gauges: HashMap<GaugeId, GaugeEntry>,
+    templates: HashMap<TemplateId, std::sync::Arc<RegisteredTemplate>>,
     symbols: HashMap<SymbolDomainId, Box<[SymbolId]>>,
 }
 
@@ -274,6 +285,7 @@ impl Default for StateRegistry {
             relations: HashMap::new(),
             components: HashMap::new(),
             gauges: HashMap::new(),
+            templates: HashMap::new(),
             symbols: HashMap::new(),
         };
         state
@@ -342,6 +354,7 @@ impl StateRegistry {
                 type_name: type_name::<C>(),
                 read: Box::new(|world, entity| world.has::<C>(entity)),
                 registered: |world| world.is_component_registered::<C>(),
+                has_fixed_fields: false,
                 kind: match C::ROLE {
                     ComponentRole::Identity => ComponentKind::Identity,
                     ComponentRole::RelationLink => ComponentKind::RelationLink(C::STORED_AS),
@@ -461,7 +474,7 @@ impl StateRegistry {
             .map(|member| SymbolValue::new(domain.clone(), member))
     }
 
-    /// Prove that every typed state reader was also registered on this world.
+    /// Check typed readers and template link targets against the activated world.
     pub fn validate_world(&self, world: &World) -> Result<(), StateActivationError> {
         let mut missing = Vec::new();
         for (id, entry) in &self.relations {
@@ -472,6 +485,14 @@ impl StateRegistry {
         for (id, entry) in &self.components {
             if !(entry.registered)(world) {
                 missing.push(format!("component {id} ({})", entry.type_name));
+            }
+        }
+        for (id, template) in &self.templates {
+            for (relation, link) in &template.links {
+                let target = link.target;
+                if !world.contains(target) {
+                    missing.push(format!("template {id} link {relation} to {target:?}"));
+                }
             }
         }
         if missing.is_empty() {

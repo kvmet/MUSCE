@@ -571,7 +571,8 @@ impl AffordanceRegistry {
             })?;
         let before = world.write_revision();
         let outcome = {
-            let mut ctx = PerformCtx::new(world, verdict, action.actor());
+            let mut ctx =
+                PerformCtx::new(world, verdict, action.actor(), &self.state, &entry.schema);
             invocation
                 .execute(&mut ctx)
                 .map_err(|error| PerformError::Adapter {
@@ -626,15 +627,36 @@ pub struct PerformCtx<'a> {
     pub world: &'a mut World,
     verdict: &'a Verdict,
     actor: EntityId,
+    state: &'a StateRegistry,
+    schema: &'a AffordanceSchema,
 }
 
 impl<'a> PerformCtx<'a> {
-    fn new(world: &'a mut World, verdict: &'a Verdict, actor: EntityId) -> Self {
+    fn new(
+        world: &'a mut World,
+        verdict: &'a Verdict,
+        actor: EntityId,
+        state: &'a StateRegistry,
+        schema: &'a AffordanceSchema,
+    ) -> Self {
         Self {
             world,
             verdict,
             actor,
+            state,
+            schema,
         }
+    }
+
+    /// Spawn the role's default entity. The handler owns any further mutations.
+    pub fn spawn_result(&mut self, role: &str) -> Result<EntityId, crate::ApplyError> {
+        let template = self
+            .schema
+            .contract()
+            .template_for(role)
+            .and_then(|id| self.state.template(id))
+            .ok_or_else(|| crate::ApplyError::MissingTemplate(role.into()))?;
+        template.spawn(self.world)
     }
 
     pub fn actor(&self) -> EntityId {

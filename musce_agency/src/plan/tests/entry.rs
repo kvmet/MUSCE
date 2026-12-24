@@ -325,3 +325,38 @@ fn layer_zero_excludes_intent_named_rows_and_gauge_assignments() {
         assert!(!accepts(contract));
     }
 }
+
+#[test]
+fn layer_zero_excludes_even_guaranteed_creations_with_a_template() {
+    use musce_action::schema::{Clauses, Contract, TemplateId};
+    use musce_action::state::EntityTemplate;
+
+    let mut state = StateRegistry::new();
+    let template = TemplateId::new("book").unwrap();
+    state
+        .register_template(template.clone(), EntityTemplate::new())
+        .unwrap();
+    let accepts = |templates| {
+        let action = AffordanceSchema::new(
+            id("make"),
+            "make",
+            vec![parameter("item", ValueSort::Entity, ParameterMode::Result)],
+            vec![],
+            Contract {
+                guarantees: Clauses {
+                    roles: vec![param("item")],
+                    effects: vec![Effect::Create {
+                        result: param("item"),
+                    }],
+                },
+                templates,
+                ..Contract::default()
+            },
+            Gate::Open,
+            Resolution::Deterministic,
+        );
+        admitted(&state, &action, BOTH)
+    };
+    assert!(accepts(vec![]));
+    assert!(!accepts(vec![(param("item"), template)]));
+}

@@ -108,6 +108,7 @@ macro_rules! symbolic_id {
 
 symbolic_id!(AffordanceId, "affordance id");
 symbolic_id!(OutcomeId, "outcome id");
+symbolic_id!(TemplateId, "template id");
 symbolic_id!(ParameterId, "parameter id");
 symbolic_id!(LocalId, "local id");
 symbolic_id!(RelationId, "relation id");
@@ -522,6 +523,7 @@ pub struct Contract {
     pub intent: Clauses,
     pub outcomes: Vec<(OutcomeId, Clauses)>,
     pub exhaustive: bool,
+    pub templates: Vec<(ParameterId, TemplateId)>,
 }
 
 pub struct Active<'a> {
@@ -548,6 +550,13 @@ impl<'a> Active<'a> {
 }
 
 impl Contract {
+    pub fn template_for(&self, role: &str) -> Option<&TemplateId> {
+        self.templates
+            .iter()
+            .find(|(id, _)| id.as_str() == role)
+            .map(|(_, t)| t)
+    }
+
     pub fn prediction(&self) -> Active<'_> {
         self.with(Some(&self.intent))
     }

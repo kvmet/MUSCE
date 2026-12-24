@@ -5,8 +5,8 @@
 > separates machine proofs from the paper results T4.7 to T4.10.
 > [Production correspondence](implementation-correspondence.md) records
 > the narrower Rust contracts. [Extension 1](#extension-1) is reviewed
-> on paper through X1-T3.3. Section 1 has reviewed Rust and Lean implementations.
-> Section 2 declarations are reviewed in Rust and Lean. Search and execution remain on paper.
+> on paper through X1-T3.3. Rust and Lean are reviewed through X1-D2.2.
+> [Templates](lean-coverage.md#x1-templates) are reviewed. X1 search and execution remain on paper.
 
 This package defines the intended predicate, planning, and execution contract for
 `musce_action` and `musce_agency`. It is the implementation target. Architecture

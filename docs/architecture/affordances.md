@@ -4,7 +4,7 @@
 > parameter ids, dense input slots, results keyed by role, typed values,
 > declarations, canonical terms, formulas, effects, resolution modes, partial
 > actions, actions, and results. `musce_action::state` registers typed
-> relation/component readers, finite symbol domains, and qualitative gauge readers,
+> relation/component readers, creation templates, finite symbol domains and gauges,
 > validates their world wiring, and evaluates the closed condition algebra with
 > explicit errors for unknown vocabulary. `AffordanceRegistryBuilder` validates and
 > freezes schemas with typed definitions; `Ctx` and `SystemCtx` lend actions to one
@@ -214,6 +214,31 @@ Categorical state uses relations or component presence. Ordered quantitative
 state uses gauges. An arbitrary calculation that cannot lower into these forms is
 permitted only on an opaque, non-plannable affordance. Soft preferences belong in
 the cost model.
+
+## Creation templates
+
+Register readers first. This book supplies mass for [inventory load](gauges.md#inventory-load).
+
+```rust
+state.register_template(
+    TemplateId::new("book")?,
+    EntityTemplate::new().with(Item).with(Mass(2)),
+)?;
+```
+
+Use `book.create("book")` in intent or guarantees. `Contract::templates`
+maps each predicted Create role to at most one template. A plain `create()`
+starts empty. In a handler, `ctx.spawn_result("book")?` looks up the role,
+clones the components into a new entity and applies the links. Each component
+clone must be independent. The handler applies further changes and reports
+the result. Outside the handler, use `state.template(&id)` and `RegisteredTemplate::spawn`.
+
+A link such as `.link::<Containment>(shelf)` names a concrete live target.
+Activation and spawn check targets. A fresh controller has no controlled
+descendants, so a template cannot initialize Focus. Only opaque gauges accept
+`.opaque(gauge, region)` defaults. The live reader uses actual world data.
+[Direct successors](affordance-contracts.md) use defaults for prediction.
+The planner still excludes schemas with templates.
 
 ## Conditions, guards, and resolution contracts
 

@@ -85,7 +85,10 @@ entity and tag. A slot the delta does not name reads from the world, so a planni
 step copies only what it changes. A dead entity reads as absent, with no relation
 targets and no components. A node also carries an allocation frontier, which
 starts at `World::next_id`, and the identities it has allocated, which start
-live and empty. Id and relation-link presence derive from liveness and
+live with any [template defaults](affordances.md#creation-templates).
+Explicit assignments replace defaults. Link presence keeps a default
+target until repair. After repair only explicit clauses must hold.
+Id and relation-link presence derive from liveness and
 the relation target, and locus traverses the node's own containment. Derived gauges
 use these same reads and declared fixed inputs. `Node::observed` captures
 opaque projections. A missing projection yields `GaugeAtModeledState`.
@@ -220,6 +223,8 @@ Affordance registration rejects malformed schemas:
 - a value sort used in an incompatible condition/effect position;
 - an input or result used in an illegal position;
 - `Create` not targeting exactly one entity result;
+- unknown templates, repeated assignments to a role or a role without a
+  predicted Create, and missing fixed values for components set at birth;
 - incompatible assignments to the same state slot;
 - duplicate outcome IDs, role scope errors and empty exhaustive tables;
 - contradictory liveness or gauge requirements after native normalization.

@@ -164,7 +164,7 @@ affordance! {
     craft(material: Entity) {
         guarantees { material.destroy(); }
         intent -> (product: Entity) {
-            product.create();
+            product.create("sword");
             product.set_component(Sword);
         }
         outcomes {
@@ -183,7 +183,10 @@ affordance! {
 Prediction combines guarantees with intent. A commit combines guarantees
 with the selected row. Both shorthand forms copy intent roles and explicit
 effects before validation. The block adds constraints. Changes to intent
-therefore change the promises of inherited rows.
+therefore change the promises of inherited rows. The [template](affordances.md#creation-templates)
+supplies defaults for prediction. Inherited rows promise creation and the
+explicit `Sword` component. A handler can call `ctx.spawn_result("product")`
+to spawn the registered sword. Use plain `create()` in outcome blocks.
 
 With named outcomes the macro generates a result enum. Each variant carries
 the guaranteed roles plus its own roles, each once. Here `Success` and

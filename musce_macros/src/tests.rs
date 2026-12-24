@@ -240,6 +240,29 @@ fn lowers_named_gauge_tests_with_a_compared_subject() {
 }
 
 #[test]
+fn parentheses_preserve_creation_templates() {
+    let expand = |effect: &str| {
+        expands(&format!(
+            r#"
+        sample() {{
+            intent -> (book: Entity) {{ {effect}; }}
+            outcomes {{ bound = intent; }}
+            gate Open;
+            resolution Deterministic;
+            execute make_book;
+        }}
+    "#
+        ))
+        .unwrap()
+        .to_string()
+    };
+    assert_eq!(
+        expand(r#"((book.create("book")))"#),
+        expand(r#"book.create("book")"#)
+    );
+}
+
+#[test]
 fn only_active_roles_can_be_used_and_shared_roles_have_one_sort() {
     for (contract, diagnostic) in [
         (
@@ -253,6 +276,18 @@ fn only_active_roles_can_be_used_and_shared_roles_have_one_sort() {
         (
             "guarantees { x.create(); } intent -> (x: Entity) {}",
             "undeclared",
+        ),
+        (
+            "intent -> (x: Entity) { x.create(\"bad id\"); }",
+            "template id",
+        ),
+        (
+            "intent -> (x: Entity) { x.create(\"a\"); x.create(\"b\"); }",
+            "duplicate template",
+        ),
+        (
+            "outcomes { ok -> (x: Entity) { x.create(\"a\"); } }",
+            "create expects 0",
         ),
         ("outcomes { bad = intent; }", "declare intent"),
         ("exhaustive outcomes {}", "needs an outcome"),

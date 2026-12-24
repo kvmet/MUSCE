@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::kinds::{Container, Creature, Item, Player};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Mass(pub u32);
 
 impl NamedComponent for Mass {
@@ -81,6 +81,116 @@ mod tests {
     use musce::action::{CapRegistry, EventBatch, Meter, PerformOutcome, SystemCtx, Verdict};
     use musce::world::{EntityBuilder, Locus, World};
     use std::time::SystemTime;
+
+    use musce::action::schema::{ParameterId, TemplateId};
+    use musce::action::state::EntityTemplate;
+    use musce::action::{AffordanceRegistryBuilder, PerformCtx, TypedHandlerOutcome};
+
+    musce::affordance! {
+        make_book() {
+            intent -> (book: Entity) {
+                book.create("book");
+                book.set_relation(Containment, Actor);
+            }
+            outcomes { bound = intent; }
+            gate Open;
+            resolution Deterministic;
+            execute make_book;
+        }
+    }
+
+    fn make_book(
+        ctx: &mut PerformCtx<'_>,
+        _: &MakeBookInputs,
+    ) -> TypedHandlerOutcome<MakeBookResults> {
+        let book = match ctx.spawn_result("book") {
+            Ok(book) => book,
+            Err(e) => return TypedHandlerOutcome::failed(e.to_string()),
+        };
+        if let Err(e) = ctx.world.move_entity(book, ctx.actor()) {
+            return TypedHandlerOutcome::failed(e.to_string());
+        }
+        TypedHandlerOutcome::committed(MakeBookResults::Bound { book })
+    }
+
+    #[test]
+    fn a_book_template_supplies_the_same_mass_to_planning_and_creation() {
+        let mut world = World::new();
+        crate::systems::register(&mut world);
+        let mut b = EntityBuilder::new();
+        b.add(Creature);
+        let actor = world.spawn(b).unwrap();
+        let mut state = StateRegistry::new();
+        register(&mut state).unwrap();
+        let mass = musce::action::GaugeId::new("book_mass");
+        state
+            .register_derived(
+                mass.clone(),
+                GaugeKind::Attribute,
+                [region("two")],
+                vec![Dependency::fixed::<Mass>()],
+                |inputs, id| Ok((inputs.fixed::<Mass>(id)? == Some(2)).then(|| region("two"))),
+            )
+            .unwrap();
+        state
+            .register_template(
+                TemplateId::new("book").unwrap(),
+                EntityTemplate::new().with(Item).with(Mass(2)),
+            )
+            .unwrap();
+        let def = MakeBook::register(&mut state).unwrap();
+        let mut builder = AffordanceRegistryBuilder::new(state);
+        builder.register_typed(def).unwrap();
+        let registry = builder.build(&world).unwrap();
+        let state = registry.state();
+        let action = make_book_action(actor);
+        let schema = registry.schema(action.affordance()).unwrap();
+        let book = ParameterId::new("book").unwrap();
+        let load = "load".into();
+        let mut meter = Meter::new(500);
+        let root = Node::observed(&world, state, &mut meter).unwrap();
+        let step = |node| {
+            let mut out = state
+                .successors(node, schema, &action, &mut Meter::new(500))
+                .unwrap();
+            assert_eq!(out.len(), 1);
+            out.pop().unwrap()
+        };
+        let first = step(&root);
+        let second = step(&first.node);
+        assert_eq!(root.gauge(state, &load, actor), Ok(Some(region("empty"))));
+        assert_eq!(
+            first.node.gauge(state, &load, actor),
+            Ok(Some(region("light")))
+        );
+        assert_eq!(
+            second.node.gauge(state, &load, actor),
+            Ok(Some(region("heavy")))
+        );
+        let expected = [&first, &second].map(|step| {
+            let id = step.results.bindings()[&book].as_entity().unwrap();
+            assert_eq!(step.node.gauge(state, &mass, id), Ok(Some(region("two"))));
+            id
+        });
+        let mut events = EventBatch::default();
+        let mut ctx = SystemCtx::new(
+            &mut world,
+            &registry,
+            1,
+            SystemTime::UNIX_EPOCH,
+            &[],
+            &mut events,
+        );
+        for id in expected {
+            let Ok(PerformOutcome::Committed(results)) = ctx.perform(&Verdict::guest(), &action)
+            else {
+                panic!("expected a book")
+            };
+            assert_eq!(results.bindings()[&book].as_entity(), Some(id));
+            assert_eq!(ctx.world.get::<Mass>(id).unwrap().0, 2);
+        }
+        assert_eq!(world.gauge(state, &load, actor), Ok(Some(region("heavy"))));
+    }
 
     #[test]
     fn moving_one_item_changes_both_loads_only_in_the_observation_that_moved_it() {

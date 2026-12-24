@@ -1,7 +1,8 @@
 # X1 Section 2. Predictions and outcome contracts
 
 > Status: Rust and [Lean](lean-coverage.md#x1-declarations) cover declaration
-> selection and joint clauses. X1-D2.3 through X1-T2.2 remain on paper.
+> selection and joint clauses. [Template defaults](lean-coverage.md#x1-templates)
+> are reviewed for X1-D2.3. The full frame, enumeration and proofs remain open.
 
 Use [X1 observations](x1-01-state-and-evaluation.md), the
 [core transition](02-transitions.md) and [allocation](03-arguments-and-allocation.md).
@@ -92,6 +93,10 @@ Each predicted Create role names at most one finite app template.
 Copy its components, native links, fixed fields and opaque readings
 separately for each birth. Omitted slots start absent. Validate types,
 references and field availability. Reject missing required fields.
+[Registered templates](../../architecture/affordances.md#creation-templates)
+use typed component values for live creation and fixed field projection.
+A link names a concrete identity live in the predecessor. An omitted
+template supplies the empty initial state.
 
 An explicit predicted assignment replaces the default on its normalized
 slot. Intersect all explicit clauses, including guarantees. A presence

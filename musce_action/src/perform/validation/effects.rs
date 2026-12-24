@@ -30,6 +30,7 @@ pub(super) fn validate(schema: &AffordanceSchema, state: &StateRegistry) -> Resu
     if let Some(p) = schema.results().find(|p| !declared.contains(p.id())) {
         return Err(format!("result {} belongs to no declaration", p.id()));
     }
+    state.validate_templates(schema)?;
     joint(schema, state, contract.with(None))?;
     joint(schema, state, contract.prediction()).map_err(|e| format!("intent: {e}"))?;
     for (id, part) in &contract.outcomes {

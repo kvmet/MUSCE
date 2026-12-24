@@ -27,6 +27,12 @@ pub(super) struct GaugeEntry {
     reader: Reader,
 }
 
+impl GaugeEntry {
+    pub(super) fn is_opaque(&self) -> bool {
+        matches!(self.reader, Reader::Opaque(_))
+    }
+}
+
 /// The projection type identifies exactly which field the app promises to keep fixed.
 pub trait FixedField: 'static {
     type Component: NamedComponent;
@@ -65,6 +71,7 @@ pub struct GaugeInputs<'a> {
     reads: &'a dyn StateReads,
     world: &'a World,
     dependencies: &'a [Dependency],
+    node: Option<&'a Node<'a>>,
     meter: &'a mut Meter,
     failure: Option<Abort<EvaluationError>>,
 }
@@ -139,11 +146,18 @@ impl GaugeInputs<'_> {
             {
                 return Ok(None);
             }
-            let value = ctx.world.get::<F::Component>(entity).ok_or_else(|| {
+            let missing = || {
                 Abort::Error(EvaluationError::Reader(format!(
                     "missing fixed input {id} on {entity:?}"
                 )))
-            })?;
+            };
+            if let Some(template) = ctx.node.and_then(|n| n.templates.get(&entity)) {
+                let value = template
+                    .component::<F::Component>(&id)
+                    .ok_or_else(missing)?;
+                return Ok(Some(F::project(value)));
+            }
+            let value = ctx.world.get::<F::Component>(entity).ok_or_else(missing)?;
             Ok(Some(F::project(&value)))
         })
     }
@@ -267,6 +281,17 @@ impl StateRegistry {
         if table.is_empty() {
             return Err(invalid("a gauge requires at least one value".into()));
         }
+        if let Reader::Derived(dependencies, _) = &reader {
+            for dependency in dependencies {
+                if let Dependency::Fixed(field) = dependency {
+                    let key = ComponentId::new(field.tag)?;
+                    self.components
+                        .get_mut(&key)
+                        .expect("validated dependency")
+                        .has_fixed_fields = true;
+                }
+            }
+        }
         self.gauges.insert(
             id,
             GaugeEntry {
@@ -311,7 +336,7 @@ impl StateRegistry {
         entity: EntityId,
         reads: &dyn StateReads,
         world: &World,
-        projections: Option<&Projections>,
+        node: Option<&Node<'_>>,
         meter: &mut Meter,
     ) -> Result<Option<GaugeRegionId>, Abort<EvaluationError>> {
         meter.charge()?;
@@ -323,8 +348,14 @@ impl StateRegistry {
             return Ok(None);
         }
         let value = match &entry.reader {
-            Reader::Opaque(read) => match projections {
-                Some(table) => table
+            Reader::Opaque(read) => match node {
+                Some(node) if node.born.contains(&entity) => node
+                    .templates
+                    .get(&entity)
+                    .and_then(|t| t.opaque.get(gauge))
+                    .cloned(),
+                Some(node) => node
+                    .projections
                     .get(gauge)
                     .and_then(|values| values.get(&entity))
                     .cloned()
@@ -339,6 +370,7 @@ impl StateRegistry {
                     reads,
                     world,
                     dependencies,
+                    node,
                     meter,
                     failure: None,
                 };

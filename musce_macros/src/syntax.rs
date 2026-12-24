@@ -25,6 +25,7 @@ pub(crate) struct Definition {
     pub(crate) name: Ident,
     pub(crate) inputs: Vec<ParameterDecl>,
     pub(crate) guarantees: Part,
+    pub(crate) templates: Vec<(Ident, LitStr)>,
     pub(crate) intent: Part,
     pub(crate) outcomes: Vec<(Ident, Part)>,
     pub(crate) exhaustive: bool,
@@ -70,18 +71,23 @@ impl Parse for Definition {
                 guards.push(guard_body.parse()?);
             }
         }
-        let guarantees = if body.peek(kw::guarantees) {
+        let mut guarantees: Part = if body.peek(kw::guarantees) {
             body.parse::<kw::guarantees>()?;
             body.parse()?
         } else {
             Part::default()
         };
-        let intent = if body.peek(kw::intent) {
+        let mut intent = if body.peek(kw::intent) {
             body.parse::<kw::intent>()?;
             Some(body.parse::<Part>()?)
         } else {
             None
         };
+        // Inherited outcomes promise creation. Template defaults belong only to prediction.
+        let mut templates = Vec::new();
+        for part in std::iter::once(&mut guarantees).chain(intent.iter_mut()) {
+            crate::outcomes::take_templates(part, &mut templates)?;
+        }
         let exhaustive = body.parse::<Option<kw::exhaustive>>()?.is_some();
         let mut outcomes = Vec::new();
         if exhaustive || body.peek(kw::outcomes) {
@@ -154,6 +160,7 @@ impl Parse for Definition {
             name,
             inputs,
             guarantees,
+            templates,
             intent,
             outcomes,
             exhaustive,

@@ -39,7 +39,44 @@ fn role_id(role: &ParameterDecl) -> TokenStream2 {
     quote!(::musce::action::schema::ParameterId::new(#name).expect("validated role"))
 }
 
+pub(super) fn take_templates(part: &mut Part, templates: &mut Vec<(Ident, LitStr)>) -> Result<()> {
+    for mut effect in &mut part.effects {
+        while let Expr::Paren(paren) = effect {
+            effect = &mut paren.expr;
+        }
+        let Expr::MethodCall(call) = effect else {
+            continue;
+        };
+        if call.method != "create" || call.args.is_empty() {
+            continue;
+        }
+        require_argument_count(call, 1)?;
+        let message = "create must name a result parameter";
+        let role = expression_path(&call.receiver, message)?
+            .get_ident()
+            .ok_or_else(|| syn::Error::new_spanned(&call.receiver, message))?
+            .unraw();
+        if templates.iter().any(|(other, _)| *other == role) {
+            return Err(syn::Error::new(
+                role.span(),
+                "duplicate template for result role",
+            ));
+        }
+        let id = string_literal(&call.args[0], "template id")?.clone();
+        templates.push((role, id));
+        call.args.clear();
+    }
+    Ok(())
+}
+
 pub(super) fn contract(def: &Definition, lowering: &mut Lowering<'_>) -> Result<TokenStream2> {
+    let templates = def.templates.iter().map(|(role, id)| {
+        let role = role.to_string();
+        quote!((
+            ::musce::action::schema::ParameterId::new(#role).expect("validated role"),
+            ::musce::action::schema::TemplateId::new(#id).expect("validated template id")
+        ))
+    });
     let mut part = |part: &Part| -> Result<TokenStream2> {
         let all = lowering.parameters.clone();
         lowering.parameters.retain(|name, (_, mode)| {
@@ -96,7 +133,7 @@ pub(super) fn contract(def: &Definition, lowering: &mut Lowering<'_>) -> Result<
         rows.push(quote!((::musce::action::schema::OutcomeId::new(#name).expect("validated outcome"),#clauses)));
     }
     Ok(quote!(::musce::action::schema::Contract {
-        guarantees: #guarantees, intent: #intent, outcomes: vec![#(#rows),*], exhaustive: #exhaustive
+        templates: vec![#(#templates),*], guarantees: #guarantees, intent: #intent, outcomes: vec![#(#rows),*], exhaustive: #exhaustive
     }))
 }
 

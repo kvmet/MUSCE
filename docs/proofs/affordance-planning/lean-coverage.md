@@ -55,6 +55,19 @@ and distinctness of created identities. The X1 proofs for allocation, template
 repairs and successor enumeration remain open. The model does not certify
 the Rust registration algorithm.
 
+## X1 templates
+
+> Status: [Templates.lean](../../../proofs/Planning/Templates.lean) covers
+> the initial values in X1-D2.3. The template lemmas are reviewed.
+
+`expansion` returns the assigned template or empty defaults for an omitted ID.
+`defaults` gives explicit assignments priority, including clears.
+`fixed_available` relates a field to component presence. `independent`
+separates installs at distinct identities. `detach` checks a cleared link
+against presence and target promises. `inventory` checks a book's mass,
+live target, replacement and clear. These lemmas leave the native repair
+algorithm and complete X1 successor relation to X1-T2.1.
+
 ## Section 1
 
 | Item | Lean | Verdict |

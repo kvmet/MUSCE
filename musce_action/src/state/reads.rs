@@ -122,13 +122,14 @@ impl StateReads for World {
 /// delta does not name reads from `world`. A dead entity reads as absent,
 /// with no relation targets and no components. A born entity has an id at or
 /// above the world's frontier, so the world holds no state for it and it
-/// starts empty.
+/// takes its initial values from its template, if present.
 #[derive(Clone)]
 pub struct Node<'w> {
     world: &'w World,
     /// The next identity this node allocates (C-D3.4).
     pub(super) frontier: u64,
     pub(super) projections: std::sync::Arc<super::gauges::Projections>,
+    pub(super) templates: HashMap<EntityId, std::sync::Arc<super::RegisteredTemplate>>,
     pub(super) born: BTreeSet<EntityId>,
     pub(super) died: HashSet<EntityId>,
     pub(super) relations: HashMap<(EntityId, RelationId), Option<EntityId>>,
@@ -236,6 +237,7 @@ impl<'w> Node<'w> {
             world,
             frontier: world.next_id(),
             projections: Default::default(),
+            templates: HashMap::new(),
             born: BTreeSet::new(),
             died: HashSet::new(),
             relations: HashMap::new(),
@@ -333,14 +335,7 @@ impl StateReads for Node<'_> {
         entity: EntityId,
         meter: &mut Meter,
     ) -> Result<Option<GaugeRegionId>, Abort<EvaluationError>> {
-        state.project(
-            gauge,
-            entity,
-            self,
-            self.world,
-            Some(&self.projections),
-            meter,
-        )
+        state.project(gauge, entity, self, self.world, Some(self), meter)
     }
 }
 

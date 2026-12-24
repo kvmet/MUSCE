@@ -184,7 +184,8 @@ fn admitted(state: &StateRegistry, schema: &AffordanceSchema, policy: Resolution
     };
     let contract = schema.contract();
     let effects = &contract.guarantees.effects;
-    mode && contract.outcomes.is_empty()
+    mode && contract.templates.is_empty()
+        && contract.outcomes.is_empty()
         && contract.intent.roles.is_empty()
         && contract.intent.effects.is_empty()
         && schema
