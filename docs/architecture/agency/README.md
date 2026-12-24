@@ -133,13 +133,16 @@ earlier results, checked by the same liveness, gate, and guard function the
 performer runs. Each label's canonical successors apply its declared effects to
 modeled state. A delete relaxation of the goal orders the search and cuts
 nodes that cannot reach the goal in time. The search returns the first route it
-reaches, of at most the query's horizon, to a node where the goal holds, at its
-exact cost under the app's `Weights`; a cheaper route can exist. See
+reaches at its exact cost under the app's `Weights`. A cheaper route can
+exist. A plain query bounds actions. A travel request bounds levels and
+expands each walk into individual actions. See
 [planner.md](planner.md).
 
 Execution calls the same app implementation as a player command or pointing
 action. It first revalidates that every entity input is live, then rechecks the
-gate and declarative guards before following the declared resolution mode. A
+gate and declarative guards before following the declared resolution mode.
+Planning checks guards among known entities. Execution checks guards in the
+live world and the goal among entities the actor currently perceives. A
 stale input is a refusal and triggers replanning. Live inputs, an admitting gate,
 and true guards require a deterministic affordance to commit; refusal after that point is
 a contract violation, reported as an error. A contested failure triggers

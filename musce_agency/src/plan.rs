@@ -82,7 +82,7 @@ pub struct ResolutionPolicy {
 
 /// A step's weight (C-D3.8). It reads only the query's fixed snapshot, the
 /// planned prefix, and the planned action, whose later inputs stay
-/// `ResultRef`s.
+/// `ResultRef`s. Walks are cheapest only when edge costs are independent of the prefix.
 pub trait Weights {
     fn weight(&self, snapshot: &World, prefix: &[PlannedAction], action: &PlannedAction) -> u64;
 }

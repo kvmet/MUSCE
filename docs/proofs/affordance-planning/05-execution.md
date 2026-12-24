@@ -5,7 +5,7 @@
 > resolved: state is a product of gauge enums, handled by Extension 1
 > state-attribute gauges and their equality atoms; no Symbol or Text state slot
 > exists, and Text is payload-only. D5.3's rebased witness, D5.6's `Stale`,
-> and the reads between steps are revised, pending review.
+> the reads between steps and travel execution are revised, pending review.
 
 A D4.4 `Optimal` or `Route` result certifies a nominal route, not its
 execution. This
@@ -14,9 +14,10 @@ dispatch (D5.1), commit boundary and result binding (D5.2), continuation
 (D5.3), sufficiency (D5.4), mismatch and replanning (D5.5), and the taxonomy
 (D5.6); the proofs are in the [execution proof](05-execution-proof.md).
 
-Fix a validated query `Q` and a route `x0, a0, ..., a(n-1), xn` returned as
-`Optimal` or `Route` (D4.4). Its annotated successors are the search witness; execution
-validates against `Post_Q` from its own witness node (D5.3), so a commit may
+For D4.4 fix a validated query `Q` and the labels of its returned route.
+For a travel request use the execution query below and the expanded labels
+through the terminal check. Write `n` for the number of labels in this run.
+The annotated successors witness the search. Execution validates against `Post_Q` from its own witness node (D5.3), so a commit may
 legitimately land on a different successor of the same label. Execution holds a
 binding store `Bnd` (C-D3.2); step `j` attempts occurrence `j` (route position,
 C-D3.1). Other actors may commit between steps, but never inside a commit
@@ -24,6 +25,26 @@ interval (D5.2). Step `j` therefore reads the world when it dispatches: `O` and
 `F` name that read's observation and frontier, which equal the last commit's
 when nothing else committed since. The terminal check reads the world the same
 way after the last step.
+
+### Travel execution
+
+A request plans with `LiveKnown(S_i)` for both guards and the goal. For a
+single run of its selected route, use this execution query `Q` throughout
+D5.1 to D5.6 ([D6.1](06-composition.md)).
+
+- Keep the selected rung's input sets, exclusions, schemas, actor, policy,
+  goal, fixed bindings and weight function. Use D4.13's expanded action bound.
+- Start at the first live read. Each guard ranges over all live entities at
+  dispatch. This can admit a replacement witness outside the rung. It never
+  supplies a new action input.
+- The driver tests the goal before each step with that turn's perception.
+  On success, that read ends the run. The goal mask of the execution query
+  is the perception supplied at that read. The mask may differ from the
+  planning set. It is used only at the terminal check. Earlier failed goal
+  checks do not affect guards, successors or weights.
+
+This describes a completed run retrospectively. An early success uses only
+the executed prefix. A replan starts a separate run with a fresh store.
 
 ## D5.1 Dispatch
 
@@ -50,7 +71,7 @@ Pre-handler gate/guard blocking (`Blocked`) and a post-handler Contested/Opaque
 declination (`Refused`) are separate from the `Error` a Deterministic handler
 raises by refusing after gate and guards passed; the three never coincide.
 
-Dispatch reruns the D4.2 applicability decision against the actual observation;
+Dispatch applies D4.2 with the execution domains at the actual observation.
 planned applicability at a modeled node never substitutes (D5.3).
 
 ## D5.2 Commit boundary and actual result binding
@@ -97,9 +118,9 @@ F.model, Bnd.model, p)`, where `O` and `F` are step `j`'s read and `p` is the
 prefix of the previous step's supporting successor (empty at step 0). At step 0,
 `r_0` is the root of `Q` rerooted at the first read: `Q` with its initial
 observation and frontier replaced by the read's, which keeps its scope, horizon,
-and weights. When nothing commits between steps, `r_0 = x0` and each later
-witness is the previous step's supporting successor, because support makes the
-committed state equal that successor's.
+and weights. When nothing commits between steps, each later witness is
+the previous supporting successor because support makes the committed
+state equal that successor's.
 
 A step that is dispatchable (D5.1) but whose witness has no successor under its
 label (`Post_Q(r_j, a_j)` empty) is `Stale`: its handler does not run, and
@@ -235,8 +256,9 @@ way the driver replans. `record` of a commit binds each declared result from the
 actual tuple (D5.2); a tuple whose length or sorts do not fit the schema binds
 nothing and stops the pursuit as `Failed`.
 
-[driver.rs](../../../musce_agency/src/driver.rs) runs a stored route until empty,
-then re-derives; `record` of a refusal drops the tail and, for a handler's
+[driver.rs](../../../musce_agency/src/driver.rs) checks the goal against
+current perception before taking a step. An empty tail with a false goal
+requests another plan. `record` of a refusal drops the tail and, for a handler's
 refusal (`Refusal::Resolution`) alone, excludes the refused action, and `record` of an error drops the tail and stops the pursuit as
 `Failed` without exclusion, matching D5.5. `record` runs the D5.3 support test
 against successors computed at dispatch (`StateRegistry::successors`,

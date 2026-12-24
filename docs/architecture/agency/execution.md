@@ -20,16 +20,11 @@ invalidates the rest of the route. A perform error stops the pursuit instead.
 
 When the route tail is empty and the goal is false, `Driver::next` builds one
 `Request` and calls `Request::plan` with the caller's `Knowledge`. Its `here`
-list, what the actor perceives, is the Known values of every Entity input of
-every schema and the witness domain (`LiveKnown(here)`) of the goal and of
-every guard, so a guard local such as `same_locus`'s shared locus needs its
-witness in `here`, and so does any goal the actor can bring about. Any step may
-walk to the room where it applies; when the query over `here` finds no route,
-the request plans again over each knowledge rung added to `here`
-([movement](movement.md)). The query plans
-Deterministic and Contested schemas, checks gates against the verdict the caller
-performs with, excludes every action a handler refused so far, and spends at most the
-`horizon` and `budget` given to `Driver::new`.
+list supplies the first query's Entity inputs and witnesses for guards and
+the goal. If the query finds no route, the request widens the set one
+[rung](movement.md) at a time. Each query plans Deterministic and Contested
+schemas, checks gates with the caller's verdict and excludes actions a handler
+refused. The horizon bounds levels per query. All queries share one budget.
 
 | Request result | Driver |
 |---|---|
@@ -85,13 +80,17 @@ inputs, an admitting gate, and true guards is a `PerformError`, never a refusal.
 An error says nothing about whether the action applies, so it excludes
 nothing.
 
-Only a handler's refusal excludes. The planner reads liveness, the gate against
-the same verdict, and every guard, and each reads true under the actor's
-knowledge only if it reads true in the live world. So any other refusal means
-the actor's picture was wrong: a belief, or a world that changed after the
-request. A replan from the app's current knowledge either avoids the step or,
-once the cause is fixed, takes the same action again. A handler's reason is
-invisible to the planner, which would propose the action again.
+The planner checks guards over a rung's known entities. At dispatch the
+shared performer checks the same guards over all live entities. A different
+witness may satisfy a guard, while action inputs stay bound to their planned
+values or committed results. The driver tests the goal before each step
+over current perception. A goal reached early ends the trip and only the
+executed prefix counts toward its cost.
+
+Only a handler's refusal excludes. A gate, liveness or guard check can fail
+because a belief was wrong or the world or authority changed. A replan can
+retry the action when the cause clears. The planner cannot see a handler's
+reason for refusal.
 
 ## Checking a commit
 

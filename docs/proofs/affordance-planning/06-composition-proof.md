@@ -2,12 +2,9 @@
 
 > Status: reviewed and approved (register step 7), with T6.1's `Route` case
 > written for guided search, and T6.1(2) revised for D5.3's rebased witness,
-> pending review; nothing here is machine
-> checked, and no production claim is made: D6.1's premises 2 to 4 are
-> open obligations with named owners, premise 5's support test matches the
-> driver's, and
-> [implementation correspondence](implementation-correspondence.md) records
-> where production diverges from them.
+> pending review. The travel corollary is pending review. The
+> [Lean coverage map](lean-coverage.md) identifies the machine-checked
+> parts and the search premises. Production correspondence remains open.
 
 ## T6.1 Combined correctness of reference plan-and-execute (C1)
 
@@ -78,6 +75,33 @@ modeled route exists"; T5.2 ends at "this execution witnesses a modeled route"; 
 chains them under D6.1 and adds no premise beyond the five listed. Each named
 premise's owner and open status appear in D6.1 and the correspondence map, so
 the theorem's reach is exactly the sections' reach.
+
+## T6.1 Travel corollary
+
+Assume D6.1 for an accepted D4.13 route. Take the prefix executed through
+the first successful goal check, possibly empty, and the execution query
+`E` of [Section 5](05-execution.md#travel-execution). If the reference
+validator reports observed success for this prefix, the goal holds over
+terminal perception. The committed steps form a supported rebased route
+in `E` at the exact cost of that prefix. Only a complete execution inherits
+the whole reported cost.
+
+**Proof.** T4.9 and T4.10 give the expanded labels for one accepted rung.
+Cutting the trace preserves the bound of `H` levels with at most `R + 1`
+actions each. Summing gives the action bound `H * (R + 1)`, including when
+`H = 0`. The expanded scope includes every producer index. Changing guard
+masks to live, setting the terminal goal mask and replacing the initial
+read leave structural admission, input choices, label scope and weights
+unchanged. The guard list still has one mask per guard.
+
+Apply `c1_route` to `E` and the executed labels. Its premises require their
+scope, length and cost, so no goal at the planned endpoint is assumed.
+The terminal mask intersects the terminal live set with current perception.
+The chain checks each action under live guards, retaining only commits with
+a supporting successor. The prefix cost is unchanged because the weight
+function and each preceding label are unchanged. This is
+[`c1_travel`](../../../proofs/L0/Travel.lean). It gives no success claim
+for an abandoned suffix, a later replan or the original belief root. ∎
 
 ## Evidence
 

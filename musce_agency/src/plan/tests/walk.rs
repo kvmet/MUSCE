@@ -352,6 +352,18 @@ fn rooms_are_planned_in_order_of_walk_cost() {
 }
 
 #[test]
+fn fixed_costs_choose_a_cheaper_walk_to_the_same_room() {
+    let mut map = map([0, 0, 1]);
+    map.world.remove::<Barred>(map.ac).unwrap();
+    let route = map.plan(&Toll(map.ac), &map.knowledge(&[2])).unwrap();
+    assert_eq!(
+        route_actions(&route),
+        [map.go(map.ab, 1), map.go(map.bc, 2), map.take(2)]
+    );
+    assert_eq!(route.cost, 3);
+}
+
+#[test]
 fn the_first_plan_takes_what_the_actor_perceives() {
     let map = map([1, 1, 0]);
     let route = map.plan(&Unit, &map.knowledge(&[1])).unwrap();
@@ -609,6 +621,53 @@ fn moves_to(place: &str) -> Vec<Effect> {
             locus: Term::Input(param(place)),
         },
     ]
+}
+
+#[test]
+fn arrival_can_establish_the_containment_link() {
+    let mut map = map_with([0; 3], vec![mover("enter", moves_to("to"))]);
+    map.world.unrelate::<Containment>(map.actor);
+    let destination = map.rooms[1];
+    let knowledge = Knowledge::here(vec![destination]);
+    map.goal = Formula::all(vec![Condition::ComponentPresent {
+        entity: Term::Actor,
+        component: component_id::<RelTarget<Containment>>(),
+        present: true,
+    }]);
+    let route = map.plan(&Unit, &knowledge).unwrap();
+    assert_eq!(
+        route_actions(&route),
+        [ground("enter", map.actor, &[destination])]
+    );
+}
+
+#[test]
+fn an_arrival_cannot_start_another_walk() {
+    let mut map = map_with([0; 3], vec![mover("enter", moves_to("to"))]);
+    let [a, b, _] = map.rooms;
+    let boxed = map.world.spawn(EntityBuilder::new()).unwrap();
+    map.world.move_entity(boxed, a).unwrap();
+    map.world.move_entity(map.actor, boxed).unwrap();
+    // Leaving and returning would put the actor directly in its starting room.
+    map.goal = Formula::all(vec![Condition::RelationTarget {
+        source: Term::Actor,
+        relation: containment(),
+        target: OptionalEntity::Is(Term::Constant(Value::Entity(a))),
+    }]);
+    let guest = Verdict::guest();
+    let request = map.request(&Unit, &guest, vec![]);
+    let known = [a, b];
+    let query = request.query(&known, 2);
+    let root = Node::new(&map.world);
+    assert!(!travel::reaches(
+        &query,
+        &root,
+        &mut vec![],
+        &Bindings::default(),
+        2,
+        None
+    ));
+    assert_eq!(query.travel(root, &mut Meter::new(u64::MAX)), Ok(None));
 }
 
 #[test]

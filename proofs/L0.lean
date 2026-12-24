@@ -14,6 +14,7 @@ import L0.Search
 import L0.Enumeration
 import L0.Exec
 import L0.Plan
+import L0.Travel
 import L0.Canonical
 import L0.Reduced
 import L0.BoundaryTests

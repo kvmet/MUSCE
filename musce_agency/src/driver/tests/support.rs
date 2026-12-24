@@ -27,6 +27,75 @@ fn marking(world: &World, handler: Handler) -> AffordanceRegistry {
     builder.build(world).unwrap()
 }
 
+fn some_locus() -> Formula {
+    let place = LocalId::new("place").unwrap();
+    Formula::new(
+        vec![Local::new(place.clone(), ValueSort::Entity)],
+        vec![Condition::ComponentPresent {
+            entity: Term::Local(place),
+            component: ComponentId::new(Locus::TAG).unwrap(),
+            present: true,
+        }],
+    )
+}
+
+#[test]
+fn a_live_witness_can_replace_the_planned_guard_witness() {
+    let mut world = World::new();
+    let [actor, known, unseen] = [(); 3].map(|_| world.spawn(EntityBuilder::new()).unwrap());
+    world.insert(known, Locus).unwrap();
+    let mut builder = AffordanceRegistryBuilder::new(StateRegistry::new());
+    let guarded = mark(Gate::Open, vec![Guard::new(some_locus(), "no place")]);
+    builder
+        .register(guarded, |ctx, _| {
+            ctx.world.insert(ctx.actor(), Locus).unwrap();
+            HandlerOutcome::committed(ActionResults::empty())
+        })
+        .unwrap();
+    let registry = builder.build(&world).unwrap();
+    let mut driver = Driver::new(actor, marked(), 1, u64::MAX);
+    let knowledge = Knowledge::here(vec![known]);
+    assert_eq!(
+        driver.plan(
+            &registry,
+            &Verdict::guest(),
+            &Unit,
+            &knowledge,
+            &world,
+            &mut Meter::new(u64::MAX)
+        ),
+        None
+    );
+
+    world.remove::<Locus>(known).unwrap();
+    world.insert(unseen, Locus).unwrap();
+    let Some(Next::Action(action)) = driver.turn(&registry, &knowledge.here, &world) else {
+        panic!("expected the planned action");
+    };
+    let result = perform(&mut world, &registry, &action);
+    assert!(matches!(result, Ok(PerformOutcome::Committed(_))));
+    driver.record(&registry, &world, &result);
+    assert_eq!(
+        driver.turn(&registry, &knowledge.here, &world),
+        Some(Next::Complete(Progress::Achieved))
+    );
+}
+
+#[test]
+fn a_goal_witness_must_be_perceived_on_the_turn_that_finishes() {
+    let mut world = World::new();
+    let actor = world.spawn(EntityBuilder::new()).unwrap();
+    let room = world.spawn(EntityBuilder::new()).unwrap();
+    world.insert(room, Locus).unwrap();
+    let registry = marking(&world, Handler::Faithful);
+    let mut driver = Driver::new(actor, some_locus(), 1, u64::MAX);
+    assert_eq!(driver.turn(&registry, &[], &world), None);
+    assert_eq!(
+        driver.turn(&registry, &[room], &world),
+        Some(Next::Complete(Progress::Achieved))
+    );
+}
+
 #[test]
 fn a_commit_outside_the_declared_effects_is_a_mismatch() {
     for (handler, after) in [

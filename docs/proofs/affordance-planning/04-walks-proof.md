@@ -4,24 +4,25 @@
 > and "Belief roots").
 > Not machine checked: T4.9 and T4.10 are outside the Lean target
 > ([gate](README.md#lean-completion-gate), obligation P6), as T4.7 is, and a
-> request's route enters C1 as `c1_route`'s route premises for its query.
+> request supplies scoped labels and level bounds to `c1_travel`.
 
 These results use [D4.12 and D4.13](04-walks.md) with D4.1 through D4.11,
 C-T3.6, T4.7 ([guided search proof](04-guided-search-proof.md)), and T4.8
 ([relaxation proof](04-relaxation-proof.md)).
 
-A *leveled route* of a query `Q` within `H` is a successful route of `Q`
+Use D4.13's expanded action bound for the query's label scope and D4.3.
+A *leveled route* within `H` is a successful route in this expanded query
 whose steps split into at most `H` levels. A level is a walk (D4.12) whose
 rooms are distinct and differ from the room at the level's start, followed by
-one step that is not pure movement; or, as the last level, such a walk of
+one step other than pure movement. The last level can also be a walk of
 length at least one alone. A travel edge (D4.13) is one level.
 
 ## Lemma P (a walk moves only the actor's place)
 
-**Statement.** A pure movement step applicable at `y` writes the actor's
-containment target and changes the locus of the actor and of every entity it
-encloses, and no other slot. A walk of length at least one from `x` whose room
-`r` differs from `x`'s ends at the node `x` with the actor directly in `r`.
+**Statement.** A successful pure movement step can change only the actor's
+containment target, its forward component and the loci of the actor and
+entities it encloses. A walk from `x` to a different room `r` ends with the
+actor directly in `r`.
 
 **Proof.** The step's effects are `SetLocus(Actor, t)` and at most
 `SetRelation(Actor, containment, t)`. Its patch writes only the actor's
@@ -33,8 +34,10 @@ only the members of `Area(y', Actor)` change locus (C-D2.3), and each lies
 under the actor. A step without the containment effect has a successor only
 when its locus clause already holds, and then changes nothing. So the last
 step that changes the node sets the actor's containment to `t` with locus `t`,
-which makes `t` a Locus-marked room, and every other slot keeps its value at
-`x`. ∎
+which makes `t` a Locus-marked room. The forward component reads whether
+containment has a target. Entering from no container changes that read.
+No other primitive slot changes, no result is bound and the frontier stays
+fixed. ∎
 
 The atoms of D4.10.2 read no locus and, under the free actor containment, not
 the actor's containment slot, so a walk changes no atom.
@@ -97,13 +100,27 @@ operations, and exhaustion and errors assert nothing about routes.
 **Proof.** T4.7's proof over the travel graph, whose nodes are D4.11's and
 whose edges are D4.13's.
 
+*Walk selection.* Each room reachable by a simple walk is popped. Induct
+along that walk. The start is expanded even without a locus. At a subsequent
+room the first prefix popped has the same observation, frontier and bindings
+as the given prefix by Lemma P. The next move still applies. Pure movement
+produces no results, so earlier result references keep their positions
+throughout this walk. The queue is finite since only the first pop at each
+room expands. With fixed nonnegative edge costs, suppose the first room
+popped at excess cost has a cheaper path. The first unpopped room along
+that path already has a queued prefix costing at most the cheaper path,
+a contradiction. Prefix-dependent costs need only preserve reachability.
+
 *Edges.* Each edge's trace is canonical steps, each applicable at its node:
 a walk from `paths` by construction, a travel step's label by the test at the
 walk's end, and a local step as in D4.11. Each child's cost adds each step's
 weight over the whole prefix before it. A walk's rooms are distinct and differ
 from its start's, because `paths` records a room once and the start's room
-first. So every filed trace is a leveled route prefix, one level per edge, at
-its exact cost, and no entry of level `H` is expanded. That is (1).
+first. An arrival has no children. Each other edge consumes one level.
+Thus every filed trace has at most `H` levels, each of length at most
+`R + 1`. The trace fits the expanded action bound and each result reference
+names an earlier occurrence in that window. A returned trace passes the
+goal check, proving (1).
 
 *Termination.* Each node has finitely many edges: finitely many labels, and
 `paths` visits each room once. Levels are bounded by `H`, and T4.7's counting
@@ -111,14 +128,18 @@ applies.
 
 *Every edge is reached.* Let a level `v, b` start at node `x`, with `v` a walk
 to room `r` and `b` a step at `v`'s end. If `v` is empty, `b` is a local step.
-Otherwise `paths(x)` holds a walk `w` to `r`, which by Lemma P ends at the same
-node as `v`. `b`, with its result references renumbered to `w`'s length, is a
-candidate at `x` by Lemma S (pure movement has no results, so the same results
-exist), the walk to `r` is among the walks tried by Lemma S, and `b` is
-applicable at `w`'s end. Its successors at that node are `b`'s. An arrival
-level is the walk `w` alone, offered when the goal reads a walk-moved slot; a
-goal that reads none has the same truth at `w`'s end as at `x` by Lemma P, so
-the arrival is not needed.
+Otherwise `paths(x)` holds a walk `w` to `r` with the same resulting observation,
+frontier and bindings as `v`. Lemma S retains `b` and its station. Renumber
+the occurrence of `b` after `w`, keeping references to earlier producers.
+Its resolved inputs and possible effects agree. In the suffix, shift each
+reference to `b` or a later producer by the change in walk length. This
+preserves every resolved value, gate, guard, exclusion and successor choice.
+Recompute weights on the new prefix. The cost may differ.
+
+An arrival is needed only when the walk changes goal truth. By Lemma P
+the goal must read a locus or the actor's containment, including presence of
+the forward component. A local can name the actor. D4.13 covers all these
+cases, so the selected walk gives a terminal candidate.
 
 *Estimator.* E2 for a travel candidate: `rejects(x, a)` reads `needs(g(a))`
 and truth at `x`; by Lemma P each atom has the same truth at every walk's end,
@@ -129,30 +150,33 @@ before, because the walk changes no atom and the step's gained atoms are in
 holds with routes of `n` levels in place of `n` steps.
 
 *Completeness.* If `travel` returns a route, one exists by (1). Conversely, by
-C-T3.6 take a leveled route of canonical steps. T4.7's induction runs over its
-levels: each node on it is filed and popped, `dead` is false by E1 over
-levels, and its next level's edge is expanded, in the helpful set or in the
-remainder, which takes every unexpanded candidate and makes the arrivals. ∎
+C-T3.6 applied to the expanded query take a route of canonical steps.
+The bijection preserves movement labels, room equality and the level split.
+Induct on levels as in T4.7, using the selected walk and shifted suffix at
+each expansion. E1 retains every prefix with such a continuation. The
+helpful set or remainder takes the next edge, including a final arrival.
+An arrival needs only the goal test, so zero remaining levels suffice. ∎
 
 ## T4.10 Request soundness
 
 **Statement.** If D4.13's request returns `Route(trace, c)`, the trace is a
-leveled route within `H` of `Q[S_i, y_i]` for the first `i` whose search
-returned a route, and `c` is its exact D4.3 cost. If it returns NoRoute, then
+leveled route within `H` for the first `i` whose search in `Q[S_i, y_i]`
+returned an accepted route (any at perception, nonempty above it), and `c` is its exact D4.3 cost. If it returns NoRoute, then
 for each `i`, `Q[S_i, y_i]` has no leveled route within `H`, or `i` is at least
 one and the goal holds at `y_i` under `LiveKnown(S_i)`.
 
 **Proof.** By Lemma R each `y_i` is a coherent observation with `O`'s
 frontier, so `Q[S_i, y_i]` is a query of D4.1. Each is validated and premise 1
-decided by `travel`, and premise 2 is the registry's declaration. T4.9(1) gives the first clause.
+decided by `travel`, and premise 2 is the registry's declaration. The loop stops at
+the first accepted route. T4.9(1) gives its level bound and cost.
 For the second, each search returned NoRoute, and T4.9(2) applies, or a rung's
 search returned the empty route, which D4.11 returns only when the goal holds
 at the root. ∎
 
-A route the request returns is a route of one query within its horizon at its
-exact cost, so `c1_route` and T6.1 apply to it with that query. Execution
-never trusts the root: D5.3 dispatches each step at the live observation, so a
-belief the world contradicts costs a refusal, not a success claim.
+For execution, D6.1 takes the expanded labels of the accepted route or a
+prefix. Cutting within a walk can leave a final arrival. Every prefix still
+meets the level and length bounds. T6.1's travel case uses live guards and
+terminal perception, so success requires fresh evidence.
 
 ## Evidence
 
@@ -172,6 +196,7 @@ repository root, and `cargo test -p musce_agency plan::tests::walk`,
 | [belief.rs](../../../musce_action/src/state/tests/belief.rs): Lemma R in production | 2,000 drawn worlds, one entity dead half the time, six drawn beliefs each on containment, a cyclic relation, the locus marker, or a malformed slot; each belief also applied to a copy of the world through its own mutators | The node accepts exactly what the copy accepts, refuses a cycle exactly where the copy does, and then reads as the copy on every slot; 6,922 accepted, 986 cycles, 1,147 dead endpoints |
 | travel.rs: T4.9 from belief roots | The same 1,000 drawn maps, half of them from up to three drawn beliefs on the actor's, an item's, or the box's place, or a mark | The travel search and the search over every label agree from the root, and each route replays from it; 260 routes start from a belief |
 | [walk/belief.rs](../../../musce_agency/src/plan/tests/walk/belief.rs) and [agency.rs](../../../musce_ref/src/agency.rs): D4.13's beliefs | A rung that believes an item elsewhere; a belief that makes the goal hold, then a truth rung; a belief about a perceived entity; stale and malformed beliefs; the reference magpie remembering its one bead where it is not, with and without a wider rung | The route follows the belief, the next rung plans from the live world, perceived and stale beliefs are skipped, a malformed one is an Error, and the magpie is refused once, forgets where the bead is, and stows that bead from the wider rung or abandons the pursuit without one |
+| [walk.rs](../../../musce_agency/src/plan/tests/walk.rs): arrival | An actor with no container enters a room. An actor in a box cannot chain two arrivals to revisit its starting room. | The forward component becomes present in one step. The return trip fails as in the independent search. |
 | Production broken variants | Travel bound at the node; stations read the actor's place; only the actor's own locus moved; no widening; carried items fix locals; no arrival, or arrival only on the actor's locus, for a local's or the constant actor's containment; no station fallback; applicability untested at the walk's end; the step renumbering kept; pure movement as an edge; no remainder; rungs not cumulative; a rung's empty route accepted; helpful from the first tied alternative; no cycle check, or no liveness check on the source or the target, of a belief; a derived component or Controls believed; the root ignored; beliefs carried to later rungs; a belief about a perceived entity applied; a stale belief an Error; a malformed belief skipped | Each fails a test |
 
 walks.py and relaxation.py are finite checks over abstract or small models and

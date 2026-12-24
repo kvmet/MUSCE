@@ -107,8 +107,7 @@ impl<'w> Walk<'w> {
     }
 }
 
-/// The least-cost walk from one node to each room the actor reaches, by
-/// room.
+/// The first walk popped for each room. A prefix can change later edge costs.
 pub(super) type Paths<'w> = BTreeMap<EntityId, Walk<'w>>;
 
 /// Whether `schema` is a pure movement schema: admitted, with no results, and
@@ -226,7 +225,7 @@ impl<'q> Query<'q> {
         Ok(None)
     }
 
-    /// The least-cost walk from `start` to each room the actor reaches.
+    /// The walk selected for each room, cheapest when edge costs are fixed.
     pub(super) fn paths(&self, start: Walk<'q>, meter: &mut Meter) -> Planned<Paths<'q>> {
         let mut paths = Paths::new();
         self.walks(start, meter, |room, walk, _| {
@@ -307,7 +306,11 @@ impl<'q> Query<'q> {
     /// locus, or a containment whose source may be the actor, and a walk
     /// moves the actor and what it carries.
     pub(super) fn arrives(&self) -> bool {
-        let containment = RelationId::new(Containment::TARGET_TAG).expect("static relation id");
+        let may_be_actor = |term: &Term| match term {
+            Term::Actor | Term::Local(_) => true,
+            Term::Constant(value) => value.as_entity() == Some(self.actor),
+            Term::Input(_) | Term::Result(_) => false,
+        };
         self.goal
             .conditions()
             .iter()
@@ -315,14 +318,10 @@ impl<'q> Query<'q> {
                 Condition::LocusOf { .. } => true,
                 Condition::RelationTarget {
                     source, relation, ..
-                } => {
-                    *relation == containment
-                        && match source {
-                            Term::Actor | Term::Local(_) => true,
-                            Term::Constant(value) => value.as_entity() == Some(self.actor),
-                            Term::Input(_) | Term::Result(_) => false,
-                        }
-                }
+                } => relation.as_str() == Containment::TARGET_TAG && may_be_actor(source),
+                Condition::ComponentPresent {
+                    entity, component, ..
+                } => component.as_str() == Containment::TARGET_TAG && may_be_actor(entity),
                 _ => false,
             })
     }
@@ -342,7 +341,7 @@ pub struct Request<'q> {
     pub registry: &'q AffordanceRegistry,
     pub world: &'q World,
     pub goal: &'q Formula,
-    /// The most levels one query takes after its walk.
+    /// The maximum number of levels. A walk and its following action share a level.
     pub horizon: usize,
     pub weights: &'q dyn Weights,
     pub actor: EntityId,

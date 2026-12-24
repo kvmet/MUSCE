@@ -10,7 +10,7 @@ use musce::world::{Controls, EntityId, Id, Locus, World};
 use crate::hoard::Nest;
 use crate::kinds::Exit;
 
-/// The most actions one route holds: a take, then a put or an eat.
+/// Two levels allow a take followed by a put or an eat, with a walk before each.
 pub const HORIZON: usize = 2;
 
 /// The meter units one planning run may spend. A planning run over the

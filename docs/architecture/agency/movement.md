@@ -18,8 +18,8 @@ finds no route.
 
 The [planner](planner.md)'s estimate treats `LocusOf` as free, so every exit
 scores the same. A walk of N rooms would cost N steps of the horizon, and the
-search would branch on every exit at every room without guidance. A search over
-the room graph finds the same walk exactly, in time linear in rooms and exits.
+search would branch on every exit at every room without guidance. The graph search
+expands the start and each newly reached room once.
 
 ## Walks and travel steps
 
@@ -36,22 +36,26 @@ movement labels over the query's Known values and tests each at the modeled
 node, as [`Query::labels`](planner.md) does: input liveness, the guards, and the
 exclusions. A locked exit fails its guard, so it is not an edge. Each edge costs
 its label's weight from the app's `Weights`, read over the whole prefix, and
-rooms are visited in order of walk cost. The request's meter is the only bound
-on the search; a bound on walk cost is an addition if a game needs one.
+the lowest cost queued walk is tried first. With fixed edge costs, including
+the reference app's unit weights, the first walk to a room is cheapest.
+When earlier steps affect a later weight, a more expensive way into the room
+could make the next move cheaper. Only the selected walk's exact cost is
+guaranteed. The request's meter bounds the search.
 
 At each node the search expands, a step can be:
 
 - a step there, as in one room;
-- a **travel step**: the least-cost walk to a room, then a step there. Its
+- a **travel step**: the selected walk to a room, then a step there. Its
   inputs are bound at the node with the actor's place free, and it is tried
   only in the rooms its guards place the actor in (its stations), or in every
   reached room when its guards name none;
-- an **arrival**: a walk alone, when the goal reads where something is.
+- an **arrival**: a final walk alone, when the goal reads a locus, the
+  actor's containment target or its link component. A walk cannot revisit
+  a room, including the start. An arrival cannot start a fresh walk.
 
-Each counts one level. Pure movement is never a step of its own, so the
-horizon counts what the actor does, not how far it goes. A barred door is one
-level: unbar it from its side, then walk through. Fetching a key, unlocking a
-door, and taking what lies behind it is three levels however far apart the
+Each counts one level. Unbarring a door and then walking through it to
+finish a trip takes two levels. Fetching a key, unlocking a
+door, and taking what lies behind it takes three levels however far apart the
 rooms are.
 
 ## Knowledge rungs
@@ -59,13 +63,12 @@ rooms are.
 A request carries an ordered list of knowledge rungs, each a set of Known
 values. The first query uses what the actor perceives; each later query adds
 the next rung to everything before it, and runs only when every earlier query
-finds no route. The app supplies the rungs through its `KnowledgePolicy`, which
+finds no accepted route. The app supplies the rungs through its `KnowledgePolicy`, which
 also gives what the actor perceives at each turn; the engine sees only the list.
 
-What the actor perceives is also the goal's witness domain at each turn, so it
-must hold every witness of a goal the actor can bring about: the driver checks
-the goal over it alone. A rung whose query finds the goal already true finds no
-route, because the driver would not see that witness.
+The driver checks the goal against current perception at every turn. A wider
+rung may supply a witness outside perception or a false belief. An empty
+route there is skipped and the request tries the next rung.
 
 The reference app builds one rung: a creature's memory when it keeps one
 (below), else a flat rung of every room, every exit, and each room's direct
@@ -169,7 +172,8 @@ One request runs one search per rung, starting with what the actor perceives:
 
 1. Plan over the rung's Known values, added to every earlier rung's. Any step
    may walk first; the horizon counts levels.
-2. If the query finds a route, return it. Otherwise take the next rung.
+2. Accept any route from perception and a nonempty route from a wider rung.
+   Otherwise try the next rung.
 
 The search returns its first route, as the guided search does: not the
 cheapest route overall. The helpful labels of the estimate pick which step to
@@ -203,8 +207,10 @@ rules:
 
 [Walks](../../proofs/affordance-planning/04-walks.md) states this design
 formally. D4.12 defines pure movement labels and walks. D4.13 defines travel
-steps, arrival, and the request. The returned route is a route of one query,
-so C1 and T6.1 apply to it unchanged.
+steps, arrival, and the request. A request counts levels. Execution
+counts each action in the expanded route, including each move. The
+[T6.1 travel corollary](../../proofs/affordance-planning/06-composition-proof.md#t61-travel-corollary)
+covers the executed prefix at its own cost.
 
 The [walks proof](../../proofs/affordance-planning/04-walks-proof.md) gives the
 search T4.7's soundness and completeness over routes of at most `H` levels

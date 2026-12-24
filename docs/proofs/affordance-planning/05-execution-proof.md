@@ -1,13 +1,17 @@
 # 5. Execution proof (Layer 0)
 
 > Status: reviewed and approved (register step 6), under the stated
-> assumptions; nothing here is machine checked. O1 (coherent, stable reads
+> assumptions. See [Lean coverage](lean-coverage.md) for the checked results.
+> O1 (coherent, stable reads
 > during evaluation) and D5.2's single-writer commit interval (no other commit
 > lands between dispatch, the handler, and the post-commit read) are assumptions
 > with named owners. T5.2 and T5.3 are revised for D5.3's rebased witness and
 > `Stale`, pending review.
 
-Fix `Q`, a route, and an execution as in Section 5. Write `Dec(j, O, F, Bnd, V,
+Fix `Q`, a route, and an execution as in Section 5. For travel, `Q` is the
+[execution query](05-execution.md#travel-execution). T5.1 compares dispatch
+and modeled applicability with the same live guard domain. A planning rung
+may have used fewer witnesses. Write `Dec(j, O, F, Bnd, V,
 r)` for any continuation decision taken at step `j` by D5.1 through D5.3: the
 dispatch verdict (under the current authority context `V`), the support
 verdict (against the current witness node `r`, whose `Post_Q` candidates

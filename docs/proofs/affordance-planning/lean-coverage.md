@@ -15,7 +15,7 @@
 > lemmas mechanize the entry as it stood before D4.9 ran D4.11, and T6.1's
 > `Route` case enters through `c1_route` on T4.7(1). The D5.2, D5.3, D5.5,
 > D5.6, T5.2, T5.3, D6.1, and T6.1 rows are revised for D5.3's rebased witness
-> and `Stale`, pending review.
+> and `Stale`, pending review. Travel execution is also pending review.
 
 Criterion 7 and the [Lean completion gate](README.md#lean-completion-gate) define
 completion. Each row maps a specification item to its Lean counterpart with a
@@ -139,7 +139,7 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 | T4.7 | none | Out of target (P6); clause (1) is the route premise of `c1_route`: soundness, completeness, termination, and metering over an abstract estimator meeting E1 and E2 |
 | T4.8 | none | Out of target (P6): would need the condition and effect semantics of `Transitions.lean` and the native construction |
 | D4.12, D4.13 walks, travel steps, the request, and belief roots | none | Out of target (P6) |
-| T4.9, T4.10 | none | Out of target (P6); a request's route is the route premise of `c1_route` for its query |
+| T4.9, T4.10 | none | Out of target (P6). The accepted rung supplies the level bounds, scoped labels and prefix cost used by `c1_travel`. |
 
 ## Section 5
 
@@ -161,5 +161,6 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 | Item | Lean | Verdict |
 | --- | --- | --- |
 | D6.1 premises | `Sound`, `Faithful`, `PrefixWeights`, `World` (S, X), `PlanQuery.validator` (P) | Full for the D4.6 case of premise 2; its D4.9 entry case enters as `c1_route`'s route premises, Out of target (P6). Premise 2 is `search runOps` with `t4_1_sound`; premise 3 (O1): stability holds by construction, since each decision reads one `Observation` value, and the support clause at the initial observation is `c1`'s premise `hO1`; premise 4 is `World`, which reports each step's raw handler outcome, supplies each step's current authority context, and gives the state each step and the terminal check read (`World.read`), which `c1_route` and `c1` require to keep the store; premise 5 is `PlanQuery.validator`, which settles each raw outcome (`PlanQuery.settle`, D5.2 row) and rebases each witness (`PlanQuery.rebases`, D5.3 row), with `t5_1_faithful` at `Query.auth` |
+| T6.1 travel corollary | `expanded_length`, `PlanQuery.travelExecution`, `PlanQuery.travelExecution_guard_domain`, `PlanQuery.Admitted.travelExecution`, `c1_travel` ([Travel](../../../proofs/L0/Travel.lean)) | Written, pending review. At most H levels of at most R + 1 actions fit the expanded reference window. Live guards, the first read and terminal perception preserve admission. C1 applies to the executed prefix at its own cost. The app supplies the terminal set. |
 | T6.1 (C1) | `t6_1_route`, `t6_1`, `t6_1_quiet`, `route_labels`, `rcost`, `rcost_eq_labelCost`, `rcost_quiet` (X), `c1_route`, `c1`, `c1_quiet` (P) | Full: `t6_1_route` and `c1_route` hold for labels in the scope, within the horizon, at cost `c`, which the labels of every route of the model within the horizon at exact cost `c` are (`route_labels`); `t6_1` and `c1` derive those premises for D4.6's `Optimal` from T4.4, and D4.9's `Route` meets them by T4.7(1) on paper (P6). (2) is a rebased route of cost `c`, since rebasing keeps the labels (`rcost_eq_labelCost`). `c1` runs the execution from the root of the query rerooted at the first read (`PlanQuery.reroot`), which has the query's scope, horizon, and weights. When every read returns the committed state, `t6_1_quiet` and `c1_quiet` give a successful route from the root, each witness also a completed nominal trace. Over the model, with the validator settling each raw handler outcome (D5.2 row); query validity follows from the search's own validation on an initial observation meeting O1's support clause (D6.1 premise 3). No authority premise: the route conclusion holds through T5.2(3) under any current contexts |
 | D6.2 (C2) | none | Not required: form only, owed by Extension 1 |

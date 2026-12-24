@@ -102,9 +102,10 @@ constraint has a `SetRelation` on the same source term and relation.
 
 A request plans across rooms with D4.11 over a travel graph
 ([walks](04-walks.md)). D4.12 defines pure movement labels, walks, and the
-least-cost walk from a node to each room. D4.13 defines the travel edges: a
-step at the node, a walk to a room then one step there, or a walk alone when
-the goal reads a slot a walk moves. Each edge counts one level of the horizon.
+first walk popped for each room. Only fixed edge weights guarantee the
+cheapest walk. D4.13 defines the travel edges: a
+step at the node, a walk to a room then one step there, or a terminal walk alone when
+the goal reads a slot a walk moves, including containment link presence. Each edge counts one level of the horizon.
 A travel step's inputs are bound at the node with the actor's place free, and
 the step is tried at the walks to the rooms its guards place the actor in, or
 at every walk when none is known. The request runs this search over what the
@@ -116,17 +117,17 @@ only the actor's place) and Lemma S (binding and stations after a walk). T4.10
 makes a request's route a route of one query.
 
 - Rationale: a walk planned by D4.11 costs one horizon step per room, and the
-  relaxation treats `LocusOf` as free, so every exit scores the same. A graph
-  search finds the walk in time linear in rooms and exits. Folding the walk
+  relaxation treats `LocusOf` as free, so every exit scores the same. The walk
+  search expands each reached room at most once. Folding the walk
   into the step that needs it lets one plan cross rooms several times, such as
   taking an item in one room and stowing it in another, within a horizon of
   two.
 - Cost: completeness is over levels, not steps: a route whose walk revisits
   a room within one level is not counted. Each expansion that tries a travel
   step computes the walks from its node once.
-- Unchanged: D4.1 through D4.10, T4.7, and T4.8. C1 and T6.1 apply to a
-  request's route with its query as the query. `Query::plan` is still D4.9
-  over D4.11's own edges.
+- Execution: the T6.1 travel corollary bounds expanded actions and their
+  result references separately from levels. `Query::plan` uses D4.11's own
+  edges and action horizon.
 - checks/walks.py: T4.9 over 3,000 sampled maps; 7 broken variants detected.
   checks/relaxation.py: E1 over levels on 4,000 sampled queries; the free-rule
   variants detected.
@@ -247,9 +248,9 @@ T4.9 and T4.10 hold with the root as the query's initial observation.
   replan until the driver's replan cap ends the pursuit; only a handler's
   refusal excludes its grounding. A skipped stale belief uses the live world's
   truth that the entity is gone or moved.
-- Unchanged: D4.1 through D4.12, T4.7 through T4.9, and execution. C1 and T6.1
-  apply to the route with the rung's query, whose initial observation is the
-  root.
+- Execution: the selected rung fixes input choices. Dispatch starts at the
+  live read, guards use all live entities, and the goal uses perception at
+  the terminal read. The T6.1 travel corollary covers the executed prefix.
 - Rust: the belief differential against the world's own mutators (Lemma R),
   the drawn travel maps from belief roots, the request tests, and the reference
   magpie's wrong memory, named in the walks proof's evidence; nine broken

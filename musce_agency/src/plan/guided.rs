@@ -28,15 +28,14 @@ pub(super) enum Edges {
 struct Entry<'w> {
     /// The node and the route prefix that reaches it.
     walk: Walk<'w>,
-    /// The levels from the root, which the horizon bounds: one per edge, so
-    /// a travel step or an arrival counts one.
-    levels: usize,
+    /// An arrival ends a route even when the horizon would allow another step.
+    remaining: usize,
     /// The node's own estimate, once computed; until then the entry is filed
     /// under its parent's.
     own: Option<Estimate>,
     /// For a remainder, the planned labels its first expansion took.
     expanded: Option<Vec<PlannedAction>>,
-    /// The least-cost walk to each room, once a travel step needed them.
+    /// The selected walk to each room, once a travel step needed them.
     paths: Option<Paths<'w>>,
 }
 
@@ -170,7 +169,7 @@ impl<'q> Query<'q> {
         let key = estimate.key;
         let entry = Entry {
             walk,
-            levels: 0,
+            remaining: self.horizon,
             own: Some(estimate),
             expanded: None,
             paths: None,
@@ -178,7 +177,7 @@ impl<'q> Query<'q> {
         frontier.file(key, PLAIN, entry, meter)?;
         let mut filter = Filter::default();
         while let Some((filed, flag, mut entry)) = frontier.pop(meter)? {
-            let remaining = self.horizon - entry.levels;
+            let remaining = entry.remaining;
             let mut estimate = match entry.own.take() {
                 Some(estimate) => estimate,
                 None => {
@@ -254,6 +253,7 @@ impl<'q> Query<'q> {
             let travel: Vec<Label> = travel.into_iter().filter(|label| taken(label)).collect();
             let arrive = edges == Edges::Travel && !preferred && self.arrives();
             let mut children = Vec::new();
+            let mut arrivals = Vec::new();
             for label in &local {
                 children.extend(self.extend_walk(walk, label, meter)?);
             }
@@ -282,7 +282,7 @@ impl<'q> Query<'q> {
                     for end in paths.values() {
                         meter.charge()?;
                         if end.steps.len() > walk.steps.len() {
-                            children.push(end.clone());
+                            arrivals.push(end.clone());
                         }
                     }
                 }
@@ -293,10 +293,11 @@ impl<'q> Query<'q> {
                 estimate.key.saturating_sub(1)
             };
             let flag = if preferred { PREFERRED } else { PLAIN };
-            for child in children {
+            let steps = children.into_iter().map(|child| (child, remaining - 1));
+            for (child, remaining) in steps.chain(arrivals.into_iter().map(|end| (end, 0))) {
                 let child = Entry {
                     walk: child,
-                    levels: entry.levels + 1,
+                    remaining,
                     own: None,
                     expanded: None,
                     paths: None,

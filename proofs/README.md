@@ -68,8 +68,11 @@ walks and scans, including exhaustion partway through.
 `L0/Canonical.lean` holds C-T3.6, allocation canonicalization over completed
 routes (`cT3_6_canonical`, written, pending review). The
 [coverage map](../docs/proofs/affordance-planning/lean-coverage.md) records
-each specification item's Lean counterpart and verdict. Ground truth
-is the docs, not the Rust; a disagreement is a bug in the Lean.
+each specification item's Lean counterpart and verdict. `L0/Travel.lean`
+applies C1 to expanded travel prefixes with live guards and a goal tested
+over terminal perception. The search over rooms remains a paper proof.
+Resolve a disagreement between the model and the game in the specification
+and check both implementations against the decision.
 
 Build with `lake build L0` (Mathlib required). The C-T3.4 components
 (`cT3_4_traceLift`, `cT3_4_trace_formulas`, `cT3_4_trace_exclusions`,

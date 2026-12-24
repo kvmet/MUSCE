@@ -1,7 +1,7 @@
 # 6. Composition (Layer 0)
 
 > Status: reviewed and approved (register step 7); premise 2's entry case is
-> revised for guided search, and premises 4 and 5 for other commits between
+> revised for guided search and travel, and premises 4 and 5 for other commits between
 > steps and the rebased witness, pending review. This is the Layer 0 combined
 > result and the audit anchor, not a production guarantee: the
 > composition premises below are open obligations with named owners, and the
@@ -26,14 +26,16 @@ conformance evidence bounds what C1 can claim.
 1. Sections 1 through 5 apply with their stated assumptions, definitions, and
    approved theorems.
 2. The search is D4.6's reference procedure with T4.4's assumptions, or
-   D4.9's entry with T4.7's: complete traversal, no work cutoff, no
+   D4.9's entry with T4.7's, or D4.13's request with T4.9 and T4.10.
+   Each requires complete traversal, no work cutoff, no
    encountered error, exact arithmetic, and terminating readers, membership
    tests, evaluators, and weight callbacks. It returned
    `Optimal(route, exact_cost)` or `Route(route, exact_cost)` for a validated
-   query (D4.1). The entry case adds C-T3.6's premise 2 (gate blind), owned by
+   query (D4.1). A request uses the accepted rung and the expanded
+   action bound of D4.13. The entry and travel cases add C-T3.6's premise 2 (gate blind), owned by
    the app that supplies the gates (D4.8), and an estimator that meets D4.10.1
    with terminating functions, which T4.8 gives for D4.10.2's. Owner: the
-   reference procedure or the entry; production conformance is open.
+   search implementation. Production conformance is open.
 3. O1: reads are coherent and stable during evaluation. Owner: the world and
    app reader contracts (Section 1); correspondence open.
 4. D5.2's commit interval: dispatch, handler run, and the post-commit read
@@ -45,7 +47,10 @@ conformance evidence bounds what C1 can claim.
    node, the previous supporting successor rebased onto that read; a
    dispatchable step whose witness has no successor is `Stale` and does not
    run; the terminal goal is re-evaluated on the terminal read with the
-   query's fixed bindings and recomputed live witnesses. It never trusts a
+   execution query's fixed bindings and recomputed live witnesses.
+   For travel use [D5's execution query](05-execution.md#travel-execution).
+   The app supplies perception at the terminal read and the shared performer
+   checks guards over the live world. The validator never trusts a
    route annotation or an older observation for a decision. Owner: the
    validator implementer.
 
@@ -89,7 +94,8 @@ equations and does not prove these finite transitions.
 
 C1's premises are the audit's spine: premise 2 against
 [plan.rs](../../../musce_agency/src/plan.rs) (D4.11 behind D4.9's entry: see
-Section 4's [correspondence](04-reduced-planning.md)); premises 4 and 5 against
+Section 4's [correspondence](04-reduced-planning.md)) and
+[travel](04-walks.md) for requests. Check premises 4 and 5 against
 [perform.rs](../../../musce_action/src/perform.rs) and
 [driver.rs](../../../musce_agency/src/driver.rs) (see Section 5's
 [correspondence](05-execution.md)); premise 3 against the world and app read

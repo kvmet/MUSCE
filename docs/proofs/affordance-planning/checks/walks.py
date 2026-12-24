@@ -60,7 +60,7 @@ def action_weight(action: int, prefix_len: int) -> int:
 
 
 def walks(case: Case, room: int, s: int, prefix_len: int) -> dict:
-    """The least-cost walk from `room` to each room it reaches in state `s`,
+    """The first walk popped from `room` to each room reached in state `s`,
     as (cost, plain steps), ties in filing order. A step's weight reads the
     whole prefix before it."""
     frontier = [(0, 0, room, ())]
@@ -98,7 +98,7 @@ def travel_query(case: Case) -> tuple:
                 and case.succ[(s, a)] is not None
             ):
                 yield (r, case.succ[(s, a)]), True
-        elif arrives and action[1] != room and action[1] in paths:
+        elif arrives and action[1] != room and action[1] in paths and goal(case, (action[1], s)):
             yield (action[1], s), True
 
     def expand(route):
@@ -173,7 +173,8 @@ def reaches(case: Case, state: tuple, levels: int, walked=None) -> bool:
 def replays(case: Case, steps: tuple, cost: int) -> bool:
     """Whether `steps` are plain labels from the start that end at the goal
     within the horizon's levels, at exactly `cost`."""
-    state, total, levels, walking = case.start, 0, 0, False
+    state, total, levels = case.start, 0, 0
+    rooms = {state[0]}
     for i, step in enumerate(steps):
         found = [(after, base) for label, after, base in plain_labels(case, state) if label == step]
         if not found:
@@ -181,12 +182,14 @@ def replays(case: Case, steps: tuple, cost: int) -> bool:
         state, base = found[0]
         if step[0] == "go":
             total += base + i
-            walking = True
+            if state[0] in rooms:
+                return False
+            rooms.add(state[0])
         else:
             total += action_weight(step[1], i)
             levels += 1
-            walking = False
-    levels += walking
+            rooms = {state[0]}
+    levels += len(rooms) > 1
     return goal(case, state) and levels <= case.horizon and total == cost
 
 

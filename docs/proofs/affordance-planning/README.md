@@ -170,8 +170,10 @@ The kernel checks must pass, and theorem dependency audits may contain only
 `propext`, `Classical.choice`, and `Quot.sound`. In particular, no theorem may
 depend on `sorryAx` or a custom axiom supplying an internal proof obligation.
 
-Guided search (D4.10, D4.11, T4.7, T4.8) is outside the Lean target, and is the
-one internal result that enters Lean as a premise. C1 uses only T4.7's
+Guided search and travel (D4.10 to D4.13, T4.7 to T4.10) are outside the
+Lean target. For travel, `c1_travel` takes the level bounds, label scope
+and prefix cost, derives the expanded action bound and applies `c1_route`
+under live guards and terminal perception. For D4.9, C1 uses only T4.7's
 soundness clause: `c1_route` takes a route of the model within the horizon at
 its exact cost, which T4.7(1) gives on paper for D4.9's result, and `c1`
 derives the same premises from T4.4 for D4.6. T4.7's completeness, termination,
@@ -231,7 +233,8 @@ guided search over D4.8's successors with D4.10's estimator, which T4.7 and
 T4.8 prove sound and complete against D4.6 without the minimum (written,
 pending review).
 T6.1 stands on the approved rework for `Optimal`; its `Route` case rests on
-T4.7 and T4.8.
+T4.7 and T4.8. Travel adds T4.9 and T4.10. The
+[travel corollary](06-composition-proof.md#t61-travel-corollary) is pending review.
 Section 5's continuation is revised, pending review: each step's witness is
 the last supporting successor rebased onto the world the step reads, so other
 actors may commit between turns, and a step with no successor at its witness

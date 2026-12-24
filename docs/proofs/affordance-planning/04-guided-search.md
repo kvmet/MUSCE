@@ -97,7 +97,8 @@ cut and the label filter, which E1 and E2 license (T4.7).
 
 D4.13 ([walks](04-walks.md)) runs this procedure over a different edge set: a
 step at the node, a walk then one step, or a walk alone, each one level, with
-`|e.x.p|` read as the entry's level. T4.9 carries T4.7 to those edges.
+the search depth measured in levels. A walk alone ends expansion.
+T4.9 carries T4.7 to those edges.
 
 ## Source correspondence
 

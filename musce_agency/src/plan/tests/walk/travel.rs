@@ -335,9 +335,8 @@ fn drawn_goal(draw: &mut Draw, map: &Drawn) -> Formula {
 
 /// Whether some route from `node` reaches the goal within `levels` levels,
 /// where a level is one label other than pure movement after a walk of pure
-/// movement labels, or a walk alone. A walk visits each room once, and
-/// every walk to a room ends at the same node.
-fn reaches(
+/// movement labels, or a final walk alone. A walk visits each room at most once.
+pub(super) fn reaches(
     query: &Query<'_>,
     node: &Node<'_>,
     prefix: &mut Vec<PlannedAction>,
@@ -444,7 +443,9 @@ fn replays(query: &Query<'_>, root: &Node<'_>, route: &Route) {
     let mut node = root.clone();
     let mut prefix = Vec::new();
     let mut bindings = Bindings::default();
-    let (mut cost, mut levels, mut walking) = (0u64, 0, false);
+    let (mut cost, mut levels) = (0u64, 0);
+    let mut walked = BTreeSet::new();
+    let state = query.registry.state();
     for step in &route.steps {
         let label = Label {
             planned: step.planned.clone(),
@@ -454,15 +455,7 @@ fn replays(query: &Query<'_>, root: &Node<'_>, route: &Route) {
         assert!(labels.contains(&label), "{label:?} is not a label");
         cost += query.weights.weight(query.world, &prefix, &step.planned);
         let schema = query.registry.schema(&step.planned.affordance).unwrap();
-        if pure_movement(query, schema) {
-            walking = true;
-        } else {
-            levels += 1;
-            walking = false;
-        }
-        let successor = query
-            .registry
-            .state()
+        let successor = state
             .successors(&node, schema, &step.action, &mut meter)
             .unwrap()
             .into_iter()
@@ -470,9 +463,19 @@ fn replays(query: &Query<'_>, root: &Node<'_>, route: &Route) {
             .expect("the step's outcome is a successor");
         bindings.record(step.planned.step, schema, &successor.results);
         prefix.push(step.planned.clone());
+        if pure_movement(query, schema) {
+            if walked.is_empty() {
+                walked.extend(node.locus(state, query.actor).unwrap());
+            }
+            let room = successor.node.locus(state, query.actor).unwrap().unwrap();
+            assert!(walked.insert(room), "walk revisits {room:?}");
+        } else {
+            levels += 1;
+            walked.clear();
+        }
         node = successor.node;
     }
-    levels += usize::from(walking);
+    levels += usize::from(!walked.is_empty());
     assert!(levels <= query.horizon, "{levels} levels");
     let reached = goal_holds(
         query.registry,
@@ -499,7 +502,13 @@ fn drawn_maps_agree_with_a_search_over_every_label() {
         let horizon = 1 + draw.below(2);
         let toll = map.known[draw.below(map.known.len())];
         let tolled = Toll(toll);
-        let weights: &dyn Weights = if draw.one_in(2) { &Unit } else { &tolled };
+        let weights: &dyn Weights = if draw.one_in(2) {
+            &Unit
+        } else if horizon == 1 {
+            &tolled
+        } else {
+            &Mounting
+        };
         let guest = Verdict::guest();
         let query = Query {
             registry: &map.registry,
