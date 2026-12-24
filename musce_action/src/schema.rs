@@ -274,6 +274,27 @@ pub enum OptionalEntity {
     IsNot(Term),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Comparison {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum GaugeTest {
+    Is(GaugeRegionId),
+    IsNot(GaugeRegionId),
+    IsSet,
+    IsUnset,
+    AtLeast(GaugeRegionId),
+    AtMost(GaugeRegionId),
+    Compare(Comparison, Term),
+}
+
 /// One truth-valued member of the closed affordance state algebra.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Condition {
@@ -291,15 +312,10 @@ pub enum Condition {
         entity: Term,
         locus: OptionalEntity,
     },
-    GaugeAtLeast {
+    Gauge {
         entity: Term,
         gauge: GaugeId,
-        region: GaugeRegionId,
-    },
-    GaugeAtMost {
-        entity: Term,
-        gauge: GaugeId,
-        region: GaugeRegionId,
+        test: GaugeTest,
     },
     Exists {
         entity: Term,
@@ -320,9 +336,13 @@ impl Condition {
                 terms.extend(target.term());
                 terms
             }
+            Condition::Gauge {
+                entity,
+                test: GaugeTest::Compare(_, other),
+                ..
+            } => vec![entity, other],
             Condition::ComponentPresent { entity, .. }
-            | Condition::GaugeAtLeast { entity, .. }
-            | Condition::GaugeAtMost { entity, .. }
+            | Condition::Gauge { entity, .. }
             | Condition::Exists { entity, .. } => vec![entity],
             Condition::LocusOf { entity, locus } => {
                 let mut terms = vec![entity];
@@ -349,13 +369,18 @@ impl OptionalEntity {
 pub struct Formula {
     locals: Box<[Local]>,
     conditions: Box<[Condition]>,
+    reads_gauge: bool,
 }
 
 impl Formula {
     pub fn new(locals: impl Into<Box<[Local]>>, conditions: impl Into<Box<[Condition]>>) -> Self {
+        let conditions = conditions.into();
         Self {
             locals: locals.into(),
-            conditions: conditions.into(),
+            reads_gauge: conditions
+                .iter()
+                .any(|c| matches!(c, Condition::Gauge { .. })),
+            conditions,
         }
     }
 
@@ -365,6 +390,10 @@ impl Formula {
 
     pub fn locals(&self) -> &[Local] {
         &self.locals
+    }
+
+    pub(crate) fn reads_gauge(&self) -> bool {
+        self.reads_gauge
     }
 
     pub fn conditions(&self) -> &[Condition] {

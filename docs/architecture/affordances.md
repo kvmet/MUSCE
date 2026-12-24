@@ -169,7 +169,7 @@ Effects assign or move those same slots:
 | `RelationTarget(source, K): Option<Entity>` | equals target, unset, or differs from target | `SetRelation(source, K, target)`, `ClearRelation(source, K)` |
 | `ComponentPresent(entity, C): bool` | present or absent | `SetComponent(entity, C)`, `RemoveComponent(entity, C)` |
 | `LocusOf(entity): Option<Entity>` | equals locus, unset, or differs from locus | `SetLocus(entity, locus)`, `ClearLocus(entity)` |
-| `GaugeRegion(entity, G)` | registered qualitative threshold or region | `ShiftGauge(entity, G, Up/Down)` |
+| `Gauge(entity, G, test)` | named value, presence or same-gauge comparison | `ShiftGauge(entity, G, Up/Down)` for measures |
 | `Exists(entity): bool` | exists or absent | `Create(result)`, `Destroy(entity)` |
 
 Relations are source-functional in the world: a source has at most one target for
@@ -291,6 +291,6 @@ in [affordance-contracts.md](affordance-contracts.md#schema-registration).
   condition/effect pairs.
 - [mutations.md](mutations.md): the structural mutations a successful action
   ultimately commits.
-- [gauges.md](gauges.md): normalized readings, targets, and directional effects.
+- [gauges.md](gauges.md): named readings, dependencies and directional effects.
 - [offers.md](offers.md): opt-in discovery, private inputs derived from guards,
   candidate filtering and result disclosure after commit.

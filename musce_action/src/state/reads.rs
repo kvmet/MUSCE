@@ -6,9 +6,11 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use musce_core::{Containment, EntityId, Id, Locus, Relation, RelationError, World};
 
-use super::{ComponentKind, EvaluationError, GaugeReading, StateRegistry};
+use super::{ComponentKind, EvaluationError, GaugeResult, StateRegistry};
 use crate::GaugeId;
+use crate::schema::GaugeRegionId;
 use crate::schema::{ComponentId, RelationId};
+use crate::{Abort, Meter};
 
 mod sealed {
     pub trait Sealed {}
@@ -21,6 +23,9 @@ mod sealed {
 /// `state`.
 pub trait StateReads: sealed::Sealed {
     fn contains(&self, entity: EntityId) -> bool;
+
+    /// Cost of scanning the backing identities, including node edits.
+    fn live_scan_cost(&self) -> u64;
 
     /// Every live entity.
     fn live(&self) -> Vec<EntityId>;
@@ -46,17 +51,30 @@ pub trait StateReads: sealed::Sealed {
         entity: EntityId,
     ) -> Result<Option<EntityId>, EvaluationError>;
 
-    fn gauge(
+    fn gauge(&self, state: &StateRegistry, gauge: &GaugeId, entity: EntityId) -> GaugeResult {
+        match self.gauge_metered(state, gauge, entity, &mut Meter::new(u64::MAX)) {
+            Ok(result) => Ok(result),
+            Err(Abort::Error(error)) => Err(error),
+            Err(Abort::Exhausted) => Err(EvaluationError::Reader("gauge work overflow".into())),
+        }
+    }
+
+    fn gauge_metered(
         &self,
         state: &StateRegistry,
         gauge: &GaugeId,
         entity: EntityId,
-    ) -> Result<Option<GaugeReading>, EvaluationError>;
+        meter: &mut Meter,
+    ) -> Result<Option<GaugeRegionId>, Abort<EvaluationError>>;
 }
 
 impl StateReads for World {
     fn contains(&self, entity: EntityId) -> bool {
         World::contains(self, entity)
+    }
+
+    fn live_scan_cost(&self) -> u64 {
+        self.entity_count() as u64
     }
 
     fn live(&self) -> Vec<EntityId> {
@@ -89,13 +107,14 @@ impl StateReads for World {
         Ok(self.enclosing_locus(entity))
     }
 
-    fn gauge(
+    fn gauge_metered(
         &self,
         state: &StateRegistry,
         gauge: &GaugeId,
         entity: EntityId,
-    ) -> Result<Option<GaugeReading>, EvaluationError> {
-        state.read_gauge(gauge, self, entity)
+        meter: &mut Meter,
+    ) -> Result<Option<GaugeRegionId>, Abort<EvaluationError>> {
+        state.project(gauge, entity, self, self, None, meter)
     }
 }
 
@@ -109,6 +128,7 @@ pub struct Node<'w> {
     world: &'w World,
     /// The next identity this node allocates (C-D3.4).
     pub(super) frontier: u64,
+    pub(super) projections: std::sync::Arc<super::gauges::Projections>,
     pub(super) born: BTreeSet<EntityId>,
     pub(super) died: HashSet<EntityId>,
     pub(super) relations: HashMap<(EntityId, RelationId), Option<EntityId>>,
@@ -215,6 +235,7 @@ impl<'w> Node<'w> {
         Node {
             world,
             frontier: world.next_id(),
+            projections: Default::default(),
             born: BTreeSet::new(),
             died: HashSet::new(),
             relations: HashMap::new(),
@@ -234,6 +255,10 @@ impl<'w> Node<'w> {
 impl StateReads for Node<'_> {
     fn contains(&self, entity: EntityId) -> bool {
         (self.world.contains(entity) || self.born.contains(&entity)) && !self.died.contains(&entity)
+    }
+
+    fn live_scan_cost(&self) -> u64 {
+        self.world.live_scan_cost() + self.born.len() as u64
     }
 
     fn live(&self) -> Vec<EntityId> {
@@ -301,16 +326,21 @@ impl StateReads for Node<'_> {
         Ok(None)
     }
 
-    fn gauge(
+    fn gauge_metered(
         &self,
         state: &StateRegistry,
         gauge: &GaugeId,
-        _entity: EntityId,
-    ) -> Result<Option<GaugeReading>, EvaluationError> {
-        if !state.has_gauge(gauge) {
-            return Err(EvaluationError::UnknownGauge(gauge.clone()));
-        }
-        Err(EvaluationError::GaugeAtModeledState(gauge.clone()))
+        entity: EntityId,
+        meter: &mut Meter,
+    ) -> Result<Option<GaugeRegionId>, Abort<EvaluationError>> {
+        state.project(
+            gauge,
+            entity,
+            self,
+            self.world,
+            Some(&self.projections),
+            meter,
+        )
     }
 }
 
@@ -319,12 +349,12 @@ mod tests {
     use super::*;
     use musce_core::{Description, EntityBuilder, NamedComponent, RelTarget};
 
+    use crate::Gate;
     use crate::schema::{
         Action, AffordanceId, AffordanceSchema, Condition, Formula, Local, LocalId, OptionalEntity,
         Resolution, Term, Value, ValueSort,
     };
-    use crate::state::{GaugeRegion, WitnessDomain};
-    use crate::{Abort, Gate, GaugeLevel, GaugeTarget, Meter};
+    use crate::state::{GaugeKind, WitnessDomain};
 
     struct Fixture {
         world: World,
@@ -370,14 +400,12 @@ mod tests {
         state
             .register_gauge(
                 GaugeId::new("length"),
-                vec![GaugeRegion::new(
-                    crate::schema::GaugeRegionId::new("any").unwrap(),
-                    GaugeTarget::at_least(GaugeLevel::new(0)),
-                )],
+                GaugeKind::Measure,
+                [GaugeRegionId::new("any").unwrap()],
                 |world, entity| {
-                    world
+                    Ok(world
                         .get::<Description>(entity)
-                        .map(|text| GaugeLevel::new(text.0.len() as u8))
+                        .map(|_| GaugeRegionId::new("any").unwrap()))
                 },
             )
             .unwrap();
@@ -493,7 +521,7 @@ mod tests {
     }
 
     #[test]
-    fn a_gauge_has_no_reading_at_a_node() {
+    fn an_opaque_reader_requires_a_projection_at_a_node() {
         let fx = fixture();
         let length = GaugeId::new("length");
         assert!(

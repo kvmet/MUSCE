@@ -65,9 +65,8 @@ exists item:
 
 ## Urgency and satisfaction
 
-Urgency is drive policy, not generic gauge distance. `GaugeLevel` is ordinal, so
-the engine may not assume that a larger numeric gap means proportionally more
-urgency or effort. The app maps its exact need state to `Urgency`.
+The app maps its exact need state to `Urgency`. A measure orders regions.
+The gap between regions gives no measure of urgency or effort.
 
 A goal already true yields an empty route and `Achieved`. A standing drive may also
 fade its urgency or stop offering once its need is sufficiently relieved. The
@@ -143,4 +142,4 @@ A reference drive is complete only when tests prove:
 - [arbiter.md](arbiter.md): the incumbent goal and hysteresis.
 - [planner.md](planner.md): effect-goal matching and free-parameter binding.
 - [execution.md](execution.md): execution and replanning.
-- [../gauges.md](../gauges.md): normalized readings and QSIM direction.
+- [../gauges.md](../gauges.md): named readings and directional effects.

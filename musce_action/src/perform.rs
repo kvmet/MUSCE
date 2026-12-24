@@ -24,8 +24,8 @@ use crate::state::{
 
 mod validation;
 
-pub(crate) use validation::validate_formula;
 use validation::validate_schema;
+pub(crate) use validation::{validate_formula, validate_signature};
 
 #[cfg(test)]
 mod tests;
@@ -411,6 +411,35 @@ pub struct AffordanceRegistry {
     entries: BTreeMap<AffordanceId, Entry>,
 }
 
+pub(crate) fn validate_inputs(
+    state: &StateRegistry,
+    schema: &AffordanceSchema,
+    action: &Action,
+) -> Result<(), PerformError> {
+    let expected = schema.inputs().count();
+    if action.inputs().len() != expected {
+        return Err(PerformError::InputCount {
+            expected,
+            actual: action.inputs().len(),
+        });
+    }
+    for parameter in schema.inputs() {
+        let slot = parameter.slot() as usize;
+        let value = &action.inputs()[slot];
+        if value.sort() != *parameter.sort() {
+            return Err(PerformError::WrongInputSort {
+                slot,
+                expected: parameter.sort().clone(),
+                actual: value.sort(),
+            });
+        }
+        if matches!(value, Value::Symbol(symbol) if !state.has_symbol(symbol)) {
+            return Err(PerformError::UnknownSymbol { slot });
+        }
+    }
+    Ok(())
+}
+
 impl AffordanceRegistry {
     /// Build an activated registry with no affordances. Useful for apps that have
     /// not adopted canonical affordances yet and for focused context tests.
@@ -446,28 +475,7 @@ impl AffordanceRegistry {
         schema: &AffordanceSchema,
         action: &Action,
     ) -> Result<(), PerformError> {
-        let expected = schema.inputs().count();
-        if action.inputs().len() != expected {
-            return Err(PerformError::InputCount {
-                expected,
-                actual: action.inputs().len(),
-            });
-        }
-        for parameter in schema.inputs() {
-            let slot = parameter.slot() as usize;
-            let value = &action.inputs()[slot];
-            if value.sort() != *parameter.sort() {
-                return Err(PerformError::WrongInputSort {
-                    slot,
-                    expected: parameter.sort().clone(),
-                    actual: value.sort(),
-                });
-            }
-            if matches!(value, Value::Symbol(symbol) if !self.state.has_symbol(symbol)) {
-                return Err(PerformError::UnknownSymbol { slot });
-            }
-        }
-        Ok(())
+        validate_inputs(&self.state, schema, action)
     }
 
     /// The first pre-handler block of `action` at `reads`, in `Refusal`'s

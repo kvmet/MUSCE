@@ -345,26 +345,65 @@ impl<'a> Lowering<'a> {
                     locus: ::musce::action::schema::OptionalEntity::IsUnset,
                 })
             }
-            "gauge_at_least" | "gauge_at_most" => {
-                require_argument_count(call, 2)?;
-                if negated {
-                    return Err(syn::Error::new_spanned(
-                        call,
-                        "negated gauge bounds are not canonical; name the opposite registered bound",
-                    ));
-                }
-                let gauge = string_literal(args[0], "gauge id")?;
-                let region = string_literal(args[1], "gauge region id")?;
-                let variant = if method == "gauge_at_least" {
-                    quote!(GaugeAtLeast)
-                } else {
-                    quote!(GaugeAtMost)
+            "gauge_at_least" | "gauge_at_most" | "gauge_is" | "gauge_is_not" | "gauge_is_set"
+            | "gauge_is_unset" | "gauge_compare" => {
+                let arity = match method.as_str() {
+                    "gauge_is_set" | "gauge_is_unset" => 1,
+                    "gauge_compare" => 3,
+                    _ => 2,
                 };
-                quote!(::musce::action::schema::Condition::#variant {
+                require_argument_count(call, arity)?;
+                let gauge = string_literal(args[0], "gauge id")?;
+                let test = match method.as_str() {
+                    "gauge_is_set" | "gauge_is_unset" => {
+                        if (method == "gauge_is_set") ^ negated {
+                            quote!(IsSet)
+                        } else {
+                            quote!(IsUnset)
+                        }
+                    }
+                    "gauge_compare" => {
+                        if negated {
+                            return Err(syn::Error::new_spanned(
+                                call,
+                                "a gauge comparison requires two defined readings",
+                            ));
+                        }
+                        let op = expression_path(args[1], "expected a comparison")?;
+                        if !["Eq", "Ne", "Lt", "Le", "Gt", "Ge"]
+                            .iter()
+                            .any(|name| op.is_ident(*name))
+                        {
+                            return Err(syn::Error::new_spanned(
+                                op,
+                                "expected Eq, Ne, Lt, Le, Gt or Ge",
+                            ));
+                        }
+                        let other = self.term(args[2], locals, false)?;
+                        quote!(Compare(::musce::action::schema::Comparison::#op, #other))
+                    }
+                    _ => {
+                        let region = string_literal(args[1], "gauge region id")?;
+                        let variant = match (method.as_str(), negated) {
+                            ("gauge_is", false) | ("gauge_is_not", true) => quote!(Is),
+                            ("gauge_is_not", false) | ("gauge_is", true) => quote!(IsNot),
+                            ("gauge_at_least", false) => quote!(AtLeast),
+                            ("gauge_at_most", false) => quote!(AtMost),
+                            _ => {
+                                return Err(syn::Error::new_spanned(
+                                    call,
+                                    "negated gauge bounds include absent readings",
+                                ));
+                            }
+                        };
+                        quote!(#variant(::musce::action::schema::GaugeRegionId::new(#region)
+                            .expect("macro-validated gauge region id")))
+                    }
+                };
+                quote!(::musce::action::schema::Condition::Gauge {
                     entity: #entity,
                     gauge: ::musce::action::GaugeId::new(#gauge),
-                    region: ::musce::action::schema::GaugeRegionId::new(#region)
-                        .expect("macro-validated gauge region id"),
+                    test: ::musce::action::schema::GaugeTest::#test,
                 })
             }
             "exists" | "does_not_exist" => {

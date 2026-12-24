@@ -22,28 +22,7 @@ pub(super) fn validate_schema(
         ));
     }
 
-    let mut ids = HashSet::new();
-    let mut input_slots = HashSet::new();
-    let mut result_slots = HashSet::new();
-    for parameter in schema.parameters() {
-        if !ids.insert(parameter.id().clone()) {
-            return Err(fail(format!("duplicate parameter id {}", parameter.id())));
-        }
-        validate_sort(parameter.sort(), state).map_err(&fail)?;
-        let slots = match parameter.mode() {
-            ParameterMode::Input => &mut input_slots,
-            ParameterMode::Result => &mut result_slots,
-        };
-        if !slots.insert(parameter.slot()) {
-            return Err(fail(format!(
-                "duplicate {:?} slot {}",
-                parameter.mode(),
-                parameter.slot()
-            )));
-        }
-    }
-    validate_dense_slots(ParameterMode::Input, &input_slots).map_err(&fail)?;
-    validate_dense_slots(ParameterMode::Result, &result_slots).map_err(&fail)?;
+    validate_signature(schema, state)?;
 
     if let Some(parts) = schema.discovery() {
         for part in parts {
@@ -70,8 +49,51 @@ pub(super) fn validate_schema(
             )));
         }
         validate_formula(guard.formula(), schema, state).map_err(&fail)?;
+        if guard.formula().conditions().iter().any(|c| {
+            matches!(
+                c,
+                Condition::Exists {
+                    entity: Term::Input(_),
+                    exists: true
+                }
+            )
+        }) {
+            return Err(fail(
+                "positive Exists on an entity input repeats the input liveness check".into(),
+            ));
+        }
     }
     validate_effects(schema, state).map_err(&fail)
+}
+
+pub(crate) fn validate_signature(
+    schema: &AffordanceSchema,
+    state: &StateRegistry,
+) -> Result<(), SchemaError> {
+    let fail = |issue: String| SchemaError::new(schema.id().clone(), issue);
+    let mut ids = HashSet::new();
+    let mut input_slots = HashSet::new();
+    let mut result_slots = HashSet::new();
+    for parameter in schema.parameters() {
+        if !ids.insert(parameter.id().clone()) {
+            return Err(fail(format!("duplicate parameter id {}", parameter.id())));
+        }
+        validate_sort(parameter.sort(), state).map_err(&fail)?;
+        let slots = match parameter.mode() {
+            ParameterMode::Input => &mut input_slots,
+            ParameterMode::Result => &mut result_slots,
+        };
+        if !slots.insert(parameter.slot()) {
+            return Err(fail(format!(
+                "duplicate {:?} slot {}",
+                parameter.mode(),
+                parameter.slot()
+            )));
+        }
+    }
+    validate_dense_slots(ParameterMode::Input, &input_slots).map_err(&fail)?;
+    validate_dense_slots(ParameterMode::Result, &result_slots).map_err(&fail)?;
+    Ok(())
 }
 
 fn validate_dense_slots(mode: ParameterMode, slots: &HashSet<u16>) -> Result<(), String> {
@@ -97,6 +119,12 @@ pub(crate) fn validate_formula(
         if locals.insert(local.id().clone(), local.sort()).is_some() {
             return Err(format!("duplicate local {}", local.id()));
         }
+        if formula.reads_gauge() && *local.sort() != ValueSort::Entity {
+            return Err(format!(
+                "gauge formula local {} requires Entity",
+                local.id()
+            ));
+        }
         if *local.sort() == ValueSort::Text {
             return Err(format!("local {} has non-enumerable Text sort", local.id()));
         }
@@ -105,6 +133,11 @@ pub(crate) fn validate_formula(
 
     for condition in formula.conditions() {
         validate_condition(condition, schema, state, &locals)?;
+        if formula.reads_gauge()
+            && let Condition::Distinct { left, .. } = condition
+        {
+            require_entity(left, TermScope::Guard(&locals), schema, state)?;
+        }
     }
     Ok(())
 }
@@ -140,36 +173,21 @@ fn validate_condition(
             require_entity(entity, TermScope::Guard(locals), schema, state)?;
             validate_optional_entity(locus, schema, state, locals)
         }
-        Condition::GaugeAtLeast {
+        Condition::Gauge {
             entity,
             gauge,
-            region,
-        }
-        | Condition::GaugeAtMost {
-            entity,
-            gauge,
-            region,
+            test,
         } => {
             require_entity(entity, TermScope::Guard(locals), schema, state)?;
-            if !state.has_gauge(gauge) {
-                return Err(format!("unknown gauge {}", gauge.as_str()));
+            if let crate::schema::GaugeTest::Compare(_, other) = test {
+                require_entity(other, TermScope::Guard(locals), schema, state)?;
             }
-            if !state.has_gauge_region(gauge, region) {
-                return Err(format!(
-                    "unknown region {region} for gauge {}",
-                    gauge.as_str()
-                ));
-            }
-            Ok(())
+            state
+                .validate_gauge_test(gauge, test)
+                .map_err(|error| error.to_string())
         }
-        Condition::Exists { entity, exists } => {
-            require_entity(entity, TermScope::Guard(locals), schema, state)?;
-            if *exists && matches!(entity, Term::Input(_)) {
-                return Err(
-                    "positive Exists on an entity input repeats the input liveness check".into(),
-                );
-            }
-            Ok(())
+        Condition::Exists { entity, .. } => {
+            require_entity(entity, TermScope::Guard(locals), schema, state)
         }
         Condition::Distinct { left, right } => {
             let left = term_sort(left, TermScope::Guard(locals), schema, state)?;
@@ -282,9 +300,9 @@ fn validate_effects(schema: &AffordanceSchema, state: &StateRegistry) -> Result<
                 direction,
             } => {
                 require_entity(entity, TermScope::Effect, schema, state)?;
-                if !state.has_gauge(gauge) {
-                    return Err(format!("unknown gauge {}", gauge.as_str()));
-                }
+                state
+                    .require_measure(gauge)
+                    .map_err(|error| error.to_string())?;
                 (
                     Slot::Gauge(entity.clone(), gauge.clone()),
                     Assignment::Direction(*direction),

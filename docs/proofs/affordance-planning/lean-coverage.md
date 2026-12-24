@@ -21,6 +21,20 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 `A` Allocation, `T` Traces, `E` Enumeration, `S` Search, `X` Exec, `P` Plan, `Cn` Canonical, `R` Reduced, all under
 `proofs/L0/`.
 
+## X1 Section 1
+
+> Status: [Evaluation.lean](../../../proofs/Planning/Evaluation.lean)
+> covers [X1 Section 1](x1-01-state-and-evaluation.md). The model is reviewed.
+> With L0.Language built, run `LEAN_NUM_THREADS=2 lake env lean -j2 Planning/Evaluation.lean`
+> from `proofs/`. The L0 build does not include this module.
+
+| Specification | Lean definitions and theorems | Scope |
+| --- | --- | --- |
+| X1-D1.1 and X1-D1.2, X1-T1.1 | `Scale`, `Readers.read`, `Readers.x1_t1_1` | Nonempty value sets indexed by declaration position. Each reader gets its declared base inputs and earlier gauges. Existence and uniqueness on successful inputs. The app supplies faithful base projections and terminating callbacks. |
+| X1-D1.3 and X1-D1.4, X1-T1.2 | `Unary`, `Comparison`, `Test`, `valid`, `checked_true`, `x1_t1_2`, `core_truth` | The types require registered values and proof of order for ordered operations. Validation checks scope, context and bindings before enumeration. The witness domain is a parameter. |
+| X1-T1.3 | `x1_t1_3_substitution`, `x1_t1_3_assignment`, `x1_t1_3_domain`, `x1_t1_3_perm`, `x1_t1_3_locals`, `x1_t1_3_entities` | Domain extension preserves each witness assignment. Identity transport assumes corresponding readings and fixed free terms. |
+| Inventory | `Inventory.transfer`, `Inventory.validation` | Transferring the book satisfies the load goal. Checked comparisons exercise identity bounds, input bindings and local scope even after a false test or over an empty domain. |
+
 ## Section 1
 
 | Item | Lean | Verdict |

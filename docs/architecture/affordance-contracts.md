@@ -42,9 +42,9 @@ is established; it is a refusal that triggers replanning, not contract drift.
 
 A condition whose state slot no registered effect changes still belongs in guards
 as a candidate filter. Being unachievable does not justify hiding applicability
-policy in Rust. It must still belong to the canonical condition algebra. Raw
-`GaugeTarget` queries are handler facilities, not guards, and cannot serve as a
-hidden refusal in a deterministic handler.
+policy in Rust. It must still belong to the canonical condition algebra. The app may use
+raw quantities to compute effects. A deterministic handler must declare
+every refusal condition in its guards.
 
 ## Work budget
 
@@ -57,7 +57,12 @@ charge per unit of work is Rust's own; the planning proofs fix only that a
 completed answer is the specified answer.
 
 `StateRegistry::evaluate_metered` charges one unit per condition read and one per
-local candidate bound, and stops at the first false condition. A local that a
+local candidate bound, and stops at the first false condition. Gauge
+formulas also charge for validating parameters, locals and conditions,
+each gauge read, each declared input read and each identity in a scanned
+domain. A scan of known identities includes those that are no longer live.
+A fixed witness shortcut stops at an earlier gauge condition to preserve
+reader errors. A local that a
 `LocusOf(u, Is(l))` or `RelationTarget(u, r, Is(l))` condition fixes from a term
 already known takes only the value that read gives, for one more unit, since the
 condition holds for no other. Its
@@ -82,10 +87,11 @@ step copies only what it changes. A dead entity reads as absent, with no relatio
 targets and no components. A node also carries an allocation frontier, which
 starts at `World::next_id`, and the identities it has allocated, which start
 live and empty. Id and relation-link presence derive from liveness and
-the relation target, and locus traverses the node's own containment. A gauge reader
-computes from the live world, so a gauge read at a node is the error
-`GaugeAtModeledState`, never a reading. Outside `musce_action` a node can only
-be built empty, by `StateRegistry::successors`, or by `Node::believe`, which
+the relation target, and locus traverses the node's own containment. Derived gauges
+use these same reads and declared fixed inputs. `Node::observed` captures
+opaque projections. A missing projection yields `GaugeAtModeledState`.
+See [gauges](gauges.md). A node starts at the world and can change
+through `StateRegistry::successors` or `Node::believe`. The latter
 sets one relation target or stored component and keeps the node coherent: it
 refuses a dead endpoint, a cycle in an acyclic relation, liveness, the identity
 and link components, and Controls and Focus.

@@ -1,186 +1,115 @@
 # Gauges
 
-> Status: Live evaluation and executable contracts are built. The planner
-> excludes gauges. This page describes the ordered gauge API and its
-> intended planning use. [X1 Section 1](../proofs/affordance-planning/x1-01-state-and-evaluation.md)
-> defines the vocabulary for measures and state attributes.
-> [X1 Section 2](../proofs/affordance-planning/x1-02-transitions.md)
-> specifies predicted readings, template defaults and outcome contracts
-> on paper. The live effect contract below still governs Rust.
+> Status: [X1 Section 1](../proofs/affordance-planning/x1-01-state-and-evaluation.md)
+> has live and modeled evaluation in Rust. Strict directional effects are
+> checked by the contract oracle. The planner still excludes gauge goals,
+> guards and effects pending [transitions](../proofs/affordance-planning/x1-02-transitions.md)
+> and [execution](../proofs/affordance-planning/x1-03-execution.md).
 
-Component presence and relations describe categorical facts. They do not describe
-an ordered quantity such as health, hunger, temperature, or affinity without
-exposing app-specific numeric representations. A gauge is a named, read-only,
-normalized projection of such state.
+## Registered values
 
-## A reading, not stored truth
+A gauge reads one entity at one observation. Its result is a registered
+`GaugeRegionId` or absence. The app owns the backing data and the rule
+that chooses a value. Unknown IDs, failed reads and outputs outside the
+registered set are errors. A nonlive entity has no reading. A live entity
+may also have no reading.
 
-Stored components and relations are authoritative. A gauge evaluator reads that
-truth and returns a qualitative position:
+A `GaugeId` identifies one nonempty vocabulary of distinct values.
+Names are stable IDs. Display text plays no part in comparison.
 
-```text
-read(entity, GaugeId) -> Option<GaugeLevel>
-```
+- A measure orders its values in declaration order. For example, Load
+  uses `empty < light < heavy`.
+- An attribute such as Colour admits equality and inequality. Registration
+  order has no meaning for an attribute.
 
-A gauge has no independently settable storage. Changing it means performing an
-action that mutates the backing world state. Most evaluators will read one
-component, but they may combine several. `None` means the gauge does not apply to
-that entity.
+## Conditions
 
-The point read is the primitive for perform and evaluation. Defer batch evaluation
-until repeated reads measure hot. Gauge indexing needs a concrete candidate/range
-query and source-invalidation contract; it does not follow from point reads alone.
+`Condition::Gauge` names the subject, gauge and a `GaugeTest`.
 
-## Common ordered space
+| Test | When it holds |
+| --- | --- |
+| `Is(v)` | The reading is present and equals v. |
+| `IsNot(v)` | The reading is absent or differs from v. |
+| `IsSet`, `IsUnset` | The reading is present or absent, respectively. |
+| `AtLeast(v)`, `AtMost(v)` | A measure has a reading on the named side of v, including v. |
+| `Compare(op, other)` | Both subjects have readings of this gauge and the comparison holds. |
 
-`GaugeLevel` is a newtype over the complete `u8` range:
+`Eq` and `Ne` apply to either kind. `Lt`, `Le`, `Gt` and `Ge` require a
+measure. With an absent reading, even `Ne` fails. Combine `IsSet` and
+`IsNot(red)` to require a known colour other than red. Combine existence
+with `IsUnset` to require a live subject lacking a reading.
 
-```rust
-GaugeLevel::MIN
-GaugeLevel::new(127)
-GaugeLevel::MAX
-```
+Validate the signature, all input bindings and every term and condition
+before testing a gauge formula. Check both subjects of a comparison. A false guard or empty witness domain
+cannot hide an invalid test. Once validated, evaluation short circuits
+in formula order. An encountered reader error ends the check.
 
-The value is normalized and ordinal:
+## Authoring
 
-- both endpoints are exact saturation;
-- every bit pattern is valid;
-- higher and lower are meaningful;
-- generic numeric distance is not meaningful.
-
-An app maps its backing representation monotonically into this space. The engine
-does not infer units, linear effort, or valence.
-
-The raw level is not planner-authored domain language. Its finite order provides
-evaluation and a termination measure; it does not make 256 universally meaningful
-states or permit the planner to treat numeric distance as cost.
-
-## Registered qualitative regions
-
-Each gauge registers an ordered domain vocabulary over the raw space. For example:
-
-```text
-Hunger: Sated < Peckish < Hungry < Starving
-Health: Critical < Hurt < Sound
-```
-
-Each region id maps to a non-overlapping raw interval, in total order, covering
-the gauge's applicable range. Region names are app vocabulary; ordering and
-threshold comparison are engine mechanics. Goals and planner guards use these
-registered ids rather than arbitrary `u8` constants.
-
-The [schema](../../musce_action/src/schema.rs) pairs a `GaugeId` with a
-`GaugeRegionId`. Display names can change without changing either ID.
-X1 compares two subjects on one gauge. Hunger and Health have separate scales.
-
-An ordered amount belongs on the entity whose state owns it. Hunger is a gauge on
-the actor; a fungible balance may be a gauge on an account or purse. Proxy entities
-such as one coin per unit are used only when individual identity and transfer are
-gameplay, not merely to make a numeric amount visible to predicates.
-
-## Runtime targets and planner thresholds
-
-The raw `GaugeTarget` serves handler calculations and imperative queries:
+Gauge conditions use registered IDs. The macro accepts these forms.
 
 ```rust
-GaugeTarget::at(level)
-GaugeTarget::at_least(low)
-GaugeTarget::at_most(high)
-GaugeTarget::between(low, high)
-GaugeTarget::MIN
-GaugeTarget::MAX
+item.gauge_is("colour", "red")
+item.gauge_is_not("colour", "blue")
+item.gauge_is_set("colour")
+item.gauge_is_unset("colour")
+Actor.gauge_at_least("health", "critical")
+Actor.gauge_at_most("load", "light")
+Actor.gauge_compare("load", Lt, target)
 ```
 
-Comparing a reading with a target yields the direction required to approach it:
+`Eq` and `Ne` compare two defined readings. `Lt`, `Le`, `Gt` and `Ge`
+require a measure. Negation swaps `is` with `is_not` and `is_set` with
+`is_unset`. Negated bounds and comparisons would also accept absent
+readings, so the macro rejects them.
 
-```text
-current < target.min  -> Up
-current in target     -> satisfied
-current > target.max  -> Down
-```
+## Readers
 
-`GaugeDirection::{Up, Down}` is raw orientation. It does not mean improve or
-worsen. A healer may drive health up; a poisoner may drive it down. App goals
-choose desirable targets.
+Register gauges on the [state registry](../../musce_action/src/state/gauges.rs).
 
-Raw targets are not canonical planner conditions. They cannot appear in
-affordance `requires` or `effects`, or planner goals. A
-deterministic handler may query one while calculating its guaranteed transition,
-but cannot use it as an undeclared refusal rule; a commit-or-refuse decision that
-cannot be expressed through registered qualitative guards makes the affordance opaque.
+- `register_gauge` supplies an opaque app callback on the live world.
+  `Node::observed` captures opaque readings before hypothetical edits.
+  Clones share the projections. A missing projection at a modeled node
+  raises `GaugeAtModeledState`. A captured absence is a valid projection.
+- `register_derived` supplies a list of dependencies and a callback on
+  `GaugeInputs`. Register dependencies first. A reader can only depend on
+  earlier gauges, including gauges used to select query members. This
+  rules out cycles. Reading an undeclared input is an error.
+  The first failed input read stops evaluation even if the callback discards
+  the error. Only a failed meter charge can signal exhaustion.
+- The callback can enumerate live identities, check component presence,
+  follow a relation, project a fixed field, or read another gauge.
+  It must terminate and give the same answer for the same subject and
+  declared inputs. The app must include all inputs that affect membership.
+  The formula's witness domain only restricts local variables.
 
-Goal and guard targets are one-sided qualitative thresholds:
+`FixedField` identifies a projection of one app component. A modeled node
+checks presence at that node and projects the field from the borrowed
+world. A component present only in the model lacks a supplied value and
+causes an error. Template values and enforcement across committed writes
+belong to X1 Sections 2 and 3.
 
-```text
-GaugeAtLeast(entity, gauge, region)
-GaugeAtMost(entity, gauge, region)
-```
+## Inventory load
 
-`GaugeAtLeast(entity, gauge, region)` is true when the reading projects into that
-region itself or any higher registered region. `GaugeAtMost` is symmetrically
-inclusive of its named region. An exact raw interior point or bounded interior
-band remains queryable by handler code but is not a planner condition: one
-strictly monotone action may skip over it. A saturation endpoint is planner-visible
-only through a registered one-sided region containing that endpoint.
+The [reference reader](../../musce_ref/src/inventory.rs) applies to
+players, creatures and containers. It sums the mass of direct contents
+marked `Item`. An item without an explicit `Mass` contributes one unit.
+Zero reads Empty, one or two units read Light and larger loads read Heavy.
+The app counts a held container only if the container is an item. Contents
+inside it contribute to that container's own reading.
 
-There is no generic `Stable` effect. No change is the absence of an immediate
-effect; active maintenance requires duration and counter-effect semantics.
+Moving a book of mass two from an actor carrying a coin into an empty
+chest leaves both loads Light. The same reader computes both sides from
+containment in a hypothetical node and from the live world after the move.
+The actor can leave the chest outside its witness domain without changing
+the chest's contents.
 
-## The condition/effect dual
+## Directional effects
 
-The current schema exposes these ordered conditions and effects.
-
-```text
-condition:
-    GaugeAtLeast(entity, gauge, region)
-    GaugeAtMost(entity, gauge, region)
-
-effect:
-    ShiftGauge(entity, gauge, direction)
-```
-
-Threshold conditions are truth-valued in one world snapshot. `ShiftGauge`
-describes a transition and is not itself a predicate.
-
-To advance a threshold directly, a shift must affect the same subject and
-gauge in the required direction. A derived reading can also change when
-an action alters one of its inputs.
-
-An effect promises a strict qualitative-region change in its direction, not a raw
-magnitude or exact landing. A successful `Up` commit must end in a higher registered
-region; a successful `Down` commit must end in a lower one. A raw change that stays
-inside one region is not a planner-visible `ShiftGauge` effect.
-
-Each successful shift toward a threshold crosses at least one region
-boundary. If the reading stays defined and nothing reverses progress,
-at most one such shift per intervening boundary is needed. Attempts can
-still fail. The app owns effort estimates.
-
-This is qualitative simulation: it reasons about ordered regions and directional
-change without pretending to know an app-specific transition function.
-
-## Why not named qualitative predicates
-
-A predicate such as `VeryHungry(actor)` or
-`FeelsReallyFondlyAbout(a, b)` is queryable but not general planning structure.
-Every such predicate would require an effect with the same bespoke name.
-
-The gauge form separates domain vocabulary from planning mechanics:
-
-```text
-GaugeAtMost(actor, Hunger, Sated)
-ShiftGauge(actor, Hunger, Down)
-```
-
-or:
-
-```text
-GaugeAtLeast(attitude, Affinity, Fond)
-ShiftGauge(attitude, Affinity, Up)
-```
-
-`Hunger` and `Affinity` are registered gauge IDs. `Sated` and `Fond` are
-region IDs within their respective gauges.
+`ShiftGauge` requires a measure. A committed `Up` or `Down` shift must
+cross at least one region boundary with both readings defined. A hit
+that leaves the same region fails that contract. A derived reading can
+also change when an action changes membership or another declared input.
 
 ## Quantities about relationships
 
@@ -224,38 +153,6 @@ system reacts to that threshold and destroys the entity with a `Destroy`
 mutation through `apply`. This keeps the attack's advertised effect unconditional: ordinary
 attacks do not falsely promise that every hit destroys its target.
 
-## Component values and thresholds
-
-The planner does not expose arbitrary component fields or raw comparisons:
-
-- categorical state is a component-presence or relation condition;
-- ordered planner state is a registered qualitative gauge threshold;
-- a hard rule outside this algebra makes an affordance opaque and non-plannable;
-- a soft preference is a weight input.
-
-Named regions are registered data over `GaugeLevel`, not new engine condition
-variants. Raw singleton and band targets remain outside the canonical `Formula`
-and `Effect` types and may be queried only by handler code.
-
-## Evaluation and registration
-
-The app registers each `GaugeId` with:
-
-- its name;
-- the entity kinds for which it applies, if useful for validation;
-- a point evaluator;
-- its ordered, non-overlapping qualitative regions and raw boundaries;
-- tests proving monotonic projection from backing state.
-
-Registration gives conditions and effects a statically comparable id while the
-evaluator remains app code. An unknown gauge id is a schema error, not a false
-reading.
-
-The built `StateRegistry::register_gauge` rejects empty, overlapping, gapped, or
-duplicate region declarations and requires a total cover from `GaugeLevel::MIN` to
-`GaugeLevel::MAX`. A registered evaluator returning `None` means the gauge does not
-apply to that entity; an unknown gauge or region is an evaluation error.
-
 ## Planner and perform obligations
 
 The planning obligations are Extension 1 design; the perform obligations are
@@ -277,10 +174,9 @@ built.
 subjects it reads all live entities once per distinct result gauge, storing only
 applicable readings by identity. After commit it resolves each result slot and
 compares that identity's before and after regions. Unrelated absent gauges are
-normal; evaluator errors propagate. Missing selected readings fail with the effect
+normal. Evaluator errors propagate. Missing selected readings fail with the effect
 index and phase. A newly created result has no before reading and cannot promise a
-shift. These scans belong only to the test oracle; direct-only capture keeps its
-existing cost and the optional point-reader API is unchanged.
+shift. Only the test oracle runs these scans.
 
 ## Relation to the other docs
 

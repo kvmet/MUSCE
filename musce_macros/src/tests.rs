@@ -212,3 +212,30 @@ fn lowers_the_documented_closed_vocabulary() {
     )
     .unwrap();
 }
+
+#[test]
+fn lowers_named_gauge_tests_with_a_compared_subject() {
+    let expanded = expands(
+        r#"
+        sample(item: Entity) {
+            requires {
+                item.gauge_is("colour", "red") => "red";
+                not(item.gauge_is("colour", "blue")) => "blue";
+                item.gauge_is_set("colour") => "no colour";
+                item.gauge_is_unset("owner") => "owned";
+                item.gauge_compare("load", Lt, Actor) => "heavy";
+            }
+            effects {}
+            gate Open;
+            resolution Deterministic;
+            execute execute_sample;
+        }
+    "#,
+    )
+    .unwrap()
+    .to_string();
+    for variant in ["Is ", "IsNot", "IsSet", "IsUnset", "Compare"] {
+        assert!(expanded.contains(&format!("GaugeTest :: {variant}")));
+    }
+    assert!(expanded.contains("Comparison :: Lt"));
+}

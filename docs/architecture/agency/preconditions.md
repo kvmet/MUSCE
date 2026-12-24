@@ -39,7 +39,7 @@ RelationTarget(source, relation): Option<Entity>
 ComponentPresent(entity, component): bool
 LocusOf(entity): Option<Entity>
     == locus | == None | != locus
-GaugeRegion(entity, gauge): ordered registered region
+Gauge(entity, gauge, test): named value, presence or comparison
 Exists(entity): bool
 ```
 
@@ -79,7 +79,7 @@ never matches prose names or invokes an opaque predicate implementation.
 `SetLocus(root, locus)` and `ClearLocus(root)` assign the derived locus slots of
 the root and all of its post-transition containment descendants.
 
-For gauges, a directional effect promises strict progress in the required
+For measures, a directional effect promises strict progress in the required
 orientation, not a magnitude or exact landing. The planner admits no gauge
 condition or effect.
 

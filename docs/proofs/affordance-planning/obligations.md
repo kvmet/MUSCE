@@ -43,10 +43,9 @@ side effect. O1 supplies coherent reads, not their sufficiency for continuation.
 
 ## Extension 1
 
-[Section 1](x1-01-state-and-evaluation.md) defines readings at one node.
-X1-T1.1 through X1-T1.3 are reviewed on paper. The bounded checks cover
-atom truth, selected validation and read errors, witness scope and renaming.
-App callbacks, dependency evaluation and term resolution remain untested.
+[Section 1](x1-01-state-and-evaluation.md) has a [Lean model](lean-coverage.md#x1-section-1)
+and live and modeled Rust tests for X1-T1.1 through X1-T1.3, reviewed
+with inventory transfer. Each app still owes reader conformance.
 
 [Transitions](x1-02-transitions.md) and [planning](x1-02-planning.md)
 are reviewed on paper with bounded checks. Lean and Rust remain open.

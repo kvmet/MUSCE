@@ -5,7 +5,8 @@
 > separates machine proofs from the paper results T4.7 to T4.10.
 > [Production correspondence](implementation-correspondence.md) records
 > the narrower Rust contracts. [Extension 1](#extension-1) is reviewed
-> on paper through X1-T3.3. Rust and Lean coverage remain open.
+> on paper through X1-T3.3. Section 1 has reviewed Rust and Lean implementations.
+> Sections 2 and 3 remain paper specifications.
 
 This package defines the intended predicate, planning, and execution contract for
 `musce_action` and `musce_agency`. It is the implementation target. Architecture
@@ -82,7 +83,7 @@ theorems carry the detail; Section 4's later revisions are in the
    types the logic never sees.
 2. The layering decision is made, not deferred: the Section 1 through 4 specification
    and proofs carry no gauge atoms or effects; the ordinal state layer returns later as
-   Extension 1 with conservativity (unproved) plus cross-layer obligations.
+   Extension 1 with core truth and predictions preserved under X1-T1.2 and X1-T2.2.
 3. No disjunction (L0.4) is a standing core boundary (grammar approved, C-D1.4).
    Recorded at step 5: discharged per intended
    condition by a sensor, planner search over action variants, or app-side goal
@@ -98,7 +99,7 @@ agreed design.
 
 | Part | Status | Scope and limits |
 | --- | --- | --- |
-| 1. [State vocabulary and evaluation](x1-01-state-and-evaluation.md) | Reviewed on paper | Check reader conformance before using X1-T2.4. |
+| 1. [State vocabulary and evaluation](x1-01-state-and-evaluation.md) | Reviewed in Rust and Lean | Check reader conformance before using X1-T2.4. |
 | 2A. [Action goals](x1-02-planning.md#x1-d25-queries-edges-and-goals) and [selection](x1-02-transitions.md#x1-d21-two-uses-of-a-declaration) | Reviewed on paper | See [action goals](#action-goals) for execution semantics. |
 | 2B. [Transitions](x1-02-transitions.md) | Reviewed on paper | [X1-D3.3](x1-03-execution.md#x1-d33-resolution-and-publication) checks fixed inputs and active roles. |
 | 2C. [Search and cost](x1-02-planning.md) | Reviewed on paper | C1 preserves the predicted trace cost. |
@@ -233,8 +234,8 @@ Implementation status is recorded separately.
 
 The Lean target covers Sections 1 through 6 and culminates in C1, independently
 of production Rust correspondence. The Layer 0 tree lives in `proofs/L0/`
-(build with `lake build L0`); `proofs/Planning/` is reserved for the future
-Layer 1 model. Specification approval, a successful build,
+(build with `lake build L0`); `proofs/Planning/` holds the X1 model.
+See [Lean coverage](lean-coverage.md#x1-section-1) for the separate check. Specification approval, a successful build,
 and theorem names do not establish complete formalization coverage.
 
 A section's formalization is complete only when its coverage satisfies criterion

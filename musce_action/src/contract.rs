@@ -150,8 +150,8 @@ impl EffectOracle {
                 if let Entry::Vacant(entry) = result_gauges.entry(gauge.clone()) {
                     let mut readings = HashMap::new();
                     for id in world.query::<&Id>().iter() {
-                        if let Some(reading) = registry.state().read_gauge(gauge, world, id.0)? {
-                            readings.insert(id.0, reading.ordinal());
+                        if let Some(reading) = registry.state().read_rank(gauge, world, id.0)? {
+                            readings.insert(id.0, reading);
                         }
                     }
                     entry.insert(readings);
@@ -166,7 +166,7 @@ impl EffectOracle {
             })?;
             let reading = registry
                 .state()
-                .read_gauge(gauge, world, entity)?
+                .read_rank(gauge, world, entity)?
                 .ok_or_else(|| EffectContractError::GaugeUnreadable {
                     index,
                     entity,
@@ -176,7 +176,7 @@ impl EffectOracle {
             gauges.push(GaugeBefore {
                 index,
                 entity,
-                ordinal: reading.ordinal(),
+                ordinal: reading,
             });
         }
         Ok(Self {
@@ -325,14 +325,13 @@ impl EffectOracle {
         };
         let after = registry
             .state()
-            .read_gauge(gauge, world, entity)?
+            .read_rank(gauge, world, entity)?
             .ok_or_else(|| EffectContractError::GaugeUnreadable {
                 index,
                 entity,
                 gauge: gauge.clone(),
                 phase: "after execution",
-            })?
-            .ordinal();
+            })?;
         let satisfied = match direction {
             GaugeDirection::Up => after > before,
             GaugeDirection::Down => after < before,

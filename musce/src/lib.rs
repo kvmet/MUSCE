@@ -58,7 +58,7 @@ pub mod action {
         ColdOp, Ctx, Dispatched, NoSessions, SessionView, System, SystemCtx, run_systems,
     };
     pub use musce_action::{EventBatch, ObservationQueue, Output};
-    pub use musce_action::{GaugeDirection, GaugeId, GaugeLevel, GaugeTarget};
+    pub use musce_action::{GaugeDirection, GaugeId};
     pub use musce_action::{SCREENREADER, Setting, SettingRegistry, Settings};
 
     /// Canonical typed affordance schemas and action values.

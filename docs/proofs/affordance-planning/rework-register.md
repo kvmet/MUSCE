@@ -2,7 +2,7 @@
 
 > Status: Layer 0 reviewed through T6.1 under D6.1.
 > [Extension 1](#layer-1-decisions) reviewed on paper through X1-T3.3.
-> Rust and Lean coverage for X1 remain open.
+> Section 1 has reviewed Rust and [Lean](lean-coverage.md#x1-section-1) implementations.
 
 The package is being rewritten to the Entity-only core proposed in
 [layered-language-opinion.md](layered-language-opinion.md). The opinion doc's
@@ -216,8 +216,9 @@ time limit or obligation to keep trying.
 1. Check reader and weight conformance before using
    [canonical allocation](x1-02-planning.md#x1-t24-canonical-allocation-is-conditional).
    Prove any estimator cuts and travel compression against X1 before reuse.
-2. Establish production and Lean correspondence separately. The Rust
-   driver still requires prediction support for every commit.
+2. Implement and formalize Sections 2 and 3. Establish production
+   correspondence separately. The Rust driver still requires prediction
+   support for every commit.
 
 ### Extension 1 proof evidence
 

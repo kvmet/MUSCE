@@ -223,12 +223,9 @@ effect algebra. It cannot declare an arbitrary predicate callback. Relation,
 component, and gauge names select registered app vocabulary; they do not add new
 logical operators.
 
-Gauge conditions use only registered qualitative regions through
-`entity.gauge_at_least("gauge", "region")` or
-`entity.gauge_at_most("gauge", "region")`. Raw singleton and band `GaugeTarget`s are
-not authorable in `requires`, `effects`, or planner goals. They remain imperative
-handler-query values and cannot decide whether an otherwise applicable
-deterministic handler commits.
+[Gauge conditions](gauges.md#authoring) test a named value, presence,
+a one-sided bound or the same gauge on another subject. Register the
+gauge before registering the affordance.
 
 Conveniences are permitted as syntax-level expansions. For example:
 

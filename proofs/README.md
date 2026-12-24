@@ -48,6 +48,13 @@ anything for `destroy`.
 | `MusceProofs/Execute.lean` | `apply`: `Ok`/`Fail` rules, total `commit`, `Exec`, theorems |
 | `MusceProofs/Afford.lean` | affordance performer: gate/guards/contested judgment, separate from `Exec` |
 
+## X1 state and evaluation
+
+[Planning/Evaluation.lean](Planning/Evaluation.lean) extends L0.Language
+with named measures, attributes, readers and gauge tests. The
+[coverage map](../docs/proofs/affordance-planning/lean-coverage.md#x1-section-1)
+lists the theorems and the CPU limited check.
+
 ## L0: the affordance-planning formalization
 
 `L0/` encodes `docs/proofs/affordance-planning` Sections 1 through 6. The

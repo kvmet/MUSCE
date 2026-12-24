@@ -46,10 +46,12 @@ fn an_invalid_goal_is_an_error_even_when_the_goal_holds() {
 fn a_gauge_goal_is_an_error() {
     let fx = fixture();
     let guest = Verdict::guest();
-    let healthy = Formula::all(vec![Condition::GaugeAtLeast {
+    let healthy = Formula::all(vec![Condition::Gauge {
         entity: Term::Actor,
         gauge: GaugeId::new("health"),
-        region: musce_action::schema::GaugeRegionId::new("any").unwrap(),
+        test: musce_action::schema::GaugeTest::AtLeast(
+            musce_action::schema::GaugeRegionId::new("any").unwrap(),
+        ),
     }]);
     let mut query = query(&fx, &guest);
     query.goal = &healthy;

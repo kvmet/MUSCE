@@ -6,6 +6,7 @@ use crate::Gate;
 use crate::schema::{AffordanceId, Guard, Parameter, Resolution};
 
 mod belief;
+mod gauges;
 mod guards;
 
 fn schema(parameters: Vec<Parameter>) -> AffordanceSchema {
@@ -112,14 +113,17 @@ fn gauge_thresholds_use_registered_region_order() {
     state
         .register_gauge(
             gauge.clone(),
-            vec![
-                GaugeRegion::new(short.clone(), GaugeTarget::at_most(GaugeLevel::new(9))),
-                GaugeRegion::new(long.clone(), GaugeTarget::at_least(GaugeLevel::new(10))),
-            ],
+            GaugeKind::Measure,
+            [short.clone(), long.clone()],
             |world, entity| {
-                world
-                    .get::<Description>(entity)
-                    .map(|description| GaugeLevel::new(description.0.len().min(255) as u8))
+                Ok(world.get::<Description>(entity).map(|description| {
+                    GaugeRegionId::new(if description.0.len() < 10 {
+                        "short"
+                    } else {
+                        "long"
+                    })
+                    .unwrap()
+                }))
             },
         )
         .unwrap();
@@ -134,15 +138,15 @@ fn gauge_thresholds_use_registered_region_order() {
             &world,
         )
     };
-    let at_least = |region: &GaugeRegionId| Condition::GaugeAtLeast {
+    let at_least = |region: &GaugeRegionId| Condition::Gauge {
         entity: Term::Actor,
         gauge: gauge.clone(),
-        region: region.clone(),
+        test: GaugeTest::AtLeast(region.clone()),
     };
-    let at_most = |region: &GaugeRegionId| Condition::GaugeAtMost {
+    let at_most = |region: &GaugeRegionId| Condition::Gauge {
         entity: Term::Actor,
         gauge: gauge.clone(),
-        region: region.clone(),
+        test: GaugeTest::AtMost(region.clone()),
     };
 
     assert!(evaluate(long_actor, at_least(&long)).unwrap());
@@ -160,39 +164,17 @@ fn gauge_thresholds_use_registered_region_order() {
 }
 
 #[test]
-fn gauge_regions_must_form_a_total_nonoverlapping_cover() {
+fn gauge_values_are_nonempty_and_unique() {
     let mut state = StateRegistry::new();
-    let result = state.register_gauge(
-        GaugeId::new("broken"),
-        vec![GaugeRegion::new(
-            GaugeRegionId::new("middle").unwrap(),
-            GaugeTarget::between(GaugeLevel::new(10), GaugeLevel::new(20)).unwrap(),
-        )],
-        |_world, _entity| Some(GaugeLevel::new(10)),
-    );
-    assert!(matches!(
-        result,
-        Err(StateRegistrationError::InvalidGauge { .. })
-    ));
-
-    let result = state.register_gauge(
-        GaugeId::new("overlap_at_max"),
-        vec![
-            GaugeRegion::new(
-                GaugeRegionId::new("all").unwrap(),
-                GaugeTarget::between(GaugeLevel::MIN, GaugeLevel::MAX).unwrap(),
-            ),
-            GaugeRegion::new(
-                GaugeRegionId::new("extra").unwrap(),
-                GaugeTarget::at(GaugeLevel::MAX),
-            ),
-        ],
-        |_world, _entity| Some(GaugeLevel::MAX),
-    );
-    assert!(matches!(
-        result,
-        Err(StateRegistrationError::InvalidGauge { .. })
-    ));
+    let value = GaugeRegionId::new("same").unwrap();
+    for values in [vec![], vec![value.clone(), value]] {
+        let result =
+            state.register_gauge("broken".into(), GaugeKind::Measure, values, |_, _| Ok(None));
+        assert!(matches!(
+            result,
+            Err(StateRegistrationError::InvalidGauge { .. })
+        ));
+    }
 }
 
 struct Unregistered;
@@ -379,22 +361,20 @@ fn oracle_propagates_gauge_evaluation_errors_in_both_phases() {
             state
                 .register_gauge(
                     gauge.clone(),
-                    vec![GaugeRegion::new(
-                        GaugeRegionId::new("all").unwrap(),
-                        GaugeTarget::at_least(GaugeLevel::MIN),
-                    )],
+                    GaugeKind::Measure,
+                    [GaugeRegionId::new("all").unwrap()],
                     |world, entity| {
-                        Some(if world.has::<Description>(entity) {
-                            GaugeLevel::MIN
-                        } else {
-                            GaugeLevel::MAX
-                        })
+                        Ok(Some(
+                            GaugeRegionId::new(if world.has::<Description>(entity) {
+                                "all"
+                            } else {
+                                "invalid"
+                            })
+                            .unwrap(),
+                        ))
                     },
                 )
                 .unwrap();
-            // A broken region table exercises errors that valid registration excludes.
-            state.gauges.get_mut(&gauge).unwrap().regions[0] =
-                GaugeRegion::new(GaugeRegionId::new("all").unwrap(), GaugeTarget::MIN);
             let result = ParameterId::new("selected").unwrap();
             let parameters = if result_subject {
                 vec![
@@ -446,9 +426,9 @@ fn oracle_propagates_gauge_evaluation_errors_in_both_phases() {
             assert_eq!(
                 actual,
                 Err(EffectContractError::Evaluation(
-                    EvaluationError::GaugeLevelOutsideRegions {
+                    EvaluationError::UnknownGaugeRegion {
                         gauge,
-                        level: GaugeLevel::MAX,
+                        region: GaugeRegionId::new("invalid").unwrap(),
                     }
                 ))
             );
@@ -605,28 +585,20 @@ fn dispatch_reports_a_guard_evaluation_error_as_an_error_not_a_refusal() {
     let mut state = StateRegistry::new();
     let all = GaugeRegionId::new("all").unwrap();
     state
-        .register_gauge(
-            gauge.clone(),
-            vec![GaugeRegion::new(
-                all.clone(),
-                GaugeTarget::at_least(GaugeLevel::MIN),
-            )],
-            |_world, _entity| Some(GaugeLevel::MAX),
-        )
+        .register_gauge(gauge.clone(), GaugeKind::Measure, [all.clone()], |_, _| {
+            Ok(Some(GaugeRegionId::new("invalid").unwrap()))
+        })
         .unwrap();
-    // A broken region table exercises errors that valid registration excludes.
-    state.gauges.get_mut(&gauge).unwrap().regions[0] =
-        GaugeRegion::new(all.clone(), GaugeTarget::MIN);
     let mut builder = AffordanceRegistryBuilder::new(state);
     let schema = AffordanceSchema::new(
         AffordanceId::new("test").unwrap(),
         "test",
         Vec::new(),
         vec![Guard::new(
-            Formula::all(vec![Condition::GaugeAtLeast {
+            Formula::all(vec![Condition::Gauge {
                 entity: Term::Actor,
                 gauge: gauge.clone(),
-                region: all,
+                test: GaugeTest::AtLeast(all),
             }]),
             "too weak",
         )],
@@ -650,9 +622,8 @@ fn dispatch_reports_a_guard_evaluation_error_as_an_error_not_a_refusal() {
     assert!(
         matches!(
             actual,
-            Err(PerformError::Evaluation(EvaluationError::GaugeLevelOutsideRegions {
-                ref gauge,
-                level: GaugeLevel::MAX,
+            Err(PerformError::Evaluation(EvaluationError::UnknownGaugeRegion {
+                ref gauge, ..
             })) if *gauge == GaugeId::new("health")
         ),
         "{actual:?}"

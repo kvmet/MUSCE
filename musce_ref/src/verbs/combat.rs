@@ -7,8 +7,8 @@
 //! `docs/architecture/gauges.md`, and `docs/architecture/facts.md`.
 
 use musce::action::schema::GaugeRegionId;
-use musce::action::state::{GaugeRegion, StateRegistrationError, StateRegistry};
-use musce::action::{Ctx, GaugeId, GaugeLevel, GaugeTarget};
+use musce::action::state::{GaugeKind, StateRegistrationError, StateRegistry};
+use musce::action::{Ctx, GaugeId};
 use musce::world::{NamedComponent, World};
 use serde::{Deserialize, Serialize};
 
@@ -61,49 +61,43 @@ pub(crate) fn register_health_gauge(
 ) -> Result<(), StateRegistrationError> {
     state.register_gauge(
         GaugeId::new(HEALTH_GAUGE),
-        vec![
-            GaugeRegion::new(
-                GaugeRegionId::new(DEPLETED).expect("static region id"),
-                GaugeTarget::at(GaugeLevel::MIN),
-            ),
-            GaugeRegion::new(
-                GaugeRegionId::new(CRITICAL).expect("static region id"),
-                GaugeTarget::between(GaugeLevel::new(1), GaugeLevel::new(63))
-                    .expect("ordered static region"),
-            ),
-            GaugeRegion::new(
-                GaugeRegionId::new(HURT).expect("static region id"),
-                GaugeTarget::between(GaugeLevel::new(64), GaugeLevel::new(254))
-                    .expect("ordered static region"),
-            ),
-            GaugeRegion::new(
-                GaugeRegionId::new(SOUND).expect("static region id"),
-                GaugeTarget::at(GaugeLevel::MAX),
-            ),
-        ],
+        GaugeKind::Measure,
+        [DEPLETED, CRITICAL, HURT, SOUND].map(health_region),
         |world, entity| {
-            world
+            Ok(world
                 .get::<Health>(entity)
                 .as_deref()
                 .and_then(health_level)
+                .map(|level| {
+                    health_region(match level {
+                        0 => DEPLETED,
+                        1..=63 => CRITICAL,
+                        64..=254 => HURT,
+                        255 => SOUND,
+                    })
+                }))
         },
     )
 }
 
-pub(crate) fn health_level(health: &Health) -> Option<GaugeLevel> {
+fn health_region(name: &str) -> GaugeRegionId {
+    GaugeRegionId::new(name).expect("static health region")
+}
+
+fn health_level(health: &Health) -> Option<u8> {
     if health.max == 0 || health.current > health.max {
         return None;
     }
     let normalized = u32::from(health.current) * u32::from(u8::MAX) / u32::from(health.max);
     let normalized = normalized.max(u32::from(health.current > 0));
-    Some(GaugeLevel::new(normalized as u8))
+    Some(normalized as u8)
 }
 
 /// Apply at least the actor's Strength while guaranteeing a transition into a
 /// lower registered health region. The region boundary, not raw damage distance,
 /// is the canonical effect contract. `None` when `health` has no gauge reading.
 pub(crate) fn strike_health(health: Health, strength: u8) -> Option<u16> {
-    let boundary: u8 = match health_level(&health)?.get() {
+    let boundary: u8 = match health_level(&health)? {
         u8::MAX => 254,
         64..=254 => 63,
         1..=63 => 0,
@@ -385,18 +379,18 @@ mod tests {
     #[test]
     fn positive_health_never_projects_as_depleted() {
         for max in [255, 256, 1000, 65535] {
-            assert!(health_level(&Health { current: 1, max }).unwrap().get() > 0);
+            assert!(health_level(&Health { current: 1, max }).unwrap() > 0);
             assert!(
                 health_level(&Health {
                     current: max - 1,
                     max
                 })
                 .unwrap()
-                    < GaugeLevel::MAX
+                    < u8::MAX
             );
             assert_eq!(
                 health_level(&Health { current: max, max }).unwrap(),
-                GaugeLevel::MAX
+                u8::MAX
             );
         }
     }
@@ -428,10 +422,10 @@ mod tests {
         let f = fixture();
         let caps = musce::action::CapRegistry::new();
         let registry = crate::affordances::build(&f.world, &caps).unwrap();
-        let goal = Formula::all(vec![Condition::GaugeAtMost {
+        let goal = Formula::all(vec![Condition::Gauge {
             entity: Term::Constant(Value::Entity(f.rat)),
             gauge: GaugeId::new(HEALTH_GAUGE),
-            region: GaugeRegionId::new(DEPLETED).unwrap(),
+            test: musce::action::schema::GaugeTest::AtMost(GaugeRegionId::new(DEPLETED).unwrap()),
         }]);
         let mut driver = Driver::new(f.actor, goal, 1, u64::MAX);
         assert!(matches!(

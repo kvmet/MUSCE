@@ -46,7 +46,7 @@ pub use contract::{EffectContractError, EffectOracle};
 pub use ctx::{Caller, ColdOp, Ctx, Dispatched, System, SystemCtx, run_systems};
 pub use dispatch::{CommandTable, Gate, QueueInput, VerbFn, dispatch_command, dispatch_perform};
 pub use event::{Audience, Body, Delivery, Event};
-pub use gauge::{GaugeDirection, GaugeId, GaugeLevel, GaugeTarget};
+pub use gauge::{GaugeDirection, GaugeId};
 pub use meter::{Abort, Exhausted, Meter};
 pub use musce_proto::ConnectionId;
 pub use mutation::{ApplyError, Mutation, MutationKind, apply};

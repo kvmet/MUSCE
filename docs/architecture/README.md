@@ -105,11 +105,9 @@ These hold across every subsystem:
   binding/gate/guard checks, resolution enforcement, result validation, and
   post-commit typed narration, plus result-aware gauge and locus verification used
   by every reference affordance.)*
-- [gauges.md](gauges.md): the split between stored components and derived gauges,
-  raw normalized readings, registered qualitative regions, strict directional
-  effects, and the gauge planning design. *(Built through evaluation, strict
-  directional effect verification, and the reference health / attack vertical;
-  gauge planning waits on Extension 1.)*
+- [gauges.md](gauges.md) covers measures, attributes, fixed fields and
+  reader dependencies. Live and modeled evaluation, directional checks,
+  reference Health and inventory Load are built. Planning remains deferred.
 - [offers.md](offers.md): opt-in discovery for examination and pointing,
   private inputs derived from guards, candidate choices, entity visibility,
   public result fields and the generic perform wire shape. *(Built.)*

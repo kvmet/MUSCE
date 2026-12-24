@@ -34,6 +34,8 @@ impl StateRegistry {
         let fixes = |term: &OptionalEntity| matches!(term, OptionalEntity::Is(Term::Local(id)) if id == local.id());
         for condition in formula.conditions() {
             let subject = match condition {
+                // A later constraint could hide an earlier reader error.
+                Condition::Gauge { .. } => return Ok(None),
                 Condition::LocusOf { entity, locus } if fixes(locus) => entity,
                 Condition::RelationTarget { source, target, .. } if fixes(target) => source,
                 _ => continue,
@@ -58,6 +60,12 @@ impl StateRegistry {
             let Ok(value) = read else {
                 return Ok(None);
             };
+            if formula.reads_gauge()
+                && value.is_some()
+                && let WitnessDomain::LiveKnown(known) = domain
+            {
+                meter.charge_n(known.len() as u64)?;
+            }
             let in_domain = |entity| match domain {
                 WitnessDomain::Live => reads.contains(entity),
                 WitnessDomain::LiveKnown(known) => {

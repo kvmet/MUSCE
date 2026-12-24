@@ -12,6 +12,7 @@ mod consume;
 mod exits;
 mod hoard;
 mod home;
+mod inventory;
 mod kinds;
 mod memory;
 mod names;

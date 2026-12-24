@@ -30,6 +30,7 @@ pub(crate) fn build(
     // affordance guard or effect mentions it directly.
     state.register_component::<Shiny>()?;
     register_health_gauge(&mut state)?;
+    crate::inventory::register(&mut state)?;
     let take = Take::register(&mut state)?;
     let take_from = TakeFrom::register(&mut state)?;
     let drop = Drop::register(&mut state)?;

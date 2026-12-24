@@ -1,9 +1,7 @@
 //! Registered readers and evaluation for the canonical affordance state algebra.
 //!
 //! Stored components and relations remain world truth. This registry gives their
-//! stable schema ids typed, read-only evaluators; gauges add normalized derived
-//! readings and ordered qualitative regions. Unknown vocabulary is always an
-//! error, never a false condition.
+//! stable schema ids typed evaluators for live and modeled observations.
 
 use std::any::{TypeId, type_name};
 use std::collections::{HashMap, HashSet};
@@ -11,34 +9,36 @@ use std::fmt;
 
 use musce_core::{Component, ComponentRole, Containment, EntityId, Locus, Relation, World};
 
+use crate::GaugeId;
 use crate::meter::{Abort, Meter};
+use crate::schema::GaugeTest;
 use crate::schema::{
     Action, ActionResults, AffordanceSchema, ComponentId, Condition, Formula, GaugeRegionId,
     LocalId, NameError, OptionalEntity, ParameterId, ParameterMode, RelationId, SymbolDomainId,
     SymbolId, SymbolValue, Term, Value, ValueSort,
 };
-use crate::{GaugeId, GaugeLevel, GaugeTarget};
 
 mod belief;
 mod binding;
 mod fixed;
+mod gauges;
 mod observation;
 mod reads;
 mod successor;
 mod validation;
 pub use belief::BeliefError;
 pub use binding::{ActorPlace, Binding, bind_by_guards, stations};
+use gauges::GaugeEntry;
+pub use gauges::{Dependency, FixedField, GaugeInputs, GaugeKind, GaugeResult};
 pub use observation::{Baseline, Expected, Reading, Slot};
 pub use reads::{Node, StateReads};
 pub use successor::{Successor, SuccessorError};
-use validation::{validate_gauge_name, validate_regions};
 
 #[cfg(test)]
 mod tests;
 
 type RelationReader = Box<dyn Fn(&World, EntityId) -> Option<EntityId> + Send + Sync>;
 type ComponentReader = Box<dyn Fn(&World, EntityId) -> bool + Send + Sync>;
-type GaugeReader = Box<dyn Fn(&World, EntityId) -> Option<GaugeLevel> + Send + Sync>;
 type WorldCheck = fn(&World) -> bool;
 
 struct RelationEntry {
@@ -68,55 +68,6 @@ pub enum ComponentKind {
     RelationLink(&'static str),
     /// A primitive read: the component is stored on the entity.
     Stored,
-}
-
-struct GaugeEntry {
-    read: GaugeReader,
-    regions: Box<[GaugeRegion]>,
-    by_id: HashMap<GaugeRegionId, usize>,
-}
-
-/// One named inclusive interval in a gauge's total qualitative ordering.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GaugeRegion {
-    id: GaugeRegionId,
-    target: GaugeTarget,
-}
-
-impl GaugeRegion {
-    pub fn new(id: GaugeRegionId, target: GaugeTarget) -> Self {
-        Self { id, target }
-    }
-
-    pub fn id(&self) -> &GaugeRegionId {
-        &self.id
-    }
-
-    pub fn target(&self) -> GaugeTarget {
-        self.target
-    }
-}
-
-/// A point reading plus its registered qualitative region.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GaugeReading {
-    level: GaugeLevel,
-    region: GaugeRegionId,
-    ordinal: usize,
-}
-
-impl GaugeReading {
-    pub fn level(&self) -> GaugeLevel {
-        self.level
-    }
-
-    pub fn region(&self) -> &GaugeRegionId {
-        &self.region
-    }
-
-    pub fn ordinal(&self) -> usize {
-        self.ordinal
-    }
 }
 
 /// Failure while assembling stable state vocabulary.
@@ -248,12 +199,9 @@ pub enum EvaluationError {
     UndeclaredLocal(LocalId),
     NonEnumerableLocal(LocalId),
     ExpectedEntity(ValueSort),
-    GaugeLevelOutsideRegions {
-        gauge: GaugeId,
-        level: GaugeLevel,
-    },
-    /// A gauge reader computes from the live world, so a modeled node has no
-    /// reading for it.
+    InvalidFormula(String),
+    UnorderedGauge(GaugeId),
+    Reader(String),
     GaugeAtModeledState(GaugeId),
 }
 
@@ -302,17 +250,15 @@ impl fmt::Display for EvaluationError {
             EvaluationError::ExpectedEntity(actual) => {
                 write!(f, "state position requires Entity, got {actual:?}")
             }
-            EvaluationError::GaugeLevelOutsideRegions { gauge, level } => write!(
-                f,
-                "gauge {} returned level {} outside its registered regions",
-                gauge.as_str(),
-                level.get()
-            ),
-            EvaluationError::GaugeAtModeledState(gauge) => write!(
-                f,
-                "gauge {} cannot be read at a modeled state",
-                gauge.as_str()
-            ),
+            EvaluationError::InvalidFormula(message) | EvaluationError::Reader(message) => {
+                f.write_str(message)
+            }
+            EvaluationError::UnorderedGauge(gauge) => {
+                write!(f, "gauge {} has no order", gauge.as_str())
+            }
+            EvaluationError::GaugeAtModeledState(gauge) => {
+                write!(f, "missing modeled projection for gauge {}", gauge.as_str())
+            }
         }
     }
 }
@@ -412,32 +358,6 @@ impl StateRegistry {
         Ok(id)
     }
 
-    /// Register a normalized point evaluator and its total ordered region cover.
-    pub fn register_gauge(
-        &mut self,
-        id: GaugeId,
-        regions: impl Into<Box<[GaugeRegion]>>,
-        read: impl Fn(&World, EntityId) -> Option<GaugeLevel> + Send + Sync + 'static,
-    ) -> Result<(), StateRegistrationError> {
-        validate_gauge_name(&id)?;
-        if self.gauges.contains_key(&id) {
-            return Err(StateRegistrationError::DuplicateGauge(
-                id.as_str().to_string(),
-            ));
-        }
-        let regions = regions.into();
-        let by_id = validate_regions(&id, &regions)?;
-        self.gauges.insert(
-            id,
-            GaugeEntry {
-                read: Box::new(read),
-                regions,
-                by_id,
-            },
-        );
-        Ok(())
-    }
-
     /// Register a finite symbolic input/local domain.
     pub fn register_symbol_domain(
         &mut self,
@@ -529,36 +449,6 @@ impl StateRegistry {
         Ok(entry.kind)
     }
 
-    pub fn has_gauge(&self, id: &GaugeId) -> bool {
-        self.gauges.contains_key(id)
-    }
-
-    pub fn has_gauge_region(&self, gauge: &GaugeId, region: &GaugeRegionId) -> bool {
-        self.gauges
-            .get(gauge)
-            .is_some_and(|entry| entry.by_id.contains_key(region))
-    }
-
-    /// The stable ordinal of a qualitative region within its gauge.
-    pub fn gauge_region_ordinal(
-        &self,
-        gauge: &GaugeId,
-        region: &GaugeRegionId,
-    ) -> Result<usize, EvaluationError> {
-        let entry = self
-            .gauges
-            .get(gauge)
-            .ok_or_else(|| EvaluationError::UnknownGauge(gauge.clone()))?;
-        entry
-            .by_id
-            .get(region)
-            .copied()
-            .ok_or_else(|| EvaluationError::UnknownGaugeRegion {
-                gauge: gauge.clone(),
-                region: region.clone(),
-            })
-    }
-
     pub fn has_symbol_domain(&self, id: &SymbolDomainId) -> bool {
         self.symbols.contains_key(id)
     }
@@ -600,38 +490,6 @@ impl StateRegistry {
         }
     }
 
-    /// Read a gauge and project it into its registered qualitative region.
-    pub fn read_gauge(
-        &self,
-        gauge: &GaugeId,
-        world: &World,
-        entity: EntityId,
-    ) -> Result<Option<GaugeReading>, EvaluationError> {
-        let entry = self
-            .gauges
-            .get(gauge)
-            .ok_or_else(|| EvaluationError::UnknownGauge(gauge.clone()))?;
-        let Some(level) = (entry.read)(world, entity) else {
-            return Ok(None);
-        };
-        let Some((ordinal, region)) = entry
-            .regions
-            .iter()
-            .enumerate()
-            .find(|(_, region)| region.target().contains(level))
-        else {
-            return Err(EvaluationError::GaugeLevelOutsideRegions {
-                gauge: gauge.clone(),
-                level,
-            });
-        };
-        Ok(Some(GaugeReading {
-            level,
-            region: region.id().clone(),
-            ordinal,
-        }))
-    }
-
     /// Evaluate a canonical formula against one action and optional
     /// successful results. Formula locals are existentially enumerated from the
     /// live world or their registered finite symbol domain.
@@ -660,9 +518,8 @@ impl StateRegistry {
     }
 
     /// `evaluate` under a work budget and over a chosen Entity witness domain:
-    /// one unit per condition read and one per local candidate bound. Evaluation
-    /// stops at the first false condition, so the conditions after it are never
-    /// charged.
+    /// Charge each condition and candidate. Gauge formulas also pay for
+    /// validation, reader dependencies and query membership.
     #[allow(clippy::too_many_arguments)]
     pub fn evaluate_metered<S: StateReads + ?Sized>(
         &self,
@@ -674,6 +531,9 @@ impl StateRegistry {
         domain: WitnessDomain<'_>,
         meter: &mut Meter,
     ) -> Result<bool, Abort<EvaluationError>> {
+        if formula.reads_gauge() {
+            self.validate_gauge_formula(formula, schema, action, meter)?;
+        }
         let mut locals = HashMap::new();
         self.evaluate_locals(
             0,
@@ -695,6 +555,7 @@ impl StateRegistry {
         formula: &Formula,
         schema: &AffordanceSchema,
     ) -> Result<(), String> {
+        crate::perform::validate_signature(schema, self).map_err(|error| error.to_string())?;
         crate::perform::validate_formula(formula, schema, self)
     }
 
@@ -727,10 +588,29 @@ impl StateRegistry {
         let Some(local) = formula.locals().get(at) else {
             for condition in formula.conditions() {
                 meter.charge()?;
-                if !self
-                    .evaluate_condition(condition, schema, action, outcome, reads, locals)
-                    .map_err(Abort::Error)?
+                let holds = if let Condition::Gauge {
+                    entity,
+                    gauge,
+                    test,
+                } = condition
                 {
+                    let resolve = |t| {
+                        self.entity(t, schema, action, outcome, locals)
+                            .map_err(Abort::Error)
+                    };
+                    let left = reads.gauge_metered(self, gauge, resolve(entity)?, meter)?;
+                    let right = if let GaugeTest::Compare(_, other) = test {
+                        reads.gauge_metered(self, gauge, resolve(other)?, meter)?
+                    } else {
+                        None
+                    };
+                    self.test_gauge(gauge, test, left, right)
+                        .map_err(Abort::Error)?
+                } else {
+                    self.evaluate_condition(condition, schema, action, outcome, reads, locals)
+                        .map_err(Abort::Error)?
+                };
+                if !holds {
                     return Ok(false);
                 }
             }
@@ -741,9 +621,16 @@ impl StateRegistry {
             local, formula, schema, action, outcome, reads, domain, locals, meter,
         )? {
             Some(candidates) => candidates,
-            None => self
-                .local_candidates(local.id(), local.sort(), reads, domain)
-                .map_err(Abort::Error)?,
+            None => {
+                if formula.reads_gauge() {
+                    meter.charge_n(match domain {
+                        WitnessDomain::Live => reads.live_scan_cost(),
+                        WitnessDomain::LiveKnown(known) => known.len() as u64,
+                    })?;
+                }
+                self.local_candidates(local.id(), local.sort(), reads, domain)
+                    .map_err(Abort::Error)?
+            }
         };
         for candidate in candidates {
             meter.charge()?;
@@ -836,20 +723,7 @@ impl StateRegistry {
                     locals,
                 )
             }
-            Condition::GaugeAtLeast {
-                entity,
-                gauge,
-                region,
-            } => self.gauge_threshold(
-                entity, gauge, region, true, schema, action, outcome, reads, locals,
-            ),
-            Condition::GaugeAtMost {
-                entity,
-                gauge,
-                region,
-            } => self.gauge_threshold(
-                entity, gauge, region, false, schema, action, outcome, reads, locals,
-            ),
+            Condition::Gauge { .. } => unreachable!("gauge reads require the evaluation meter"),
             Condition::Exists { entity, exists } => {
                 let entity = self.entity(entity, schema, action, outcome, locals)?;
                 Ok(reads.contains(entity) == *exists)
@@ -858,31 +732,6 @@ impl StateRegistry {
                 .resolve(left, schema, action, outcome, locals)?
                 != self.resolve(right, schema, action, outcome, locals)?),
         }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn gauge_threshold<S: StateReads + ?Sized>(
-        &self,
-        entity: &Term,
-        gauge: &GaugeId,
-        region: &GaugeRegionId,
-        at_least: bool,
-        schema: &AffordanceSchema,
-        action: &Action,
-        outcome: Option<&ActionResults>,
-        reads: &S,
-        locals: &HashMap<LocalId, Value>,
-    ) -> Result<bool, EvaluationError> {
-        let entity = self.entity(entity, schema, action, outcome, locals)?;
-        let target = self.gauge_region_ordinal(gauge, region)?;
-        let Some(reading) = reads.gauge(self, gauge, entity)? else {
-            return Ok(false);
-        };
-        Ok(if at_least {
-            reading.ordinal() >= target
-        } else {
-            reading.ordinal() <= target
-        })
     }
 
     fn optional_entity(

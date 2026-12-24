@@ -563,8 +563,7 @@ impl Query<'_> {
             },
             Condition::Exists { exists: true, .. }
             | Condition::LocusOf { .. }
-            | Condition::GaugeAtLeast { .. }
-            | Condition::GaugeAtMost { .. } => return Ok(None),
+            | Condition::Gauge { .. } => return Ok(None),
         }))
     }
 

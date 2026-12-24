@@ -193,11 +193,13 @@ fn fixture_with(extra: Vec<AffordanceSchema>) -> Fixture {
     state
         .register_gauge(
             GaugeId::new("health"),
-            vec![musce_action::state::GaugeRegion::new(
-                musce_action::schema::GaugeRegionId::new("any").unwrap(),
-                musce_action::GaugeTarget::at_least(musce_action::GaugeLevel::new(0)),
-            )],
-            |_, _| Some(musce_action::GaugeLevel::new(1)),
+            musce_action::state::GaugeKind::Measure,
+            [musce_action::schema::GaugeRegionId::new("any").unwrap()],
+            |_, _| {
+                Ok(Some(
+                    musce_action::schema::GaugeRegionId::new("any").unwrap(),
+                ))
+            },
         )
         .unwrap();
     let mut builder = AffordanceRegistryBuilder::new(state);
@@ -518,10 +520,12 @@ fn admission_follows_the_policy_and_the_layer0_vocabulary() {
         entity: Term::Actor,
         exists: true,
     };
-    let gauge = Condition::GaugeAtLeast {
+    let gauge = Condition::Gauge {
         entity: Term::Actor,
         gauge: GaugeId::new("health"),
-        region: musce_action::schema::GaugeRegionId::new("high").unwrap(),
+        test: musce_action::schema::GaugeTest::AtLeast(
+            musce_action::schema::GaugeRegionId::new("high").unwrap(),
+        ),
     };
     let text = Condition::Distinct {
         left: Term::Constant(Value::Text("a".into())),

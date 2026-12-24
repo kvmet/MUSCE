@@ -231,7 +231,7 @@ fn layer0(formula: &Formula) -> bool {
             .conditions()
             .iter()
             .all(|condition| match condition {
-                Condition::GaugeAtLeast { .. } | Condition::GaugeAtMost { .. } => false,
+                Condition::Gauge { .. } => false,
                 Condition::Distinct { left, right } => entity(left) && entity(right),
                 _ => true,
             })

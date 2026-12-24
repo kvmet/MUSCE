@@ -1,7 +1,7 @@
 # X1 Section 1. State vocabulary and evaluation
 
-> Status: Reviewed. The definitions and paper proofs cover one
-> observation. Lean coverage and Rust planner support remain open.
+> Status: Reviewed in Rust and [Lean](lean-coverage.md#x1-section-1)
+> for one observation. Planner admission remains open.
 
 The [Layer 1 decisions](rework-register.md#layer-1-decisions) extend the
 [core language](01-language-and-domains.md) with tests on gauge readings.
@@ -189,10 +189,11 @@ the root. The [bounded checks](checks/x1_evaluation.py) passed.
   Swapping candidates preserves truth. The ID parity counterexample
   confirms that recomputing a reading can break preservation.
 
-The [live evaluator](../../../musce_action/src/state.rs) already compares
-registered region ordinals for inclusive thresholds. Its app callback can
-receive any identity. X1 must enforce absence on nonlive subjects.
-[Modeled reads](../../../musce_action/src/state/reads.rs) still reject gauges.
-The [planner](../../../musce_agency/src/plan.rs) excludes gauge vocabulary.
-Keep those boundaries until successor construction and commit validation
-cover the new observations. See the [remaining work](README.md#extension-1).
+The [Rust evaluator](../../../musce_action/src/state.rs) checks gauge
+formulas before enumerating locals. [Readers](../../../musce_action/src/state/gauges.rs)
+use declared dependencies at the node. [Rust checks](../../../musce_action/src/state/tests/gauges.rs)
+cover missing readings, order, invalid inputs, reader errors and cutoffs.
+The [inventory case](../../../musce_ref/src/inventory.rs) compares both
+owners before and after a transfer with the live world and a modeled node.
+The [planner](../../../musce_agency/src/plan.rs) still excludes gauges
+until successor construction and commit validation cover these reads.

@@ -69,8 +69,8 @@
   the `Gate` variants (`Open`/`Cap(CapId)`) with the account-scoped capability check
   (`CapId`/`CapSet`/`Verdict`/`permits`, the `CapRegistry` name->id interner, and
   `Verdict::resolved` carrying the quell rule, plus the verdict carried read-only on
-  `Ctx`), the foundational gauge value algebra (`GaugeId`/`GaugeLevel`/
-  `GaugeDirection`/`GaugeTarget`), and the additive canonical affordance schema
+  `Ctx`), named gauge readings and tests (`GaugeId`, `GaugeRegionId`,
+  `GaugeKind`, `GaugeTest`, `GaugeDirection`), and the additive canonical affordance schema
   substrate (`schema::{AffordanceId, Parameter, Value, Formula, Effect,
   Action, ActionResults, ...}`) with typed state readers and qualitative
   gauge evaluation (`state::StateRegistry`), plus immutable canonical

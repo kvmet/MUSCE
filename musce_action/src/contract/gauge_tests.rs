@@ -10,11 +10,8 @@ use crate::schema::{
     AffordanceSchema, GaugeRegionId, Parameter, ParameterId, ParameterMode, Resolution, Value,
     ValueSort,
 };
-use crate::state::{GaugeRegion, StateRegistry};
-use crate::{
-    AffordanceRegistryBuilder, Gate, GaugeLevel, GaugeTarget, HandlerOutcome, PerformOutcome,
-    Verdict,
-};
+use crate::state::{GaugeKind, StateRegistry};
+use crate::{AffordanceRegistryBuilder, Gate, HandlerOutcome, PerformOutcome, Verdict};
 
 fn spawn(world: &mut World, level: Option<u8>) -> EntityId {
     let mut builder = EntityBuilder::new();
@@ -70,25 +67,18 @@ fn registry(
         state
             .register_gauge(
                 GaugeId::new(*name),
-                vec![
-                    GaugeRegion::new(
-                        GaugeRegionId::new("low").unwrap(),
-                        GaugeTarget::at_most(GaugeLevel::new(9)),
-                    ),
-                    GaugeRegion::new(
-                        GaugeRegionId::new("middle").unwrap(),
-                        GaugeTarget::between(GaugeLevel::new(10), GaugeLevel::new(19)).unwrap(),
-                    ),
-                    GaugeRegion::new(
-                        GaugeRegionId::new("high").unwrap(),
-                        GaugeTarget::at_least(GaugeLevel::new(20)),
-                    ),
-                ],
+                GaugeKind::Measure,
+                ["low", "middle", "high"].map(|id| GaugeRegionId::new(id).unwrap()),
                 move |world, entity| {
                     count.fetch_add(1, Ordering::SeqCst);
-                    world
-                        .get::<Description>(entity)
-                        .map(|value| GaugeLevel::new(value.0.len().min(255) as u8))
+                    Ok(world.get::<Description>(entity).map(|value| {
+                        GaugeRegionId::new(match value.0.len() {
+                            0..=9 => "low",
+                            10..=19 => "middle",
+                            _ => "high",
+                        })
+                        .unwrap()
+                    }))
                 },
             )
             .unwrap();

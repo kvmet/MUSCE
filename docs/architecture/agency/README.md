@@ -166,12 +166,10 @@ choice. This keeps authority and causal responsibility explicit.
 
 ## Gauges
 
-Gauges expose ordered derived readings without leaking backing component
-representations. Apps register qualitative regions over the raw finite reading.
-Goals and guards use one-sided named thresholds; effects promise strict `Up` or
-`Down` progress. Exact raw points and interior bands remain handler-query values
-outside goals and affordance guards. The planner admits no gauge condition or
-effect, so a gauge goal is a planning error until Extension 1.
+[Gauges](../gauges.md) expose named values from live or modeled observations.
+Measures support ordered comparisons and strict directional effects.
+Attributes support equality and inequality. The planner still excludes
+gauge conditions and effects until it can construct and check X1 successors.
 
 State about a relationship is represented on a reified relationship entity. For
 example, an attitude entity relates an owner to a subject and carries an
