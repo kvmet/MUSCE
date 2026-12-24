@@ -13,7 +13,7 @@ pub fn take(ctx: &mut Ctx, args: &str) {
         return;
     }
     let actor = ctx.actor();
-    let action = if let Some((item, source)) = split_from(args) {
+    let action = if let Some((item, source)) = super::split_preposition(args, "from") {
         if item.is_empty() || source.is_empty() {
             ctx.refuse("Take what from where? (take <item> from <container>)");
             return;
@@ -22,7 +22,7 @@ pub fn take(ctx: &mut Ctx, args: &str) {
             ctx.refuse("You don't see that here.");
             return;
         };
-        if !crate::affordances::take_source(ctx.world, container) {
+        if !crate::affordances::is_storage_container(ctx.world, container) {
             ctx.refuse("You can't take things from that.");
             return;
         }
@@ -39,18 +39,6 @@ pub fn take(ctx: &mut Ctx, args: &str) {
         crate::affordances::take_action(actor, item)
     };
     crate::affordances::perform_command(ctx, &action, "You can't take that.");
-}
-
-fn split_from(args: &str) -> Option<(&str, &str)> {
-    args.to_ascii_lowercase()
-        .match_indices("from")
-        .find_map(|(i, word)| {
-            let item = &args[..i];
-            let source = &args[i + word.len()..];
-            ((item.is_empty() || item.ends_with(char::is_whitespace))
-                && (source.is_empty() || source.starts_with(char::is_whitespace)))
-            .then_some((item.trim(), source.trim()))
-        })
 }
 
 /// `drop <item>`: put a held thing down into the current room. The verb owns the

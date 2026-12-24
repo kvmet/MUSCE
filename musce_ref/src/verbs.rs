@@ -44,6 +44,18 @@ pub(crate) use combat::{Health, Special, attacker_strength, register_health_gaug
 // for persistence in `systems::register`.
 pub(crate) use books::{Readable, book_key};
 
+fn split_preposition<'a>(args: &'a str, preposition: &str) -> Option<(&'a str, &'a str)> {
+    args.to_ascii_lowercase()
+        .match_indices(preposition)
+        .find_map(|(i, word)| {
+            let left = &args[..i];
+            let right = &args[i + word.len()..];
+            ((left.is_empty() || left.ends_with(char::is_whitespace))
+                && (right.is_empty() || right.starts_with(char::is_whitespace)))
+            .then_some((left.trim(), right.trim()))
+        })
+}
+
 /// Build the reference game's command table. Movement is registered first so
 /// single-letter direction abbreviations win their prefix ties (`s` is south, so
 /// `say` needs `sa`).

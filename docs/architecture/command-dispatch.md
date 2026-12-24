@@ -168,10 +168,11 @@ no channel, which is correct until then. When the need lands, add the field and 
 - `inventory` lists only visible items held directly by the actor. The issuing
   connection gets a structured list with a spoken form for screenreaders.
   The exact alias `i` takes precedence over the prefix of `inscribe`.
-- `take` and `get` search the room floor. With `from <container>` they search
-  only the visible, direct contents of the named container. A carried container
-  wins over one in the room. The resolver accepts a multiword name without
-  its leading article.
+- `take` and `get` search the floor. With `from <container>` they search only
+  the visible, direct contents. `put <item> in <container>` moves a directly
+  held item with its contents intact. Both commands prefer a carried container
+  to one on the floor. The resolver accepts multiword names without a leading
+  article. The words `in` and `from` are case insensitive.
 - Gating (a silence effect blocks speech) is a rule check in the `say` verb,
   as a take's reachability check is a guard on the `take` affordance. Gating is
   not a property of a mutation.

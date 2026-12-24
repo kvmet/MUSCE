@@ -29,6 +29,10 @@ For `go {exit}` the exit's `LeadsTo` relation supplies the destination. For
 guard checks but stays out of parameter declarations, bindings and candidates.
 The registry rejects a client binding for a private input.
 
+For `put`, selecting a held item offers visible storage containers carried by
+the actor or on the floor. Rooms, beings and the item itself are excluded.
+Selecting a container offers other directly held items.
+
 For `take_from`, selecting an item inside a reachable container binds the
 source from direct containment. Selecting the container offers a choice of
 its visible, takeable contents. The app hides retrieval when there are no

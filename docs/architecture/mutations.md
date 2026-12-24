@@ -136,7 +136,7 @@ are one `Move`:
 | `take <i> from <c>` | `Move` | into me | takeable and directly in a reachable container |
 | `drop <i>` | `Move` | into my container (room) | I hold it |
 | `give <i> <who>` | `Move` | into `who` | recipient accepts |
-| `put <i> <c>` | `Move` | into container `c` | reachable, `c` accepts |
+| `put <i> in <c>` | `Move` | into container `c` | I hold `i` directly, see both objects and can reach `c` |
 | `@tel <t> <dest>` | `Move` | into `dest` | admin |
 | `@goto <t>` | `Move` | into `enclosing_locus(t)` | admin |
 | `@summon <t>` | `Move` | into `container_of(me)` | admin |

@@ -15,7 +15,7 @@ use musce::wire::{Entity, SnapshotData, WireId};
 use musce::world::{EntityId, Locus, World};
 use musce::{Disclosure, InteractionCtx, InteractionPolicy};
 
-use crate::affordances::{TAKE, TAKE_FROM, take_source};
+use crate::affordances::{TAKE, TAKE_FROM, is_storage_container};
 use crate::exits::ExitQueries;
 use crate::kinds::{Container, Creature, Edible, Exit, GiftRecipient, Item, Player};
 use crate::perception::Sight;
@@ -112,12 +112,12 @@ fn in_scope(ctx: &InteractionCtx<'_>, action: &str, role: &str, entity: EntityId
         "exit" => ctx.world.exits_of(room).contains(&entity),
         "container" => {
             crate::names::in_reach(ctx.world, actor, entity)
-                && (action != TAKE_FROM || take_source(ctx.world, entity))
+                && is_storage_container(ctx.world, entity)
         }
         "item" if action == TAKE_FROM => parent.is_some_and(|source| {
             source != actor
                 && source != room
-                && take_source(ctx.world, source)
+                && is_storage_container(ctx.world, source)
                 && crate::names::in_reach(ctx.world, actor, source)
                 && can_reference(ctx, source)
                 && !ctx.world.has::<Locus>(entity)
@@ -164,11 +164,7 @@ fn offers(ctx: &InteractionCtx<'_>, clicked: EntityId) -> Vec<OfferProposal> {
                     .chain(ctx.world.contents(room))
                     .copied()
                     .filter(|&entity| entity != clicked && in_scope(ctx, action, role, entity))
-                    .filter(|&entity| match role {
-                        "container" => ctx.world.has::<Container>(entity),
-                        "recipient" => ctx.world.has::<GiftRecipient>(entity),
-                        _ => true,
-                    })
+                    .filter(|&entity| role != "recipient" || ctx.world.has::<GiftRecipient>(entity))
                     .map(Value::Entity)
                     .collect::<Vec<_>>();
                 candidates.push(InputCandidates::new(input.id().clone(), values));
@@ -571,6 +567,38 @@ mod tests {
             classified.status(),
             OfferStatus::Refused { reason } if &**reason == "You can't give things to that."
         ));
+    }
+
+    #[test]
+    fn put_offers_only_reachable_storage_and_rechecks_it_at_execution() {
+        let mut f = fixture();
+        let registry = crate::affordances::build(&f.world, &CapRegistry::new()).unwrap();
+        let verdict = Verdict::guest();
+        f.world.insert(f.recipient, Container).unwrap();
+        let cabin = spawn(&mut f.world, |b| {
+            b.add(Container);
+            b.add(Locus);
+        });
+        f.world.move_entity(cabin, f.room).unwrap();
+        let bag = spawn(&mut f.world, |b| {
+            b.add(Container);
+        });
+        f.world.move_entity(bag, f.actor).unwrap();
+        let ctx = InteractionCtx::new(&f.world, &registry, f.actor, &verdict);
+        let offers = policy().classified_offers(&ctx, f.coin);
+        let put = offers
+            .iter()
+            .find(|o| o.proposal().partial().affordance().as_str() == "put")
+            .unwrap();
+        assert_eq!(
+            put.proposal().candidates()[0].values(),
+            &[Value::Entity(bag), Value::Entity(f.chest)]
+        );
+        let action = crate::affordances::put_action(f.actor, f.coin, f.chest);
+        assert!(validate(&ctx, &action).is_ok());
+        f.world.move_entity(f.chest, f.recipient).unwrap();
+        let ctx = InteractionCtx::new(&f.world, &registry, f.actor, &verdict);
+        assert!(validate(&ctx, &action).is_err());
     }
 
     #[test]

@@ -51,10 +51,12 @@ roles:
 | `craft` | input `material: Entity`; result `product: Entity` | product is created and categorized |
 
 The planner can retrieve a known item from a known container, including a
-magpie's nest. The `take_from` guards require direct containment and a shared
-locus. The contested handler checks that the actor carries the container or
-the container sits directly in the room. Moving the container into someone
-else's hands can therefore block a planned retrieval.
+magpie's nest. Both `take_from` and `put` require a shared locus and a
+container distinct from any room or being. The item must be directly inside
+the source container for `take_from` or directly held for `put`. The contested
+handlers check that the actor carries the container or the container sits on
+the room floor. Before moving the item, `put` also checks that the actor can
+still see both participants. A container changing hands can block either plan.
 
 Names such as `item`, `recipient`, and `fastener` are local documentation. The
 engine sees typed parameter ids. Alternate grammar can bind the same signature:

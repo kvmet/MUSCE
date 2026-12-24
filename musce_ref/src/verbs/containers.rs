@@ -5,11 +5,11 @@ use musce::action::Ctx;
 
 use crate::names::{self, Scope};
 
-/// `put <item> in <container>`: move a held thing into a container in reach. The
-/// item comes from the actor's hands; the container may be held (a pack) or on the
-/// floor. Anything marked `Container` accepts contents; anything else is refused.
+/// `put <item> in <container>` accepts a carried container or one on the floor.
 pub fn put(ctx: &mut Ctx, args: &str) {
-    let Some((item_query, container_query)) = split(args, " in ") else {
+    let Some((item_query, container_query)) = super::split_preposition(args, "in")
+        .filter(|(item, container)| !item.is_empty() && !container.is_empty())
+    else {
         ctx.refuse("Put what where? (put <item> in <container>)");
         return;
     };
@@ -203,11 +203,74 @@ mod tests {
     }
 
     #[test]
+    fn put_nests_a_loaded_bag_without_spilling_its_contents() {
+        let mut f = fixture();
+        let bag = spawn(&mut f.world, |b| {
+            b.add(Container);
+            b.add(Name("a leather bag".into()));
+        });
+        f.world.move_entity(bag, f.actor).unwrap();
+
+        let out = run(&mut f.world, f.actor, |c| {
+            put(c, "copper coin IN leather bag")
+        });
+        assert_eq!(
+            crate::heard(&out, f.actor),
+            ["You put a copper coin in a leather bag."]
+        );
+        let out = run(&mut f.world, f.actor, |c| put(c, "bag in wooden chest"));
+        assert_eq!(
+            crate::heard(&out, f.actor),
+            ["You put a leather bag in a wooden chest."]
+        );
+        assert_eq!(f.world.container_of(bag), Some(f.chest));
+        assert_eq!(f.world.container_of(f.coin), Some(bag));
+    }
+
+    #[test]
+    fn put_rechecks_reach_and_visibility_when_the_action_runs() {
+        use crate::perception::Visibility;
+
+        let mut f = fixture();
+        let action = crate::affordances::put_action(f.actor, f.coin, f.chest);
+        let refused = |world: &mut World| {
+            let out = run(world, f.actor, |ctx| {
+                assert!(matches!(
+                    ctx.perform(&action),
+                    Ok(PerformOutcome::Refused(_))
+                ));
+            });
+            assert!(out.is_empty());
+            assert_eq!(world.container_of(f.coin), Some(f.actor));
+        };
+
+        f.world.move_entity(f.chest, f.rat).unwrap();
+        refused(&mut f.world);
+        f.world.move_entity(f.chest, f.room).unwrap();
+        f.world.insert_resource(Visibility(|world, _, entity| {
+            !world.has::<Container>(entity)
+        }));
+        refused(&mut f.world);
+        f.world
+            .insert_resource(Visibility(|world, _, entity| !world.has::<Item>(entity)));
+        refused(&mut f.world);
+    }
+
+    #[test]
+    fn put_rejects_beings_and_nested_rooms_even_with_container_markers() {
+        let mut f = fixture();
+        f.world.insert(f.chest, Locus).unwrap();
+        f.world.insert(f.rat, Container).unwrap();
+        for query in ["coin in chest", "coin in rat"] {
+            let out = run(&mut f.world, f.actor, |ctx| put(ctx, query));
+            assert_eq!(feedback(&out), ["You can't put things in that."]);
+            assert_eq!(f.world.container_of(f.coin), Some(f.actor));
+        }
+    }
+
+    #[test]
     fn put_refuses_dropping_a_held_container_into_itself() {
         let mut f = fixture();
-        // A container the actor holds: putting it into itself would close a
-        // containment cycle, the one reachable structural refusal `put` guards (and
-        // the reason it commits through `apply` rather than `apply_or_log`).
         let bag = spawn(&mut f.world, |b| {
             b.add(Container);
             b.add(Name("a leather bag".into()));
@@ -216,7 +279,6 @@ mod tests {
 
         let out = run(&mut f.world, f.actor, |c| put(c, "bag in bag"));
         assert!(crate::heard(&out, f.rat).is_empty());
-        // The bag is unmoved and the player hears the structural refusal.
         assert_eq!(f.world.container_of(bag), Some(f.actor));
         assert!(
             feedback(&out)
@@ -350,12 +412,14 @@ mod tests {
     #[test]
     fn a_missing_separator_prompts_for_usage() {
         let mut f = fixture();
-        let put_out = run(&mut f.world, f.actor, |c| put(c, "coin"));
-        assert!(
-            feedback(&put_out)
-                .iter()
-                .any(|t| t.contains("Put what where?"))
-        );
+        for args in ["coin", "coin in", "in chest", "coin on chest"] {
+            let out = run(&mut f.world, f.actor, |c| put(c, args));
+            assert_eq!(
+                feedback(&out),
+                ["Put what where? (put <item> in <container>)"]
+            );
+            assert_eq!(f.world.container_of(f.coin), Some(f.actor));
+        }
         let give_out = run(&mut f.world, f.actor, |c| give(c, "coin"));
         assert!(
             feedback(&give_out)

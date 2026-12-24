@@ -165,7 +165,13 @@ affordance! {
         discover "put {item} in {container}";
         requires {
             item.relation_is(Containment, Actor) => "You aren't carrying that.";
-            container.has_component(Container) => "You can't put things in that.";
+            all {
+                container.has_component(Container);
+                container.has_no_component(Locus);
+                container.has_no_component(Player);
+                container.has_no_component(Creature);
+            } => "You can't put things in that.";
+            distinct(item, container) => "You can't put that there.";
             same_locus(Actor, container) => "You don't see that here.";
         }
         effects { item.set_relation(Containment, container); }
@@ -388,6 +394,13 @@ fn execute_drop(ctx: &mut PerformCtx<'_>, inputs: &DropInputs) -> TypedHandlerOu
 }
 
 fn execute_put(ctx: &mut PerformCtx<'_>, inputs: &PutInputs) -> TypedHandlerOutcome<PutResults> {
+    let sight = Sight::new(ctx.world, ctx.actor());
+    if !sight.visible(inputs.item)
+        || !sight.visible(inputs.container)
+        || !crate::names::in_reach(ctx.world, ctx.actor(), inputs.container)
+    {
+        return TypedHandlerOutcome::refused("You can't reach that.");
+    }
     execute_move(
         ctx,
         inputs.item,
@@ -483,7 +496,7 @@ fn container_observations(
     }
 }
 
-pub(crate) fn take_source(world: &World, container: EntityId) -> bool {
+pub(crate) fn is_storage_container(world: &World, container: EntityId) -> bool {
     world.has::<Container>(container)
         && !world.has::<Locus>(container)
         && !world.has::<Creature>(container)
