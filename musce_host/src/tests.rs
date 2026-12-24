@@ -1,3 +1,4 @@
+mod lifecycle;
 mod malformed_storage;
 mod networking;
 mod persistence;
@@ -5,8 +6,10 @@ mod persistence;
 use super::*;
 use musce_core::EntityBuilder;
 use musce_core::{Description, Locus, World};
+use std::sync::atomic::AtomicUsize;
+use tracing::span::{Attributes, Id, Record};
 
-static SYSTEM_RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static SYSTEM_RUNS: AtomicUsize = AtomicUsize::new(0);
 
 fn count_system(_: &mut musce_action::SystemCtx<'_>) {
     SYSTEM_RUNS.fetch_add(1, Ordering::Relaxed);
@@ -45,40 +48,93 @@ fn headless_config(tick_interval: Duration, save_every: u32) -> Config {
     config
 }
 
-#[tokio::test]
-async fn continuous_input_cannot_starve_tick_systems() {
-    SYSTEM_RUNS.store(0, Ordering::Relaxed);
-    let (snap_tx, mut snap_rx) = tokio::sync::mpsc::unbounded_channel::<Snapshot>();
+async fn insert_operator(store: &WorldStore) {
+    static PASSWORD: std::sync::LazyLock<musce_auth::Credential> =
+        std::sync::LazyLock::new(|| musce_auth::Credential::hash("fixture").unwrap());
+    let mut operator = musce_auth::Account::new(operator_username());
+    operator.su = true;
+    operator.credential = Some(PASSWORD.clone());
+    store.account_upsert(&operator).await.unwrap();
+}
+
+async fn store_with_operator() -> WorldStore {
+    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    store.accounts_init().await.unwrap();
+    insert_operator(&store).await;
+    store
+}
+
+struct OperatorLog {
+    host_info: bool,
+    passwords: Arc<AtomicUsize>,
+}
+
+impl tracing::Subscriber for OperatorLog {
+    // Concurrent tests install different filters on their own runtime threads.
+    fn register_callsite(
+        &self,
+        _: &'static tracing::Metadata<'static>,
+    ) -> tracing::subscriber::Interest {
+        tracing::subscriber::Interest::sometimes()
+    }
+
+    fn enabled(&self, meta: &tracing::Metadata<'_>) -> bool {
+        let host_info = meta.is_event()
+            && meta.target() == "musce_host"
+            && meta.level() == &tracing::Level::INFO
+            && meta.fields().field("message").is_some();
+        host_info == self.host_info
+    }
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        event.record(
+            &mut |field: &tracing::field::Field, value: &dyn std::fmt::Debug| {
+                if field.name() == "message" && format!("{value:?}").contains("@login operator ") {
+                    self.passwords.fetch_add(1, Ordering::Relaxed);
+                }
+            },
+        );
+    }
+
+    fn new_span(&self, _: &Attributes<'_>) -> Id {
+        Id::from_u64(1)
+    }
+    fn record(&self, _: &Id, _: &Record<'_>) {}
+    fn record_follows_from(&self, _: &Id, _: &Id) {}
+    fn enter(&self, _: &Id) {}
+    fn exit(&self, _: &Id) {}
+}
+
+pub(crate) fn enable_operator_log() -> tracing::subscriber::DefaultGuard {
+    tracing::subscriber::set_default(OperatorLog {
+        host_info: true,
+        passwords: Arc::default(),
+    })
+}
+
+struct TestSim {
+    inbox_tx: mpsc::Sender<Incoming>,
+    event_rx: mpsc::Receiver<Outgoing>,
+    cold_rx: mpsc::Receiver<ColdOp>,
+    snap_rx: UnboundedReceiver<Snapshot>,
+    ack_tx: Sender<Ack>,
+    shutdown: Arc<AtomicBool>,
+    done_rx: oneshot::Receiver<Result<RunReport, String>>,
+    sim: tokio::task::JoinHandle<()>,
+    account_rx: mpsc::Receiver<AccountOp>,
+    _result_tx: Sender<AccountOutcome>,
+}
+
+fn start_sim(config: Config, app: App) -> TestSim {
+    let (snap_tx, snap_rx) = mpsc::unbounded_channel();
     let (ack_tx, ack_rx) = crossbeam_channel::unbounded();
-    let (inbox_tx, inbox_rx) = tokio::sync::mpsc::channel(8);
-    let (event_tx, _event_rx) = tokio::sync::mpsc::channel(32);
-    let (cold_tx, _cold_rx) = tokio::sync::mpsc::unbounded_channel();
-    let (account_tx, _account_rx) = tokio::sync::mpsc::channel(8);
+    let (inbox_tx, inbox_rx) = mpsc::channel(config.limits.inbox_capacity);
+    let (event_tx, event_rx) = mpsc::channel(config.limits.event_capacity);
+    let (cold_tx, cold_rx) = mpsc::channel(config.limits.cold_capacity);
+    let (account_tx, account_rx) = mpsc::channel(config.limits.account_capacity);
     let (_result_tx, result_rx) = crossbeam_channel::unbounded();
     let (done_tx, done_rx) = oneshot::channel();
     let shutdown = Arc::new(AtomicBool::new(false));
-    let mut app = test_app();
-    app.systems = vec![count_system];
-    let mut config = headless_config(Duration::from_millis(1), 10_000);
-    config.limits.max_incoming_per_tick = 1;
-    let persistence = tokio::spawn(async move {
-        while let Some(snapshot) = snap_rx.recv().await {
-            if ack_tx.send(Ack::Saved(snapshot.deletes)).is_err() {
-                break;
-            }
-        }
-    });
-
-    let producer = tokio::spawn(async move {
-        while inbox_tx
-            .send(Incoming {
-                connection: musce_proto::ConnectionId(1),
-                input: musce_proto::Input::Disconnected,
-            })
-            .await
-            .is_ok()
-        {}
-    });
     let sim_shutdown = shutdown.clone();
     let sim = tokio::task::spawn_blocking(move || {
         sim_loop(
@@ -96,13 +152,136 @@ async fn continuous_input_cannot_starve_tick_systems() {
             done_tx,
         );
     });
+    TestSim {
+        inbox_tx,
+        event_rx,
+        cold_rx,
+        snap_rx,
+        ack_tx,
+        shutdown,
+        done_rx,
+        sim,
+        account_rx,
+        _result_tx,
+    }
+}
+
+#[tokio::test]
+async fn continuous_input_cannot_starve_tick_systems() {
+    SYSTEM_RUNS.store(0, Ordering::Relaxed);
+    let mut app = test_app();
+    app.systems = vec![count_system];
+    let mut config = headless_config(Duration::from_millis(1), 10_000);
+    config.limits.max_incoming_per_tick = 1;
+    config.limits.inbox_capacity = 8;
+    let mut host = start_sim(config, app);
+    let persistence = tokio::spawn(async move {
+        while let Some(snapshot) = host.snap_rx.recv().await {
+            if host.ack_tx.send(Ack::Saved(snapshot.deletes)).is_err() {
+                break;
+            }
+        }
+    });
+
+    let producer = tokio::spawn(async move {
+        while host
+            .inbox_tx
+            .send(Incoming {
+                connection: musce_proto::ConnectionId(1),
+                input: musce_proto::Input::Disconnected,
+            })
+            .await
+            .is_ok()
+        {}
+    });
     tokio::time::sleep(Duration::from_millis(30)).await;
-    shutdown.store(true, Ordering::Relaxed);
-    let _ = done_rx.await;
-    sim.await.unwrap();
+    host.shutdown.store(true, Ordering::Relaxed);
+    host.done_rx.await.unwrap().unwrap();
+    host.sim.await.unwrap();
     producer.await.unwrap();
     persistence.await.unwrap();
     assert!(SYSTEM_RUNS.load(Ordering::Relaxed) >= 2);
+}
+
+#[tokio::test]
+async fn aborting_a_quiet_host_releases_the_sim_and_account_task() {
+    static TICKED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+    let mut app = test_app();
+    app.systems.push(|_| TICKED.notify_one());
+    let caps = Arc::downgrade(&app.caps);
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let running = tokio::spawn(run(
+        store_with_operator().await,
+        headless_config(Duration::from_millis(5), 10_000),
+        shutdown.clone(),
+        app,
+    ));
+    tokio::time::timeout(Duration::from_secs(5), TICKED.notified())
+        .await
+        .expect("host never ticked");
+    running.abort();
+    assert!(running.await.unwrap_err().is_cancelled());
+    // The sim and the account task each hold the app's capability registry.
+    let released = tokio::time::timeout(Duration::from_secs(2), async {
+        while caps.strong_count() > 0 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await;
+    shutdown.store(true, Ordering::Relaxed);
+    released.expect("aborting the host left workers running");
+}
+
+#[tokio::test]
+async fn cancellation_during_a_system_skips_the_periodic_save_and_next_tick() {
+    static ENTERED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+    static RELEASE: std::sync::OnceLock<Receiver<()>> = std::sync::OnceLock::new();
+    let (release, wait) = crossbeam_channel::bounded(1);
+    RELEASE.set(wait).unwrap();
+    let mut app = test_app();
+    app.systems.push(|ctx| {
+        assert_eq!(ctx.tick, 0, "cancelled sim ran another tick");
+        ctx.world.spawn(EntityBuilder::new()).unwrap();
+        ENTERED.notify_one();
+        RELEASE
+            .get()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+    });
+    let host = start_sim(headless_config(Duration::from_millis(1), 1), app);
+    tokio::time::timeout(Duration::from_secs(2), ENTERED.notified())
+        .await
+        .unwrap();
+    drop(host.done_rx);
+    release.send(()).unwrap();
+    tokio::time::timeout(Duration::from_secs(2), host.sim)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        host.snap_rx.is_empty(),
+        "cancelled tick submitted a periodic save"
+    );
+    assert!(host.cold_rx.is_closed());
+    assert!(host.account_rx.is_closed());
+}
+
+#[tokio::test]
+async fn a_quiet_sim_detects_network_loss() {
+    let mut host = start_sim(headless_config(Duration::from_millis(1), 1), test_app());
+    tokio::time::timeout(Duration::from_secs(2), host.snap_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    drop(host.event_rx);
+    let error = tokio::time::timeout(Duration::from_secs(2), host.done_rx)
+        .await
+        .expect("network loss did not stop the sim")
+        .unwrap()
+        .unwrap_err();
+    host.sim.await.unwrap();
+    assert!(error.contains("event outbox closed"), "{error}");
 }
 
 #[tokio::test]
@@ -137,16 +316,10 @@ async fn observation_overflow_stops_the_sim_without_connections() {
 async fn overflow(app: App, connections: u64) -> String {
     let mut config = headless_config(Duration::from_millis(1), 10_000);
     config.limits.observation_capacity = 1;
-    let (snap_tx, _snap_rx) = tokio::sync::mpsc::unbounded_channel::<Snapshot>();
-    let (_ack_tx, ack_rx) = crossbeam_channel::unbounded();
-    let (inbox_tx, inbox_rx) = tokio::sync::mpsc::channel(8);
-    let (event_tx, _event_rx) = tokio::sync::mpsc::channel(1);
-    let (cold_tx, _cold_rx) = tokio::sync::mpsc::unbounded_channel();
-    let (account_tx, _account_rx) = tokio::sync::mpsc::channel(8);
-    let (_result_tx, result_rx) = crossbeam_channel::unbounded();
-    let (done_tx, done_rx) = oneshot::channel();
+    config.limits.event_capacity = 1;
+    let host = start_sim(config, app);
     for connection in 1..=connections {
-        inbox_tx
+        host.inbox_tx
             .send(Incoming {
                 connection: musce_proto::ConnectionId(connection),
                 input: musce_proto::Input::Connected {
@@ -165,29 +338,12 @@ async fn overflow(app: App, connections: u64) -> String {
             .await
             .unwrap();
     }
-    drop(inbox_tx);
-    let sim = tokio::task::spawn_blocking(move || {
-        sim_loop(
-            World::new(),
-            snap_tx,
-            ack_rx,
-            inbox_rx,
-            event_tx,
-            cold_tx,
-            account_tx,
-            result_rx,
-            Arc::new(AtomicBool::new(false)),
-            config,
-            app,
-            done_tx,
-        );
-    });
-
-    let result = tokio::time::timeout(Duration::from_secs(2), done_rx)
+    drop(host.inbox_tx);
+    let result = tokio::time::timeout(Duration::from_secs(2), host.done_rx)
         .await
         .unwrap()
         .unwrap();
-    sim.await.unwrap();
+    host.sim.await.unwrap();
     result.unwrap_err()
 }
 
@@ -249,7 +405,7 @@ async fn runtime_save_failure(shutdown_requested: bool) {
     store.kv_init().await.unwrap();
     store.accounts_init().await.unwrap();
     store.save(&World::new().snapshot()).await.unwrap();
-    assert!(seed_operator(&store).await.unwrap().is_some());
+    insert_operator(&store).await;
     let readonly = WorldStore::connect(&format!("sqlite://{}?mode=ro", path.display()))
         .await
         .unwrap();
@@ -299,10 +455,18 @@ fn shutdown_rejects_closed_persistence_channels() {
         if close_snapshot {
             drop(snap_rx);
         }
+        let (done_tx, _done_rx) = oneshot::channel();
         let mut pending = pending;
         let mut saves = 0;
-        let error =
-            save_on_shutdown(&mut world, &snap_tx, &ack_rx, &mut pending, &mut saves).unwrap_err();
+        let error = save_on_shutdown(
+            &mut world,
+            &snap_tx,
+            &ack_rx,
+            &mut pending,
+            &mut saves,
+            &done_tx,
+        )
+        .unwrap_err();
         assert!(error.contains("channel closed"), "{error}");
         if close_snapshot {
             assert_eq!(saves, 0);
@@ -310,6 +474,30 @@ fn shutdown_rejects_closed_persistence_channels() {
             assert_eq!(world.snapshot().entities[0].id, id);
         }
     }
+}
+
+#[test]
+fn cancellation_while_settling_a_save_skips_the_final_delta() {
+    let (snap_tx, snap_rx) = mpsc::unbounded_channel();
+    let (ack_tx, ack_rx) = crossbeam_channel::unbounded();
+    let (done_tx, done_rx) = oneshot::channel();
+    drop(done_rx);
+    ack_tx.send(Ack::Saved(vec![])).unwrap();
+    drop(ack_tx);
+    let mut pending = 1;
+    let mut saves = 1;
+    let result = save_on_shutdown(
+        &mut World::new(),
+        &snap_tx,
+        &ack_rx,
+        &mut pending,
+        &mut saves,
+        &done_tx,
+    );
+    assert!(result.unwrap_err().contains("cancelled"));
+    assert_eq!(pending, 0);
+    assert_eq!(saves, 1);
+    assert!(snap_rx.is_empty());
 }
 
 #[tokio::test]
@@ -340,10 +528,18 @@ async fn shutdown_stops_on_pending_failure() {
     let (snap_tx, mut snap_rx) = tokio::sync::mpsc::unbounded_channel();
     let (ack_tx, ack_rx) = crossbeam_channel::unbounded();
     let sim = tokio::task::spawn_blocking(move || {
+        let (done_tx, _done_rx) = oneshot::channel();
         let mut pending = 2;
         let mut saves = 2;
-        let error =
-            save_on_shutdown(&mut world, &snap_tx, &ack_rx, &mut pending, &mut saves).unwrap_err();
+        let error = save_on_shutdown(
+            &mut world,
+            &snap_tx,
+            &ack_rx,
+            &mut pending,
+            &mut saves,
+            &done_tx,
+        )
+        .unwrap_err();
         assert_eq!(error, "injected periodic failure");
         assert_eq!(pending, 1);
         assert_eq!(saves, 2);
@@ -384,7 +580,41 @@ fn unknown_schema_version_has_no_implicit_migration() {
 }
 
 #[tokio::test]
+async fn fresh_boot_refuses_to_store_a_password_without_the_host_info_event() {
+    for filtered in [false, true] {
+        let _log = if filtered {
+            tracing::subscriber::set_default(OperatorLog {
+                host_info: false,
+                passwords: Arc::default(),
+            })
+        } else {
+            tracing::subscriber::set_default(tracing::subscriber::NoSubscriber::new())
+        };
+        let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+        let error = run(
+            store.clone(),
+            Config::headless(),
+            Arc::new(AtomicBool::new(true)),
+            test_app(),
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(
+            error.contains("musce_host") && error.to_lowercase().contains("info"),
+            "{error}"
+        );
+        assert!(!store.any_superuser().await.unwrap());
+    }
+}
+
+#[tokio::test]
 async fn fresh_boot_seeds_operator_and_game() {
+    let passwords = Arc::new(AtomicUsize::new(0));
+    let _log = tracing::subscriber::set_default(OperatorLog {
+        host_info: true,
+        passwords: passwords.clone(),
+    });
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
     let mut app = test_app();
     app.seed = |world| {
@@ -404,12 +634,13 @@ async fn fresh_boot_seeds_operator_and_game() {
         .unwrap()
         .unwrap();
     assert!(operator.su && operator.credential.is_some());
+    assert_eq!(passwords.load(Ordering::Relaxed), 1);
     assert_eq!(store.load().await.unwrap().entities.len(), 1);
 }
 
 #[tokio::test]
 async fn boot_tick_save_shutdown_lifecycle() {
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = store_with_operator().await;
     store.init().await.unwrap();
 
     // Seed a world (hall containing a thing) into the store.

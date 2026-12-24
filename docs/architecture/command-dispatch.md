@@ -96,6 +96,10 @@ the first. A syntax error or insufficient space rejects the whole new line
 and leaves earlier commands alone. Each step runs the same verb through the
 ordinary gate and actor checks.
 
+Dispatch keeps each command's [cold requests](cold-storage.md) together,
+even when several waiting commands run in one tick. The host accepts or
+refuses each batch independently after the command runs.
+
 In `musce_ref`, `go n "garden gate" stairs` queues three moves. Each word or
 double-quoted name is one exit. Only a standalone, unquoted `go home` can
 [begin a pursuit](agency/goal-commands.md). A bare direction takes one step

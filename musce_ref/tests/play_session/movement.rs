@@ -12,6 +12,7 @@ async fn connect_play_look_go_take() {
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
+    let _log = BootLog::capture();
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -73,6 +74,7 @@ async fn a_speedwalk_resolves_each_step_where_the_last_one_ended() {
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
+    let _log = BootLog::capture();
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -137,6 +139,7 @@ async fn pilot_redirects_bare_commands_then_release_returns() {
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
+    let _log = BootLog::capture();
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -259,6 +262,7 @@ async fn go_home_walks_home_and_a_typed_step_stops_it() {
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
+    let _log = BootLog::capture();
     let handle = tokio::spawn(run(
         store.clone(),
         config,

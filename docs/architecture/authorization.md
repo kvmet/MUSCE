@@ -143,10 +143,10 @@ refuse with their usage line when a word follows the last argument, so a passwor
 with a space is never stored cut short. They remain migration forms, not the
 remote API.
 
-**Task failure.** The app's login veto runs inside the account task. If that task
-ends while the sim runs (a panic in the veto), the sim stops on its next tick and
-`run` returns an error that holds the panic message. The cold task, which runs the
-app's cold decoder, is held to the same rule.
+**Task failure.** If the app's login veto panics, the account task closes
+its queue and refuses the current and remaining logins. The task processes
+accepted mutations in order with the usual checks, then propagates the panic.
+The sim stops on the next tick and `run` reports the cause.
 
 ## The operator seed
 
@@ -160,8 +160,10 @@ superuser, boot generates a random password (128 bits from the OS random source,
 32 hex characters), hashes it on the blocking pool, stores the superuser
 `operator` with that credential, and logs the password once at `info` with the
 commands to run: `@login operator <password>`, then `@password`. The password is
-kept nowhere else. If hashing or the write fails, boot fails and no operator row is
-written. A store that holds a superuser is not seeded and logs nothing.
+kept nowhere else. Before hashing or writing, boot checks that the password
+fits `max_password_bytes` and that `musce_host` info events with a message
+are enabled. These checks apply even in headless mode. The host cannot
+verify log delivery. A store with a superuser skips seeding and both checks.
 
 Recovery from a lost operator password is deleting the `operator` row: the next
 boot finds no superuser and seeds a new one. Boot refuses to start when `operator`

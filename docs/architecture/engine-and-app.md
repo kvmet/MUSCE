@@ -50,10 +50,11 @@ musce_host::run(store, config, shutdown, app) -> RunReport
 ```
 
 `musce_ref` is the binary. Its `main` builds the reference `App` and calls `run`.
-The host validates the world before binding listeners. A bind failure returns
-an error before `App.seed` or the first tick. On exit, `run`
-drains background work and awaits network shutdown, so the caller can keep its
-Tokio runtime alive without retaining engine listeners.
+The host validates the world before binding listeners. A bind failure precedes
+`App.seed` and the first tick. Even headless apps must enable `musce_host` info
+events to [create an operator](authorization.md#the-operator-seed). Set the
+shutdown flag and await `run` to drain writes and release listeners before
+reusing the store. Dropping the future can leave writes in flight.
 
 An external app does the same from its own repo: depend on the `musce` facade,
 build its own `App`, call `run`. The runtime is reused; only the content differs.

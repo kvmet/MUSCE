@@ -17,8 +17,9 @@ creates, so skipping a failed delta would break the stored world's relations.
 
 Shutdown settles successful outstanding saves before capturing the final snapshot.
 A pending failure aborts that submission. Success requires the final write to
-succeed; there is no automatic retry. Accepted account and cold work drains before
-`run` returns, including on failure and after outcome receivers close.
+succeed. Accepted account and cold writes drain even if the login veto or
+decoder panics or the sim drops its reply channels. Cancelling `run` does
+not wait for writes. Await [shutdown](concurrency.md) before reusing the store.
 
 A transaction commits all its changes or none, but a COMMIT error can leave the
 caller uncertain which occurred. Fail-stop prevents later deltas from committing

@@ -159,8 +159,10 @@ Dirty restoration preserves pending state but the host does not retry.
 
 Shutdown settles successful pending saves, then captures one final snapshot and
 waits for its success. A pending failure aborts shutdown without submitting a final
-snapshot. Account and cold work already accepted by their queues drains before
-`run` returns. See [world durability](production-hardening-durability.md).
+snapshot. The sim checks for cancellation after pending saves settle and
+after capture, before submitting a delta. A network timeout cannot hide a
+capture error. Account and cold workers finish accepted writes before `run`
+returns. See [world durability](production-hardening-durability.md).
 
 Transactions preserve a committed prefix of the ordered delta stream. A COMMIT
 error can leave its outcome uncertain: the failed call may have committed its

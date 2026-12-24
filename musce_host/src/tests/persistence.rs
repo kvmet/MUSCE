@@ -2,6 +2,52 @@ use super::*;
 use musce_core::Json;
 use musce_proto::ConnectionId;
 
+#[test]
+fn cancellation_during_capture_skips_submission() {
+    use musce_core::__private::serde;
+    use std::sync::Mutex;
+
+    #[derive(serde::Deserialize)]
+    #[serde(crate = "serde")]
+    struct Cancel {
+        #[serde(skip)]
+        receiver: Mutex<Option<oneshot::Receiver<Result<RunReport, String>>>>,
+    }
+    impl musce_core::NamedComponent for Cancel {
+        const TAG: &'static str = "cancel";
+    }
+    impl serde::Serialize for Cancel {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            drop(self.receiver.lock().unwrap().take());
+            serde::ser::SerializeStruct::end(serializer.serialize_struct("Cancel", 0)?)
+        }
+    }
+    let (done_tx, done_rx) = oneshot::channel();
+    let mut world = World::new();
+    world.register_component::<Cancel>();
+    let id = world.spawn(EntityBuilder::new()).unwrap();
+    world
+        .insert(
+            id,
+            Cancel {
+                receiver: Mutex::new(Some(done_rx)),
+            },
+        )
+        .unwrap();
+    let (tx, rx) = mpsc::unbounded_channel();
+    let (acks, ack_rx) = crossbeam_channel::unbounded();
+    drop(acks);
+    let (mut pending, mut saves) = (0, 0);
+    let result = save_on_shutdown(&mut world, &tx, &ack_rx, &mut pending, &mut saves, &done_tx);
+    assert!(done_tx.is_closed());
+    assert!(rx.is_empty());
+    assert!(
+        result.as_ref().unwrap_err().contains("cancelled"),
+        "{result:?}"
+    );
+    assert_eq!((pending, saves), (0, 0));
+}
+
 #[tokio::test]
 async fn capture_failure_preserves_the_last_save_and_pending_delta() {
     use musce_core::__private::serde;
@@ -27,7 +73,8 @@ async fn capture_failure_preserves_the_last_save_and_pending_delta() {
     world.insert(item, Price(f64::NAN)).unwrap();
     let (tx, mut rx) = mpsc::unbounded_channel();
     let (mut pending, mut saves) = (0, 0);
-    let error = send_snapshot(&mut world, &tx, &mut pending, &mut saves).unwrap_err();
+    let (done_tx, _done_rx) = oneshot::channel();
+    let error = send_snapshot(&mut world, &tx, &mut pending, &mut saves, &done_tx).unwrap_err();
     assert!(error.contains("price"), "{error}");
     assert!(error.contains(&format!("{item:?}")), "{error}");
     assert_eq!((pending, saves), (0, 0));
@@ -42,7 +89,7 @@ async fn capture_failure_preserves_the_last_save_and_pending_delta() {
     assert!(!restored.contains(other));
 
     world.insert(item, Price(7.0)).unwrap();
-    send_snapshot(&mut world, &tx, &mut pending, &mut saves).unwrap();
+    send_snapshot(&mut world, &tx, &mut pending, &mut saves, &done_tx).unwrap();
     let retry = rx.try_recv().unwrap();
     assert_eq!(retry.deletes, [removed]);
     let mut ids: Vec<_> = retry.entities.iter().map(|blob| blob.id).collect();
@@ -118,7 +165,9 @@ async fn writer_retains_save_cause_after_snapshot_channel_closes() {
         let result = writer.await.unwrap();
         let mut pending = 1;
         let mut saves = 1;
-        let send_error = send_snapshot(&mut world, &snap_tx, &mut pending, &mut saves).unwrap_err();
+        let (done_tx, _done_rx) = oneshot::channel();
+        let send_error =
+            send_snapshot(&mut world, &snap_tx, &mut pending, &mut saves, &done_tx).unwrap_err();
         assert!(send_error.contains("persistence channel closed"));
         assert_eq!(pending, 1);
         assert_eq!(saves, 1);
@@ -169,7 +218,7 @@ async fn tick_loop_stops_on_failed_or_disconnected_ack() {
         drop(ack_tx);
         let (_inbox_tx, inbox_rx) = tokio::sync::mpsc::channel(8);
         let (event_tx, _event_rx) = tokio::sync::mpsc::channel(8);
-        let (cold_tx, _cold_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (cold_tx, _cold_rx) = mpsc::channel(8);
         let (account_tx, _account_rx) = tokio::sync::mpsc::channel(8);
         let (_result_tx, result_rx) = crossbeam_channel::unbounded();
         let (done_tx, done_rx) = oneshot::channel();
@@ -222,7 +271,16 @@ async fn shutdown_settles_successes_then_saves_final_delta() {
     let sim = tokio::task::spawn_blocking(move || {
         let mut pending = 1;
         let mut saves = 1;
-        save_on_shutdown(&mut world, &snap_tx, &ack_rx, &mut pending, &mut saves).unwrap();
+        let (done_tx, _done_rx) = oneshot::channel();
+        save_on_shutdown(
+            &mut world,
+            &snap_tx,
+            &ack_rx,
+            &mut pending,
+            &mut saves,
+            &done_tx,
+        )
+        .unwrap();
         assert_eq!(pending, 0);
         assert_eq!(saves, 2);
         let remaining = world.snapshot();
@@ -254,11 +312,11 @@ async fn shutdown_settles_successes_then_saves_final_delta() {
 async fn cold_task_drains_writes_after_events_close() {
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
     store.kv_init().await.unwrap();
-    let (cold_tx, cold_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (cold_tx, cold_rx) = mpsc::channel(3);
     let (event_tx, event_rx) = tokio::sync::mpsc::channel(8);
     for (key, value) in [("first", "one"), ("second", "two"), ("first", "three")] {
         cold_tx
-            .send(ColdOp::Write {
+            .try_send(ColdOp::Write {
                 key: key.into(),
                 bytes: value.as_bytes().to_vec(),
                 conn: ConnectionId(1),
@@ -270,4 +328,140 @@ async fn cold_task_drains_writes_after_events_close() {
     cold_task(store.clone(), cold_rx, event_tx, |_| Ok(String::new())).await;
     assert_eq!(store.kv_get("first").await.unwrap().unwrap(), b"three");
     assert_eq!(store.kv_get("second").await.unwrap().unwrap(), b"two");
+}
+
+#[tokio::test]
+async fn cold_admission_refuses_whole_commands_and_keeps_ticking() {
+    use musce_proto::{ConnectionSecurity, Input, Output, ServerMsg, TransportKind};
+
+    let mut app = test_app();
+    app.seed = |world| {
+        world.spawn(EntityBuilder::new()).unwrap();
+    };
+    app.choose_actor = |world, _| {
+        world
+            .query::<&musce_core::Id>()
+            .iter()
+            .next()
+            .map(|id| id.0)
+    };
+    app.commands.register_sequence(
+        "write",
+        musce_action::Gate::Open,
+        |args| Ok(args.split_whitespace().map(str::to_owned).collect()),
+        |ctx, step| {
+            for byte in step.bytes() {
+                ctx.cold_write("page", vec![byte]);
+            }
+        },
+    );
+    let mut config = headless_config(Duration::from_millis(1), 10_000);
+    config.limits.max_incoming_per_tick = 1;
+    config.limits.cold_capacity = 3;
+    let mut sim = start_sim(config, app);
+    let connection = ConnectionId(1);
+    for input in [
+        Input::Connected {
+            caps: Default::default(),
+            security: ConnectionSecurity::plaintext(None, TransportKind::RawTcp),
+        },
+        Input::line("@play"),
+        Input::line("write ab xy c"),
+        Input::line("write z"),
+    ] {
+        sim.inbox_tx
+            .try_send(Incoming { connection, input })
+            .unwrap();
+    }
+
+    // Leave the cold worker idle. Only one slot remains for xy, then none for z.
+    for _ in 0..2 {
+        loop {
+            let event = tokio::time::timeout(Duration::from_secs(2), sim.event_rx.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            if let Output::Server(ServerMsg::Event {
+                kind: EventKind::Feedback,
+                text,
+                ..
+            }) = event.output
+                && text.contains("busy")
+            {
+                assert_eq!(event.to, connection);
+                break;
+            }
+        }
+    }
+    sim.shutdown.store(true, Ordering::Relaxed);
+    let snapshot = sim.snap_rx.recv().await.unwrap();
+    sim.ack_tx.send(Ack::Saved(snapshot.deletes)).unwrap();
+    let report = sim.done_rx.await.unwrap().unwrap();
+    sim.sim.await.unwrap();
+    assert!(report.ticks >= 4);
+    for byte in b"abc" {
+        let ColdOp::Write { bytes, .. } = sim.cold_rx.try_recv().unwrap() else {
+            panic!("expected a write");
+        };
+        assert_eq!(bytes, [*byte]);
+    }
+    assert!(sim.cold_rx.is_empty());
+    assert!(sim.event_rx.is_empty());
+}
+
+#[tokio::test]
+async fn decoder_panic_closes_admission_and_drains_accepted_writes_in_order() {
+    use musce_proto::{Output, ServerMsg};
+
+    static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    store.kv_init().await.unwrap();
+    store.kv_put("page", b"initial").await.unwrap();
+    let (cold_tx, cold_rx) = mpsc::channel(4);
+    let (event_tx, mut event_rx) = mpsc::channel(1);
+    let read = |id| ColdOp::Read {
+        key: "page".into(),
+        conn: ConnectionId(id),
+        kind: EventKind::Narration,
+    };
+    let write = |id| ColdOp::Write {
+        key: "page".into(),
+        conn: ConnectionId(id),
+        bytes: vec![id as u8],
+    };
+    for op in [read(1), write(2), read(3), write(4)] {
+        cold_tx.try_send(op).unwrap();
+    }
+    let worker = tokio::spawn(cold_task(store.clone(), cold_rx, event_tx, |_| {
+        CALLS.fetch_add(1, Ordering::Relaxed);
+        panic!("decoder fault")
+    }));
+    tokio::time::timeout(Duration::from_secs(2), cold_tx.closed())
+        .await
+        .unwrap();
+    assert!(matches!(
+        cold_tx.try_send(write(5)),
+        Err(mpsc::error::TrySendError::Closed(_))
+    ));
+    for id in 1..=4 {
+        let event = event_rx.recv().await.unwrap();
+        assert_eq!(event.to, ConnectionId(id));
+        let Output::Server(ServerMsg::Event {
+            kind: EventKind::Feedback,
+            text,
+            ..
+        }) = event.output
+        else {
+            panic!("expected feedback");
+        };
+        if id == 2 || id == 4 {
+            assert_eq!(text, "You finish writing.");
+        } else {
+            assert!(text.contains("unavailable"), "{text}");
+        }
+    }
+    let panic = worker.await.unwrap_err().into_panic();
+    assert_eq!(panic.downcast_ref::<&str>(), Some(&"decoder fault"));
+    assert_eq!(CALLS.load(Ordering::Relaxed), 1);
+    assert_eq!(store.kv_get("page").await.unwrap().unwrap(), [4]);
 }

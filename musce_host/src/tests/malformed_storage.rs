@@ -97,24 +97,24 @@ async fn cold_read_failure_reports_feedback_and_worker_serves_next_op() {
         "INSERT INTO kv (key, value) VALUES ('malformed', 42)",
     );
     assert!(store.kv_get("malformed").await.is_err());
-    let (cold_tx, cold_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (cold_tx, cold_rx) = mpsc::channel(3);
     let (event_tx, mut event_rx) = tokio::sync::mpsc::channel(8);
     cold_tx
-        .send(ColdOp::Read {
+        .try_send(ColdOp::Read {
             key: "malformed".into(),
             conn: ConnectionId(1),
             kind: EventKind::Narration,
         })
         .unwrap();
     cold_tx
-        .send(ColdOp::Write {
+        .try_send(ColdOp::Write {
             key: "valid".into(),
             bytes: b"readable".to_vec(),
             conn: ConnectionId(1),
         })
         .unwrap();
     cold_tx
-        .send(ColdOp::Read {
+        .try_send(ColdOp::Read {
             key: "valid".into(),
             conn: ConnectionId(1),
             kind: EventKind::Narration,

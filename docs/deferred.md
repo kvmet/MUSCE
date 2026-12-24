@@ -68,3 +68,15 @@ or when a game needs such keys. Decide how to encode or reject those keys
 without stranding [cold content](architecture/cold-storage.md). Check existing
 references and round trips on both stores. Check preference text for the same
 restriction before a transfer.
+
+## Host runtime
+
+### Store reuse after cancellation
+
+Revisit when a caller needs to restart immediately after cancelling
+[`run`](architecture/concurrency.md). A write can race cancellation or
+already be in flight. Until then, set the shutdown flag and await `run`
+before reusing the store. Require a way to wait for the old writers or
+prevent them from committing after restart. Test with a blocked write to
+an entity that the replacement host saves. Releasing the old write must
+leave the newer value intact.

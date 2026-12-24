@@ -133,8 +133,9 @@ Bootstrap validates every superuser ID before deciding whether to create an
 operator. Both stores require a nonnull primary key. SQLite also checks for
 null IDs in existing tables and accepts only integer 0 or 1 for `su`, even
 when another row holds a valid superuser. PostgreSQL uses a boolean column.
-Accepted account operations drain after the sim exits, even when their
-outcomes cannot be delivered.
+The account worker finishes accepted mutations even after the sim exits
+or the [login veto](authorization.md) panics. A veto panic closes the queue
+and refuses pending logins.
 
 `AccountStore` is a trait beside `Persistence` and `KvStore`, implemented on both
 backends and forwarded through `WorldStore`. Its methods are `accounts_init`,

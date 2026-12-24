@@ -11,7 +11,9 @@
 The WebSocket protocol carries typed login and password-change messages. Secret fields have redacted diagnostics, replies are typed, and the web
 client uses private password inputs. Full line input is redacted in diagnostics
 because local raw TCP compatibility commands can still contain passwords. Username
-and password byte limits apply before account work is queued.
+and password byte limits apply before account work is queued. Creating an
+[operator](authorization.md#the-operator-seed) requires a password limit of
+at least 32 bytes and enabled `musce_host` info logging.
 
 Listener binding is atomic and failures propagate before the first tick. Network
 shutdown cancels pending handshakes, then allows five seconds total to drain
@@ -20,8 +22,10 @@ the shared outbox and close connections. See
 
 Raw TCP lines, WebSocket frames and messages, pending handshakes, live connections,
 handshake time, writes, per-connection output, shared input and output queues,
-queued account work, and incoming messages per tick all have configurable positive
-limits. A slow consumer is disconnected on mailbox overflow or write timeout.
+queued account and cold work, and incoming messages per tick have configurable
+positive limits. The shared inbox, outbox, account and cold queues and each
+connection's mailbox must fit within `tokio::sync::Semaphore::MAX_PERMITS`.
+A slow consumer is disconnected on mailbox overflow or write timeout.
 Shared output overflow stops the sim rather than hiding lost committed output. The
 per-tick budget of incoming messages prevents continuous input from starving
 systems. A first-message timeout still depends on a deployment policy that forbids

@@ -17,8 +17,9 @@ and world durability have separate completion gates.
   connection. Presentation `Capabilities` remain separate and cannot assert
   security properties.
 - Every login verifies a password; no transport grants authority. A store with no
-  superuser is seeded with an `operator` account whose random password is logged
-  once at boot. Loopback raw TCP alone proves nothing, because a web page in a
+  superuser needs room for a 32-byte password and `musce_host` info logging
+  enabled to [seed an operator](authorization.md#the-operator-seed). Boot logs
+  the password once. Loopback raw TCP alone proves nothing, because a web page in a
   local browser can POST command lines to that port. A lost operator password is
   recovered by deleting the `operator` row; the next boot seeds a new one.
 - Browser password operations use typed messages, redacted secret wrappers, typed
@@ -33,7 +34,7 @@ and world durability have separate completion gates.
   it grants no authority.
 - Limits cover TCP lines, WebSocket frames and messages, pending handshakes, live
   connections, handshake time, write time, per-connection output, net-to-sim input,
-  sim-to-net output, queued account work, credential byte length, and incoming
+  sim-to-net output, queued account and cold work, credential size, and incoming
   messages per tick.
 - Mailbox overflow or a write timeout closes that connection. A full shared
   output queue stops the sim because silently losing committed narration or replies
@@ -41,8 +42,9 @@ and world durability have separate completion gates.
   systems and persistence scheduling live under continuous input.
 - Argon2id hashing and verification run off the sim thread. The bounded serial
   account task permits one active password job and rejects excess queued work
-  without leaving a session pending. If the account task or the cold task ends
-  while the sim runs, the sim stops and `run` returns the error.
+  without leaving a session pending. A login veto or cold decoder panic closes
+  the affected queue and stops the sim. The worker drains accepted writes
+  before propagating the panic.
 - Malformed stored password hashes produce operational errors and a generic public
   refusal. The warning for an unparseable WebSocket frame logs the error category
   and position, never the error text, which can quote a value from the frame.
@@ -57,9 +59,10 @@ and world durability have separate completion gates.
 The concrete transport defaults are 16 KiB TCP lines, 1 MiB WebSocket messages,
 256 KiB WebSocket frames, 64 pending handshakes, 1024 live connections, 256
 outbound messages per connection, 1024 incoming messages, 1024 shared outbound
-messages, 128 incoming messages per tick, 64 account operations, 1024-byte passwords, and
-10-second handshake and write deadlines. Applications may configure them, but zero
-values fail startup. The username rule (1 to 32 bytes of `a-z`, `0-9`, `_`, `-`) is
+messages, 128 incoming messages per tick, 64 account operations, 1024 cold
+operations, 1024-byte passwords, and 10-second handshake and write deadlines.
+Zero limits and channel capacities above Tokio's maximum fail startup.
+The username rule (1 to 32 bytes of `a-z`, `0-9`, `_`, `-`) is
 fixed by the `Username` type, not configured.
 
 ## Next decision: protected remote access

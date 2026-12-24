@@ -123,7 +123,7 @@ async fn rejected_and_failed_saves_leave_active_preferences_intact() {
     connect(&mut d, &mut world, id);
     login(&mut d, id, AccountId::generate(), &[("screenreader", "on")]);
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
-    let (cold, _) = tokio::sync::mpsc::unbounded_channel();
+    let (cold, _) = tokio::sync::mpsc::channel(1);
     let (tx, _rx) = tokio::sync::mpsc::channel(1);
     tx.try_send(edit(&mut d, &mut world, id, "@settings screenreader on"))
         .unwrap();

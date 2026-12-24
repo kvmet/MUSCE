@@ -18,6 +18,24 @@ fn config(tcp: Option<SocketAddr>, websocket: Option<SocketAddr>) -> NetworkConf
         websocket.map(|addr| WebSocketListenerConfig::new(addr, vec![])),
     )
 }
+
+#[tokio::test]
+async fn reject_oversized_mailboxes_before_binding() {
+    let mut cfg = config(Some("127.0.0.1:0".parse().unwrap()), None);
+    let (it, _ir) = tokio::sync::mpsc::channel(1);
+    let (_ot, orr) = tokio::sync::mpsc::channel(1);
+    cfg.limits.outbound_capacity = tokio::sync::Semaphore::MAX_PERMITS;
+    let network = musce_net::start(cfg.clone(), it.clone(), orr)
+        .await
+        .unwrap();
+    cfg.tcp.as_mut().unwrap().addr = network.bound().tcp.unwrap();
+    cfg.limits.outbound_capacity += 1;
+    let (_ot, orr) = tokio::sync::mpsc::channel(1);
+    let error = musce_net::start(cfg, it, orr).await.err().unwrap();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    network.shutdown().await.unwrap();
+}
+
 #[tokio::test]
 async fn partial_tcp_line_survives_outbound_event() {
     let (it, mut ir) = tokio::sync::mpsc::channel(32);

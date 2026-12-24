@@ -22,12 +22,16 @@ use crate::interaction::{classified_to_wire, partial_from_wire, performed_to_wir
 use crate::session::{CredentialLimits, Sessions, resolve_actor};
 use crate::{App, InteractionCtx, TickCtx};
 
-/// A host-level async op a command produced, routed by the sim loop to the task
-/// that owns the resource it touches: a cold read/write to the cold task, or an
-/// account op to the account task.
+/// Keep each command's cold requests together so the host can admit all or none.
 pub(crate) enum HostOp {
-    Cold(ColdOp),
+    Cold(ConnectionId, Vec<ColdOp>),
     Account(AccountOp),
+}
+
+impl HostOp {
+    fn cold(conn: ConnectionId, requests: Vec<ColdOp>) -> Option<Self> {
+        (!requests.is_empty()).then_some(Self::Cold(conn, requests))
+    }
 }
 
 /// The session floor as the tick's systems read it.
@@ -389,7 +393,7 @@ impl Dispatch {
                 ),
                 Queued::Perform(perform) => self.run_perform(id, perform, world, emit),
             };
-            ops.extend(dispatched.cold.into_iter().map(HostOp::Cold));
+            ops.extend(HostOp::cold(id, dispatched.cold));
             if dispatched.performed
                 && let Some(actor) = actor
             {
@@ -548,7 +552,7 @@ impl Dispatch {
             {
                 ops.into_iter().map(HostOp::Account).collect()
             } else {
-                dispatch_through_actor(
+                let result = dispatch_through_actor(
                     &mut self.observations,
                     &self.floor,
                     &self.app.admin,
@@ -557,11 +561,8 @@ impl Dispatch {
                     rest,
                     world,
                     emit,
-                )
-                .cold
-                .into_iter()
-                .map(HostOp::Cold)
-                .collect()
+                );
+                HostOp::cold(id, result.cold).into_iter().collect()
             }
         } else {
             match self.app.commands.prepare(line) {
@@ -588,7 +589,7 @@ impl Dispatch {
                     if !result.refused {
                         self.queues.remove(&id);
                     }
-                    result.cold.into_iter().map(HostOp::Cold).collect()
+                    HostOp::cold(id, result.cold).into_iter().collect()
                 }
                 Err(reason) => {
                     emit(Outgoing::event(id, EventKind::Feedback, reason));

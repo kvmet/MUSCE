@@ -4,7 +4,7 @@ use tokio::net::TcpListener;
 #[tokio::test]
 async fn bind_failure_prevents_game_seed() {
     let occupied = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = store_with_operator().await;
     let mut app = test_app();
     app.seed = |_| panic!("game must not seed after a bind failure");
     let mut config = Config::headless();
@@ -23,13 +23,47 @@ async fn host_return_releases_network_listeners() {
     let reservation = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = reservation.local_addr().unwrap();
     drop(reservation);
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = store_with_operator().await;
     let mut config = Config::headless();
     config.network.tcp = Some(TcpListenerConfig::new(addr));
     run(store, config, Arc::new(AtomicBool::new(true)), test_app())
         .await
         .unwrap();
     assert!(TcpListener::bind(addr).await.is_ok());
+}
+
+#[tokio::test]
+async fn system_panic_reports_the_cause_and_releases_the_listener() {
+    let mut app = test_app();
+    app.systems.push(|_| panic!("system fault"));
+    let (addr, shutdown, running) = start_host(store_with_operator().await, app).await;
+    let error = stops_with_error(shutdown, running).await;
+    assert!(error.contains("sim thread panicked"), "{error}");
+    assert!(error.contains("system fault"), "{error}");
+    TcpListener::bind(addr).await.unwrap();
+}
+
+#[tokio::test]
+async fn resource_panic_after_the_final_save_fails_the_run_and_releases_the_listener() {
+    struct Fault;
+    impl Drop for Fault {
+        fn drop(&mut self) {
+            panic!("resource drop fault");
+        }
+    }
+    let store = store_with_operator().await;
+    let mut app = test_app();
+    app.seed = |world| {
+        world.spawn(EntityBuilder::new()).unwrap();
+        world.insert_resource(Fault);
+    };
+    let (addr, shutdown, running) = start_host(store.clone(), app).await;
+    shutdown.store(true, Ordering::Relaxed);
+    let error = running.await.unwrap().unwrap_err().to_string();
+    assert!(error.contains("sim thread panicked"), "{error}");
+    assert!(error.contains("resource drop fault"), "{error}");
+    assert_eq!(store.load().await.unwrap().entities.len(), 1);
+    TcpListener::bind(addr).await.unwrap();
 }
 
 /// Boot the host on a free loopback raw TCP port against `store`.
@@ -53,10 +87,9 @@ async fn start_host(
     (addr, shutdown, running)
 }
 
-/// An in-memory store holding one account, `builder`, with password `secret`.
+/// The account `builder` has password `secret`.
 async fn store_with_builder() -> WorldStore {
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
-    store.accounts_init().await.unwrap();
+    let store = store_with_operator().await;
     let mut builder = musce_auth::Account::new("builder".parse().unwrap());
     builder.credential = Some(musce_auth::Credential::hash("secret").unwrap());
     store.account_upsert(&builder).await.unwrap();
@@ -78,7 +111,7 @@ async fn connect_raw_tcp(addr: std::net::SocketAddr) -> tokio::net::TcpStream {
 #[tokio::test]
 async fn http_post_to_raw_tcp_runs_no_command() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = store_with_operator().await;
     let (addr, shutdown, running) = start_host(store.clone(), test_app()).await;
     let mut stream = connect_raw_tcp(addr).await;
     let body = "@account new intruder takeover\n";
@@ -167,7 +200,7 @@ async fn a_dead_cold_task_stops_the_run_with_an_error() {
             ctx.cold_read("page", EventKind::Narration);
         });
     app.decode_cold = |_| panic!("decoder fault");
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = store_with_operator().await;
     let (addr, shutdown, running) = start_host(store, app).await;
     let mut stream = connect_raw_tcp(addr).await;
     stream.write_all(b"@play\nscribble\n").await.unwrap();

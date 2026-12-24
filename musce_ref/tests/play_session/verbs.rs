@@ -14,6 +14,7 @@ async fn inscribe_then_read_a_book_round_trips_cold_storage() {
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
+    let _log = BootLog::capture();
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -68,6 +69,7 @@ async fn attack_wears_a_foe_down_then_kills_it() {
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
+    let _log = BootLog::capture();
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -120,6 +122,7 @@ async fn put_examine_and_get_a_coin_from_the_chest() {
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
+    let _log = BootLog::capture();
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -186,6 +189,7 @@ async fn give_a_coin_to_the_drone() {
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
+    let _log = BootLog::capture();
     let handle = tokio::spawn(run(
         store.clone(),
         config,

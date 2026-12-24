@@ -53,7 +53,10 @@ closes the inbox, late input ends reads while writes continue.
 The sim-to-net output channel is also bounded. Overflow stops the sim because
 dropping output after mutation would hide a delivery failure. Each connection
 has a separate bounded mailbox. Mailbox overflow or a write timeout closes
-only the affected connection.
+only the affected connection. The sim checks for a closed outbox each tick
+so a network failure also stops a silent world. The sim never waits for room
+in the [cold queue](cold-storage.md). Each command's requests fit together
+or the host refuses the whole batch.
 
 Fixed order means deterministic ticks: reproducible bugs and sane resolution
 order. The app injects its systems as `App.systems` (a `fn(&mut SystemCtx)`
@@ -89,16 +92,21 @@ state advanced by app logic is a component, not context, and stays out of
 
 The writer stops at its first failed save, discarding queued later deltas. The sim
 stops with an error on a failed acknowledgement or persistence channel closure.
-The account task and the cold task run app code (the login veto, the cold
-decoder). If either ends while the sim runs, the sim stops on its next tick and
-`run` returns an error holding the task's panic message.
-On shutdown, successful outstanding saves settle before one final snapshot is
-submitted and confirmed. A pending failure aborts that final submission. Accepted
-account and cold operations drain before the host returns, even after the sim has
-dropped their outcome receivers. The host then awaits network shutdown, which
-drains queued output and releases listeners and connections before `run` returns.
-Bind failures prevent the sim from starting. See
-[persistence.md](persistence.md).
+If the login veto or cold decoder panics, the worker closes its queue, refuses
+remaining logins or reads and processes accepted writes in order. The sim
+detects the closed queue on the next tick. The worker resumes the panic after
+draining so the host can report the cause.
+
+On shutdown the sim settles pending saves before submitting and confirming
+one [final snapshot](persistence.md). The host waits for the workers, joins
+the sim thread and awaits network shutdown. A panic during sim cleanup fails
+the run. A network timeout cannot mask a capture error or a worker panic.
+A writer error takes precedence.
+
+Dropping the `run` future closes the report receiver. The sim checks for
+cancellation before seeding, at tick boundaries, after systems run and before
+submitting a snapshot. Cancellation can race a write. To reuse the store,
+set the shutdown flag and await `run`.
 
 ### Randomness
 
@@ -148,7 +156,8 @@ seeding or the first tick.
 The returned `Network` owns listeners, pending WebSocket handshakes, routing, and
 connection tasks; `bound()` exposes the actual addresses.
 
-Configuration caps live connections and concurrent WebSocket handshakes. Each
+Startup checks the outbound mailbox capacity against Tokio's channel limit
+before binding. Configuration caps live connections and pending handshakes. Each
 handshake has a deadline. Raw TCP and WebSocket input have explicit framing limits;
 WebSocket also applies its Origin policy before a connection is registered.
 

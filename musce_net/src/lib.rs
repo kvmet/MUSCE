@@ -175,6 +175,12 @@ pub async fn start(
 }
 
 fn validate(config: &NetworkConfig) -> io::Result<()> {
+    if config.limits.outbound_capacity > tokio::sync::Semaphore::MAX_PERMITS {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "outbound_capacity exceeds the channel limit",
+        ));
+    }
     let positive = [
         config.limits.max_connections,
         config.limits.max_pending_handshakes,

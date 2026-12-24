@@ -167,6 +167,7 @@ async fn a_patrolling_sentry_moves_with_no_input() {
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
+    let _log = BootLog::capture();
     let handle = tokio::spawn(run(
         store.clone(),
         config,
@@ -210,6 +211,7 @@ async fn a_torch_burns_out_and_cries_in_the_room() {
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
+    let _log = BootLog::capture();
     let handle = tokio::spawn(run(
         store.clone(),
         config,

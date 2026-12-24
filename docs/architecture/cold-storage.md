@@ -38,14 +38,20 @@ model already leaves room for it without a migration.
   the normal event outbox **straight to the reader's connection** (no round-trip back
   through the sim, since a read mutates nothing). Decoding a fetched value into
   deliverable text is **app knowledge** (the app encoded it), so it is an injected
-  `App.decode_cold` the task calls; the engine still interprets nothing. A panic in the
-  decoder ends the cold task, which stops the sim and makes `run` return the error. A read of an
-  absent key delivers a blank-page line, not an error. The task applies same-key ops in
+  `App.decode_cold` the task calls. An absent key delivers a blank-page line.
+  A decoder panic closes the queue and stops the sim. The worker refuses
+  remaining reads and finishes accepted writes before propagating the panic.
+  The task applies same-key ops in
   issue order (read-your-writes, no lost writes), free today from the single consumer;
   parallelize only if measured queue pressure requires it, preserving that
   *per-key* order (route by `hash(key)`).
   This is the task's processing order, distinct from the cold-data-first write
   sequencing below (which concerns only content-derived keys).
+- **Queue limit.** `RuntimeLimits.cold_capacity` counts waiting operations
+  (1024 by default), regardless of payload size. The host reserves space for
+  all cold requests from one command without waiting. If the batch cannot
+  fit, the host queues none of it and sends feedback to the caller. World
+  changes made by the command stand.
 - **No cascade, no cross-store transaction.** A deleted entity does **not** delete
   `kv` rows: a row may be shared, so its lifetime is not entity-scoped. Orphans (a `kv`
   row no entity references) are an accepted storage cost; a GC pass (mark-sweep over

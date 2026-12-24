@@ -8,6 +8,7 @@
 //! the connection. This is the account analogue of the cold-content task. See
 //! `docs/architecture/authorization.md`.
 
+use std::panic::{catch_unwind, resume_unwind};
 use std::sync::Arc;
 
 use musce_action::{CapRegistry, CapSet, Preference};
@@ -29,6 +30,7 @@ pub(crate) fn operator_username() -> Username {
 /// once. A store that holds a superuser is left as it is.
 pub(crate) async fn seed_operator(
     store: &WorldStore,
+    max_password_bytes: usize,
 ) -> Result<Option<Secret>, Box<dyn std::error::Error + Send + Sync>> {
     let username = operator_username();
     if store.any_superuser().await? {
@@ -47,13 +49,26 @@ pub(crate) async fn seed_operator(
         return Ok(None);
     }
     let password = generate_password();
-    let hashed = password.clone();
-    let credential = tokio::task::spawn_blocking(move || Credential::hash(&hashed)).await??;
+    if password.len() > max_password_bytes {
+        return Err(format!(
+            "the generated operator password requires {} bytes, but max_password_bytes is {max_password_bytes}",
+            password.len()
+        )
+        .into());
+    }
+    if !crate::operator_log_enabled() {
+        return Err(
+            "enable info logging for musce_host to receive the initial operator password".into(),
+        );
+    }
+    let (credential, password) =
+        tokio::task::spawn_blocking(move || (Credential::hash(&password), Secret::new(password)))
+            .await?;
     let mut operator = Account::new(username);
     operator.su = true;
-    operator.credential = Some(credential);
+    operator.credential = Some(credential?);
     store.account_upsert(&operator).await?;
-    Ok(Some(Secret::new(password)))
+    Ok(Some(password))
 }
 
 /// A restricted view of an account handed to the app's login veto: identity and the
@@ -238,15 +253,28 @@ pub(crate) async fn account_task(
     mut ops: Receiver<AccountOp>,
     outcomes: crossbeam_channel::Sender<AccountOutcome>,
 ) {
+    let mut veto_panic = None;
     while let Some(op) = ops.recv().await {
         let response = op.response();
         let mut outcome = match op {
+            AccountOp::Authenticate { conn, .. } if veto_panic.is_some() => {
+                AccountOutcome::refused(conn, "Authentication failed.")
+            }
             AccountOp::Authenticate {
                 conn,
                 username,
                 password,
                 ..
-            } => authenticate(&store, &caps, veto, conn, username, password).await,
+            } => {
+                let check_login = |view: &AccountView| {
+                    catch_unwind(|| veto(view)).unwrap_or_else(|panic| {
+                        ops.close();
+                        veto_panic = Some(panic);
+                        Err("Authentication failed.".into())
+                    })
+                };
+                authenticate(&store, &caps, check_login, conn, username, password).await
+            }
             AccountOp::Create {
                 conn,
                 username,
@@ -296,6 +324,9 @@ pub(crate) async fn account_task(
         // Accepted mutations must finish even after the sim drops its receiver.
         let _ = outcomes.send(outcome);
     }
+    if let Some(panic) = veto_panic {
+        resume_unwind(panic);
+    }
 }
 
 /// Resolve an account's grant names to a `CapSet`, logging any the vocabulary no
@@ -315,7 +346,7 @@ fn resolve_caps(caps: &CapRegistry, account: &Account) -> CapSet {
 async fn authenticate(
     store: &WorldStore,
     caps: &CapRegistry,
-    veto: LoginVeto,
+    veto: impl FnOnce(&AccountView) -> Result<(), String>,
     conn: ConnectionId,
     username: Username,
     password: String,
@@ -631,6 +662,88 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn veto_panic_refuses_logins_and_drains_accepted_mutations_in_order() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::sync::mpsc::error::TrySendError;
+        use tokio::time::{Duration, timeout};
+
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+        let veto: LoginVeto = |_| {
+            CALLS.fetch_add(1, Ordering::Relaxed);
+            panic!("veto fault");
+        };
+        let store = store().await;
+        create(&store, ConnectionId(1), name("alice"), "secret".into()).await;
+        let builder = Account::new(name("builder"));
+        store.account_upsert(&builder).await.unwrap();
+        let (ops, pending) = tokio::sync::mpsc::channel(8);
+        let (outcomes, replies) = crossbeam_channel::unbounded();
+        let login = || AccountOp::Authenticate {
+            conn: ConnectionId(1),
+            username: name("alice"),
+            password: "secret".into(),
+            response: AccountResponse::Credential(CredentialKind::Login),
+        };
+        let grant = |cap: &str, add| AccountOp::Grant {
+            conn: ConnectionId(2),
+            target: builder.username.clone(),
+            cap: cap.into(),
+            add,
+        };
+        for op in [
+            login(),
+            grant("build", true),
+            login(),
+            grant("unknown", true),
+            grant("build", false),
+        ] {
+            ops.try_send(op).unwrap();
+        }
+        // A held permit keeps the drain open until we check admission.
+        let permit = ops.reserve().await.unwrap();
+        let worker = account_task(store.clone(), Arc::new(caps()), veto, pending, outcomes);
+        let task = tokio::spawn(worker);
+        timeout(Duration::from_secs(5), ops.closed()).await.unwrap();
+        assert!(matches!(
+            ops.try_send(login()),
+            Err(TrySendError::Closed(_))
+        ));
+        drop(permit);
+        let error = task.await.unwrap_err();
+        assert!(
+            error.is_panic() && error.to_string().contains("veto fault"),
+            "{error}"
+        );
+        assert_eq!(CALLS.load(Ordering::Relaxed), 1);
+
+        let mut replies = replies.into_iter();
+        let refused = |out: AccountOutcome| {
+            assert!(!out.accepted);
+            assert!(matches!(out.effect, AccountEffect::Authentication(None)));
+            assert!(matches!(
+                out.response,
+                AccountResponse::Credential(CredentialKind::Login)
+            ));
+        };
+        let refreshed = |out: AccountOutcome, count| {
+            assert!(out.accepted, "{}", out.line);
+            let AccountEffect::Refresh(authz) = out.effect else {
+                panic!("missing refresh")
+            };
+            assert_eq!(authz.caps.len(), count);
+        };
+        refused(replies.next().unwrap());
+        refreshed(replies.next().unwrap(), 1);
+        refused(replies.next().unwrap());
+        let invalid = replies.next().unwrap();
+        assert!(!invalid.accepted && invalid.line.contains("no capability"));
+        refreshed(replies.next().unwrap(), 0);
+        assert!(replies.next().is_none());
+        let builder = store.account_by_id(&builder.id).await.unwrap().unwrap();
+        assert!(builder.caps.is_empty());
+    }
+
+    #[tokio::test]
     async fn authenticate_binds_a_known_account_with_resolved_caps() {
         let store = store().await;
         create(&store, ConnectionId(1), name("builder"), "secret".into()).await;
@@ -667,34 +780,35 @@ mod tests {
     #[tokio::test]
     async fn first_seed_stores_a_credential_for_the_returned_password() {
         let store = store().await;
-        let password = seed_operator(&store)
+        let username = operator_username();
+        let logging = crate::tests::enable_operator_log();
+        let error = seed_operator(&store, 31).await.unwrap_err().to_string();
+        assert!(error.contains("max_password_bytes"), "{error}");
+        let unseeded = store.account_by_username(&username).await.unwrap();
+        assert!(unseeded.is_none());
+        let password = seed_operator(&store, 32)
             .await
             .unwrap()
             .expect("a store with no superuser is seeded")
             .expose();
         assert_eq!(password.len(), 32);
         assert!(password.bytes().all(|byte| byte.is_ascii_hexdigit()));
-        let operator = store
-            .account_by_username(&operator_username())
-            .await
-            .unwrap()
-            .unwrap();
+        let operator = store.account_by_username(&username).await.unwrap().unwrap();
         assert!(operator.su);
-        assert!(
-            operator
-                .credential
-                .as_ref()
-                .unwrap()
-                .verify(&password)
-                .unwrap()
-        );
+        let login = authenticate(
+            &store,
+            &caps(),
+            admit,
+            ConnectionId(1),
+            username.clone(),
+            password,
+        )
+        .await;
+        assert!(login.accepted, "{}", login.line);
 
-        assert!(seed_operator(&store).await.unwrap().is_none());
-        let unchanged = store
-            .account_by_username(&operator_username())
-            .await
-            .unwrap()
-            .unwrap();
+        drop(logging);
+        assert!(seed_operator(&store, 31).await.unwrap().is_none());
+        let unchanged = store.account_by_username(&username).await.unwrap().unwrap();
         assert_eq!(
             unchanged, operator,
             "a second boot leaves the operator as stored"
@@ -708,7 +822,7 @@ mod tests {
         stranded.su = true;
         store.account_upsert(&stranded).await.unwrap();
 
-        let error = seed_operator(&store).await.unwrap_err().to_string();
+        let error = seed_operator(&store, 32).await.unwrap_err().to_string();
         assert!(error.contains("\"operator\" has no password"), "{error}");
         assert!(error.contains("delete its row"), "{error}");
         let stored = store

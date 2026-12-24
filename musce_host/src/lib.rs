@@ -46,6 +46,8 @@ pub struct RuntimeLimits {
     /// Maximum observations per tick across all listeners.
     pub observation_capacity: usize,
     pub account_capacity: usize,
+    /// Number of cold reads and writes waiting for the store.
+    pub cold_capacity: usize,
     pub max_incoming_per_tick: usize,
     /// The most bare commands one connection may have waiting to run.
     pub max_queued_commands: usize,
@@ -59,6 +61,7 @@ impl Default for RuntimeLimits {
             event_capacity: 1024,
             observation_capacity: musce_action::ObservationQueue::DEFAULT_CAPACITY,
             account_capacity: 64,
+            cold_capacity: 1024,
             max_incoming_per_tick: 128,
             max_queued_commands: 16,
             max_password_bytes: 1024,
@@ -161,38 +164,22 @@ pub struct App {
     pub admin: CommandTable,
     pub seed: Seed,
     pub choose_actor: ChooseActor,
-    /// Tick-loop systems, run in order every tick through the phase pipeline. A
-    /// `Vec` so the runtime runs N by construction; empty for an app with no
-    /// simulation.
+    /// Systems run in registration order every tick.
     pub systems: Vec<System>,
-    /// Registers the app's own component/relation types on a fresh world, before
-    /// load or seed. The runtime calls this so a wanderer (or any app type)
-    /// deserializes and persists. No-op for an app that adds no types.
+    /// Register app components and relations before loading or seeding a world.
     pub register: Register,
     /// Builds and activates the canonical affordance vocabulary once at boot,
     /// after app world-type registration. The runtime injects the resulting
     /// immutable registry into every command and system context.
     pub affordances: BuildAffordances,
-    /// The app's capability vocabulary, interned to `CapId`s while it wired its
-    /// gates. Shared (`Arc`) so the off-thread account task resolves an account's
-    /// grant names against the same registry the gates use, so a gate's id and a
-    /// grant's id denote the same capability. Immutable once the app is built (all
-    /// registration happens during construction). Empty for an app with no
-    /// capability-gated verbs. See `docs/architecture/authorization.md`.
+    /// Account grants and command gates must resolve names to the same capability IDs.
     pub caps: Arc<CapRegistry>,
     pub settings: Arc<musce_action::SettingRegistry>,
-    /// The app's login veto, run off-thread after a connection's account passes the
-    /// engine's hard gate (`Disabled` refused): `Ok(())` admits, `Err(reason)`
-    /// refuses with a shown reason. It can only further restrict, never lift a hard
-    /// refusal. An app that does not gate logins uses `|_| Ok(())`. See
-    /// `docs/architecture/authorization.md`.
+    /// Refuse an otherwise valid login with a reason to show the player.
+    /// A panic stops the host after the account worker drains accepted mutations.
     pub login_veto: LoginVeto,
-    /// Turns a cold-store value's opaque bytes into the text delivered to a reader.
-    /// Injected because decoding is app knowledge (the app encoded the bytes on
-    /// write), so the engine's cold task never interprets a cold value: it calls
-    /// this. `Ok` is the body to deliver, `Err` a line shown when the bytes will not
-    /// decode. The reference app reads UTF-8; an app with a different cold encoding
-    /// supplies its own. See `docs/architecture/persistence.md`.
+    /// Decode cold bytes into text or an error to show the reader.
+    /// A panic stops the host after the cold worker drains accepted writes.
     pub decode_cold: fn(&[u8]) -> Result<String, String>,
     /// Project the world into a pointing client's containment snapshot for an
     /// actor: the perceivable tree rooted at its room, with each entity's name and
@@ -221,9 +208,16 @@ enum Ack {
     Failed { dirty: Vec<EntityId>, error: String },
 }
 
+fn operator_log_enabled() -> bool {
+    tracing::event_enabled!(tracing::Level::INFO, message)
+}
+
 /// Boot, run the tick loop until `shutdown` is set, then save and stop.
 /// The sim thread validates and owns the world. The async host owns the stores
 /// and waits for validation before creating the operator.
+/// Enable info events for `musce_host` to receive a fresh operator's password.
+/// Set `shutdown` and await this future before reusing the store. Cancelling
+/// the future can leave already accepted writes in flight.
 pub async fn run(
     store: WorldStore,
     config: Config,
@@ -240,27 +234,22 @@ pub async fn run(
     let (ack_tx, ack_rx) = crossbeam_channel::unbounded::<Ack>();
     let (done_tx, done_rx) = oneshot::channel::<Result<RunReport, String>>();
 
-    // The net <-> sim boundary: bounded incoming messages in, bounded events out.
     let (inbox_tx, inbox_rx) = mpsc::channel::<Incoming>(config.limits.inbox_capacity);
     let (event_tx, event_rx) = mpsc::channel::<Outgoing>(config.limits.event_capacity);
 
-    // The cold-store boundary: cold requests out (tokio mpsc, drained by the cold
-    // task, which holds the store the sim never does). Its results ride the same
-    // event outbox straight to the reader, so the sim never sees the completion.
-    let (cold_tx, cold_rx) = tokio::sync::mpsc::unbounded_channel::<ColdOp>();
+    // Cold replies go straight to the reader through the shared outbox.
+    let (cold_tx, cold_rx) = mpsc::channel::<ColdOp>(config.limits.cold_capacity);
     let cold_event_tx = event_tx.clone();
-    // A fn pointer, copied out before `app` moves into the sim thread.
     let decode_cold = app.decode_cold;
 
-    // The account boundary: ops out to the off-thread account task, outcomes back to
-    // the *sim* (unlike cold results, which go straight to the reader) because they
-    // mutate sim-owned session state. Copied out before `app` moves into the sim.
+    // Account outcomes return to the sim because they change sessions.
     let (account_op_tx, account_op_rx) = mpsc::channel::<AccountOp>(config.limits.account_capacity);
     let (account_result_tx, account_result_rx) = crossbeam_channel::unbounded::<AccountOutcome>();
     let account_caps = app.caps.clone();
     let login_veto = app.login_veto;
 
     let network_config = config.network.clone();
+    let max_password_bytes = config.limits.max_password_bytes;
     let (validated_tx, validated_rx) = oneshot::channel();
     let (start_tx, start_rx) = oneshot::channel();
     let sim = std::thread::Builder::new()
@@ -295,7 +284,7 @@ pub async fn run(
 
     let startup = async {
         validated_rx.await??;
-        if let Some(password) = seed_operator(&store).await? {
+        if let Some(password) = seed_operator(&store, max_password_bytes).await? {
             let (username, password) = (operator_username(), password.expose());
             tracing::info!(
                 "Created superuser account \"{username}\" with password {password}. Log in \
@@ -311,8 +300,7 @@ pub async fn run(
         Ok(network) => network,
         Err(error) => {
             drop(start_tx);
-            sim.join()
-                .map_err(|_| "sim thread panicked during startup")?;
+            sim.join().map_err(sim_panic)?;
             return Err(error);
         }
     };
@@ -336,41 +324,72 @@ pub async fn run(
         .send(())
         .map_err(|_| "sim stopped before startup")?;
 
-    // Drain background work even when boot or the final save fails.
+    // All workers must finish their accepted writes even if the sim failed.
     let report = done_rx.await;
-    let persisted = persist.await; // ends once the sim thread drops snap_tx
-    // The cold and account tasks end when the sim drops their op senders; awaiting
-    // drains any buffered work (a final `inscribe`'s bytes, an in-flight account
-    // upsert) to durability, the same reason the snapshot writer is awaited.
+    let persisted = persist.await;
     let cold_ended = cold.await;
     let account_ended = account.await;
-    let _ = sim.join();
+    let sim_ended = sim.join();
     let network_result = network.shutdown().await;
     // The writer retains the save cause even if the sim saw a closed snapshot
     // channel before it could receive the failure acknowledgement.
     persisted??;
-    network_result?;
-    // A join error holds the panic that ended the task, which the sim cannot see.
-    if let Err(error) = account_ended {
-        return Err(format!("{ACCOUNT_TASK_STOPPED}: {error}").into());
-    }
-    if let Err(error) = cold_ended {
-        return Err(format!("{COLD_TASK_STOPPED}: {error}").into());
-    }
-    report?.map_err(Box::<dyn std::error::Error + Send + Sync>::from)
+    let outcome = if let Err(panic) = sim_ended {
+        Err(sim_panic(panic))
+    } else if let Err(error) = account_ended {
+        Err(format!("{ACCOUNT_TASK_STOPPED}: {error}"))
+    } else if let Err(error) = cold_ended {
+        Err(format!("{COLD_TASK_STOPPED}: {error}"))
+    } else {
+        report?
+    };
+    finish_run(outcome, network_result)
 }
 
 const ACCOUNT_TASK_STOPPED: &str = "account task stopped";
 const COLD_TASK_STOPPED: &str = "cold task stopped";
+const OUTBOX_CLOSED: &str = "event outbox closed";
+
+fn sim_panic(payload: Box<dyn std::any::Any + Send>) -> String {
+    let cause = payload
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| payload.downcast_ref::<&str>().copied())
+        .unwrap_or("non-string panic");
+    format!("sim thread panicked: {cause}")
+}
+
+fn finish_run(
+    outcome: Result<RunReport, String>,
+    network: std::io::Result<()>,
+) -> Result<RunReport, Box<dyn std::error::Error + Send + Sync>> {
+    match (outcome, network) {
+        (Err(reason), Err(error)) if reason != OUTBOX_CLOSED => {
+            Err(format!("{reason}. Network shutdown also failed: {error}").into())
+        }
+        (_, Err(error)) => Err(error.into()),
+        (result, Ok(())) => result.map_err(Into::into),
+    }
+}
 
 fn validate_config(config: &Config) -> Result<(), std::io::Error> {
     let limits = &config.limits;
+    for (name, capacity) in [
+        ("inbox_capacity", limits.inbox_capacity),
+        ("event_capacity", limits.event_capacity),
+        ("account_capacity", limits.account_capacity),
+        ("cold_capacity", limits.cold_capacity),
+    ] {
+        if !(1..=tokio::sync::Semaphore::MAX_PERMITS).contains(&capacity) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("{name} must be positive and within the channel limit"),
+            ));
+        }
+    }
     if config.save_every == 0
         || config.tick_interval.is_zero()
-        || limits.inbox_capacity == 0
-        || limits.event_capacity == 0
         || limits.observation_capacity == 0
-        || limits.account_capacity == 0
         || limits.max_incoming_per_tick == 0
         || limits.max_queued_commands == 0
         || limits.max_password_bytes == 0
@@ -408,37 +427,31 @@ async fn persistence_task(
     Ok(())
 }
 
-/// Serves cold-store requests off the sim thread: this task is the only holder of
-/// the store on the async side. A `Read` fetches the key, hands the bytes to the
-/// app's `decode` (the engine interprets nothing), and delivers the result to the
-/// reader's connection through the shared event outbox; a `Write` overwrites the
-/// key and acks. Output waits for bounded outbox capacity. The task ends when the
-/// sim drops the request sender.
-///
-/// Ordering invariant: cold ops for the same key are applied in issue order, so a
-/// read observes a preceding write (read-your-writes) and two writes cannot reorder
-/// into a lost update. Today this is free: one task draining one channel is a total
-/// order. If the cold path is ever parallelized for throughput (several workers, or a
-/// store read-pool once `SqliteStore` leaves `max_connections(1)`), it must preserve
-/// *per-key* order, e.g. route by `hash(key)` so one key stays on one worker while
-/// distinct keys run concurrently. This is independent of world sharding: a parallel
-/// cold path needs it even unsharded, and a zone-sharded world without a parallel
-/// cold path does not.
+/// A single consumer keeps reads and writes to each key in issue order.
+/// After a decoder panic, finish accepted writes before resuming the panic.
 async fn cold_task(
     store: WorldStore,
-    mut cold_rx: UnboundedReceiver<ColdOp>,
+    mut cold_rx: mpsc::Receiver<ColdOp>,
     event_tx: mpsc::Sender<Outgoing>,
     decode: fn(&[u8]) -> Result<String, String>,
 ) {
+    const READ_UNAVAILABLE: &str = "Reading is unavailable.";
+    let mut decoder_panic = None;
     while let Some(op) = cold_rx.recv().await {
         let outgoing = match op {
+            ColdOp::Read { conn, .. } if decoder_panic.is_some() => {
+                Outgoing::event(conn, EventKind::Feedback, READ_UNAVAILABLE)
+            }
             ColdOp::Read { key, conn, kind } => {
                 let (kind, body) = match store.kv_get(&key).await {
-                    // The value is opaque bytes; only the app knows how to read
-                    // them, so decoding is the injected app fn, never done here.
-                    Ok(Some(bytes)) => match decode(&bytes) {
-                        Ok(text) => (kind, text),
-                        Err(line) => (EventKind::Feedback, line),
+                    Ok(Some(bytes)) => match std::panic::catch_unwind(|| decode(&bytes)) {
+                        Ok(Ok(text)) => (kind, text),
+                        Ok(Err(line)) => (EventKind::Feedback, line),
+                        Err(panic) => {
+                            cold_rx.close();
+                            decoder_panic = Some(panic);
+                            (EventKind::Feedback, READ_UNAVAILABLE.into())
+                        }
                     },
                     Ok(None) => (
                         EventKind::Feedback,
@@ -467,6 +480,9 @@ async fn cold_task(
         };
         let _ = event_tx.send(outgoing).await;
     }
+    if let Some(panic) = decoder_panic {
+        std::panic::resume_unwind(panic);
+    }
 }
 
 fn load_world(mut loaded: Loaded, register: Register) -> Result<World, String> {
@@ -494,14 +510,17 @@ fn load_world(mut loaded: Loaded, register: Register) -> Result<World, String> {
     Ok(world)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Each channel endpoint moves into the sim once"
+)]
 fn sim_loop(
     mut world: World,
     snap_tx: UnboundedSender<Snapshot>,
     ack_rx: Receiver<Ack>,
     mut inbox_rx: mpsc::Receiver<Incoming>,
     event_tx: mpsc::Sender<Outgoing>,
-    cold_tx: UnboundedSender<ColdOp>,
+    cold_tx: mpsc::Sender<ColdOp>,
     account_op_tx: mpsc::Sender<AccountOp>,
     account_result_rx: Receiver<AccountOutcome>,
     shutdown: Arc<AtomicBool>,
@@ -509,6 +528,9 @@ fn sim_loop(
     app: App,
     done_tx: oneshot::Sender<Result<RunReport, String>>,
 ) {
+    if done_tx.is_closed() {
+        return;
+    }
     if world.entity_count() == 0 {
         (app.seed)(&mut world);
         tracing::info!("seeded starter world");
@@ -538,7 +560,9 @@ fn sim_loop(
     let mut saves: u64 = 0;
 
     let result = 'ticks: loop {
-        // Apply any saves that completed since last tick.
+        if done_tx.is_closed() {
+            return;
+        }
         loop {
             match ack_rx.try_recv() {
                 Ok(ack) => {
@@ -553,13 +577,15 @@ fn sim_loop(
             }
         }
 
-        // Each task ends only after the sim drops its sender, so a closed channel
-        // here means the task failed and its requests would go unanswered.
+        // Quiet ticks can lose a worker or networking without sending anything.
         if account_op_tx.is_closed() {
             break Err(ACCOUNT_TASK_STOPPED.into());
         }
         if cold_tx.is_closed() {
             break Err(COLD_TASK_STOPPED.into());
+        }
+        if event_tx.is_closed() {
+            break Err(OUTBOX_CLOSED.into());
         }
 
         if shutdown.load(Ordering::Relaxed) {
@@ -569,6 +595,7 @@ fn sim_loop(
                 &ack_rx,
                 &mut pending_saves,
                 &mut saves,
+                &done_tx,
             );
         }
 
@@ -578,14 +605,12 @@ fn sim_loop(
             now: SystemTime::now(),
         };
 
-        // One emit sink for the whole tick, shared by the dispatcher and the
-        // system pipeline: both route semantic output to the same outbox.
         let mut output_error = None;
         let mut emit = |out| {
             if let Err(error) = event_tx.try_send(out) {
                 let reason = match error {
                     mpsc::error::TrySendError::Full(_) => "event outbox reached its limit",
-                    mpsc::error::TrySendError::Closed(_) => "event outbox closed",
+                    mpsc::error::TrySendError::Closed(_) => OUTBOX_CLOSED,
                 };
                 if output_error.is_none() {
                     tracing::error!(%reason, "cannot deliver output; stopping sim");
@@ -594,9 +619,7 @@ fn sim_loop(
             }
         };
 
-        // Apply account outcomes from the off-thread task: each feeds a line back
-        // and may bind or refresh a session. Applied before draining the inbox so a
-        // login that completed last tick is in force for this tick's messages.
+        // Apply completed logins before processing this tick's commands.
         while let Ok(outcome) = account_result_rx.try_recv() {
             dispatch.apply_account_outcome(outcome, &mut emit);
         }
@@ -605,9 +628,6 @@ fn sim_loop(
         let ops = dispatch.start_tick(&mut world, &mut emit);
         route_host_ops(ops, &mut dispatch, &cold_tx, &account_op_tx, &mut emit);
 
-        // Drain the inbox: the only entry point for external mutation. The loop
-        // holds no command knowledge; it hands each incoming message to the dispatcher
-        // and routes the host ops that come back.
         for _ in 0..config.limits.max_incoming_per_tick {
             let Ok(incoming) = inbox_rx.try_recv() else {
                 break;
@@ -617,6 +637,9 @@ fn sim_loop(
         }
 
         dispatch.run_systems(&mut world, &ctx, &mut emit);
+        if done_tx.is_closed() {
+            return;
+        }
         if let Err(reason) = dispatch.check_output() {
             tracing::error!(%reason, "simulation output failed");
             break Err(reason.into());
@@ -627,8 +650,13 @@ fn sim_loop(
 
         since_save += 1;
         if since_save >= config.save_every {
-            if let Err(error) = send_snapshot(&mut world, &snap_tx, &mut pending_saves, &mut saves)
-            {
+            if let Err(error) = send_snapshot(
+                &mut world,
+                &snap_tx,
+                &mut pending_saves,
+                &mut saves,
+                &done_tx,
+            ) {
                 break Err(error);
             }
             since_save = 0;
@@ -644,23 +672,32 @@ fn sim_loop(
     let _ = done_tx.send(result.map(|()| RunReport { ticks: tick, saves }));
 }
 
-/// Send each host op to the task that owns its resource: a cold read/write to the
-/// cold task, an account op to the account task, exactly as snapshots flow to the
-/// persistence task.
+/// Commands have already run. A refusal applies only to the queued work.
 fn route_host_ops(
     ops: Vec<HostOp>,
     dispatch: &mut Dispatch,
-    cold_tx: &UnboundedSender<ColdOp>,
+    cold_tx: &mpsc::Sender<ColdOp>,
     account_op_tx: &mpsc::Sender<AccountOp>,
     emit: &mut impl FnMut(Outgoing),
 ) {
     for op in ops {
         match op {
-            HostOp::Cold(c) => {
-                if cold_tx.send(c).is_err() {
-                    tracing::error!("cold request channel closed; dropping request");
+            HostOp::Cold(conn, requests) => match cold_tx.try_reserve_many(requests.len()) {
+                Ok(permits) => {
+                    for (permit, request) in permits.zip(requests) {
+                        permit.send(request);
+                    }
                 }
-            }
+                Err(error) => {
+                    let line = match error {
+                        mpsc::error::TrySendError::Full(_) => {
+                            "Storage is busy. No reads or writes were queued for this command."
+                        }
+                        mpsc::error::TrySendError::Closed(_) => "Storage is unavailable.",
+                    };
+                    emit(Outgoing::event(conn, EventKind::Feedback, line));
+                }
+            },
             HostOp::Account(a) => {
                 if let Err(error) = account_op_tx.try_send(a) {
                     let outcome = match error {
@@ -708,10 +745,15 @@ fn send_snapshot(
     snap_tx: &UnboundedSender<Snapshot>,
     pending: &mut u32,
     saves: &mut u64,
+    done_tx: &oneshot::Sender<Result<RunReport, String>>,
 ) -> Result<(), String> {
     let snap = world
         .try_snapshot()
         .map_err(|error| format!("world snapshot failed: {error}"))?;
+    // App serializers can run past cancellation.
+    if done_tx.is_closed() {
+        return Err("host cancelled during snapshot capture".into());
+    }
     if let Err(error) = snap_tx.send(snap) {
         let dirty: Vec<_> = error.0.entities.iter().map(|entity| entity.id).collect();
         world.remark_dirty(&dirty);
@@ -728,6 +770,7 @@ fn save_on_shutdown(
     ack_rx: &Receiver<Ack>,
     pending: &mut u32,
     saves: &mut u64,
+    done_tx: &oneshot::Sender<Result<RunReport, String>>,
 ) -> Result<(), String> {
     // A failed prior save makes the final delta unsafe to commit.
     while *pending > 0 {
@@ -736,7 +779,10 @@ fn save_on_shutdown(
             .map_err(|_| "persistence acknowledgement channel closed")?;
         apply_ack(world, ack, pending)?;
     }
-    send_snapshot(world, snap_tx, pending, saves)?;
+    if done_tx.is_closed() {
+        return Err("host cancelled before final save".into());
+    }
+    send_snapshot(world, snap_tx, pending, saves, done_tx)?;
     let ack = ack_rx
         .recv()
         .map_err(|_| "final save acknowledgement channel closed")?;
