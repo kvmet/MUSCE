@@ -1,6 +1,102 @@
 use super::*;
-use crate::kinds::Container;
+use crate::kinds::{Container, Creature};
 use crate::verbs::{examine, inventory, look};
+
+use musce::action::{SettingRegistry, Settings};
+
+fn private_look(f: &mut Fixture, args: &str) -> String {
+    look_text(&mut f.world, f.actor, args, &Settings::default())
+}
+
+fn spoken() -> Settings {
+    let mut settings = Settings::default();
+    let registry = SettingRegistry::default();
+    let change = registry.get("screenreader").unwrap().parse("on").unwrap();
+    settings.apply_temporary(&change);
+    settings
+}
+
+fn look_text(world: &mut World, actor: EntityId, args: &str, settings: &Settings) -> String {
+    let out = run(world, actor, |c| look(c, args));
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].event.to, Audience::Connection(ConnectionId(1)));
+    out[0].event.body.text(settings).unwrap()
+}
+
+#[test]
+fn look_separates_objects_and_beings_and_omits_the_viewer() {
+    let mut f = fixture();
+    f.world.insert(f.hall, Name("Stone Hall".into())).unwrap();
+    f.world
+        .insert(f.hall, Description("The floor is worn smooth.".into()))
+        .unwrap();
+    let chest = spawn(&mut f.world, |b| {
+        b.add(Container);
+        b.add(Name("a wooden chest".into()));
+    });
+    let sentry = spawn(&mut f.world, |b| {
+        b.add(Creature);
+        b.add(Name("a clockwork sentry".into()));
+    });
+    let player = spawn(&mut f.world, |b| {
+        b.add(Player);
+        b.add(Name("Kade".into()));
+        b.add(Description("Kade wears a red scarf.".into()));
+    });
+    for thing in [chest, sentry, f.key, player] {
+        f.world.move_entity(thing, f.hall).unwrap();
+    }
+    assert_eq!(
+        private_look(&mut f, ""),
+        "Stone Hall\nThe floor is worn smooth.\n\nYou see a wooden chest and a brass key.\n\
+         A clockwork sentry stands here.\nKade stands here.\n\nExits: north"
+    );
+    assert_eq!(private_look(&mut f, "at Kade"), "Kade wears a red scarf.");
+}
+
+#[test]
+fn look_distinguishes_appearance_from_visible_contents() {
+    let mut f = fixture();
+    let chest = spawn(&mut f.world, |b| {
+        b.add(Container);
+        b.add(Name("a wooden chest".into()));
+        b.add(Description("The lid is open.".into()));
+    });
+    f.world.move_entity(chest, f.hall).unwrap();
+    assert_eq!(private_look(&mut f, "in chest"), "It is empty.");
+    f.world.move_entity(f.key, chest).unwrap();
+    for args in ["chest", "at chest", "AT   a wooden chest"] {
+        assert_eq!(private_look(&mut f, args), "The lid is open.");
+    }
+    assert_eq!(
+        private_look(&mut f, "in chest"),
+        "It contains: a brass key."
+    );
+    f.world.move_entity(chest, f.actor).unwrap();
+    assert_eq!(
+        private_look(&mut f, "IN chest"),
+        "It contains: a brass key."
+    );
+    f.world.insert(chest, Locus).unwrap();
+    assert_eq!(
+        private_look(&mut f, "in chest"),
+        "You can't look inside that."
+    );
+    let out = run(&mut f.world, f.actor, |c| examine(c, "chest"));
+    assert_eq!(self_feedback(&out), ["The lid is open."]);
+}
+
+#[test]
+fn look_prompts_for_missing_targets_and_rejects_invalid_ones() {
+    let mut f = fixture();
+    assert_eq!(private_look(&mut f, "at"), "Look at what?");
+    assert_eq!(private_look(&mut f, "in"), "Look in what?");
+    assert_eq!(private_look(&mut f, "at key"), "You don't see that here.");
+    assert_eq!(
+        private_look(&mut f, "in north"),
+        "You can't look inside that."
+    );
+}
 
 #[test]
 fn look_lists_exits_and_contents() {
@@ -91,7 +187,7 @@ fn examine_a_container_reveals_its_contents() {
 }
 
 #[test]
-fn look_with_an_argument_examines() {
+fn look_with_an_argument_describes_the_target() {
     let mut f = fixture();
     f.world.move_entity(f.actor, f.garden).unwrap();
     let out = run(&mut f.world, f.actor, |c| look(c, "key"));
@@ -122,5 +218,70 @@ fn inventory_lists_held_things_and_reports_empty() {
         self_feedback(&out)
             .iter()
             .any(|t| t.contains("carrying") && t.contains("a brass key"))
+    );
+}
+
+#[test]
+fn screenreader_preserves_description_and_handles_missing_sections() {
+    let mut f = fixture();
+    assert_eq!(
+        look_text(&mut f.world, f.actor, "", &spoken()),
+        "a stone hall\nExits: north."
+    );
+    let empty = spawn(&mut f.world, |b| {
+        b.add(Locus);
+    });
+    f.world.move_entity(f.actor, empty).unwrap();
+    assert_eq!(
+        private_look(&mut f, ""),
+        "An indistinct space.\n\nExits: none"
+    );
+    assert_eq!(
+        look_text(&mut f.world, f.actor, "", &spoken()),
+        "An indistinct space.\nExits: none."
+    );
+    f.world.insert(empty, Name("Where?".into())).unwrap();
+    assert_eq!(
+        look_text(&mut f.world, f.actor, "", &spoken()),
+        "Where?\nExits: none."
+    );
+}
+
+#[test]
+fn seeded_room_has_two_layouts_and_private_targeted_views() {
+    let mut world = World::new();
+    crate::systems::register(&mut world);
+    crate::seed::seed(&mut world);
+    let actor = crate::seed::choose_actor(&world, None).unwrap();
+    let out = run(&mut world, actor, |ctx| look(ctx, ""));
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].event.to, Audience::Connection(ConnectionId(1)));
+    let normal = Settings::default();
+    let spoken = spoken();
+    let mut layout = |args: &str, settings: &Settings| look_text(&mut world, actor, args, settings);
+    assert_eq!(layout("at book", &spoken), layout("journal", &normal));
+    assert_eq!(layout("in chest", &spoken), "It is empty.");
+
+    let room = world.enclosing_locus(actor).unwrap();
+    world
+        .insert(room, Name("Renamed after look".into()))
+        .unwrap();
+    let body = &out[0].event.body;
+    assert_eq!(
+        body.text(&normal).unwrap(),
+        "Stone Hall\n\
+         The flagstones are worn smooth by centuries of travel.\n\n\
+         You see a wooden chest, a copper coin, a leather journal and a guttering torch.\n\
+         A patrol drone stands here.\n\
+         A clockwork sentry stands here.\n\n\
+         Exits: north, down"
+    );
+    assert_eq!(
+        body.text(&spoken).unwrap(),
+        "Stone Hall.\n\
+         The flagstones are worn smooth by centuries of travel.\n\
+         Objects: a wooden chest, a copper coin, a leather journal and a guttering torch.\n\
+         Present: a patrol drone and a clockwork sentry.\n\
+         Exits: north and down."
     );
 }

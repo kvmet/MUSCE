@@ -98,7 +98,7 @@ impl Dispatch {
     ) -> Result<Self, RegistryError> {
         let affordances = (app.affordances)(world, &app.caps)?;
         Ok(Self {
-            floor: Sessions::with_credential_limits(credential_limits),
+            floor: Sessions::new(credential_limits, app.settings.clone()),
             app,
             affordances,
             queues: BTreeMap::new(),
@@ -167,9 +167,39 @@ impl Dispatch {
     /// wherever it is online (a completed grant/revoke), as the outcome directs.
     pub fn apply_account_outcome(
         &mut self,
-        outcome: AccountOutcome,
+        mut outcome: AccountOutcome,
         emit: &mut impl FnMut(Outgoing),
     ) {
+        match outcome.effect {
+            AccountEffect::Preference(account, change) => {
+                if outcome.accepted {
+                    self.floor.refresh_preference(account, &change);
+                }
+                if !self.floor.belongs_to(outcome.conn, account) {
+                    return;
+                }
+            }
+            AccountEffect::Authentication(Some(login)) => {
+                self.floor.bind(outcome.conn, login.authz);
+                self.floor
+                    .load_preferences(outcome.conn, login.preferences, &mut outcome.line);
+            }
+            AccountEffect::Authentication(None) | AccountEffect::ClearPending => {
+                self.floor.clear_pending(outcome.conn)
+            }
+            AccountEffect::Feedback => {}
+            AccountEffect::Refresh(authz) => self.floor.refresh(authz),
+            AccountEffect::PasswordChanged(account) => {
+                self.floor.clear_pending(outcome.conn);
+                for ended in self.floor.end_sessions(account, Some(outcome.conn)) {
+                    emit(Outgoing::event(
+                        ended,
+                        EventKind::Feedback,
+                        "The password for this account changed. Log in again.",
+                    ));
+                }
+            }
+        }
         match outcome.response {
             AccountResponse::Event => emit(Outgoing::event(
                 outcome.conn,
@@ -184,27 +214,6 @@ impl Dispatch {
                     message: outcome.line,
                 }),
             )),
-        }
-        match outcome.effect {
-            AccountEffect::Feedback => {}
-            AccountEffect::ClearPending => self.floor.clear_pending(outcome.conn),
-            AccountEffect::Authentication(authz) => {
-                self.floor.clear_pending(outcome.conn);
-                if let Some(authz) = authz {
-                    self.floor.bind(outcome.conn, authz);
-                }
-            }
-            AccountEffect::Refresh(authz) => self.floor.refresh(authz),
-            AccountEffect::PasswordChanged(account) => {
-                self.floor.clear_pending(outcome.conn);
-                for ended in self.floor.end_sessions(account, Some(outcome.conn)) {
-                    emit(Outgoing::event(
-                        ended,
-                        EventKind::Feedback,
-                        "The password for this account changed. Log in again.",
-                    ));
-                }
-            }
         }
     }
 
@@ -225,7 +234,7 @@ impl Dispatch {
             },
             ctx.tick,
             ctx.now,
-            &mut deliver(emit),
+            &mut deliver(&self.floor, emit),
         );
     }
 
@@ -455,9 +464,9 @@ impl Dispatch {
             world,
             &self.affordances,
             &actors,
-            Caller::new(actor, id, &verdict),
+            Caller::new(actor, id, &verdict).with_settings(self.floor.settings(id)),
             &action,
-            &mut deliver(emit),
+            &mut deliver(&self.floor, emit),
         );
         let committed = matches!(performed, Ok(PerformOutcome::Committed(_)));
         match performed {
@@ -579,15 +588,40 @@ fn dispatch_through_actor(
         world,
         affordances,
         &actors,
-        Caller::new(actor, id, &verdict),
+        Caller::new(actor, id, &verdict).with_settings(floor.settings(id)),
         line,
-        &mut deliver(emit),
+        &mut deliver(floor, emit),
     )
 }
 
 /// Hand the action layer's resolved events to the connection channel.
-fn deliver(emit: &mut impl FnMut(Outgoing)) -> impl FnMut(musce_action::Delivery) + '_ {
-    |delivery| emit(Outgoing::event(delivery.to, delivery.kind, delivery.text))
+fn deliver<'a>(
+    floor: &'a Sessions,
+    emit: &'a mut impl FnMut(Outgoing),
+) -> impl FnMut(musce_action::Delivery) + 'a {
+    move |delivery| {
+        let to = delivery.to;
+        let text = match delivery.body {
+            musce_action::Body::Text(text) => text,
+            musce_action::Body::View(view) => {
+                if !floor.is_live(to) {
+                    return;
+                }
+                match view.render(floor.settings(to)).text() {
+                    Ok(text) => text,
+                    Err(reason) => {
+                        tracing::error!(?to, ?reason, "presentation limit exceeded");
+                        return emit(Outgoing::event(
+                            to,
+                            EventKind::Feedback,
+                            "This message was too large to display.",
+                        ));
+                    }
+                }
+            }
+        };
+        emit(Outgoing::event(to, delivery.kind, text));
+    }
 }
 
 #[cfg(test)]

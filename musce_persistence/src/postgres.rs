@@ -218,6 +218,9 @@ impl AccountStore for PostgresStore {
         sqlx::query(sqlx::AssertSqlSafe(accounts_table_ddl("BOOLEAN")))
             .execute(&self.pool)
             .await?;
+        sqlx::query(crate::PREFERENCES_DDL)
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 
@@ -264,6 +267,27 @@ impl AccountStore for PostgresStore {
         .bind(serde_json::to_string(&account.app_data)?)
         .execute(&self.pool)
         .await?;
+        Ok(())
+    }
+
+    async fn preferences(&self, id: &AccountId) -> Result<Vec<(String, String)>> {
+        Ok(sqlx::query_as(crate::READ_PREFERENCES)
+            .bind(id.to_string())
+            .fetch_all(&self.pool)
+            .await?)
+    }
+
+    async fn set_preference(&self, id: &AccountId, key: &str, value: Option<&str>) -> Result<()> {
+        let query = match value {
+            Some(value) => sqlx::query(crate::SAVE_PREFERENCE)
+                .bind(id.to_string())
+                .bind(key)
+                .bind(value),
+            None => sqlx::query(crate::RESET_PREFERENCE)
+                .bind(id.to_string())
+                .bind(key),
+        };
+        query.execute(&self.pool).await?;
         Ok(())
     }
 

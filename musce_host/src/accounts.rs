@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use musce_action::{CapRegistry, CapSet};
+use musce_action::{CapRegistry, CapSet, Preference};
 use musce_auth::{Account, AccountId, AccountStatus, Credential, Username, generate_password};
 use musce_core::Json;
 use musce_persistence::{AccountStore, WorldStore};
@@ -89,6 +89,11 @@ pub(crate) enum AccountOp {
         username: Username,
         password: String,
     },
+    SetPreference {
+        conn: ConnectionId,
+        account: AccountId,
+        change: Preference,
+    },
     /// Add or remove a capability on an account.
     Grant {
         conn: ConnectionId,
@@ -117,7 +122,9 @@ impl AccountOp {
     fn response(&self) -> AccountResponse {
         match self {
             Self::Authenticate { response, .. } | Self::SetPassword { response, .. } => *response,
-            Self::Create { .. } | Self::Grant { .. } => AccountResponse::Event,
+            Self::Create { .. } | Self::Grant { .. } | Self::SetPreference { .. } => {
+                AccountResponse::Event
+            }
         }
     }
 
@@ -125,6 +132,7 @@ impl AccountOp {
         let response = self.response();
         let conn = match &self {
             Self::Authenticate { conn, .. }
+            | Self::SetPreference { conn, .. }
             | Self::Create { conn, .. }
             | Self::Grant { conn, .. }
             | Self::SetPassword { conn, .. } => *conn,
@@ -132,6 +140,9 @@ impl AccountOp {
         let effect = match self {
             Self::Authenticate { .. } => AccountEffect::Authentication(None),
             Self::SetPassword { .. } => AccountEffect::ClearPending,
+            Self::SetPreference {
+                account, change, ..
+            } => AccountEffect::Preference(account, change),
             Self::Create { .. } | Self::Grant { .. } => AccountEffect::Feedback,
         };
         AccountOutcome {
@@ -152,11 +163,17 @@ pub(crate) struct Authorization {
     pub su: bool,
 }
 
+pub(crate) struct Login {
+    pub authz: Authorization,
+    pub preferences: Vec<(String, String)>,
+}
+
 /// The session change produced by an account operation.
 pub(crate) enum AccountEffect {
     Feedback,
     ClearPending,
-    Authentication(Option<Authorization>),
+    Authentication(Option<Login>),
+    Preference(AccountId, Preference),
     Refresh(Authorization),
     /// The connection changed this account's password, which ends the account's
     /// other sessions.
@@ -235,6 +252,32 @@ pub(crate) async fn account_task(
                 username,
                 password,
             } => create(&store, conn, username, password).await,
+            AccountOp::SetPreference {
+                conn,
+                account,
+                change,
+            } => {
+                let result = store
+                    .set_preference(&account, change.key(), change.value())
+                    .await;
+                let line = match &result {
+                    Ok(()) => match change.value() {
+                        Some(value) => format!("Saved {}: {value}.", change.key()),
+                        None => format!("Reset {} to the default.", change.key()),
+                    },
+                    Err(error) => {
+                        tracing::error!(%account, key = change.key(), %error, "preference write failed");
+                        format!("Could not save {}.", change.key())
+                    }
+                };
+                AccountOutcome {
+                    conn,
+                    line,
+                    accepted: result.is_ok(),
+                    effect: AccountEffect::Preference(account, change),
+                    response: AccountResponse::Event,
+                }
+            }
             AccountOp::Grant {
                 conn,
                 target,
@@ -323,6 +366,13 @@ async fn authenticate(
         return AccountOutcome::refused(conn, reason);
     }
 
+    let preferences = match store.preferences(&account.id).await {
+        Ok(rows) => rows,
+        Err(error) => {
+            tracing::error!(%error, %username, "preference lookup failed");
+            return AccountOutcome::refused(conn, "Could not load settings. Login failed.");
+        }
+    };
     let authz = Authorization {
         account: account.id,
         caps: resolve_caps(caps, &account),
@@ -331,7 +381,7 @@ async fn authenticate(
     AccountOutcome {
         conn,
         line: format!("You are now logged in as {username}."),
-        effect: AccountEffect::Authentication(Some(authz)),
+        effect: AccountEffect::Authentication(Some(Login { authz, preferences })),
         response: AccountResponse::Event,
         accepted: true,
     }
@@ -591,6 +641,10 @@ mod tests {
             .unwrap();
         acc.caps.insert("build".into());
         store.account_upsert(&acc).await.unwrap();
+        store
+            .set_preference(&acc.id, "screenreader", Some("on"))
+            .await
+            .unwrap();
 
         let out = authenticate(
             &store,
@@ -601,9 +655,10 @@ mod tests {
             "secret".into(),
         )
         .await;
-        let AccountEffect::Authentication(Some(authz)) = out.effect else {
+        let AccountEffect::Authentication(Some(Login { authz, preferences })) = out.effect else {
             panic!("a known account authenticates")
         };
+        assert_eq!(preferences, [("screenreader".into(), "on".into())]);
         assert_eq!(authz.account, acc.id);
         assert!(!authz.su);
         assert_eq!(authz.caps.len(), 1, "the build grant resolved");

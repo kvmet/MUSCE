@@ -400,7 +400,7 @@ mod tests {
     fn room_narration(out: &[StagedEvent]) -> Vec<String> {
         out.iter()
             .filter(|o| matches!(o.event.to, Audience::Locus(_)))
-            .map(|o| o.event.text.clone())
+            .map(crate::event_text)
             .collect()
     }
 

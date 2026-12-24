@@ -23,15 +23,15 @@ use crate::perform::{AffordanceRegistry, PerformError, PerformOutcome};
 use crate::schema::Action;
 use crate::sessions::{NoSessions, SessionView};
 
-/// The acting principal a command runs under: the actor entity the connection
-/// drives, the connection that issued the command, and the account-scoped
-/// authorization verdict. Constructed as one value so those three inputs cannot
-/// drift between dispatch and the command context.
+static DEFAULT_SETTINGS: crate::Settings = crate::Settings::EMPTY;
+
+/// Authority and settings belong to the issuing connection even when it pilots another body.
 #[derive(Clone, Copy)]
 pub struct Caller<'a> {
     actor: EntityId,
     conn: ConnectionId,
     verdict: &'a Verdict,
+    settings: &'a crate::Settings,
 }
 
 impl<'a> Caller<'a> {
@@ -40,7 +40,13 @@ impl<'a> Caller<'a> {
             actor,
             conn,
             verdict,
+            settings: &DEFAULT_SETTINGS,
         }
+    }
+
+    pub fn with_settings(mut self, settings: &'a crate::Settings) -> Self {
+        self.settings = settings;
+        self
     }
 
     pub fn actor(&self) -> EntityId {
@@ -157,6 +163,10 @@ impl<'a> Ctx<'a> {
         self.caller.verdict()
     }
 
+    pub fn settings(&self) -> &'a crate::Settings {
+        self.caller.settings
+    }
+
     /// Whether this caller may exercise `cap`. This names the authorization result,
     /// not literal membership: superuser authority also permits the capability.
     pub fn permits(&self, cap: CapId) -> bool {
@@ -214,6 +224,14 @@ impl<'a> Ctx<'a> {
             self.conn(),
             kind,
             text,
+        )));
+    }
+
+    pub fn present_self(&mut self, kind: EventKind, view: impl crate::Present) {
+        self.out.push(StagedEvent::new(Event::present(
+            crate::Audience::Connection(self.conn()),
+            kind,
+            view,
         )));
     }
 

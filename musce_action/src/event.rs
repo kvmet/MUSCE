@@ -4,29 +4,53 @@
 //! the action layer, not `musce_proto`, because `Audience::Entity`/`Locus` address
 //! world entities and never cross to net: they are resolved to connections here,
 //! before output leaves the sim.
-//!
-//! `text` is a plain string today. The intended direction is genuinely *semantic*
-//! output (structured content a client renders its own way, for accessibility and
-//! for rich vs plain clients), which is why the type is kept separate from the
-//! wire form rather than being pre-rendered ANSI. Introducing that structure is
-//! deferred until a second renderer exists to define it: content flows through
-//! resolution unchanged and every construction site is funneled through these
-//! constructors and `Ctx`'s emit API, so `text: String` -> a structured body is a
-//! cheap, funneled change when a concrete consumer arrives, not a migration.
 
+use std::sync::Arc;
+
+use crate::{Present, RenderError, Settings};
 use musce_core::EntityId;
 use musce_proto::EventKind;
 
-/// A semantic, addressed piece of output. Kept semantic (not pre-rendered) so a
-/// richer client can render it its own way later.
+#[derive(Clone)]
+pub enum Body {
+    Text(String),
+    View(Arc<dyn Present>),
+}
+
+impl std::fmt::Debug for Body {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Text(text) => text.fmt(f),
+            Self::View(_) => f.write_str("View"),
+        }
+    }
+}
+
+impl Body {
+    pub fn text(&self, settings: &Settings) -> Result<String, RenderError> {
+        match self {
+            Self::Text(text) => Ok(text.clone()),
+            Self::View(view) => view.render(settings).text(),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Event {
     pub to: Audience,
     pub kind: EventKind,
-    pub text: String,
+    pub body: Body,
 }
 
 impl Event {
+    pub fn present(to: Audience, kind: EventKind, view: impl Present) -> Self {
+        Self {
+            to,
+            kind,
+            body: Body::View(Arc::new(view)),
+        }
+    }
+
     /// Convenience for the common case: text aimed at one connection.
     pub fn to_connection(
         id: musce_proto::ConnectionId,
@@ -36,7 +60,7 @@ impl Event {
         Event {
             to: Audience::Connection(id),
             kind,
-            text: text.into(),
+            body: Body::Text(text.into()),
         }
     }
 
@@ -47,7 +71,7 @@ impl Event {
         Event {
             to: Audience::Locus(locus),
             kind,
-            text: text.into(),
+            body: Body::Text(text.into()),
         }
     }
 
@@ -58,7 +82,7 @@ impl Event {
         Event {
             to: Audience::Entity(entity),
             kind,
-            text: text.into(),
+            body: Body::Text(text.into()),
         }
     }
 }
@@ -66,11 +90,11 @@ impl Event {
 /// An event resolved to one connection: the only output the action layer hands
 /// the host. It has no form for closing a connection or answering a typed
 /// client message, so a verb or handler cannot do either.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Delivery {
     pub to: musce_proto::ConnectionId,
     pub kind: EventKind,
-    pub text: String,
+    pub body: Body,
 }
 
 /// Who an event is for. `Entity`/`Locus` are resolved to `Connection`s by the

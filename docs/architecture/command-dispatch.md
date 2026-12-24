@@ -107,7 +107,8 @@ primitive is the **Event**: the output side of the boundary that takes incoming
 messages in and sends events out, addressed and typed.
 
 ```
-Event { to: Audience, kind: EventKind, .. }
+Event { to: Audience, kind: EventKind, body: Body }
+Body = Text(String) | View(Arc<dyn Present>)
 Audience  = Locus(id) | Entity(id) | Connection(id)
 EventKind = System | Feedback | Narration
 ```
@@ -140,10 +141,12 @@ no channel, which is correct until then. When the need lands, add the field and 
 - Successful first-person `say` and `wave` output is entity-addressed, so every
   connection driving the speaker receives it. Parse and lookup errors remain
   addressed only to the connection that issued the command.
-- `Say`/`Emote`/`look` are verbs that emit Events and mutate nothing.
-  Just as take/drop/give collapse to one `Move`, speech/emote/narrate collapse to
-  one emit. The difference: `Move` is a mutation (it changes the world) and emit is
-  not (it reports).
+- In `musce_ref`, `look` (or `l`) replies only to the issuing connection.
+  The room view shows the name and description when present, lists objects
+  separately from creatures and other players, and ends with exits. Arrival
+  through `go` uses the same view. `look <thing>` and `look at <thing>` show
+  appearance. `look in <container>` lists visible contents. Both `look in`
+  and `examine` respect the enclosing locus when showing contents.
 - Gating (a silence effect blocks speech) is a rule check in the `say` verb,
   as a take's reachability check is a guard on the `take` affordance. Gating is
   not a property of a mutation.
@@ -161,3 +164,20 @@ from live sessions and `Focus`; the action layer owns no session storage. Every
 event and exclusion in that buffer uses the same mapping and current world,
 including output queued before a focus change. Delivery preserves event order
 and finishes before the next system runs. Empty buffers build no audience index.
+
+## Per-connection presentation
+
+`Ctx::present_self` targets the issuing connection. A post-commit narrator
+uses `NarrationCtx::present_self` to reach every connection driving the actor.
+`musce_ref` captures the visible names, descriptions, lists and exits in an
+owned view while reading the world. Audience resolution shares that view.
+The host calls `Present::render` with each recipient's [settings](accounts.md).
+A renderer gets no world access. Literal feedback still uses `Body::Text`.
+
+The app builds a `RenderNode` tree of paragraphs, lines, headings, inline
+text, resolved mentions and lists. The screenreader room layout uses complete
+labels for objects, occupants and exits, with no decorative blank lines.
+Text rendering checks depth (32 edges), node count (4096 including list
+entries) and UTF-8 size (64 KiB including separators). On overflow the host
+logs the limit and sends that recipient a short feedback message. Other
+recipients still receive their own layouts. Rendering never reruns an action.

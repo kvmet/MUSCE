@@ -333,3 +333,78 @@ async fn password_change_takes_effect_for_the_next_login() {
     shutdown.store(true, Ordering::Relaxed);
     let _ = handle.await.unwrap();
 }
+
+#[tokio::test]
+async fn shared_avatar_receives_individual_layouts_and_login_restores_them() {
+    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let log = BootLog::capture();
+    for first_boot in [true, false] {
+        let addr = free_port().await;
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let mut app = musce_ref::app();
+        app.systems.clear();
+        let handle = tokio::spawn(run(
+            store.clone(),
+            test_config(addr, Duration::from_millis(10)),
+            shutdown.clone(),
+            app,
+        ));
+        let (mut reader, mut writer) = connect(addr).await;
+        read_burst(&mut reader).await;
+        if first_boot {
+            send(&mut writer, &log.operator_login()).await;
+            assert!(read_burst(&mut reader).await.contains("logged in"));
+            send(&mut writer, "@account new reader hunter2").await;
+            assert!(read_burst(&mut reader).await.contains("Created"));
+        }
+        send(&mut writer, "@login reader hunter2").await;
+        assert!(read_burst(&mut reader).await.contains("logged in"));
+        if first_boot {
+            send(&mut writer, "@settings screenreader on").await;
+            assert!(
+                read_burst(&mut reader)
+                    .await
+                    .contains("Saved screenreader: on")
+            );
+        }
+        send(&mut writer, "@play").await;
+        assert!(read_burst(&mut reader).await.contains("You are now"));
+        if first_boot {
+            let (mut other, mut commands) = connect(addr).await;
+            read_burst(&mut other).await;
+            send(&mut commands, &log.operator_login()).await;
+            assert!(read_burst(&mut other).await.contains("logged in"));
+            send(&mut commands, "@play").await;
+            assert!(read_burst(&mut other).await.contains("You are now"));
+            send(&mut writer, "l").await;
+            assert!(
+                read_burst(&mut reader)
+                    .await
+                    .contains("Exits: north and down.")
+            );
+            send(&mut commands, "down").await;
+            let normal = read_burst(&mut other).await;
+            let spoken = read_burst(&mut reader).await;
+            assert!(!normal.contains("Stone Hall"));
+            assert!(normal.contains("Cellar\nMoisture beads on the low stone ceiling.\n\nA giant rat stands here.\n\nExits: up"), "{normal:?}");
+            assert!(spoken.contains("Cellar.\nMoisture beads on the low stone ceiling.\nPresent: a giant rat.\nExits: up."), "{spoken:?}");
+        } else {
+            send(&mut writer, "look").await;
+            assert!(
+                read_burst(&mut reader)
+                    .await
+                    .contains("Present: a giant rat.")
+            );
+            send(&mut writer, "@settings reset screenreader").await;
+            assert!(read_burst(&mut reader).await.contains("Reset screenreader"));
+            send(&mut writer, "look").await;
+            assert!(
+                read_burst(&mut reader)
+                    .await
+                    .contains("A giant rat stands here.")
+            );
+        }
+        shutdown.store(true, Ordering::Relaxed);
+        handle.await.unwrap().unwrap();
+    }
+}

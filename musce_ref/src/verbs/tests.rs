@@ -102,14 +102,14 @@ fn run(world: &mut World, actor: EntityId, f: impl FnOnce(&mut Ctx)) -> Vec<Stag
 fn self_feedback(out: &[StagedEvent]) -> Vec<String> {
     out.iter()
         .filter(|o| matches!(o.event.to, Audience::Connection(_) | Audience::Entity(_)))
-        .map(|o| o.event.text.clone())
+        .map(crate::event_text)
         .collect()
 }
 
 fn room_narration(out: &[StagedEvent]) -> Vec<String> {
     out.iter()
         .filter(|o| matches!(o.event.to, Audience::Locus(_)))
-        .map(|o| o.event.text.clone())
+        .map(crate::event_text)
         .collect()
 }
 

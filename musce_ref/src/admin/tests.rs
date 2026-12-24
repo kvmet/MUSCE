@@ -60,7 +60,7 @@ fn run(world: &mut World, actor: EntityId, f: impl FnOnce(&mut Ctx)) -> Vec<Stag
 fn feedback(out: &[StagedEvent]) -> Vec<String> {
     out.iter()
         .filter(|o| matches!(o.event.to, Audience::Connection(_)))
-        .map(|o| o.event.text.clone())
+        .map(crate::event_text)
         .collect()
 }
 

@@ -49,6 +49,7 @@ pub mod action {
         TypedHandlerOutcome,
     };
     pub use musce_action::{ApplyError, Mutation, MutationKind, apply};
+    pub use musce_action::{Body, Present, RenderError, RenderNode};
     pub use musce_action::{
         Caller, CommandTable, Gate, VerbFn, dispatch_command, dispatch_perform,
     };
@@ -57,6 +58,7 @@ pub mod action {
         ColdOp, Ctx, Dispatched, NoSessions, SessionView, System, SystemCtx, run_systems,
     };
     pub use musce_action::{GaugeDirection, GaugeId, GaugeLevel, GaugeTarget};
+    pub use musce_action::{SCREENREADER, Setting, SettingRegistry, Settings};
 
     /// Canonical typed affordance schemas and action values.
     pub mod schema {

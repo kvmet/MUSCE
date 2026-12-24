@@ -238,7 +238,7 @@ mod tests {
     fn feedback(out: &[StagedEvent]) -> Vec<String> {
         out.iter()
             .filter(|o| matches!(o.event.to, Audience::Connection(_) | Audience::Entity(_)))
-            .map(|o| o.event.text.clone())
+            .map(crate::event_text)
             .collect()
     }
 
@@ -272,16 +272,14 @@ mod tests {
                 .iter()
                 .any(|t| t.contains("You hit a giant rat for 5"))
         );
-        assert!(
-            out.iter()
-                .any(|o| matches!(o.event.to, Audience::Entity(e) if e == f.rat)
-                    && o.event.text.contains("hits you for 5"))
-        );
-        assert!(
-            out.iter()
-                .any(|o| matches!(o.event.to, Audience::Locus(r) if r == f.room)
-                    && o.event.text.contains("a fighter hits a giant rat"))
-        );
+        assert!(out.iter().any(|o| {
+            matches!(o.event.to, Audience::Entity(e) if e == f.rat)
+                && crate::event_text(o).contains("hits you for 5")
+        }));
+        assert!(out.iter().any(|o| {
+            matches!(o.event.to, Audience::Locus(r) if r == f.room)
+                && crate::event_text(o).contains("a fighter hits a giant rat")
+        }));
     }
 
     #[test]

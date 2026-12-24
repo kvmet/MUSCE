@@ -150,10 +150,13 @@ fn apply_outcome_binds_the_connection() {
         AccountOutcome {
             conn: id,
             line: "You are now logged in as operator.".into(),
-            effect: AccountEffect::Authentication(Some(Authorization {
-                account: AccountId::generate(),
-                caps: CapSet::new(),
-                su: true,
+            effect: AccountEffect::Authentication(Some(crate::accounts::Login {
+                authz: Authorization {
+                    account: AccountId::generate(),
+                    caps: CapSet::new(),
+                    su: true,
+                },
+                preferences: vec![],
             })),
             response: AccountResponse::Event,
             accepted: true,
@@ -290,10 +293,13 @@ fn account_switch_drops_previous_character() {
         AccountOutcome {
             conn: id,
             line: "Logged in.".into(),
-            effect: AccountEffect::Authentication(Some(Authorization {
-                account: AccountId::generate(),
-                caps: CapSet::default(),
-                su: false,
+            effect: AccountEffect::Authentication(Some(crate::accounts::Login {
+                authz: Authorization {
+                    account: AccountId::generate(),
+                    caps: CapSet::default(),
+                    su: false,
+                },
+                preferences: vec![],
             })),
             response: AccountResponse::Event,
             accepted: true,

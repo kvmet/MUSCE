@@ -62,6 +62,7 @@ pub fn app() -> App {
         caps: Arc::new(caps),
         // This reference game gates no logins beyond the engine's own `Disabled`
         // hard gate, so it admits every authenticated account.
+        settings: Default::default(),
         login_veto: |_| Ok(()),
         // This game's cold content is a book's text, stored as UTF-8. Decoding is
         // the game's job (it owns the encoding); the engine's cold task calls this
@@ -96,4 +97,9 @@ pub(crate) fn apply_or_log(world: &mut World, action: Mutation, context: &str) -
             false
         }
     }
+}
+
+#[cfg(test)]
+fn event_text(staged: &musce::action::StagedEvent) -> String {
+    staged.event.body.text(&Default::default()).unwrap()
 }

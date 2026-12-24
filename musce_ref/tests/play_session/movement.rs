@@ -35,11 +35,11 @@ async fn connect_play_look_go_take() {
         "@play confirmation, got: {played:?}"
     );
 
-    send(&mut writer, "look").await;
+    send(&mut writer, "l").await;
     let looked = read_burst(&mut reader).await;
     assert!(
-        looked.contains("stone hall"),
-        "look shows the start room, got: {looked:?}"
+        looked.contains("Stone Hall\nThe flagstones are worn smooth by centuries of travel."),
+        "l shows the start room, got: {looked:?}"
     );
     assert!(
         looked.contains("north"),
@@ -49,7 +49,7 @@ async fn connect_play_look_go_take() {
     send(&mut writer, "go north").await;
     let moved = read_burst(&mut reader).await;
     assert!(
-        moved.contains("walled garden"),
+        moved.contains("Walled Garden\nWeeds grow between the paving stones"),
         "arrival auto-look shows the garden, got: {moved:?}"
     );
 
@@ -92,10 +92,10 @@ async fn a_speedwalk_resolves_each_step_where_the_last_one_ended() {
         "every step finds its exit, got: {walked:?}"
     );
     let garden = walked
-        .find("walled garden")
+        .find("Walled Garden")
         .expect("the walk reaches the garden");
     let hall = walked
-        .rfind("stone hall")
+        .rfind("Stone Hall")
         .expect("the walk returns to the hall");
     assert!(garden < hall, "the walk ends in the hall, got: {walked:?}");
 
@@ -132,7 +132,7 @@ async fn pilot_redirects_bare_commands_then_release_returns() {
     send(&mut writer, "look").await;
     let looked = read_burst(&mut reader).await;
     assert!(
-        looked.contains("stone hall"),
+        looked.contains("Stone Hall"),
         "self look shows the hall, got: {looked:?}"
     );
 
@@ -147,7 +147,7 @@ async fn pilot_redirects_bare_commands_then_release_returns() {
     send(&mut writer, "go north").await;
     let moved = read_burst(&mut reader).await;
     assert!(
-        moved.contains("walled garden"),
+        moved.contains("Walled Garden"),
         "the drone moved north, got: {moved:?}"
     );
 
@@ -162,7 +162,7 @@ async fn pilot_redirects_bare_commands_then_release_returns() {
     send(&mut writer, "look").await;
     let back = read_burst(&mut reader).await;
     assert!(
-        back.contains("stone hall"),
+        back.contains("Stone Hall"),
         "back to self in the hall, got: {back:?}"
     );
 
@@ -220,7 +220,7 @@ async fn possess_then_pilot_drives_a_created_thing() {
     send(&mut writer, "go north").await;
     let moved = read_burst(&mut reader).await;
     assert!(
-        moved.contains("walled garden"),
+        moved.contains("Walled Garden"),
         "the possessed goblin moved north, got: {moved:?}"
     );
 
@@ -260,7 +260,7 @@ async fn go_home_walks_home_and_a_typed_step_stops_it() {
     let trip = read_burst(&mut reader).await;
     assert!(trip.contains("You set off for home."), "got: {trip:?}");
     let garden = trip
-        .rfind("walled garden")
+        .rfind("Walled Garden")
         .expect("the trip reaches the garden");
     let home = trip.find("You are home.").expect("the trip ends at home");
     assert!(garden < home, "arrival before the trip ends, got: {trip:?}");
@@ -273,7 +273,7 @@ async fn go_home_walks_home_and_a_typed_step_stops_it() {
         stopped.contains("You stop heading home."),
         "a typed step stops the trip, got: {stopped:?}"
     );
-    assert!(!stopped.contains("walled garden"), "got: {stopped:?}");
+    assert!(!stopped.contains("Walled Garden"), "got: {stopped:?}");
 
     shutdown.store(true, Ordering::Relaxed);
     let _ = handle.await.unwrap();

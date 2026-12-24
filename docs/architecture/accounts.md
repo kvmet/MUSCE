@@ -1,7 +1,7 @@
 # Accounts
 
-> Status: built. The `Account` row, `Username`, `Credential`, and the `accounts`
-> table on SQLite and Postgres are implemented and tested. What is deferred is
+> Status: built. The `Account` row, `Username`, `Credential`, and account
+> preferences on SQLite and Postgres are implemented and tested. Deferred work is
 > listed in [authorization.md](authorization.md).
 
 An account is infrastructure, not a world entity (see
@@ -136,11 +136,34 @@ boolean column. Accepted account operations drain after the sim exits, even when
 their outcomes cannot be delivered.
 
 `AccountStore` is a trait beside `Persistence` and `KvStore`, implemented on both
-backends and forwarded through `WorldStore`, with five methods: `accounts_init`,
+backends and forwarded through `WorldStore`. Its methods are `accounts_init`,
 `account_by_username` (login and admin lookup, keyed by a `Username`),
 `account_by_id` (self-service, where a connection holds its authenticated
 `AccountId`, not a typed username), `account_upsert` (the operator seed, create,
-grant, revoke, and password change), and
+grant, revoke, and password change), `preferences`, `set_preference`, and
 `any_superuser` (the seed gate). No full load, no whole-set snapshot: the sim
 holds no global account map, so the store is read by username or id on demand and
 written per row on mutation.
+
+## Player preferences
+
+`accounts_init` also creates `account_preferences`. Each row stores one explicit
+choice as canonical text under the primary key `(account_id, key)`. The foreign
+key references `accounts.id` with cascading deletion. Existing accounts start
+with no rows. Saving a value equal to the current default pins that choice.
+Reset deletes just the named row, so later defaults apply.
+
+Only registered keys are visible. A stored value must parse and encode back to
+the same word. An invalid value leaves the row intact, uses the declared default
+and reports the key privately at login and in diagnostics. Unknown keys stay
+untouched. A failed read refuses the login. Player writes cannot reach
+`app_data`, which may contain login policy.
+
+Authenticated writes run on the serial account task. On success, the host
+updates all sessions of that account and clears their temporary choice for
+that key, even if the writer disconnected. Only a connection still bound to
+that account receives the reply. Until success, every session keeps its last
+confirmed values. A full queue or a failed write reports the failure privately.
+
+The [session floor](networking-and-sessions.md) owns temporary overrides.
+The [app registry](engine-and-app.md) defines the available keys.

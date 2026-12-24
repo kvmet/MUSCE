@@ -66,7 +66,19 @@ WebSocket handshakes enforce a configured exact Origin allowlist. A browser requ
 from any other Origin is rejected before `Input::Connected`. Missing Origin can be
 allowed for nonbrowser local clients, but never grants protection or authority.
 
-Output renders `Event`s to the connection's format (ANSI text first). Keep events semantic where reasonable so a web client can render richly later.
+The host renders each [view](command-dispatch.md) for its recipient. Both
+TCP and WebSocket receive text. A screenreader preference applies independently
+of terminal capabilities and transport security.
+
+### Account settings
+
+`@settings` lists effective values and sources. `@settings <key>` adds help.
+`@settings screenreader on` selects the accessible layout and
+`@settings reset screenreader` restores the default. Replies are private.
+A guest choice is temporary and survives first login on that connection.
+The temporary value takes precedence over any saved value, which remains visible.
+Same-account login and piloting keep the choice. Switching accounts or losing
+the session clears it. A failed login leaves the previous settings intact.
 
 ## Input mode: a connection state, not a separate port
 
@@ -264,10 +276,9 @@ Connect needs an identity-provider integration. None is a mandatory next step.
 - Net routes an `Outgoing`, which names a single connection.
   Resolving `Entity`/`Locus` to the connections that should see an event is
   **sim-side** (it needs world state and the connection-to-entity map), done by the
-  action layer's audience resolver, which produces `Delivery`s that the host
-  wraps as `Outgoing` events; an unresolved
-  audience therefore cannot reach net by construction, rather than being caught by a
-  runtime guard. A locus audience selects bindings whose driven actor has that
+  action layer's audience resolver. The host renders each `Delivery` as an
+  `Outgoing` event, so net receives a resolved audience. A locus audience
+  selects bindings whose driven actor has that
   `enclosing_locus`, so containment beneath ordinary containers stays visible and
   a nested locus remains a perception boundary. The conn->actor map the resolver
   consumes is derived from the floor's session attachments, which own it.

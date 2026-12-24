@@ -177,6 +177,7 @@ pub struct App {
     /// registration happens during construction). Empty for an app with no
     /// capability-gated verbs. See `docs/architecture/authorization.md`.
     pub caps: Arc<CapRegistry>,
+    pub settings: Arc<musce_action::SettingRegistry>,
     /// The app's login veto, run off-thread after a connection's account passes the
     /// engine's hard gate (`Disabled` refused): `Ok(())` admits, `Err(reason)`
     /// refuses with a shown reason. It can only further restrict, never lift a hard

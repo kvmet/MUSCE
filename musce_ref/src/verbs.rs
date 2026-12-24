@@ -84,7 +84,8 @@ pub fn commands() -> CommandTable {
 pub fn help(ctx: &mut Ctx, _args: &str) {
     ctx.emit_self(
         EventKind::Feedback,
-        "You can: look, examine <thing> (or x), read <thing>, \
+        "You can: look (or l), look [at] <thing>, look in <container>, \
+         examine <thing> (or x), read <thing>, \
          inscribe <thing> <words>, inventory (or i), \
          go <direction> (or just a direction), sethome, go home, \
          take <item>, drop <item>, \

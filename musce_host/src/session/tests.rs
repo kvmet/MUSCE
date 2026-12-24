@@ -213,7 +213,7 @@ fn typed_login_preserves_password_spaces_and_folds_username_case() {
 
 #[test]
 fn typed_login_rejects_oversized_credentials_before_queueing() {
-    let mut sessions = Sessions::with_credential_limits(CredentialLimits { password_bytes: 8 });
+    let mut sessions = Sessions::new(CredentialLimits { password_bytes: 8 }, Default::default());
     let id = ConnectionId(1);
     sessions.connect(id, websocket_loopback(), &mut |_| {});
     let mut ops = Vec::new();

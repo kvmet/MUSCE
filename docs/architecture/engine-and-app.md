@@ -76,6 +76,14 @@ below the action layer as a leaf rather than in a line above `musce_core`.
 
 `App` is the whole of what the runtime needs from an app, and it is small:
 
+- **`settings: Arc<SettingRegistry>`** supplies the vocabulary for `@settings`.
+  The default registry includes `SCREENREADER` (off). Register additional static
+  `Setting<T>` values before sharing the registry. Each declares a stable key,
+  default, help, parser and canonical encoder. Keys use up to 64 lowercase ASCII
+  letters, digits or underscores. The word `reset` is reserved. Values are single
+  words up to 256 bytes. Duplicate keys and invalid defaults fail at registration.
+  Verbs read `ctx.settings().get(&SETTING)`. A view reads its recipient's settings
+  in `Present::render`.
 - **`commands: CommandTable`** the in-app verb registry the embodiment frame
   dispatches against.
 - **`admin: CommandTable`** the `@`-namespace builder verbs, capability-gated and
@@ -176,9 +184,8 @@ model assumption the "an app never modifies the engine" rule is scoped within.
 `App` is a plain struct of values and function pointers, matching the command
 and component registries. World state belongs in components or resources.
 
-The account floor (`@quit`/`@who`/`@help`) stays in the runtime: it is session
-management, not app content. Only `@play`'s choice of actor is app policy, which
-is why it is the one floor concern the app injects.
+The runtime owns the account floor. The app chooses the actor for `@play`
+and declares the preferences available through `@settings`.
 
 ## The engine's app-facing API
 
@@ -194,7 +201,7 @@ moving files.
   asserts that each startup declaration is a nonempty lowercase parser word and is
   not an exact duplicate; ambiguous prefixes remain intentional and use order.
 - **`Ctx` and a public emit API.** The command context takes one `Caller` bundle
-  (actor, connection, account-scoped `Verdict`) beside `&mut World` and the
+  (actor, connection, settings and account-scoped `Verdict`) beside `&mut World` and the
   host-owned affordance registry, preventing
   those inputs from drifting. It exposes read-only `verdict`/`permits`/`is_su`
   authority queries plus a small public emit surface: a first-person line to the

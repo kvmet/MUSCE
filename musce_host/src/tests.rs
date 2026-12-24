@@ -26,6 +26,7 @@ fn test_app() -> App {
         register: |_| {},
         affordances: |world, _| AffordanceRegistry::empty(world),
         caps: Arc::new(CapRegistry::new()),
+        settings: Default::default(),
         login_veto: |_| Ok(()),
         decode_cold: |_| Ok(String::new()),
         snapshot: |_, _| musce_proto::SnapshotData {

@@ -664,6 +664,14 @@ impl<'a> NarrationCtx<'a> {
         self.emit_entity(self.actor, kind, text);
     }
 
+    pub fn present_self(&mut self, kind: EventKind, view: impl crate::Present) {
+        self.out.push(StagedEvent::new(Event::present(
+            crate::Audience::Entity(self.actor),
+            kind,
+            view,
+        )));
+    }
+
     pub fn emit_entity(&mut self, entity: EntityId, kind: EventKind, text: impl Into<String>) {
         self.out
             .push(StagedEvent::new(Event::to_entity(entity, kind, text)));

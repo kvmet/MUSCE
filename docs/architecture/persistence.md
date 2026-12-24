@@ -262,7 +262,10 @@ Two backends exist behind the `Persistence` + `KvStore` traits: `SqliteStore`
 `WorldStore` enum that forwards to whichever the connection URL's scheme names
 (`sqlite://…` / `sqlite::memory:` vs `postgres://…`), so app code, `run`, and the
 persistence task never name a backend. Accounts use the same selected
-`WorldStore` through `AccountStore`.
+`WorldStore` through `AccountStore`. Account initialization creates the keyed
+`account_preferences` table on both backends. Preference edits run through
+the account task independently of world saves and account row upserts.
+See [accounts.md](accounts.md).
 
 The schema is **logically identical** across backends and stays that way by
 construction: each table is written once as a template whose only variable is the

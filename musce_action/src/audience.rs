@@ -56,7 +56,7 @@ pub fn resolve(world: &World, actors: &Actors, out: StagedEvent, emit: &mut impl
         emit(Delivery {
             to: conn,
             kind: event.kind,
-            text: event.text.clone(),
+            body: event.body.clone(),
         });
     };
 

@@ -53,14 +53,19 @@ fn provider_runs_once_per_nonempty_buffer_after_the_system_returns() {
     assert_eq!(calls, [1, 2]);
     let deliveries: Vec<_> = out
         .iter()
-        .map(|delivery| (delivery.to, delivery.text.as_str()))
+        .map(|delivery| {
+            (
+                delivery.to,
+                delivery.body.text(&Default::default()).unwrap(),
+            )
+        })
         .collect();
     assert_eq!(
         deliveries,
         [
-            (ConnectionId(1), "first"),
-            (ConnectionId(1), "second"),
-            (ConnectionId(2), "third"),
+            (ConnectionId(1), "first".to_string()),
+            (ConnectionId(1), "second".to_string()),
+            (ConnectionId(2), "third".to_string()),
         ]
     );
 }

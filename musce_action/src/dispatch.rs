@@ -262,7 +262,9 @@ mod tests {
             line,
             &mut |o| out.push(o),
         );
-        out.into_iter().map(|delivery| delivery.text).collect()
+        out.into_iter()
+            .map(|delivery| delivery.body.text(&Default::default()).unwrap())
+            .collect()
     }
 
     #[test]
@@ -401,7 +403,12 @@ mod tests {
             &mut |o| out.push(o),
         );
         let text = match &out[..] {
-            [Delivery { text, .. }] => text.clone(),
+            [
+                Delivery {
+                    body: crate::Body::Text(text),
+                    ..
+                },
+            ] => text.clone(),
             other => panic!("expected one event, got {other:?}"),
         };
         assert!(text.contains("aren't allowed"), "got: {text:?}");
@@ -419,7 +426,7 @@ mod tests {
             &mut |o| out.push(o),
         );
         assert!(
-            matches!(&out[..], [Delivery { text, .. }] if text.contains("zap")),
+            matches!(&out[..], [Delivery { body: crate::Body::Text(text), .. }] if text.contains("zap")),
             "the granted verdict should run the verb, got: {out:?}"
         );
 
@@ -436,7 +443,7 @@ mod tests {
             &mut |o| out.push(o),
         );
         assert!(
-            matches!(&out[..], [Delivery { text, .. }] if text.contains("zap")),
+            matches!(&out[..], [Delivery { body: crate::Body::Text(text), .. }] if text.contains("zap")),
             "su should bypass the gate, got: {out:?}"
         );
     }

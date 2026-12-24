@@ -12,7 +12,9 @@
 //! from the character's `Focus`. See `docs/architecture/networking-and-sessions.md`
 //! and `docs/architecture/authorization.md`.
 
+use musce_action::{Preference, SettingRegistry, Settings};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use musce_action::{Actors, CapSet, Verdict};
 use musce_auth::{AccountId, Username};
@@ -54,6 +56,7 @@ struct Session {
     quelled: bool,
     security: Option<ConnectionSecurity>,
     pending_auth: bool,
+    settings: Settings,
 }
 
 /// Resolve the entity a character's bare commands drive: the entity it is
@@ -85,13 +88,15 @@ pub(crate) fn resolve_actor(world: &World, character: EntityId) -> EntityId {
 pub struct Sessions {
     map: HashMap<ConnectionId, Session>,
     credential_limits: CredentialLimits,
+    registry: Arc<SettingRegistry>,
 }
 
 impl Sessions {
-    pub fn with_credential_limits(credential_limits: CredentialLimits) -> Self {
+    pub fn new(credential_limits: CredentialLimits, registry: Arc<SettingRegistry>) -> Self {
         Self {
             map: HashMap::new(),
             credential_limits,
+            registry,
         }
     }
 
@@ -181,6 +186,9 @@ impl Sessions {
         if let Some(s) = self.map.get_mut(&id) {
             if s.account != Some(authz.account) {
                 s.character = None;
+                if s.account.is_some() {
+                    s.settings = Settings::default();
+                }
             }
             s.account = Some(authz.account);
             s.caps = authz.caps;
@@ -212,6 +220,7 @@ impl Sessions {
         for (&id, s) in &mut self.map {
             if s.account == Some(account) && Some(id) != keep {
                 s.account = None;
+                s.settings = Settings::default();
                 s.caps = CapSet::new();
                 s.su = false;
                 s.quelled = false;
@@ -380,10 +389,11 @@ impl Sessions {
                 feedback(
                     id,
                     "Commands: @play, @login, @password, @account, @grant, @revoke, @quell, \
-                     @quit, @who, @help.",
+                     @settings, @quit, @who, @help.",
                     emit,
                 );
             }
+            "settings" => self.settings_command(id, &parts.take(3).collect::<Vec<_>>(), ops, emit),
             "play" => self.play(id, world, choose_actor, emit),
             "login" => {
                 let username = parts.next().unwrap_or("");
@@ -701,5 +711,6 @@ fn feedback(id: ConnectionId, text: &str, emit: &mut impl FnMut(Outgoing)) {
     emit(Outgoing::event(id, EventKind::Feedback, text));
 }
 
+mod settings;
 #[cfg(test)]
 mod tests;

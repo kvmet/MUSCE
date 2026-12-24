@@ -37,9 +37,17 @@ const TORCH_LIFETIME: u32 = 60;
 /// thing in the world out of the box for `pilot`/`release` to exercise. See
 /// `docs/architecture/networking-and-sessions.md`.
 pub fn seed(world: &mut World) {
-    let hall = room(world, "a stone hall, its flagstones worn smooth");
-    let garden = room(world, "a quiet walled garden");
-    let cellar = room(world, "a damp, low-ceilinged cellar");
+    let hall = room(
+        world,
+        "Stone Hall",
+        "The flagstones are worn smooth by centuries of travel.",
+    );
+    let garden = room(
+        world,
+        "Walled Garden",
+        "Weeds grow between the paving stones beneath a high garden wall.",
+    );
+    let cellar = room(world, "Cellar", "Moisture beads on the low stone ceiling.");
 
     link(world, hall, garden, "north");
     link(world, hall, cellar, "down");
@@ -287,9 +295,10 @@ fn find_player(world: &World) -> Option<EntityId> {
         .map(|(id, _)| id.0)
 }
 
-fn room(world: &mut World, desc: &str) -> EntityId {
+fn room(world: &mut World, name: &str, desc: &str) -> EntityId {
     spawn(world, |b| {
         b.add(Locus);
+        b.add(Name(name.into()));
         b.add(Description(desc.into()));
     })
 }

@@ -84,7 +84,7 @@ Two properties the verdict enforces:
 ## The runtime flow
 
 **Startup.** The app declares its cap vocabulary (each name interned to a `CapId`);
-the shared store opens (world tables, kv, and `accounts` in one database). Then the
+the shared store opens (world tables, kv, `accounts` and `account_preferences`). Then the
 operator seed runs (see "The operator seed" below).
 
 **Authenticate** (an async round-trip, the `ColdOp` analogue). A typed message or
@@ -101,8 +101,9 @@ an `AccountView` (the username, the status, and `app_data`) that may refuse the
 account (approval workflows, region locks). The veto runs after the hard gate, so
 the status it sees is always `Active`; it is not given `su` or the credential. The
 veto can only *further restrict*; it cannot lift `Disabled`. On success the task hands the sim
-`{ conn, AccountId, CapSet, su }`, and the sim caches the resolved caps and su in the
-connection's session. Changing account identity clears the character attachment;
+`{ conn, AccountId, CapSet, su }` and the account's preference rows. The session
+stores preferences separately from the verdict. Only the authenticated account
+ID can select the target of a preference write. Changing account identity clears the character attachment;
 reauthenticating the same account preserves it. Account outcomes distinguish
 authentication completion, credential-operation completion, feedback, and
 authorization refresh. Each credential operation clears only its connection's
@@ -201,7 +202,7 @@ Built and tested:
   account id and field.
 - The `CapRegistry` interner and `Verdict::resolved` (the quell rule).
 - The bounded off-thread account task and its ops (authenticate, create,
-  grant/revoke, and self-service password change), the async round-trip with
+  grant/revoke, preference edits and self-service password change), the async round-trip with
   pending rejection, the app login veto, the operator seed with its logged
   password, and session-cached authorization. A failed account task stops the run.
 - Typed WebSocket credential messages and replies, redacted secret diagnostics,

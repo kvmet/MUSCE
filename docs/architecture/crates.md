@@ -18,11 +18,11 @@
   (`KvStore`: `kv_get`/`kv_put` over a `key -> BLOB`/`BYTEA` table) for large,
   rarely-read payloads kept off-heap, plus the `accounts` table (`AccountStore`:
   columnar per-account rows, `account_by_username`/`account_upsert`/`any_superuser`)
-  holding the auth layer's records in the same store (see authorization.md).
+  and the keyed `account_preferences` table (see accounts.md).
 - `musce_host`: the runtime as a library, parameterized by an injected `App`
   (`run(store, config, shutdown, app)`): the tick loop (fixed cadence, `TickCtx`
   carrying both clocks), boot load, periodic + graceful-shutdown persistence, the
-  session floor (`@quit`/`@who`/`@help`/`@play`, the actor choice app-injected, plus
+  session floor (`@quit`/`@who`/`@help`/`@settings`/`@play`, the actor choice app-injected, plus
   the account-auth verbs `@login`/`@password`/`@account`/`@grant`/`@revoke`/`@quell`,
   whose store-touching work runs off-thread on an account task), and a single
   dispatcher draining the inbox each
@@ -60,7 +60,7 @@
   It also holds `EventKind`, `ConnectionId`, `WireId`, `Capabilities`, connection
   security facts, and the typed message payloads. The world-addressed authoring form
   (`Event`/`Audience`) lives in `musce_action`, since it never crosses to net.
-- `musce_action`: the engine's action layer, free of app content. The
+- `musce_action` owns the action layer, typed settings, `Present` and render nodes. The
   mutation path (`apply` over the full `Mutation` set:
   `Move`/`Relate`/`Unrelate`/`Create`/`Destroy`/`SetComponent`/`RemoveComponent`,
   returning the mutation's subject), the `CommandTable` lookup and public `register`,

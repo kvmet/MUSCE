@@ -1,5 +1,6 @@
 mod authentication;
 mod queue;
+mod settings;
 mod systems;
 
 use super::*;
@@ -135,6 +136,7 @@ fn test_app() -> App {
         register: |_| {},
         affordances,
         caps: Arc::new(caps),
+        settings: Default::default(),
         login_veto: |_| Ok(()),
         decode_cold: |_| Ok(String::new()),
         // Echo the resolved actor so a lookup test can assert `@play` resolution.
@@ -536,6 +538,7 @@ fn run_systems_runs_every_registered_system() {
         register: |_| {},
         affordances: |world, _| AffordanceRegistry::empty(world),
         caps: Arc::new(CapRegistry::new()),
+        settings: Default::default(),
         login_veto: |_| Ok(()),
         decode_cold: |_| Ok(String::new()),
         snapshot: |_, _| musce_proto::SnapshotData {

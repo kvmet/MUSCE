@@ -109,7 +109,7 @@ pub trait KvStore {
 /// column per field), so the row stays legible and `username`/`su` are real indexed
 /// columns rather than fields buried in a blob.
 pub trait AccountStore {
-    /// Create the accounts table if absent.
+    /// Create the account and preference tables if absent.
     fn accounts_init(&self) -> impl std::future::Future<Output = Result<()>> + Send;
     /// The account with this username, or `None` if there is none.
     fn account_by_username(
@@ -128,6 +128,17 @@ pub trait AccountStore {
     fn account_upsert(
         &self,
         account: &Account,
+    ) -> impl std::future::Future<Output = Result<()>> + Send;
+    fn preferences(
+        &self,
+        id: &AccountId,
+    ) -> impl std::future::Future<Output = Result<Vec<(String, String)>>> + Send;
+    /// A reset deletes just this override so future default changes apply.
+    fn set_preference(
+        &self,
+        id: &AccountId,
+        key: &str,
+        value: Option<&str>,
     ) -> impl std::future::Future<Output = Result<()>> + Send;
     /// Whether any superuser account exists. The bootstrap gate: `false` means the
     /// runtime must seed an operator before it can be administered.
@@ -196,6 +207,18 @@ fn accounts_table_ddl(bool_ty: &str) -> String {
         )"
     )
 }
+
+const PREFERENCES_DDL: &str = "CREATE TABLE IF NOT EXISTS account_preferences (
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (account_id, key)
+)";
+const READ_PREFERENCES: &str =
+    "SELECT key, value FROM account_preferences WHERE account_id = $1 ORDER BY key";
+const SAVE_PREFERENCE: &str = "INSERT INTO account_preferences (account_id, key, value)
+    VALUES ($1, $2, $3) ON CONFLICT(account_id, key) DO UPDATE SET value = excluded.value";
+const RESET_PREFERENCE: &str = "DELETE FROM account_preferences WHERE account_id = $1 AND key = $2";
 
 /// Rebuild an [`Account`] from the primitives a backend read out of a row, enforcing
 /// the parse invariants once for both stores. Corrupt data is an error naming the
@@ -432,6 +455,20 @@ impl AccountStore for WorldStore {
         }
     }
 
+    async fn preferences(&self, id: &AccountId) -> Result<Vec<(String, String)>> {
+        match self {
+            WorldStore::Sqlite(s) => s.preferences(id).await,
+            WorldStore::Postgres(p) => p.preferences(id).await,
+        }
+    }
+
+    async fn set_preference(&self, id: &AccountId, key: &str, value: Option<&str>) -> Result<()> {
+        match self {
+            WorldStore::Sqlite(s) => s.set_preference(id, key, value).await,
+            WorldStore::Postgres(p) => p.set_preference(id, key, value).await,
+        }
+    }
+
     async fn any_superuser(&self) -> Result<bool> {
         match self {
             WorldStore::Sqlite(s) => s.any_superuser().await,
@@ -531,6 +568,57 @@ mod tests {
 
     fn name(text: &str) -> Username {
         text.parse().unwrap()
+    }
+
+    #[tokio::test]
+    async fn preferences_are_independent_of_other_keys_and_account_writes() {
+        let store = test_world_store().await;
+        store.accounts_init().await.unwrap();
+        let mut alice = Account::new(name("alice"));
+        let bob = Account::new(name("bob"));
+        for account in [&alice, &bob] {
+            store.account_upsert(account).await.unwrap();
+        }
+        store.accounts_init().await.unwrap();
+        assert!(store.preferences(&alice.id).await.unwrap().is_empty());
+        store
+            .set_preference(&alice.id, "layout", Some("short"))
+            .await
+            .unwrap();
+        store
+            .set_preference(&alice.id, "unused", Some("old"))
+            .await
+            .unwrap();
+        store
+            .set_preference(&alice.id, "layout", Some("long"))
+            .await
+            .unwrap();
+        store
+            .set_preference(&bob.id, "layout", Some("short"))
+            .await
+            .unwrap();
+        alice.su = true;
+        store.account_upsert(&alice).await.unwrap();
+        assert_eq!(
+            store.preferences(&alice.id).await.unwrap(),
+            [
+                ("layout".into(), "long".into()),
+                ("unused".into(), "old".into())
+            ]
+        );
+        store
+            .set_preference(&alice.id, "layout", None)
+            .await
+            .unwrap();
+        assert_eq!(
+            store.preferences(&alice.id).await.unwrap(),
+            [("unused".into(), "old".into())]
+        );
+        assert_eq!(
+            store.preferences(&bob.id).await.unwrap(),
+            [("layout".into(), "short".into())]
+        );
+        assert!(store.account_by_id(&alice.id).await.unwrap().unwrap().su);
     }
 
     #[tokio::test]

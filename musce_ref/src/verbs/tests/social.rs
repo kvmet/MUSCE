@@ -46,7 +46,7 @@ fn tell_addresses_the_target_privately() {
     let directed: Vec<String> = out
         .iter()
         .filter(|o| matches!(o.event.to, Audience::Entity(e) if e == guard))
-        .map(|o| o.event.text.clone())
+        .map(crate::event_text)
         .collect();
     assert_eq!(directed.len(), 1);
     assert!(directed[0].contains("tells you, \"hello there\""));
@@ -87,7 +87,7 @@ fn wave_at_target_is_three_party() {
     let directed: Vec<String> = out
         .iter()
         .filter(|o| matches!(o.event.to, Audience::Entity(e) if e == guard))
-        .map(|o| o.event.text.clone())
+        .map(crate::event_text)
         .collect();
     assert_eq!(directed.len(), 1);
     assert!(directed[0].contains("waves at you"));
@@ -97,7 +97,7 @@ fn wave_at_target_is_three_party() {
         .filter(|o| matches!(o.event.to, Audience::Locus(_)))
         .collect();
     assert_eq!(room.len(), 1);
-    assert!(room[0].event.text.contains("waves at a stone guard"));
+    assert!(crate::event_text(room[0]).contains("waves at a stone guard"));
     assert!(room[0].exclude.contains(&f.actor) && room[0].exclude.contains(&guard));
 }
 
@@ -163,7 +163,7 @@ fn social_success_reaches_shared_avatar_connections_and_bystanders() {
             run(&mut f.world, f.actor, |ctx| say(ctx, args))
         };
         assert!(matches!(out[0].event.to, Audience::Entity(e) if e == f.actor));
-        assert!(out[0].event.text.contains(expected));
+        assert!(crate::event_text(&out[0]).contains(expected));
         let deliveries = deliveries(&f.world, &actors, &out);
         assert_delivery(&deliveries, ConnectionId(1), expected);
         assert_delivery(&deliveries, ConnectionId(2), expected);

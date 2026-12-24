@@ -568,8 +568,8 @@ fn narrate_go(
         EventKind::Feedback,
         format!("You go {}.", observations.direction),
     );
-    if let Some(description) = describe_room(ctx.world, ctx.actor()) {
-        ctx.emit_self(EventKind::Narration, description);
+    if let Some(room) = describe_room(ctx.world, ctx.actor()) {
+        ctx.present_self(EventKind::Narration, room);
     }
 }
 

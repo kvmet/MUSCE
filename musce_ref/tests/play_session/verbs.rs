@@ -84,7 +84,7 @@ async fn attack_wears_a_foe_down_then_kills_it() {
     send(&mut writer, "go down").await;
     let arrived = read_burst(&mut reader).await;
     assert!(
-        arrived.contains("cellar") && arrived.contains("giant rat"),
+        arrived.contains("Cellar") && arrived.contains("A giant rat stands here."),
         "arrival shows the cellar and the rat, got: {arrived:?}"
     );
 

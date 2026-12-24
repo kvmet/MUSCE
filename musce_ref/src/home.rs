@@ -230,7 +230,7 @@ mod tests {
     fn texts(out: &[StagedEvent]) -> Vec<String> {
         out.iter()
             .filter(|o| matches!(o.event.to, Audience::Connection(_) | Audience::Entity(_)))
-            .map(|o| o.event.text.clone())
+            .map(crate::event_text)
             .collect()
     }
 

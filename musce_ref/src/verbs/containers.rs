@@ -182,7 +182,7 @@ mod tests {
     fn feedback(out: &[StagedEvent]) -> Vec<String> {
         out.iter()
             .filter(|o| matches!(o.event.to, Audience::Connection(_) | Audience::Entity(_)))
-            .map(|o| o.event.text.clone())
+            .map(crate::event_text)
             .collect()
     }
 
@@ -199,9 +199,7 @@ mod tests {
         );
         assert!(out.iter().any(|o| {
             matches!(o.event.to, Audience::Locus(r) if r == f.room)
-                && o.event
-                    .text
-                    .contains("a fighter puts a copper coin in a wooden chest")
+                && crate::event_text(o).contains("a fighter puts a copper coin in a wooden chest")
         }));
     }
 
@@ -259,16 +257,13 @@ mod tests {
                 .iter()
                 .any(|t| t == "You give a copper coin to a giant rat.")
         );
-        assert!(
-            out.iter()
-                .any(|o| matches!(o.event.to, Audience::Entity(e) if e == f.rat)
-                    && o.event.text.contains("a fighter gives you a copper coin"))
-        );
+        assert!(out.iter().any(|o| {
+            matches!(o.event.to, Audience::Entity(e) if e == f.rat)
+                && crate::event_text(o).contains("a fighter gives you a copper coin")
+        }));
         assert!(out.iter().any(|o| {
             matches!(o.event.to, Audience::Locus(r) if r == f.room)
-                && o.event
-                    .text
-                    .contains("a fighter gives a copper coin to a giant rat")
+                && crate::event_text(o).contains("a fighter gives a copper coin to a giant rat")
         }));
     }
 

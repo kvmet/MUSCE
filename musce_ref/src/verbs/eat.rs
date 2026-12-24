@@ -167,7 +167,7 @@ mod tests {
         let room_lines: Vec<String> = out
             .iter()
             .filter(|o| matches!(o.event.to, Audience::Locus(_)))
-            .map(|o| o.event.text.clone())
+            .map(crate::event_text)
             .collect();
         assert!(
             room_lines

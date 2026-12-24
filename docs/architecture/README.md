@@ -62,13 +62,13 @@ These hold across every subsystem:
   and the reference spatial consumer (`Xyz` on rooms, `@nearby`). *(Built.)*
 - [command-dispatch.md](command-dispatch.md): the command/action boundary, the
   `CommandTable` dispatch registry with prefix lookup, and the `Event` output
-  channel with sim-side audience resolution. *(Built.)*
+  channel with audience resolution and per-connection render nodes. *(Built.)*
 - [admin-verbs.md](admin-verbs.md): the admin/builder `@`-verbs and the
   type-erased reflection primitives they ride (the full `Mutation` set,
   `SetComponent` granularity, the generic mutators and guards). *(Built.)*
 - [accounts.md](accounts.md): the `Account` row, the `Username` and `Credential`
-  types that hold its invariants, and the columnar `accounts` table with its
-  checked reads and single writer. *(Built.)*
+  types that hold its invariants, account preferences, and the shared account
+  task that serializes writes. *(Built.)*
 - [authorization.md](authorization.md): authentication vs authorization,
   capabilities and the verdict (with the quell rule), and the async auth flow. *(Built: the account model and store, the
   interner and verdict, the bounded off-thread account task, typed browser
