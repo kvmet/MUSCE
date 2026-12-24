@@ -8,6 +8,7 @@
 > [Reader dependencies](lean-coverage.md#x1-reader-dependencies) are reviewed in Lean.
 > [Allocation and result enumeration](lean-coverage.md#x1-allocation-and-results) and
 > [fixed input construction](#fixed-input-construction) are reviewed in Lean.
+> [Joint gauge enumeration](#joint-gauge-enumeration) is reviewed in Lean.
 > Full X1-T2.1 and X1-T2.2 proofs remain open.
 
 Use [X1 observations](x1-01-state-and-evaluation.md), the
@@ -220,6 +221,19 @@ admits a fixed frame. `fixed_unique` proves all such frames agree on
 tracked values. [FixedTests.lean](../../../proofs/Planning/FixedTests.lean)
 checks Mass and Load across transfers, births, conflicting edits and
 destruction cascades.
+
+### Joint gauge enumeration
+
+[Gauges.lean](../../../proofs/Planning/Gauges.lean) groups aliases by resolved
+subject and gauge. `assignments_exact` proves that varying only mentioned
+opaque slots covers every allowed assignment. `derived_exact` checks all
+derived clauses on the same completed node.
+
+`Conforms` requires opaque readers to return each node's projections.
+For one binding and repaired candidate with valid fixed inputs,
+`enumerate_exact` proves agreement with the frame under that premise.
+`enumerate_nodup` rules out duplicate views per candidate. [GaugeTests.lean](../../../proofs/Planning/GaugeTests.lean)
+checks order and a derived equality that admits three of nine pairs.
 
 ## X1-T2.1 Exact successors and frame
 

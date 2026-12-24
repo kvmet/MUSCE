@@ -63,11 +63,13 @@ lists the theorems and the CPU limited check.
 [Planning/Native.lean](Planning/Native.lean) enumerates native repairs with templates.
 [Planning/Transition.lean](Planning/Transition.lean) defines observable successors.
 [Planning/Fixed.lean](Planning/Fixed.lean) constructs fixed inputs after native repair.
+[Planning/Gauges.lean](Planning/Gauges.lean) enumerates joint gauge assignments.
 [Planning/Bindings.lean](Planning/Bindings.lean) enumerates frontiers and result tuples.
 [Planning/BindingTests.lean](Planning/BindingTests.lean) checks allocation, aliases and filters.
 [Planning/NativeTests.lean](Planning/NativeTests.lean) checks template pins and repairs.
 [Planning/ReaderTests.lean](Planning/ReaderTests.lean) checks Load and query membership.
 [Planning/FixedTests.lean](Planning/FixedTests.lean) checks Mass and Load across repairs.
+[Planning/GaugeTests.lean](Planning/GaugeTests.lean) checks correlated readings and slot order.
 With L0 built, run the checks in order from `proofs/`.
 
 ```sh
@@ -80,11 +82,13 @@ LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Results.ol
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Native.olean Planning/Native.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Transition.olean Planning/Transition.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Fixed.olean Planning/Fixed.lean
+LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Gauges.olean Planning/Gauges.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Bindings.olean Planning/Bindings.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 Planning/BindingTests.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 Planning/NativeTests.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/ReaderTests.olean Planning/ReaderTests.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 Planning/FixedTests.lean
+LEAN_NUM_THREADS=2 lake env lean -j2 Planning/GaugeTests.lean
 ```
 
 ## L0: the affordance-planning formalization

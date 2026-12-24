@@ -128,7 +128,7 @@ An explicit opaque assignment or clear overrides a birth default. A shift
 tries every compatible value nearest first. Slots follow entity and gauge
 ID order, with the last slot varying fastest. Only absence survives death.
 
-For each combination, derived clauses test the complete candidate. Readers
+For each [joint assignment](../proofs/affordance-planning/x1-02-transitions.md#joint-gauge-enumeration), derived clauses test the complete candidate. Readers
 recompute on demand from that node. A failed test discards the combination.
 The meter charges rejected choices too. Reader errors abort construction.
 

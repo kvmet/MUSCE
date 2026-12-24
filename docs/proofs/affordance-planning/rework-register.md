@@ -10,6 +10,7 @@
 > [reader dependencies](lean-coverage.md#x1-reader-dependencies) are reviewed in Lean.
 > [Allocation and result enumeration](lean-coverage.md#x1-allocation-and-results) and
 > [fixed input construction](x1-02-transitions.md#fixed-input-construction) are reviewed in Lean.
+> [Joint gauge enumeration](x1-02-transitions.md#joint-gauge-enumeration) is reviewed in Lean.
 
 The package is being rewritten to the Entity-only core proposed in
 [layered-language-opinion.md](layered-language-opinion.md). The opinion doc's
