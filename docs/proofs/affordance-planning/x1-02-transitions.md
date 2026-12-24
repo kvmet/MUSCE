@@ -6,8 +6,9 @@
 > [Ordinary result binding](lean-coverage.md#x1-ordinary-results) is reviewed.
 > [Native construction](lean-coverage.md#x1-native-construction) is reviewed in Lean.
 > [Reader dependencies](lean-coverage.md#x1-reader-dependencies) are reviewed in Lean.
-> [Allocation and result enumeration](lean-coverage.md#x1-allocation-and-results)
-> are reviewed in Lean. Full X1-T2.1 and X1-T2.2 proofs remain open.
+> [Allocation and result enumeration](lean-coverage.md#x1-allocation-and-results) and
+> [fixed input construction](#fixed-input-construction) are reviewed in Lean.
+> Full X1-T2.1 and X1-T2.2 proofs remain open.
 
 Use [X1 observations](x1-01-state-and-evaluation.md), the
 [core transition](02-transitions.md) and [allocation](03-arguments-and-allocation.md).
@@ -200,6 +201,25 @@ and the representation of sparse edits cannot distinguish successors.
 
 A failed requirement skips a choice. Validation and read errors propagate.
 Meter every loop, including rejected choices, as in X1-D2.7.
+
+### Fixed input construction
+
+[Fixed.lean](../../../proofs/Planning/Fixed.lean) takes a certified native
+candidate for a patch on the same predecessor. Tracked inputs come from
+stored components. On each live predecessor entity, each tracked input
+must be available exactly when its component is present.
+
+`constructFixed` checks only explicit component edits. `untouched` proves
+that native repair preserves every other stored component on survivors,
+uses template presence at birth and clears presence on death.
+`fixed_presence` therefore extends the edit checks to all tracked slots.
+
+`constructFixed_exact` proves agreement with `fixedFrame`.
+`constructFixed_exists` proves the check passes exactly when the candidate
+admits a fixed frame. `fixed_unique` proves all such frames agree on
+tracked values. [FixedTests.lean](../../../proofs/Planning/FixedTests.lean)
+checks Mass and Load across transfers, births, conflicting edits and
+destruction cascades.
 
 ## X1-T2.1 Exact successors and frame
 

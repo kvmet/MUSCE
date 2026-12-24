@@ -91,8 +91,8 @@ component without its value is an error.
 
 A belief can remove a component. Adding a component with fixed fields
 requires its value. Use `Node::believe_component` to add or replace one.
-After native repairs, each surviving entity must keep its fixed inputs,
-including absence. This also applies to entities born in earlier steps.
+After native repairs, every survivor keeps its [fixed inputs](../proofs/affordance-planning/x1-02-transitions.md#fixed-input-construction),
+including absence. The rule covers entities born in earlier steps.
 The meter charges once per component edit checked in each candidate.
 Registration rejects a predicted component assignment on a Create result
 if the component supplies a fixed field and the template lacks its value.

@@ -80,7 +80,8 @@ clear. `belief` projects a typed replacement or removes the input.
 directional order after filtering. `unchanged` covers inheritance and death.
 `frame_clauses` uses `checked` to show every gauge clause holds for the
 same pair of observations. `examples` checks shifts and absence on the Load
-scale. The model assumes coherent inputs and a repaired native candidate.
+scale. [Fixed input construction](x1-02-transitions.md#fixed-input-construction)
+assumes coherent inputs and a certified native candidate.
 Full enumeration and core preservation remain open.
 
 ## X1 ordinary results
