@@ -2,11 +2,11 @@ use super::*;
 use tokio::net::TcpListener;
 
 #[tokio::test]
-async fn bind_failure_returns_before_sim_starts() {
+async fn bind_failure_prevents_game_seed() {
     let occupied = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
     let mut app = test_app();
-    app.seed = |_| panic!("sim must not start after a bind failure");
+    app.seed = |_| panic!("game must not seed after a bind failure");
     let mut config = Config::headless();
     config.network.tcp = Some(TcpListenerConfig::new(occupied.local_addr().unwrap()));
     let error = run(store, config, Arc::new(AtomicBool::new(true)), app)
@@ -178,13 +178,14 @@ async fn a_dead_cold_task_stops_the_run_with_an_error() {
 
 #[tokio::test]
 async fn boot_refuses_a_superuser_with_no_password() {
+    static SEEDED: AtomicBool = AtomicBool::new(false);
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
     store.accounts_init().await.unwrap();
     let mut stranded = musce_auth::Account::new(operator_username());
     stranded.su = true;
     store.account_upsert(&stranded).await.unwrap();
     let mut app = test_app();
-    app.seed = |_| panic!("sim must not start with a superuser nobody can log in to");
+    app.seed = |_| SEEDED.store(true, Ordering::Relaxed);
     let error = run(
         store,
         Config::headless(),
@@ -195,4 +196,5 @@ async fn boot_refuses_a_superuser_with_no_password() {
     .unwrap_err()
     .to_string();
     assert!(error.contains("\"operator\" has no password"), "{error}");
+    assert!(!SEEDED.load(Ordering::Relaxed));
 }

@@ -52,29 +52,18 @@ impl Persistence for SqliteStore {
     }
 
     async fn save(&self, snapshot: &Snapshot) -> Result<()> {
-        crate::validate_snapshot(snapshot)?;
+        let rows = crate::prepare_snapshot(snapshot)?;
         let mut tx = self.pool.begin().await?;
-
-        // Flatten the snapshot into row sets once, so the writes below are plain
-        // batched inserts. The blob is always a `{tag: value}` object (the
-        // registry's `serialize_entity` produces one); a non-object is a producer
-        // bug, surfaced rather than written as a component-less entity. Component
-        // `data` is the JSON text of the value; a marker's `null` becomes the text
-        // `"null"` (satisfying NOT NULL), never a bound SQL NULL.
-        let mut entity_rows: Vec<(i64, Option<i64>)> = Vec::with_capacity(snapshot.entities.len());
-        let mut comp_rows: Vec<(i64, &str, String)> = Vec::new();
-        for blob in &snapshot.entities {
-            let obj = blob.data.as_object().ok_or(Error::NotAnObject(blob.id))?;
-            let id = blob.id.0 as i64;
-            entity_rows.push((id, blob.zone.map(|z| z.0 as i64)));
-            for (tag, value) in obj {
-                comp_rows.push((id, tag.as_str(), serde_json::to_string(value)?));
-            }
-        }
+        let metadata = sqlx::query_as(crate::SAVE_METADATA)
+            .bind(NEXT_ID_KEY)
+            .bind(SCHEMA_VERSION_KEY)
+            .fetch_one(&mut *tx)
+            .await?;
+        crate::validate_save_metadata(snapshot.next_id, metadata)?;
 
         // Upsert the roster rows first: a component row's FK requires its entity to
         // exist. Two bound params per row.
-        for chunk in entity_rows.chunks(MAX_VARS / 2) {
+        for chunk in rows.entities.chunks(MAX_VARS / 2) {
             let mut qb = QueryBuilder::new("INSERT INTO entities (entity_id, zone) ");
             qb.push_values(chunk, |mut row, (id, zone)| {
                 row.push_bind(*id).push_bind(*zone);
@@ -87,7 +76,7 @@ impl Persistence for SqliteStore {
         // insert the current ones. An upsert would leave rows for tags dropped since
         // the last save (e.g. a `RelTarget` removed by `unrelate`), which would
         // resurrect on reload. One bound param per id.
-        for chunk in entity_rows.chunks(MAX_VARS) {
+        for chunk in rows.entities.chunks(MAX_VARS) {
             let mut qb = QueryBuilder::new("DELETE FROM components WHERE entity_id IN (");
             let mut sep = qb.separated(", ");
             for (id, _) in chunk {
@@ -98,7 +87,7 @@ impl Persistence for SqliteStore {
         }
 
         // Three bound params per component row.
-        for chunk in comp_rows.chunks(MAX_VARS / 3) {
+        for chunk in rows.components.chunks(MAX_VARS / 3) {
             let mut qb = QueryBuilder::new("INSERT INTO components (entity_id, tag, data) ");
             qb.push_values(chunk, |mut row, (id, tag, data)| {
                 row.push_bind(*id).push_bind(*tag).push_bind(data.as_str());
@@ -278,7 +267,7 @@ impl AccountStore for SqliteStore {
         .bind(serde_json::to_string(&account.caps)?)
         .bind(account.su)
         .bind(account.status.as_str())
-        .bind(serde_json::to_string(&account.app_data)?)
+        .bind(crate::encode_app_data(account)?)
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -306,14 +295,24 @@ impl AccountStore for SqliteStore {
     }
 
     async fn any_superuser(&self) -> Result<bool> {
-        let row = sqlx::query("SELECT
-            EXISTS(SELECT 1 FROM accounts WHERE typeof(su) != 'integer' OR su NOT IN (0, 1)) AS invalid,
-            EXISTS(SELECT 1 FROM accounts WHERE su = 1) AS present")
-            .fetch_one(&self.pool).await?;
-        if row.try_get::<bool, _>("invalid")? {
-            return Err(Error::MalformedAccount("su must be integer 0 or 1".into()));
+        // SQLite permits NULL in text primary keys declared without NOT NULL.
+        let rows = sqlx::query(
+            "SELECT id, username, su FROM accounts
+             WHERE id IS NULL OR typeof(su) != 'integer' OR su != 0",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        for row in &rows {
+            let Some(id) = row.try_get::<Option<&str>, _>("id")? else {
+                let username: &str = row.try_get("username")?;
+                return Err(Error::MalformedAccount(format!(
+                    "account {username}: id must not be NULL"
+                )));
+            };
+            strict_su(row, id)?;
+            crate::stored_account_id(id)?;
         }
-        Ok(row.try_get("present")?)
+        Ok(!rows.is_empty())
     }
 }
 
@@ -338,7 +337,7 @@ fn strict_su(row: &sqlx::sqlite::SqliteRow, id: &str) -> Result<bool> {
         Some(0) => Ok(false),
         Some(1) => Ok(true),
         _ => Err(Error::MalformedAccount(format!(
-            "account {id}: su: must be integer 0 or 1"
+            "account {id}: su must be integer 0 or 1"
         ))),
     }
 }

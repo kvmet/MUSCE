@@ -31,3 +31,40 @@ Revisit when a game lets players drive characters that also control other
 entities. The [control root](architecture/ecs-and-relations.md#control-and-focus)
 can differ from the character attached to a session. Define who can drive each
 body and how a player releases control when several controllers share a target.
+
+## Accounts and persistence
+
+### Game versioning
+
+Revisit game versioning in Pass 7 at the [engine and app boundary](architecture/engine-and-app.md),
+before the first game keeps a saved world. The [engine schema version](architecture/persistence.md#integrity-and-evolution)
+cannot identify a game's component vocabulary. Decide how a game declares its
+version and how to treat existing worlds without a game version. Save the
+version with the rows in one transaction.
+
+Add a fallible game migration hook before `World::load` with the first
+incompatible game change. Test a renamed tag at an unchanged engine version.
+A failed migration must leave the old rows and version intact. After a
+successful commit, a second boot must skip the transform.
+
+### Migrations that add or remove entities
+
+Revisit with the first migration that changes which entities exist. Marking
+survivors dirty leaves removed entities in storage. Record deletions, preserve
+the ID counter and decide whether an empty result should trigger the game
+seed. Verify restart after removing one entity and after removing the last.
+
+### Superuser indexes
+
+Revisit if the [operator check](architecture/authorization.md#the-operator-seed)
+causes measurable startup delays. Compare query plans and boot times on a
+representative account table. Preserve detection of malformed authority even
+when a valid operator exists.
+
+### Portable cold keys
+
+Revisit before transferring SQLite data with NUL in text keys to PostgreSQL,
+or when a game needs such keys. Decide how to encode or reject those keys
+without stranding [cold content](architecture/cold-storage.md). Check existing
+references and round trips on both stores. Check preference text for the same
+restriction before a transfer.

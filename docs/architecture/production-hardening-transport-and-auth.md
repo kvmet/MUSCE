@@ -13,7 +13,7 @@ client uses private password inputs. Full line input is redacted in diagnostics
 because local raw TCP compatibility commands can still contain passwords. Username
 and password byte limits apply before account work is queued.
 
-Listener binding is atomic and failures propagate before the sim starts. Network
+Listener binding is atomic and failures propagate before the first tick. Network
 shutdown drains output, cancels pending handshakes, and closes connections with a
 five-second drain deadline. These lifecycle guarantees are built.
 

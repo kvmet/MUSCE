@@ -19,6 +19,12 @@ The boundary is a typed message channel: **incoming messages in, events out**, a
 by `EntityId`. This gives determinism and freedom from data races by
 construction, and it is the same boundary that keeps sharding reachable.
 
+At boot, the async host reads the store. The sim thread registers app types,
+validates the saved world and signals readiness. The host then checks the
+operator account, starts networking and launches the workers. Only the host's
+start signal lets the sim seed an empty world and begin ticking. A startup
+error closes the channel and the sim exits without saving.
+
 ## The tick
 
 A fixed-order pipeline of phases:
@@ -132,7 +138,8 @@ specifically what keeps it from arising.)
 ## Network lifetime and framing
 
 `musce_net::start` binds all requested listeners before launching tasks. A bind
-failure releases earlier listeners and prevents the host from starting the sim.
+failure releases earlier listeners. The waiting sim thread exits before game
+seeding or the first tick.
 The returned `Network` owns listeners, pending WebSocket handshakes, routing, and
 connection tasks; `bound()` exposes the actual addresses.
 

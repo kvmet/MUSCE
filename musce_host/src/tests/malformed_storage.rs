@@ -147,6 +147,35 @@ async fn cold_read_failure_reports_feedback_and_worker_serves_next_op() {
 
 #[tokio::test]
 #[ignore = "requires sqlite3 CLI to inject malformed rows"]
+async fn future_world_version_refuses_boot_before_operator_creation() {
+    let (store, path) = file_store("future-version").await;
+    let mut world = World::new();
+    world.spawn(EntityBuilder::new()).unwrap();
+    store.save(&world.snapshot()).await.unwrap();
+    let future = SCHEMA_VERSION + 1;
+    execute_sql(
+        &path,
+        &format!("UPDATE meta SET value = '{future}' WHERE key = 'schema_version'"),
+    );
+    let error = run(
+        store.clone(),
+        Config::headless(),
+        Arc::new(AtomicBool::new(true)),
+        test_app(),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("no persisted-world migration"),
+        "{error}"
+    );
+    assert!(!store.any_superuser().await.unwrap());
+    assert_eq!(store.load().await.unwrap().schema_version, future);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires sqlite3 CLI to inject malformed rows"]
 async fn bootstrap_refuses_invalid_authority_alongside_valid_superuser() {
     let (store, path) = file_store("malformed-authority").await;
     let mut valid = Account::new("valid".parse().unwrap());
@@ -161,7 +190,7 @@ async fn bootstrap_refuses_invalid_authority_alongside_valid_superuser() {
         "UPDATE accounts SET su = 2 WHERE username = 'malformed'",
     );
     let mut app = test_app();
-    app.seed = |_| panic!("invalid authority must refuse boot before sim starts");
+    app.seed = |_| panic!("invalid authority must refuse boot before game seed");
     let error = run(
         store.clone(),
         Config::headless(),

@@ -14,8 +14,8 @@ never waits on the DB) shapes everything here. See
 The sim thread calls `World::try_snapshot` to capture a **delta** and hands the
 completed snapshot to the persistence thread. The writer handles database I/O.
 Every spawn dirties its entity, so the first snapshot of a seeded world is full.
-A loaded world starts clean unless a schema migration calls `mark_all_dirty`
-to save the migrated form.
+A loaded world starts clean. Once the sim thread has rebuilt the world, it
+releases the input blobs before the host creates the operator or starts play.
 
 Each `World` mutator marks the entity dirty when it writes a persisted component
 or forward link. Apps must use these mutators even when a component allows
@@ -119,7 +119,9 @@ asymmetry that follows is the crux of the contract:
 the pending-delete set is the *only* record of it. Therefore:
 
 - Capture copies the pending deletes. Only confirmation clears them.
-- The persistence layer's `save()` runs in one transaction. Each upserted entity has
+- The writer prepares the roster and encodes component rows before it takes
+  the store's only connection. The writer checks the stored metadata and
+  applies the delta in one transaction. Each upserted entity has
   its component set **replaced** (delete its rows, insert the current set), so a
   component dropped since the last save cannot leak and resurrect on reload. Each
   despawned id deletes its component rows then its roster row (the FK is RESTRICT, so
@@ -191,10 +193,17 @@ negative SQL integers preserve the high-bit `u64` identities. A counter of
 
 ## Integrity and evolution
 
-- Both save backends validate every blob before writing: object shape, a valid
-  `Id` matching the blob ID, unique live IDs, no live/delete overlap, and a
-  representable identity successor. Component vocabulary and relation validation
-  belong to the complete core load, since a delta is not a complete world.
+- Both stores require an object with an `Id` matching the blob ID, unique live
+  IDs, disjoint live and deleted sets, and a representable identity successor.
+  The writer checks that the JSON reader can parse the encoded values, even
+  for snapshots built directly by a caller. Core validates component types
+  and relations when the complete world is available.
+- The incoming `next_id` must exceed every live and deleted ID in the delta
+  and must never fall below the stored counter. Compare counters as unsigned
+  integers. An empty delta can otherwise cause reuse of a deleted ID after
+  restart. Equal counters are valid. The host still has to order saves.
+- A malformed component row reports its unsigned entity ID, component tag
+  and JSON parser error. The error omits the stored payload.
 - Each load reads roster, components, and metadata in one transaction. PostgreSQL
   uses a read-only REPEATABLE READ transaction; SQLite holds one read transaction.
 - Stored column decode errors return storage errors rather than panicking. Present
@@ -222,25 +231,14 @@ negative SQL integers preserve the high-bit `u64` identities. A counter of
   full-world invariant; future shard-scoped loading must replace locality with
   locator-aware remote-reference validation rather than disabling the check (see
   [sharding.md](sharding.md)).
-- **Schema version and the migration seam.** Every save stamps a `schema_version`
-  into `meta` (`SCHEMA_VERSION` in `musce_persistence`). On load, the stored
-  version is compared against the current one and the blobs pass through a
-  migration seam (`migrate_blobs` in `musce_host`) before they are deserialized.
-  Bumping `SCHEMA_VERSION` and adding a transform keyed by the version it migrates
-  from is how a renamed or reshaped component lands without breaking old saves: the
-  transform is a function you write at the seam, not surgery on the load path. The
-  version marker exists from the start precisely so the *first* migration is
-  possible; retrofitting versioning onto already-written worlds is the harder
-  problem it avoids. No transforms exist yet (the schema has only ever been at
-  version 1), and the seam is a no-op for a current-version world. A nonempty
-  world with no marker, or any version without an explicit transform, is a hard
-  boot failure. Loading it unchanged could succeed and let the next save stamp the
-  current version over untransformed data. A truly empty database may omit the
-  marker because it contains no vocabulary to migrate. The seam takes the full
-  `&mut Vec<EntityBlob>` (not a fixed slice), so a transform can add or drop whole
-  entities, not just mutate them in place; whole-world or structural migrations
-  (splitting an entity, not just renaming a tag) are still deferred until a concrete
-  case asks for it.
+- **Schema version and the migration seam.** Each save records
+  `SCHEMA_VERSION` in `meta`. An ordinary delta can initialize an empty store
+  or update a world at the current version. The transaction rejects a missing
+  version over existing rows, a malformed version or a different version.
+  Otherwise a delta could label untouched rows as current. At boot the host
+  checks the version in `migrate_blobs` before typed deserialization. Only
+  version 1 is supported. A future migration must commit the transformed rows
+  and the new version together. See [deferred work](../deferred.md#game-versioning).
 - **`schema_version` versions the vocabulary, not the layout.** It marks the
   component tag/value shape, and the seam runs on already-reassembled blobs, so it
   cannot express or migrate a change to the *physical* table layout. Pointing new
@@ -270,17 +268,19 @@ exactly three, dictated by Postgres's type system and how sqlx maps Rust types:
 |-------------|--------|----------|
 | 64-bit ids  | `INTEGER` | `BIGINT` (SQLite `INTEGER` is already 64-bit; PG's is 32) |
 | cold bytes (`kv.value`) | `BLOB` | `BYTEA` (PG has no `BLOB`) |
-| `is_su` flag | `INTEGER` | `BOOLEAN` (sqlx binds a Rust `bool` per dialect) |
+| `su` flag | `INTEGER` | `BOOLEAN` (sqlx binds a Rust `bool` per dialect) |
 
-Everything else, including `data` as **JSON text** on both, is identical. JSONB is a
+Both backends use **JSON text** for `data`. Portable text fields, including
+[cold keys](cold-storage.md), must exclude NUL. JSONB is a
 Postgres-specific optimization left deferred behind the trait, not used yet; the two
 backends stay parallel until a concrete need earns it.
 
 The risky load logic (the id-less and orphan checks, the `next_id` floor, and schema
 version refusal) is a single backend-free function each store hands its extracted
 rows, so both inherit the same invariants and it is unit-tested without a database.
-Cross-backend parity is verified in CI, which reruns the black-box store tests against
-a real Postgres.
+CI reruns the store tests against PostgreSQL using `MUSCE_TEST_DB`. Each test
+creates its own schema and drops it after the test, so separate processes
+can share a database.
 
 **Deployment note:** unlike SQLite (`create_if_missing`), Postgres has no
 create-on-connect. The database must already exist; `init` only creates tables

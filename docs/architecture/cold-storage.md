@@ -19,10 +19,9 @@ model already leaves room for it without a migration.
   small hot component holding a **key**), but the heavy payload lives in a separate
   content store, `kv (key TEXT PRIMARY KEY, value BLOB)`, fetched on demand (the
   reference app's `read` verb pulls a book's text by key; `inscribe` overwrites it).
-  The store is a flat, app-owned keyspace, exactly like an object store (S3): the app
-  namespaces by key prefix (`book:<id>`, `notes:<id>`), and a **app-chosen shared key
-  is many-to-one dedup** (every copy of one book points at a single row; see "Dedup is
-  an app decision"). Values are
+  The app namespaces keys by prefix (`book:<id>`, `notes:<id>`). Portable keys
+  must exclude NUL. SQLite accepts NUL in a key, but PostgreSQL rejects it
+  in a text column. Multiple copies of a book can share one key. Values are
   engine-opaque bytes the app encodes and decodes; the engine never interprets cold
   data, which is why it can stay off-heap. `KvStore` is a **separate trait** from
   `Persistence` (the whole-world save/load contract) precisely so cold storage can
@@ -64,9 +63,7 @@ model already leaves room for it without a migration.
   - **An app-chosen shared key**, used *deliberately*: an app points many entities at
     one key (`book:<title-version>`) because it means them to be the same, and treats
     that row as **immutable by convention** (you author a canonical book, you do not
-    `inscribe` it). This needs nothing beyond the primitive: arbitrary string keys
-    already allow it. It is the reference path with a hand-picked key in place of the
-    entity id, and it works today.
+    `inscribe` it). The app chooses the shared key in place of the entity ID.
   - **A content-addressed key** (`book:<hash(bytes)>`) makes dedup *automatic* but only
     stays coherent while the content is immutable: editing one copy changes its hash,
     so the key must be reallocated and the referencing hot component rewritten

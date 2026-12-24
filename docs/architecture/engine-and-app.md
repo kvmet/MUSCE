@@ -50,7 +50,8 @@ musce_host::run(store, config, shutdown, app) -> RunReport
 ```
 
 `musce_ref` is the binary. Its `main` builds the reference `App` and calls `run`.
-Listener bind failures return an error before simulation starts. On exit, `run`
+The host validates the world before binding listeners. A bind failure returns
+an error before `App.seed` or the first tick. On exit, `run`
 drains background work and awaits network shutdown, so the caller can keep its
 Tokio runtime alive without retaining engine listeners.
 

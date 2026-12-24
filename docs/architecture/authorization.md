@@ -83,9 +83,11 @@ Two properties the verdict enforces:
 
 ## The runtime flow
 
-**Startup.** The app declares its cap vocabulary (each name interned to a `CapId`);
-the shared store opens (world tables, kv, `accounts` and `account_preferences`). Then the
-operator seed runs (see "The operator seed" below).
+**Startup.** The app declares its cap vocabulary. The host opens the shared
+store and loads the saved world. The sim thread checks the schema and rebuilds
+the world before the host can create an operator. An unreadable world leaves
+the account rows untouched. The operator check must succeed before the app
+can seed an empty world.
 
 **Authenticate** (an async round-trip, the `ColdOp` analogue). A typed message or
 local raw TCP login reaches the sim. The session floor parses the name into a

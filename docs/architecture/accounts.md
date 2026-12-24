@@ -28,10 +28,9 @@ because accounts are not resident world state to begin with.
 
 ## The account record
 
-`Account` ([account.rs](../../musce_auth/src/account.rs)) is a plain row with public
-fields. Each field's type holds that field's invariant, so every `Account` value is
-a valid account and no constructor or setter stands between a caller and a field.
-The fields:
+`Account` ([account.rs](../../musce_auth/src/account.rs)) is a plain row with
+public fields. The store checks username uniqueness and whether it can read the
+encoded app data before replacing an account.
 
 - **`id: AccountId`**: a stable, opaque v7-UUID surrogate key, minted by
   `Account::new`, never reused. Everything durable points at the id, not at the
@@ -118,22 +117,24 @@ The table is columnar, one column per field
 ([accounts_table_ddl](../../musce_persistence/src/lib.rs)): `id`, `username`
 (`UNIQUE`), `credential` (nullable), `caps` (JSON text), `su` (the dialect's boolean
 word, `INTEGER` on SQLite / `BOOLEAN` on Postgres), `status`, and `app_data` (JSON
-text). Columnar over a JSON blob so the row is legible and `username`/`su` are real
-indexed columns rather than fields buried in a document.
+text). The database indexes `id` and `username`. Bootstrap checks the `su`
+column once at startup.
 
-Stored column decoding is fallible, and a row that fails it is a
-`MalformedAccount` error naming the account id and the field, never a repaired or
-defaulted value. Both backends decode through one `assemble_account`: the id is a
-UUID; the username parses as a `Username` and equals the stored bytes exactly (a
-stored `Operator` is corrupt, not folded); a present credential passes
-`Credential::from_stored`, and the error never includes credential content; `caps`
-is a JSON array of strings with no name listed twice, in any order; the status is a
-known status; `app_data` is JSON. Writes store `caps` as a sorted array. SQLite
-accepts only integer 0 or 1 for `su`; other values are storage errors on either
-account lookup. Bootstrap checks all stored authority values and rejects malformed
-authority even when a valid superuser also exists. PostgreSQL uses its native
-boolean column. Accepted account operations drain after the sim exits, even when
-their outcomes cannot be delivered.
+Both backends use `assemble_account` to validate a stored row. The UUID must
+match the lowercase, hyphenated text that `AccountId` displays. Otherwise two
+distinct database keys could share a session identity. The username must also
+match its stored spelling exactly. A present credential must pass
+`Credential::from_stored`. Errors omit credential contents. The status must be
+known. Reads accept capability names in any order and reject duplicates.
+Writes sort the names. An update that exceeds the JSON reader's depth limit
+leaves the previous `app_data` and all other columns intact.
+
+Bootstrap validates every superuser ID before deciding whether to create an
+operator. Both stores require a nonnull primary key. SQLite also checks for
+null IDs in existing tables and accepts only integer 0 or 1 for `su`, even
+when another row holds a valid superuser. PostgreSQL uses a boolean column.
+Accepted account operations drain after the sim exits, even when their
+outcomes cannot be delivered.
 
 `AccountStore` is a trait beside `Persistence` and `KvStore`, implemented on both
 backends and forwarded through `WorldStore`. Its methods are `accounts_init`,

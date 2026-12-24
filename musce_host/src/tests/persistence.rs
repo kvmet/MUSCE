@@ -177,11 +177,7 @@ async fn tick_loop_stops_on_failed_or_disconnected_ack() {
         app.systems = vec![|_| panic!("sim ran a system after terminal persistence failure")];
         let sim = tokio::task::spawn_blocking(move || {
             sim_loop(
-                Loaded {
-                    entities: vec![],
-                    next_id: 1,
-                    schema_version: SCHEMA_VERSION,
-                },
+                World::new(),
                 snap_tx,
                 ack_rx,
                 inbox_rx,

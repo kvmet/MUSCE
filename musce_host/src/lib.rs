@@ -221,10 +221,9 @@ enum Ack {
     Failed { dirty: Vec<EntityId>, error: String },
 }
 
-/// Boot, run the tick loop until `shutdown` is set, then save and stop. The
-/// `World` is built and owned entirely by the sim thread. Both stores load here,
-/// in the async context, before the sim thread exists; the sim receives plain
-/// data and never holds a store.
+/// Boot, run the tick loop until `shutdown` is set, then save and stop.
+/// The sim thread validates and owns the world. The async host owns the stores
+/// and waits for validation before creating the operator.
 pub async fn run(
     store: WorldStore,
     config: Config,
@@ -236,18 +235,6 @@ pub async fn run(
     store.kv_init().await?; // the cold content table shares the world's store
     store.accounts_init().await?; // accounts share the world's store, own table
     let loaded = store.load().await?; // boot load, before any tick
-
-    // Checked after a successful load, so a store that failed to read never mints
-    // an operator over unread accounts. This log line is the one place the
-    // generated password is shown.
-    if let Some(password) = seed_operator(&store).await? {
-        let (username, password) = (operator_username(), password.expose());
-        tracing::info!(
-            "Created superuser account \"{username}\" with password {password}. Log in \
-             with \"@login {username} {password}\", then set a new password with \
-             \"@password {password} <new password>\"."
-        );
-    }
 
     let (snap_tx, snap_rx) = tokio::sync::mpsc::unbounded_channel::<Snapshot>();
     let (ack_tx, ack_rx) = crossbeam_channel::unbounded::<Ack>();
@@ -273,7 +260,62 @@ pub async fn run(
     let account_caps = app.caps.clone();
     let login_veto = app.login_veto;
 
-    let network = musce_net::start(config.network.clone(), inbox_tx, event_rx).await?;
+    let network_config = config.network.clone();
+    let (validated_tx, validated_rx) = oneshot::channel();
+    let (start_tx, start_rx) = oneshot::channel();
+    let sim = std::thread::Builder::new()
+        .name("musce-sim".into())
+        .spawn(move || {
+            let world = match load_world(loaded, app.register) {
+                Ok(world) => world,
+                Err(error) => {
+                    let _ = validated_tx.send(Err(error));
+                    return;
+                }
+            };
+            // A failed bootstrap drops start_tx before the game can seed or save.
+            if validated_tx.send(Ok(())).is_err() || start_rx.blocking_recv().is_err() {
+                return;
+            }
+            sim_loop(
+                world,
+                snap_tx,
+                ack_rx,
+                inbox_rx,
+                event_tx,
+                cold_tx,
+                account_op_tx,
+                account_result_rx,
+                shutdown,
+                config,
+                app,
+                done_tx,
+            )
+        })?;
+
+    let startup = async {
+        validated_rx.await??;
+        if let Some(password) = seed_operator(&store).await? {
+            let (username, password) = (operator_username(), password.expose());
+            tracing::info!(
+                "Created superuser account \"{username}\" with password {password}. Log in \
+                 with \"@login {username} {password}\", then set a new password with \
+                 \"@password {password} <new password>\"."
+            );
+        }
+        musce_net::start(network_config, inbox_tx, event_rx)
+            .await
+            .map_err(Into::into)
+    };
+    let network = match startup.await {
+        Ok(network) => network,
+        Err(error) => {
+            drop(start_tx);
+            sim.join()
+                .map_err(|_| "sim thread panicked during startup")?;
+            return Err(error);
+        }
+    };
     tracing::info!(bound = ?network.bound(), "networking started");
 
     let persist = tokio::spawn(persistence_task(store.clone(), snap_rx, ack_tx));
@@ -290,26 +332,9 @@ pub async fn run(
         account_op_rx,
         account_result_tx,
     ));
-
-    let sim = std::thread::Builder::new()
-        .name("musce-sim".into())
-        .spawn(move || {
-            sim_loop(
-                loaded,
-                snap_tx,
-                ack_rx,
-                inbox_rx,
-                event_tx,
-                cold_tx,
-                account_op_tx,
-                account_result_rx,
-                shutdown,
-                config,
-                app,
-                done_tx,
-            )
-        })
-        .expect("spawn sim thread");
+    start_tx
+        .send(())
+        .map_err(|_| "sim stopped before startup")?;
 
     // Drain background work even when boot or the final save fails.
     let report = done_rx.await;
@@ -444,9 +469,34 @@ async fn cold_task(
     }
 }
 
+fn load_world(mut loaded: Loaded, register: Register) -> Result<World, String> {
+    let mut world = World::new();
+    register(&mut world);
+    if let Err(msg) = migrate_blobs(loaded.schema_version, &mut loaded.entities) {
+        tracing::error!(
+            from = loaded.schema_version,
+            to = SCHEMA_VERSION,
+            "no persisted-world migration path; refusing to boot"
+        );
+        return Err(msg);
+    }
+
+    if let Err(e) = world.load(&loaded.entities, loaded.next_id) {
+        tracing::error!(error = %e, "failed to load persisted world; refusing to boot");
+        return Err(format!(
+            "failed to load persisted world: {e}; refusing to boot"
+        ));
+    }
+    // Migrated entities must reach the store even without gameplay changes.
+    if loaded.schema_version != SCHEMA_VERSION {
+        world.mark_all_dirty();
+    }
+    Ok(world)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn sim_loop(
-    loaded: Loaded,
+    mut world: World,
     snap_tx: UnboundedSender<Snapshot>,
     ack_rx: Receiver<Ack>,
     mut inbox_rx: mpsc::Receiver<Incoming>,
@@ -459,45 +509,7 @@ fn sim_loop(
     app: App,
     done_tx: oneshot::Sender<Result<RunReport, String>>,
 ) {
-    let mut world = World::new();
-    // The app's own component types must be registered before the deserializer
-    // can read them, so this runs before load (and before seed).
-    (app.register)(&mut world);
-
-    // Bring persisted blobs up to the current schema before deserializing them.
-    let mut entities = loaded.entities;
-    if let Err(msg) = migrate_blobs(loaded.schema_version, &mut entities) {
-        tracing::error!(
-            from = loaded.schema_version,
-            to = SCHEMA_VERSION,
-            "no persisted-world migration path; refusing to boot"
-        );
-        let _ = done_tx.send(Err(msg));
-        return;
-    }
-
-    if let Err(e) = world.load(&entities, loaded.next_id) {
-        // Blobs the current schema cannot read (a removed or renamed component
-        // with no migration). Refuse to boot rather than run an empty world and
-        // reissue ids from 1, which the next save would write over the persisted
-        // entities. Failing here leaves the stored world untouched.
-        let msg = format!("failed to load persisted world: {e}; refusing to boot");
-        tracing::error!(error = %e, "failed to load persisted world; refusing to boot");
-        let _ = done_tx.send(Err(msg));
-        return;
-    }
-    // A load leaves the world clean (the store already matches it), so a delta
-    // snapshot writes nothing until something mutates. The exception is a migration:
-    // if the stored schema differed, the in-memory world holds the migrated form but
-    // the store still holds the old rows, so mark every entity dirty to re-persist
-    // the migration on the next save.
-    if loaded.schema_version != SCHEMA_VERSION {
-        world.mark_all_dirty();
-    }
-
-    // First boot against an empty database: lay down the app's starter world so
-    // there is ground truth to play. A loaded world is left untouched.
-    if entities.is_empty() {
+    if world.entity_count() == 0 {
         (app.seed)(&mut world);
         tracing::info!("seeded starter world");
     }
@@ -666,14 +678,8 @@ fn route_host_ops(
     }
 }
 
-/// Bring loaded blobs from their stored schema version up to the current one, in
-/// place, before they are deserialized. This is the seam where schema evolution
-/// lives: renaming or reshaping a persisted component means bumping
-/// `SCHEMA_VERSION` and adding a transform here, keyed by the version it migrates
-/// from. No transforms exist yet (the schema has only ever been at version 1), so
-/// a current-version world is a no-op and every other version is a hard boot
-/// failure. Loading unknown blobs unchanged could succeed and let the next save
-/// falsely stamp them as current. See `docs/architecture/persistence.md`.
+/// Accept only the current schema until a transform can commit converted rows
+/// and advance the version together. Ordinary saves require the current version.
 fn migrate_blobs(from: u32, _entities: &mut Vec<EntityBlob>) -> Result<(), String> {
     if from == SCHEMA_VERSION {
         return Ok(());

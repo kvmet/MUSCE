@@ -6,7 +6,7 @@ use sqlx::postgres::{PgPool, PgPoolOptions};
 use sqlx::{QueryBuilder, Row};
 
 use crate::{
-    AccountStore, Error, KvStore, Loaded, NEXT_ID_KEY, Persistence, Result, SCHEMA_VERSION,
+    AccountStore, KvStore, Loaded, NEXT_ID_KEY, Persistence, Result, SCHEMA_VERSION,
     SCHEMA_VERSION_KEY, accounts_table_ddl, assemble, assemble_account, kv_table_ddl,
     world_tables_ddl,
 };
@@ -43,27 +43,18 @@ impl Persistence for PostgresStore {
     }
 
     async fn save(&self, snapshot: &Snapshot) -> Result<()> {
-        crate::validate_snapshot(snapshot)?;
+        let rows = crate::prepare_snapshot(snapshot)?;
         let mut tx = self.pool.begin().await?;
-
-        // Flatten the snapshot into row sets once, so the writes below are plain
-        // batched inserts. The blob is always a `{tag: value}` object; a non-object
-        // is a producer bug, surfaced rather than written. Component `data` is the
-        // JSON text of the value (`"null"` for a marker, never a SQL NULL).
-        let mut entity_rows: Vec<(i64, Option<i64>)> = Vec::with_capacity(snapshot.entities.len());
-        let mut comp_rows: Vec<(i64, &str, String)> = Vec::new();
-        for blob in &snapshot.entities {
-            let obj = blob.data.as_object().ok_or(Error::NotAnObject(blob.id))?;
-            let id = blob.id.0 as i64;
-            entity_rows.push((id, blob.zone.map(|z| z.0 as i64)));
-            for (tag, value) in obj {
-                comp_rows.push((id, tag.as_str(), serde_json::to_string(value)?));
-            }
-        }
+        let metadata = sqlx::query_as(crate::SAVE_METADATA)
+            .bind(NEXT_ID_KEY)
+            .bind(SCHEMA_VERSION_KEY)
+            .fetch_one(&mut *tx)
+            .await?;
+        crate::validate_save_metadata(snapshot.next_id, metadata)?;
 
         // Upsert the roster rows first: a component row's FK requires its entity to
         // exist. Two bound params per row.
-        for chunk in entity_rows.chunks(MAX_VARS / 2) {
+        for chunk in rows.entities.chunks(MAX_VARS / 2) {
             let mut qb = QueryBuilder::new("INSERT INTO entities (entity_id, zone) ");
             qb.push_values(chunk, |mut row, (id, zone)| {
                 row.push_bind(*id).push_bind(*zone);
@@ -75,7 +66,7 @@ impl Persistence for PostgresStore {
         // Replace each live entity's whole component set: clear its old rows, then
         // insert the current ones, so a tag dropped since the last save does not
         // resurrect on reload. One bound param per id.
-        for chunk in entity_rows.chunks(MAX_VARS) {
+        for chunk in rows.entities.chunks(MAX_VARS) {
             let mut qb = QueryBuilder::new("DELETE FROM components WHERE entity_id IN (");
             let mut sep = qb.separated(", ");
             for (id, _) in chunk {
@@ -86,7 +77,7 @@ impl Persistence for PostgresStore {
         }
 
         // Three bound params per component row.
-        for chunk in comp_rows.chunks(MAX_VARS / 3) {
+        for chunk in rows.components.chunks(MAX_VARS / 3) {
             let mut qb = QueryBuilder::new("INSERT INTO components (entity_id, tag, data) ");
             qb.push_values(chunk, |mut row, (id, tag, data)| {
                 row.push_bind(*id).push_bind(*tag).push_bind(data.as_str());
@@ -264,7 +255,7 @@ impl AccountStore for PostgresStore {
         .bind(serde_json::to_string(&account.caps)?)
         .bind(account.su)
         .bind(account.status.as_str())
-        .bind(serde_json::to_string(&account.app_data)?)
+        .bind(crate::encode_app_data(account)?)
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -292,12 +283,13 @@ impl AccountStore for PostgresStore {
     }
 
     async fn any_superuser(&self) -> Result<bool> {
-        let exists: bool =
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM accounts WHERE su = $1)")
-                .bind(true)
-                .fetch_one(&self.pool)
-                .await?;
-        Ok(exists)
+        let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM accounts WHERE su")
+            .fetch_all(&self.pool)
+            .await?;
+        for id in &ids {
+            crate::stored_account_id(id)?;
+        }
+        Ok(!ids.is_empty())
     }
 }
 

@@ -82,11 +82,7 @@ async fn continuous_input_cannot_starve_tick_systems() {
     let sim_shutdown = shutdown.clone();
     let sim = tokio::task::spawn_blocking(move || {
         sim_loop(
-            Loaded {
-                entities: Vec::new(),
-                next_id: 1,
-                schema_version: SCHEMA_VERSION,
-            },
+            World::new(),
             snap_tx,
             ack_rx,
             inbox_rx,
@@ -172,11 +168,7 @@ async fn overflow(app: App, connections: u64) -> String {
     drop(inbox_tx);
     let sim = tokio::task::spawn_blocking(move || {
         sim_loop(
-            Loaded {
-                entities: Vec::new(),
-                next_id: 1,
-                schema_version: SCHEMA_VERSION,
-            },
+            World::new(),
             snap_tx,
             ack_rx,
             inbox_rx,
@@ -392,6 +384,30 @@ fn unknown_schema_version_has_no_implicit_migration() {
 }
 
 #[tokio::test]
+async fn fresh_boot_seeds_operator_and_game() {
+    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let mut app = test_app();
+    app.seed = |world| {
+        world.spawn(EntityBuilder::new()).unwrap();
+    };
+    run(
+        store.clone(),
+        Config::headless(),
+        Arc::new(AtomicBool::new(true)),
+        app,
+    )
+    .await
+    .unwrap();
+    let operator = store
+        .account_by_username(&operator_username())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(operator.su && operator.credential.is_some());
+    assert_eq!(store.load().await.unwrap().entities.len(), 1);
+}
+
+#[tokio::test]
 async fn boot_tick_save_shutdown_lifecycle() {
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
     store.init().await.unwrap();
@@ -461,14 +477,15 @@ async fn refuses_to_boot_on_an_unreadable_world() {
     };
     store.save(&snap).await.unwrap();
 
-    let shutdown = Arc::new(AtomicBool::new(false));
+    let shutdown = Arc::new(AtomicBool::new(true));
     let config = headless_config(Duration::from_millis(10), 1000);
-    let result = run(store.clone(), config, shutdown, test_app()).await;
+    let error = run(store.clone(), config, shutdown, test_app())
+        .await
+        .unwrap_err();
     assert!(
-        result.is_err(),
-        "boot should fail on an unreadable world, got: {result:?}"
+        error.to_string().contains("nonexistent_component"),
+        "{error}"
     );
-
-    // Refused before any save, so the stored entity is untouched.
+    assert!(!store.any_superuser().await.unwrap());
     assert_eq!(store.load().await.unwrap().entities.len(), 1);
 }
