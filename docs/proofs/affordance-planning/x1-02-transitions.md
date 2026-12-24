@@ -6,7 +6,8 @@
 > [Ordinary result binding](lean-coverage.md#x1-ordinary-results) is reviewed.
 > [Native construction](lean-coverage.md#x1-native-construction) is reviewed in Lean.
 > [Reader dependencies](lean-coverage.md#x1-reader-dependencies) are reviewed in Lean.
-> Full X1-T2.1 and X1-T2.2 proofs remain open.
+> [Allocation and result enumeration](lean-coverage.md#x1-allocation-and-results)
+> are reviewed in Lean. Full X1-T2.1 and X1-T2.2 proofs remain open.
 
 Use [X1 observations](x1-01-state-and-evaluation.md), the
 [core transition](02-transitions.md) and [allocation](03-arguments-and-allocation.md).

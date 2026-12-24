@@ -123,7 +123,7 @@ either endpoint with an observably equal state preserves the relation.
 
 [NativeTests.lean](../../../proofs/Planning/NativeTests.lean) checks the
 pin rule, defaults, overrides, conflicts and all three destruction policies.
-The next proof must compose frontier and result enumeration with native
+X1-T2.1 must compose frontier and result enumeration with native
 construction, fixed inputs and the joint gauge choices. Trace preservation,
 metering and Rust correspondence remain separate obligations.
 
@@ -145,6 +145,23 @@ and the requested values for each match. Rust enforcement remains separate.
 [ReaderTests.lean](../../../proofs/Planning/ReaderTests.lean) moves a book
 between packs. The third pack keeps its load. The room selects empty
 packs by their load, so its membership changes even when its answer stays true.
+
+## X1 allocation and results
+
+> Status: Allocation and result enumeration in X1-T2.1 are reviewed.
+
+[Bindings.lean](../../../proofs/Planning/Bindings.lean) enumerates the next
+frontier and joint tuple. `allocation_iff` and `certified_iff` connect Create
+bindings to the Layer 0 certificate and native construction. `bindings_exact`
+proves membership relative to finite app domains and both predecessor filters.
+It assumes scoped filters, a valid role partition and numeric IDs from the
+provider for each possible allocation. `bindings_full` specializes ordinary
+roles to the entire identity space. The proof covers membership. Duplicate
+emissions, ordering and metering remain separate.
+
+[BindingTests.lean](../../../proofs/Planning/BindingTests.lean) checks exhaustion,
+temporary allocations, repeated roles, aliases and both filters. `alias_exact`
+proves the case where an ordinary role returns the newly created entity.
 
 ## Section 1
 

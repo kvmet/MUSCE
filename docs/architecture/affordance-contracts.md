@@ -100,7 +100,9 @@ provider. The planner still requires Create for every result.
 [Binding rules](../proofs/affordance-planning/x1-02-transitions.md#x1-d24-predicted-successor-enumeration)
 cover the two filters, candidate order and stopping.
 
-Each Create takes a fresh ID at the frontier in last Create order.
+Rust assigns fresh IDs from the frontier in order of each role's last Create.
+The [Lean reference](../proofs/affordance-planning/lean-coverage.md#x1-allocation-and-results)
+allows every certified assignment, including gaps for temporary allocations.
 Overflow or a dead Create result rules out the candidate. Destruction
 ignores unallocated IDs. Effects are normalized by resolved slot.
 A relation-link component write is a relation clause and `SetComponent(Id)`
