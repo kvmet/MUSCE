@@ -383,9 +383,6 @@ mod tests {
             _ => false,
         }));
 
-        // The coin's locus really did change, and is *derivable*: it encloses to the
-        // garden now, exactly where the character went. That derivability is why the
-        // engine does not emit a fact for it.
         assert_eq!(w.enclosing_locus(coin), Some(garden));
     }
 
@@ -889,6 +886,7 @@ mod tests {
         let hall = locus(&mut w, "hall");
         let bag = container(&mut w, "bag");
         let coin = item(&mut w, "coin");
+        w.insert(coin, Name("penny".into())).unwrap();
         w.move_entity(bag, hall).unwrap();
         w.move_entity(coin, bag).unwrap();
 
@@ -902,8 +900,8 @@ mod tests {
         assert_eq!(w2.container_of(bag), Some(hall));
         assert_eq!(w2.enclosing_locus(coin), Some(hall));
         assert_eq!(w2.contents(bag), &[coin]);
-        // A marker and a newtype both round-trip through the snapshot.
         assert!(w2.has::<Locus>(hall));
+        assert_eq!(w2.name_of(coin).as_deref(), Some("penny"));
         assert_eq!(w2.get::<Description>(coin).unwrap().0, "coin");
         assert_eq!(w2.next_id(), snap.next_id);
     }
@@ -1022,22 +1020,32 @@ mod tests {
         w.track_component::<Description>();
         let it = item(&mut w, "old");
         let bare = w.spawn(EntityBuilder::new()).unwrap();
-        let _ = w.take_facts();
+        w.take_facts();
+        w.snapshot();
+        let before = w.write_revision();
 
-        // Present: mutate in place, report true, emit one trigger.
         assert!(w.modify::<Description>(it, |d| d.0 = "new".into()).unwrap());
+        let after = w.write_revision();
+        assert!(after > before);
+        assert!(matches!(
+            w.take_facts().as_slice(),
+            [Fact::ComponentChanged { entity, tag: "description" }] if *entity == it
+        ));
+        let delta = w.snapshot();
+        assert!(delta.deletes.is_empty());
+        assert_eq!(delta.entities.len(), 1);
+        assert_eq!(delta.entities[0].id, it);
         assert_eq!(
-            w.component_value(it, "description").unwrap(),
-            Some(serde_json::json!("new"))
+            delta.entities[0].data,
+            serde_json::json!({"id": it, "description": "new"})
         );
 
-        // Absent component: no mutation, report false, emit nothing.
-        assert!(
-            !w.modify::<Description>(bare, |d| d.0 = "unreached".into())
-                .unwrap()
-        );
-
-        assert_eq!(changed_tags(&w.take_facts()), ["description"]);
+        assert!(!w.modify::<Description>(bare, |_| unreachable!()).unwrap());
+        assert_eq!(w.write_revision(), after);
+        assert!(w.take_facts().is_empty());
+        let delta = w.snapshot();
+        assert!(delta.entities.is_empty());
+        assert!(delta.deletes.is_empty());
     }
 
     crate::marker!(Unregistered, "unregistered");

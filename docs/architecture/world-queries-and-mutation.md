@@ -30,12 +30,14 @@ reverse lists, persistence dirty set, and structural facts. `query` is therefore
 bounded by the privately sealed
 [`ReadQuery`](../../musce_core/src/world.rs): shared borrows and their tuples only,
 never `&mut`, and an app cannot add an implementation. `get` returns a shared
-`Ref`. Making the raw handle unreachable turns this boundary from convention into
-a compile error.
+`Ref`. The compiler checks the borrow type. Apps must keep persisted and
+indexed state immutable through shared reads and aliases, including handles
+retained after insertion. Mutating a component through a lock or atomic skips
+the write revision, dirty mark and change fact, leaving indexes stale.
 
 ## Typed mutation contract
 
-The only public way to change persisted components is through `World` mutators:
+Apps must change persisted and indexed components through `World` mutators:
 `set_component`/`insert`/`remove`/`modify` and `move_entity`/`relate`. A raw
 `ecs.despawn` would skip cascades, a raw spawn could create an `Id`-less entity,
 and a raw `get::<&mut C>` would omit a change from the next delta snapshot.
@@ -45,7 +47,8 @@ can and a runtime check covers only runtime inputs:
 
 - [`NamedComponent`](../../musce_core/src/component.rs) is what an app defines and
   writes. It bounds `insert<C>`, `remove<C>`, `modify<C>`, `EntityBuilder::add`,
-  `ComponentBlob::with`, `register_component`, and `track_component`.
+  `ComponentBlob::with`, `ComponentBlob::try_with`, `register_component`, and
+  `track_component`.
 - `Component` is what `World` can read. It is sealed: every `NamedComponent`, plus
   `Id` and `RelTarget<R>`, which only the core writes. It bounds `get`, `has`, and
   `query`. Its `ROLE` const (`Identity`, `RelationLink`, `Stored`) says which of
@@ -73,7 +76,9 @@ mutators is exact:
 Tag-driven `remove_component` follows the same contract as typed `remove`: it
 returns whether the component was present, and an absent component gets no dirty
 mark and no fact. `component_value` returns `Ok(None)` for a missing entity or an
-absent component and an error for an unregistered tag.
+absent component. On a live entity, an unknown tag yields
+`RegistryError::UnknownComponent`. JSON encoding failures yield
+`RegistryError::Encode` with the entity, tag and underlying error.
 
 `spawn` takes the core's own `EntityBuilder`, and `musce_core` does not re-export
 `hecs`, so no caller can name a hecs type. The only hecs types a caller holds are
@@ -108,7 +113,9 @@ the first change of a slot after the mark holds its value at the mark, and a
 slot with no change still holds it. So a reader compares the world across a
 span by reading only the slots the span touched. `run_systems` clears the
 journal once per tick, before the systems run, so it holds at most one tick of
-writes. A mark from before a clear panics when read.
+writes. A mark belongs to the journal that issued it. Reading a mark after
+a clear panics. A replacement world has its own journal, and a mark from
+another journal can silently skip changes or panic.
 
 Its one reader is the agency [commit check](agency/execution.md#checking-a-commit).
 

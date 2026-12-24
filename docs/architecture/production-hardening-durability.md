@@ -6,6 +6,10 @@
 
 ## Ordered-save contract
 
+If [snapshot capture](persistence.md#snapshot-model) fails, the host stops
+before submitting the delta. The error names the entity and component tag.
+Earlier accepted saves can still complete.
+
 The writer stops on the first failed world save and discards later queued deltas.
 The sim exits on the failed acknowledgement or channel closure. The host retains
 the original save error across channel races. Later deltas can depend on earlier

@@ -79,14 +79,16 @@ the scan. So the index is built once and kept current by reacting to change:
 
 - **Build** on the maintainer system's first run. `build` first calls
   `track_component::<C>()`, then scans every entity holding `C`. The scan covers
-  every write before the build; tracking covers every write after it, so an index
-  and its trigger prerequisite cannot drift. The build runs post-load, so the scan
+  earlier writes. Later writes must go through `World` mutators. Changing indexed
+  state through a shared read or retained alias leaves the index stale because
+  the world emits no trigger. The build runs post-load, so the scan
   sees the loaded world. `World::load` emits no facts, so an index built before a
   load would miss it.
 - **Incremental** thereafter: each tick the maintainer applies the fact batch.
   `Fact::ComponentChanged { entity, tag }` is a payload-free trigger; an index whose
   component has that tag *rereads* the entity's current key and moves it between
   buckets (a missing component drops it, and an emptied bucket is removed).
+  An unrelated tag skips the key closure.
   `Fact::Destroyed` evicts by the reverse map. Reread makes the order within a batch
   irrelevant: a change and a destroy for one entity converge either way, and a
   duplicate trigger is idempotent. Every creation path (`spawn` and `create`) emits

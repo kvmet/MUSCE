@@ -11,7 +11,7 @@ use crate::id::EntityId;
 /// relation ever needs context-dependent behavior.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cascade {
-    /// Destroy the sources too (recursively).
+    /// Destroy the sources and finish each cascade before the next source.
     DespawnSources,
     /// Move sources up to the dying target's own target; roots if none.
     Reparent,

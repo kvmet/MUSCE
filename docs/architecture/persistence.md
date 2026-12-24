@@ -11,28 +11,24 @@ never waits on the DB) shapes everything here. See
 
 ## Snapshot model
 
-A `Snapshot` is a point-in-time save payload produced on the sim thread and handed
-to the persistence thread, which does the actual writes, so the sim never blocks on
-the database for the write. It is a **delta**: the `World` marks an entity dirty at
-every mutator chokepoint that writes a persisted component or forward relation link,
-and `snapshot()` serializes only that dirty set, so a save costs O(changed), not
-O(world), and carries no periodic tick-time spike. That is what makes a high save
-cadence affordable: the loss window shrinks toward the save interval without a
-whole-world write behind it. A freshly seeded world's first snapshot is still full
-(every spawn dirtied it); a loaded world starts clean (the store already matches),
-so nothing is rewritten until it mutates. The one exception is a schema migration:
-a differing stored version marks every loaded entity dirty (`mark_all_dirty`) so the
-migrated form is re-persisted.
+The sim thread calls `World::try_snapshot` to capture a **delta** and hands the
+completed snapshot to the persistence thread. The writer handles database I/O.
+Every spawn dirties its entity, so the first snapshot of a seeded world is full.
+A loaded world starts clean unless a schema migration calls `mark_all_dirty`
+to save the migrated form.
 
-The dirty set is marked at the `World` mutator layer, so its coverage is exactly the
-coverage of that layer: a persisted component changed *through* `World`
-(`set_component`/`insert`/`remove`/`modify`, `move_entity`/`relate`) is always seen.
-The only way to change one *without* being seen is a raw `&mut` component borrow
-below the mutator layer, and that is no longer reachable outside the engine core:
-there is no public raw hecs handle (see ecs-and-relations.md), so app and app code
-cannot open this hole at all. The one in-crate raw borrow is module-private inside
-`modify`, which immediately performs the dirty and trigger bookkeeping; the hygiene
-gate rejects any new unwaived raw component borrow.
+Each `World` mutator marks the entity dirty when it writes a persisted component
+or forward link. Apps must use these mutators even when a component allows
+writes through shared references. A write through a retained alias bypasses
+dirty tracking. See the [component contract](world-queries-and-mutation.md).
+
+Capture checks each dirty app component against its registered decoder before
+the writer can replace the last good save. Identity and relation links always
+encode as unsigned integers. `Name` and `Description` accept any string.
+These core types skip the extra decode. Encoding rejects nonfinite floats
+before JSON can turn them into `null`. A marker or an optional field can
+legitimately encode as `null`. The app owns the meaning of custom encodings.
+The convenience method `World::snapshot` panics on a capture error.
 
 What is and isn't serialized:
 
@@ -122,7 +118,7 @@ asymmetry that follows is the crux of the contract:
 **Deletes are copied.** A despawned entity is already gone from the live world, so
 the pending-delete set is the *only* record of it. Therefore:
 
-- `snapshot()` **copies** the pending deletes; it does not clear them.
+- Capture copies the pending deletes. Only confirmation clears them.
 - The persistence layer's `save()` runs in one transaction. Each upserted entity has
   its component set **replaced** (delete its rows, insert the current set), so a
   component dropped since the last save cannot leak and resurrect on reload. Each
@@ -138,13 +134,11 @@ the pending-delete set is the *only* record of it. Therefore:
   `World::confirm_saved(&snapshot.deletes)`, which drops exactly those ids from
   the pending set. Deletes that accumulated since the snapshot are preserved.
 
-**Dirty ids are drained, and restored on failure.** A full snapshot could copy the
-live set too and rely on idempotent re-writes, but a delta cannot: a live entity
-re-mutated *after* the snapshot must re-enter the set for the next one, so the
-snapshot **drains** the dirty set rather than copying it. That makes a save failure
-the fragile case, and it is handled explicitly:
+**Dirty IDs clear only after capture succeeds.** An encoding or decoding error
+identifies the entity and component tag. The host stops with that error before
+queuing a save. All dirty IDs and pending deletes remain intact.
 
-- `snapshot()` **drains** the dirty set into the delta.
+- After capture, any further write enters the next delta.
 - On a **successful** save, nothing more is needed: the drained entities are durable
   at their snapshot state, and anything mutated since has already re-dirtied for the
   next delta.

@@ -7,6 +7,8 @@ use serde_json::{Map, Value};
 
 use crate::id::EntityId;
 
+mod finite;
+
 pub(crate) mod sealed {
     pub trait Sealed {}
 }
@@ -47,8 +49,17 @@ impl<C: NamedComponent> Component for C {
 }
 
 /// A component an app defines and writes, identified by a stable string tag in the
-/// per-entity JSON blob. `Id` and relation forward links are not `NamedComponent`,
-/// so the typed write paths cannot name them:
+/// per-entity JSON blob. Use finite floats and JSON-compatible map keys.
+/// Snapshot capture checks that the component decodes. The app must choose a
+/// representation that preserves the meaning of the data across a save and load.
+///
+/// Apps must keep persisted and indexed state immutable through shared reads and
+/// any aliases retained after insertion. A shared write through a lock or atomic
+/// bypasses the write revision, dirty set and change facts.
+/// Use [`World::modify`](crate::World::modify) for in-place changes.
+///
+/// `Id` and relation forward links are not `NamedComponent`, so the typed write
+/// paths cannot name them:
 ///
 /// ```compile_fail,E0277
 /// use musce_core::{EntityId, Id, World};
@@ -175,13 +186,15 @@ impl ComponentBlob {
         Self::default()
     }
 
-    /// Add one typed component; its tag is `C::TAG`, its value is `c` serialized.
-    pub fn with<C: NamedComponent>(mut self, c: C) -> Self {
-        self.map.insert(
-            C::TAG.to_string(),
-            serde_json::to_value(&c).expect("component serialization is infallible"),
-        );
-        self
+    /// Add a known valid component. Panics on encoding failure.
+    pub fn with<C: NamedComponent>(self, c: C) -> Self {
+        self.try_with(c).unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    /// Add one typed component under `C::TAG`, reporting JSON encoding errors.
+    pub fn try_with<C: NamedComponent>(mut self, c: C) -> Result<Self, RegistryError> {
+        self.map.insert(C::TAG.to_owned(), encode(&c, None, false)?);
+        Ok(self)
     }
 
     /// The finished tag->value object, ready for `Mutation::Create { components }`.
@@ -224,7 +237,7 @@ impl EntityBuilder {
 type DeserFn = fn(&mut hecs::EntityBuilder, Value) -> Result<(), serde_json::Error>;
 type InsertFn = fn(&mut hecs::World, hecs::Entity, Value) -> Result<(), serde_json::Error>;
 type RemoveFn = fn(&mut hecs::World, hecs::Entity) -> bool;
-type GetFn = for<'a> fn(hecs::EntityRef<'a>) -> Option<Value>;
+type GetFn = fn(EntityId, hecs::EntityRef, bool) -> Result<Option<Value>, RegistryError>;
 type HasFn = for<'a> fn(hecs::EntityRef<'a>) -> bool;
 
 fn deser_one<C: Component>(b: &mut hecs::EntityBuilder, v: Value) -> Result<(), serde_json::Error> {
@@ -253,10 +266,43 @@ fn has_one<C: Component>(er: hecs::EntityRef) -> bool {
     er.has::<C>()
 }
 
-/// Serialize one component back to JSON; `None` if absent.
-fn get_one<C: Component>(er: hecs::EntityRef) -> Option<Value> {
+fn encode<C: Component>(
+    component: &C,
+    entity: Option<EntityId>,
+    check_load: bool,
+) -> Result<Value, RegistryError> {
+    let error = |source| RegistryError::Encode {
+        entity,
+        tag: C::STORED_AS,
+        source,
+    };
+    let value = finite::to_value(component).map_err(error)?;
+    // Identity and links are u64. Both core text types accept every string.
+    if check_load
+        && C::ROLE == ComponentRole::Stored
+        && TypeId::of::<C>() != TypeId::of::<Name>()
+        && TypeId::of::<C>() != TypeId::of::<Description>()
+    {
+        // Parsing stored JSON text can reject deep containers or change floats.
+        let stored = match &value {
+            Value::Null | Value::Bool(_) | Value::String(_) => value.clone(),
+            Value::Number(n) if !n.is_f64() => value.clone(),
+            _ => serde_json::from_slice(&serde_json::to_vec(&value).map_err(error)?)
+                .map_err(error)?,
+        };
+        serde_json::from_value::<C>(stored).map_err(error)?;
+    }
+    Ok(value)
+}
+
+fn get_one<C: Component>(
+    id: EntityId,
+    er: hecs::EntityRef,
+    check_load: bool,
+) -> Result<Option<Value>, RegistryError> {
     er.get::<&C>()
-        .map(|c| serde_json::to_value(&*c).expect("component serialization is infallible"))
+        .map(|c| encode(&*c, Some(id), check_load))
+        .transpose()
 }
 
 /// Drives per-entity JSON (de)serialization from a set of registered component
@@ -364,9 +410,10 @@ impl ComponentRegistry {
     }
 
     /// Serialize just one named component back to JSON; `None` if absent on the
-    /// entity. Errors only when the tag is not registered.
+    /// entity. Reports unknown tags and encoding errors.
     pub fn component_value(
         &self,
+        id: EntityId,
         er: hecs::EntityRef,
         tag: &str,
     ) -> Result<Option<Value>, RegistryError> {
@@ -374,17 +421,21 @@ impl ComponentRegistry {
             .gets
             .get(tag)
             .ok_or_else(|| RegistryError::UnknownComponent(tag.to_string()))?;
-        Ok(f(er))
+        f(id, er, false)
     }
 
-    pub fn serialize_entity(&self, er: hecs::EntityRef) -> Value {
+    pub fn serialize_entity(
+        &self,
+        id: EntityId,
+        er: hecs::EntityRef,
+    ) -> Result<Value, RegistryError> {
         let mut map = Map::new();
         for (tag, get) in &self.sers {
-            if let Some(value) = get(er) {
+            if let Some(value) = get(id, er, true)? {
                 map.insert((*tag).to_string(), value);
             }
         }
-        Value::Object(map)
+        Ok(Value::Object(map))
     }
 
     pub fn deserialize_into(
@@ -410,6 +461,13 @@ pub enum RegistryError {
     NotObject,
     #[error("unknown component tag: {0}")]
     UnknownComponent(String),
+    #[error("cannot encode component {tag:?}{}: {source}", .entity.map(|id| format!(" on {id:?}")).unwrap_or_default())]
+    Encode {
+        /// A typed blob can be built before the entity has an id.
+        entity: Option<EntityId>,
+        tag: &'static str,
+        source: serde_json::Error,
+    },
     #[error(transparent)]
     Json(#[from] serde_json::Error),
 }

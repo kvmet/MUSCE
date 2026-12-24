@@ -66,15 +66,9 @@ pub enum Fact {
     /// new one (`None` if it became a root, e.g. reparented out of a destroyed
     /// top-level container).
     ///
-    /// Fires for the entity whose **own** containment link changed, and never for
-    /// the subtree it carries. A character walking rooms reparents only itself; the
-    /// sword in its hand keeps its link (`contained_by` the character), so the
-    /// engine emits nothing for the sword. That is deliberate: the sword's locus
-    /// change is *derivable* from this fact plus the containment tree (the sword is
-    /// under the character, so it went where the character went), and a fact exists
-    /// only for what a reaction cannot reconstruct. A consumer that needs the moved
-    /// subtree calls `walk_descendants::<Containment>` from this fact, only when it
-    /// cares, supplying its own pruning policy. See `docs/architecture/facts.md`.
+    /// Fires only for the entity whose own link changed. The fact does not record
+    /// who traveled with the mover. A later `walk_descendants::<Containment>`
+    /// sees current links, including pickups and removals since the move.
     Moved {
         entity: EntityId,
         from: Option<EntityId>,
@@ -84,8 +78,8 @@ pub enum Fact {
     /// changed from `from` to `to` (`None` for a location-less entity or a top-level
     /// locus). Emitted **in addition to** `Moved`, and only when the locus actually
     /// differs, so a perception reaction subscribes to this alone and never
-    /// recomputes the boundary. Like `Moved`, it fires for the entity whose own link
-    /// changed, not its carried subtree (same derivability argument).
+    /// recomputes the boundary. Like `Moved`, it records only the mover's change.
+    /// Its descendants can change before a reaction reads the batch.
     LocusChanged {
         entity: EntityId,
         from: Option<EntityId>,

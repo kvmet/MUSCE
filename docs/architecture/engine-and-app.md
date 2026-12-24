@@ -150,17 +150,17 @@ below the action layer as a leaf rather than in a line above `musce_core`.
 
 ### The component boundary
 
-The engine defines a component only when engine code *reads* it. Everything else
-is app vocabulary and lives in the app, registered through `register` above. So
-`Item`/`Creature`/`Container`/`Player`/`Exit` are not engine types: the engine
-stores them but never interprets them (containment holds any entity in any entity;
-what counts as a takeable "item" or a fillable "container" is an app rule). The
-whole room graph is app vocabulary too, and it holds together: the reference app
-owns both the room-as-place kind and the connectivity between rooms. Exit
-*connectivity* (the `LeadsFrom`/`LeadsTo` relations) is defined in `musce_ref` over
-the engine's public relation layer and cascades like any other app relation; no
-engine code reads it. An app built on the engine defines its own kinds and
-relations the same way, without modifying it.
+The engine defines a component only when engine code reads it. Apps register
+their own kinds, components and relations through `App.register`. For example,
+`musce_ref` owns `Item`, `Creature`, `Container`, `Player` and `Exit`. The app
+decides what a player can take or fill. Its `LeadsFrom` and `LeadsTo` relations
+connect rooms and use the engine's generic cascade rules.
+
+Each app component needs a stable tag and a JSON representation that preserves
+its meaning on reload. Test custom encodings with representative values.
+[Snapshot capture](persistence.md#snapshot-model) detects encoding and decoding
+errors, but only the app can tell whether a decoded value means the same thing.
+Use `World` mutators for every change to persisted or indexed state.
 
 One kind stays in core, and not by accident: it *is* the engine's model.
 

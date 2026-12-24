@@ -123,31 +123,26 @@ pub struct Snapshot {
 }
 
 impl World {
-    /// Serialize the entities changed since the last snapshot (the drained dirty
-    /// set), not the whole world: a delta save costs O(changed), not O(world), so it
-    /// carries no periodic tick-time spike and can run at a high cadence. Forward
-    /// relation links are included; reverse lists and the index are derived and
-    /// omitted. A dirtied id since despawned is skipped here and carried by
-    /// `deletes` instead.
+    /// Capture a delta for a world whose components have known valid JSON encodings.
     ///
-    /// The dirty set is *drained*: a save writes this delta, and anything re-mutated
-    /// after the snapshot re-enters the set for the next one. The confirm contract
-    /// is therefore asymmetric with deletes: a failed save must restore the drained
-    /// ids (`remark_dirty`), whereas deletes are copied and cleared on ack
-    /// (`confirm_saved`). The very first snapshot of a freshly seeded world is a full
-    /// save (every spawn dirtied it); a loaded world starts clean (the store already
-    /// matches).
+    /// # Panics
+    /// Panics if a component cannot be saved. Use [`Self::try_snapshot`] to handle errors.
     pub fn snapshot(&mut self) -> Snapshot {
-        let ids = self.drain_dirty();
+        self.try_snapshot()
+            .expect("failed to capture world snapshot")
+    }
 
+    /// Capture changed entities and pending deletes. A component error leaves
+    /// the entire delta pending so a retry includes every unsaved entity.
+    ///
+    /// After capture, restore live IDs with [`Self::remark_dirty`] on save failure
+    /// or acknowledge deletes with [`Self::confirm_saved`] on success.
+    pub fn try_snapshot(&mut self) -> Result<Snapshot, RegistryError> {
+        let ids = self.dirty_ids();
         let mut entities = Vec::with_capacity(ids.len());
         for id in ids {
-            // A dirtied entity may have been despawned before this snapshot; it is
-            // covered by `deletes`, so it is skipped rather than serialized dead.
-            let Some(er) = self.entity_ref(id) else {
-                continue;
-            };
-            let data = self.components().serialize_entity(er);
+            let er = self.entity_ref(id).expect("dirty entities are live");
+            let data = self.components().serialize_entity(id, er)?;
             entities.push(EntityBlob {
                 id,
                 zone: self.zone_of(id),
@@ -155,11 +150,12 @@ impl World {
             });
         }
 
-        Snapshot {
+        self.clear_dirty();
+        Ok(Snapshot {
             entities,
             deletes: self.pending_deletes(),
             next_id: self.next_id(),
-        }
+        })
     }
 
     /// Load a complete snapshot into a fresh world with no prior entity-derived

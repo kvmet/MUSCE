@@ -703,7 +703,9 @@ fn send_snapshot(
     pending: &mut u32,
     saves: &mut u64,
 ) -> Result<(), String> {
-    let snap = world.snapshot();
+    let snap = world
+        .try_snapshot()
+        .map_err(|error| format!("world snapshot failed: {error}"))?;
     if let Err(error) = snap_tx.send(snap) {
         let dirty: Vec<_> = error.0.entities.iter().map(|entity| entity.id).collect();
         world.remark_dirty(&dirty);

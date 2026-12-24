@@ -1,35 +1,30 @@
 //! The per-relation handlers `register_relation` stores as fn pointers, one
 //! monomorphized copy per relation kind.
 
+use std::any::TypeId;
 use std::collections::{HashMap, HashSet};
 
 use super::World;
 use crate::component::Id;
-use crate::fact::DestroyCause;
 use crate::id::EntityId;
 use crate::relation::{Cascade, RelTarget, Relation, RelationError};
 use crate::snapshot::LoadError;
 
-pub(super) fn despawn_relation<R: Relation>(world: &mut World, id: EntityId) {
+pub(super) fn despawn_relation<R: Relation>(world: &mut World, id: EntityId) -> Vec<EntityId> {
     // As a source: detach from its current target's reverse list.
     if let Some(t) = world.target_of::<R>(id) {
         world.remove_source::<R>(t, id);
     }
-    // As a target: apply the cascade to its sources.
-    // The cascade mutates the same reverse index, so take ownership at this
-    // mutation boundary rather than making every read-only caller clone.
-    let sources = world.sources_of::<R>(id).to_vec();
-    if sources.is_empty() {
-        return;
-    }
+    // Taking the whole list avoids rescanning it for each departing source.
+    let Some(sources) = world
+        .reverse
+        .get_mut(&TypeId::of::<R>())
+        .and_then(|m| m.remove(&id))
+    else {
+        return Vec::new();
+    };
     match R::ON_TARGET_DESPAWN {
-        Cascade::DespawnSources => {
-            for s in sources {
-                // Cascade-removed, not directly targeted: a `@destroy <room>` skips
-                // its collateral exits; a `@purge` reacts to each Direct removal.
-                world.despawn_with_cause(s, DestroyCause::Cascade);
-            }
-        }
+        Cascade::DespawnSources => return sources,
         Cascade::Detach => {
             for s in sources {
                 world.unrelate::<R>(s);
@@ -58,6 +53,7 @@ pub(super) fn despawn_relation<R: Relation>(world: &mut World, id: EntityId) {
             }
         }
     }
+    Vec::new()
 }
 
 pub(super) fn relate_by_tag<R: Relation>(

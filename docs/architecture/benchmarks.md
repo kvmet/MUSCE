@@ -58,6 +58,10 @@ automatically.
 `contents` measures iterating the borrowed reverse-index slice. The lookup itself is
 O(1) and allocation-free; the sweep catches regressions in per-occupant traversal.
 
+`move_entity/reparent` moves one item between two rooms. Each timed iteration
+includes draining facts and clearing the write journal so neither buffer
+grows across samples.
+
 `snapshot` marks the full world dirty before each timed serialization. Dirty
 marking and snapshot disposal are outside the timer; each iteration checks that
 the payload contains every item plus its room. Throughput counts those rows.

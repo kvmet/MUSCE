@@ -98,10 +98,11 @@ Each mutation is a thin `apply` arm over a `World` method, the way `Move` wraps
 - `World::set_component` / `remove_component` deserialize-and-`insert_one` / remove
   one component on a live entity. `remove_component` returns whether the
   component was present; an absent component gets no dirty mark and no fact.
-- `World::component_value(id, tag) -> Result<Option<Json>, RegistryError>` reads
-  one component back as JSON: `Ok(None)` for a missing entity or absent
-  component, an error for an unregistered tag. The app can use this for field
-  editing through the validated setter.
+- `World::component_value(id, tag)` returns `Ok(None)` for a missing entity or
+  absent component. An unknown tag on a live entity or a failed JSON encoding
+  returns a `RegistryError`. Encoding errors identify the entity and tag.
+- `ComponentBlob::try_with` adds a typed value to a creation blob or reports
+  an encoding error with its tag. `with` panics on an encoding error.
 
 `apply` returns the mutation's **subject** `EntityId` (`Result<EntityId,
 ApplyError>`). `Create` allocates its id

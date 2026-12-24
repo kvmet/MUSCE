@@ -1,7 +1,7 @@
 use musce_core::EntityBuilder;
 use musce_core::{
-    Cascade, Containment, Controls, DestroyCause, EntityId, Fact, Focus, LoadError, Locus, Name,
-    Relation, RelationError, RelationKind, World,
+    Cascade, Change, Containment, Controls, DestroyCause, EntityId, Fact, Focus, LoadError, Locus,
+    Name, Relation, RelationError, RelationKind, Walk, World,
 };
 
 fn spawn(world: &mut World) -> EntityId {
@@ -49,6 +49,45 @@ fn unregistered_relation_write_is_rejected_without_side_effects() {
     assert!(!world.contains(source));
 }
 
+#[test]
+fn a_walk_after_a_move_sees_later_removals_and_pickups_in_the_same_batch() {
+    let mut world = World::new();
+    let [hall, garden, bag, coin, key] = [(); 5].map(|_| spawn(&mut world));
+    world.insert(hall, Locus).unwrap();
+    world.insert(garden, Locus).unwrap();
+    world.move_entity(bag, hall).unwrap();
+    world.move_entity(coin, bag).unwrap();
+    world.move_entity(key, garden).unwrap();
+    world.take_facts();
+
+    world.move_entity(bag, garden).unwrap();
+    world.despawn(coin);
+    world.move_entity(key, bag).unwrap();
+
+    let facts = world.take_facts();
+    assert!(
+        matches!(
+            facts.as_slice(),
+            [
+                Fact::Moved { entity: mover, .. },
+                Fact::LocusChanged { entity: crossing, from: Some(from), to: Some(to) },
+                Fact::Destroyed { entity: removed, last_locus: Some(last), .. },
+                Fact::Moved { entity: pickup, to: Some(target), .. },
+            ] if *mover == bag
+                && (*crossing, *from, *to) == (bag, hall, garden)
+                && (*removed, *last) == (coin, garden)
+                && (*pickup, *target) == (key, bag)
+        ),
+        "{facts:?}"
+    );
+    let mut contents = Vec::new();
+    world.walk_descendants::<Containment>(bag, |entity| {
+        contents.push(entity);
+        Walk::Descend
+    });
+    assert_eq!(contents, [key]);
+}
+
 fn control_chain(world: &mut World) -> (EntityId, EntityId, EntityId) {
     let pilot = spawn(world);
     let mech = spawn(world);
@@ -80,6 +119,7 @@ fn control_reparent_clears_only_cursors_outside_the_new_chain() {
     let rival = spawn(&mut world);
     world.set_focus(mech, drone).unwrap();
     world.relate::<Controls>(mech, rival).unwrap();
+    assert_eq!(world.control_root(drone), rival);
     assert_eq!(world.focus_of(pilot), None);
     assert_eq!(world.focus_of(mech), Some(drone));
     assert_eq!(world.sources_of::<Focus>(drone), &[mech]);
@@ -136,6 +176,88 @@ fn load_rejects_focus_outside_control_chain_and_remains_retryable() {
     assert_eq!(loaded.entity_count(), 0);
     loaded.load(&snapshot.entities, snapshot.next_id).unwrap();
     assert!(loaded.focus_of(pilot).is_some());
+}
+
+#[test]
+fn deep_cascade_journals_on_entry_and_finishes_children_first() {
+    let mut world = World::new();
+    world.register_relation::<Owns>();
+    let chain: Vec<_> = (0..10_000).map(|_| spawn(&mut world)).collect();
+    for pair in chain.windows(2) {
+        world.relate::<Owns>(pair[0], pair[1]).unwrap();
+    }
+    let root = *chain.last().unwrap();
+    let mark = world.journal_mark();
+
+    world.despawn(root);
+
+    assert_eq!(world.entity_count(), 0);
+    assert!(
+        world
+            .changes_since(mark)
+            .iter()
+            .copied()
+            .eq(chain.iter().rev().copied().map(Change::Died))
+    );
+    let facts = world.take_facts();
+    assert_eq!(facts.len(), chain.len());
+    for (&id, fact) in chain.iter().zip(facts) {
+        let expected = if id == root {
+            DestroyCause::Direct
+        } else {
+            DestroyCause::Cascade
+        };
+        assert!(
+            matches!(fact, Fact::Destroyed { entity, cause, .. } if entity == id && cause == expected)
+        );
+    }
+    assert_eq!(world.snapshot().deletes, chain);
+}
+
+#[test]
+fn spill_into_occupied_room_precedes_later_cascades() {
+    let mut world = World::new();
+    world.register_relation::<Owns>();
+    world.register_relation::<Requires>();
+    let room = spawn(&mut world);
+    world.insert(room, Locus).unwrap();
+    let resident = spawn(&mut world);
+    let bag = spawn(&mut world);
+    let coin = spawn(&mut world);
+    let key = spawn(&mut world);
+    let lock = spawn(&mut world);
+    world.move_entity(resident, room).unwrap();
+    world.move_entity(bag, room).unwrap();
+    world.move_entity(coin, bag).unwrap();
+    world.move_entity(key, bag).unwrap();
+    world.relate::<Owns>(key, bag).unwrap();
+    world.relate::<Requires>(lock, bag).unwrap();
+    let contents = world.contents(bag).to_vec();
+    world.take_facts();
+    world.snapshot();
+
+    world.despawn(bag);
+
+    let mut facts = world.take_facts().into_iter();
+    for child in contents {
+        assert!(
+            matches!(facts.next(), Some(Fact::Moved { entity, from, to })
+            if entity == child && from == Some(bag) && to == Some(room))
+        );
+    }
+    for id in [key, lock, bag] {
+        assert!(matches!(facts.next(), Some(Fact::Destroyed { entity, .. }) if entity == id));
+    }
+    assert!(facts.next().is_none());
+    let mut survivors = world.contents(room).to_vec();
+    survivors.sort();
+    assert_eq!(survivors, [resident, coin]);
+    assert!(world.contents(bag).is_empty());
+    let delta = world.snapshot();
+    assert_eq!(delta.deletes, [key, lock, bag]);
+    assert_eq!(delta.entities.len(), 1);
+    assert_eq!(delta.entities[0].id, coin);
+    assert_eq!(delta.entities[0].data[Containment::TARGET_TAG], room.0);
 }
 
 #[test]

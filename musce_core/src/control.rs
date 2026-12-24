@@ -54,15 +54,9 @@ impl World {
         self.target_of::<Focus>(controller)
     }
 
-    /// The root of an entity's control chain: the topmost controller, where
-    /// `Focus` lives. For an unpuppeted entity that is the entity itself; for a
-    /// puppet it is the controlling character at the top of the `Controls` chain.
-    /// Traverses `Controls` upward, so it is correct at any chain depth.
-    ///
-    /// This is the inverse of the session's actor resolution (`focus_of(root)`,
-    /// which traverses back down): together they map a connection's character to the
-    /// entity it drives and back. See
-    /// `docs/architecture/networking-and-sessions.md`.
+    /// The topmost [`Controls`] ancestor, or the entity itself if uncontrolled.
+    /// A nested controller can hold [`Focus`] on the same entity. Use the session
+    /// attachment to identify the character driving an actor.
     pub fn control_root(&self, entity: EntityId) -> EntityId {
         self.ancestors::<Controls>(entity).last().unwrap_or(entity)
     }

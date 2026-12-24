@@ -25,7 +25,8 @@ pub enum Change {
     },
 }
 
-/// A position in the journal, valid until the journal is next cleared.
+/// A position valid only in the journal that issued it, until the next clear.
+/// The generation detects clears, but cannot identify a different journal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Mark {
     generation: u64,

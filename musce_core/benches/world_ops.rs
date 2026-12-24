@@ -106,6 +106,7 @@ fn move_entity(c: &mut Criterion) {
     };
     world.move_entity(item, a).unwrap();
     world.take_facts();
+    world.clear_journal();
 
     let mut into_a = false;
     c.bench_function("move_entity/reparent", |b| {
@@ -113,7 +114,8 @@ fn move_entity(c: &mut Criterion) {
             let target = if into_a { a } else { d };
             into_a = !into_a;
             world.move_entity(item, target).unwrap();
-            world.take_facts(); // keep the fact buffer from growing across iters
+            world.take_facts();
+            world.clear_journal();
         });
     });
 }

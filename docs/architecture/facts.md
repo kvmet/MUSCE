@@ -53,24 +53,19 @@ baseline scan.
 
 ## Where facts are emitted, and when they are read
 
-Facts are emitted at the **`World` mutator layer, not `apply`**, and that placement
-is load-bearing. A single `@destroy` cascades through the relation layer *below*
-`apply` (a destroyed room takes its exits with it via `DespawnSources`); only the
-mutator recursion observes those cascade removals, so emitting from `apply` would
-catch the targeted entity and miss its collateral. `apply` and every verb call site
-therefore stay untouched.
+The `World` mutators emit facts because only the mutators see every cascade.
+For example, `World::despawn` observes both the room targeted by `@destroy`
+and the exits that `DespawnSources` removes below `apply`.
 
-Facts buffer on a transient `World` field, drained **once per tick** by
-`Dispatch::run_systems` at the top of the system loop into the read-only
-`SystemCtx::facts` slice every system sees. That timing sets the latency: a
-command-driven mutation (`@destroy`/`@purge`, drained before `run_systems`) is reacted
-to the **same tick**, while a fact a system emits is seen the **next tick** (buffered
-after the drain), so no system sees another's fact within a pass and system order is
-cosmetic. A reaction is just a `System` iterating `ctx.facts`; the reference app's
-`death_cry` selects witnesses in the last room at reaction time. It uses the
-stored name only under ordinary visibility and recognition. With either
-custom rule installed the reaction stays silent because the fact lacks
-observer-specific evidence and the entity is gone.
+The system loop drains the world's facts **once per tick** before running
+systems. Every system reads the same `SystemCtx::facts` slice. Command facts
+arrive in the same tick. Facts emitted by systems arrive in the next tick.
+A system querying the live world sees earlier systems' writes immediately.
+
+The reference app's `death_cry` selects witnesses in the last room at reaction
+time. The reaction uses the stored name only under ordinary visibility and
+recognition. With either custom rule installed the reaction stays silent
+because the fact lacks observer-specific evidence and the entity is gone.
 
 ## Destroyed
 
@@ -115,42 +110,22 @@ reaction never wants to recompute `from_locus != to_locus`. The engine computes 
 distinction once, at the mutator, where the vanishing `from_locus` is still
 resolvable. A same-locus reparent emits only `Moved`; a room-to-room walk emits both.
 
-### The carried subtree does not move (and why that is not a gap)
+### What a carrier's movement records
 
-A move fires `Moved`/`LocusChanged` for the entity whose **own** containment link
-changed, and for nothing it carries. A character walking from the hall to the garden
-reparents only itself; the sword in its hand and the coin in its bag keep their links
-(`contained_by` the character), so the engine emits no fact for them, even though
-their *enclosing locus* changed along with the character's, provided no nested
-locus shields them. A marked container moves as a shell; its contents retain that
-container as their enclosing locus.
+`Moved` and `LocusChanged` describe the entity whose own containment link
+changed. Moving a bag keeps each item's link to the bag intact, so the move
+emits no facts for the items. Destroying the bag reparents the surviving
+children, so each child emits its own movement facts.
 
-This is not an oversight; it follows from the selection test rather than
-contradicting it. The sword's locus change is **derivable**: after the move the
-sword's enclosing locus is queryable (the garden), and the sword is under the
-character, so "the sword went where the character went" is reconstructable from the
-character's `LocusChanged` plus the containment tree. A fact exists only for what a
-reaction *cannot* reconstruct, so emitting one per carried item would violate the
-principle, and would spam besides (a character with fifty items would emit fifty-one
-`LocusChanged`). The engine emits the one fact that is not derivable, the mover's,
-and stops.
+A reaction can call `walk_descendants::<Containment>(entity, visitor)` to see
+the mover's **current** descendants. If a bag crosses rooms, a carried coin
+is destroyed and a key is picked up before the batch is read, the walk finds
+only the key. The carrier's facts do not record which items made the trip.
 
-The **right way for a consumer** to react to the carried subtree is to start from the
-mover's fact and call `walk_descendants::<Containment>(entity, visitor)`, only when it
-needs to (a region trigger usually cares about the character stepping into the lava,
-not each coin in the bag). The visitor chooses `Descend`, `Prune`, or `Stop`, so only
-the app decides whether the subtree matters and where traversal terminates. To
-follow the mover's enclosing locus, include boundary shells and prune below them;
-a marked mover shields all its contents. The
-engine owns the relation traversal and computes it cheaply on demand, whereas
-the engine emitting it eagerly would pay that cost on every move for reactions that
-mostly do not want it. The rule (fire for the entity whose own link changed) is also
-exactly the rule the reparent cascade already obeys: a destroyed container's surviving
-children each have their *own* link rewritten, so they emit; a carried item never does.
-One rule, no special cases, derived data left where it can be computed lazily.
-**This is settled, not a limitation to lift later:** revisiting it means re-deriving
-in the engine what the consumer can already derive itself, at a cost the consumer does
-not always want to pay.
+Walking on demand avoids scanning every subtree on every move. For reactions
+that follow the mover's enclosing locus, visit each nested `Locus` and prune
+below it. If the mover itself is a `Locus`, its contents retain their own
+enclosing loci.
 
 ## ComponentChanged
 
@@ -176,13 +151,12 @@ actually indexes, not to all mutation.
 `remove_component` (tag-driven), the typed `insert<C>` / `remove<C>`, `create` (once
 per tracked tag in the blob) and `spawn` (once per tracked component type in the
 builder), both post-spawn so a rereading maintainer sees the new values, and
-`modify<C>`. The rule has no exception: every write of a tracked component emits.
+`modify<C>`. Each successful write through these mutators emits for tracked tags.
 `World::load` is not a mutator write and emits no facts, so an index already
 active before a load must be re-baselined after it.
-Typed `remove<C>` or `modify<C>` on an absent component returns `Ok(false)` and
-emits nothing; the closure passed to `modify` is not invoked. Tag-driven
-`remove_component` has its existing whole-request `Result<()>` contract. A missing
-entity is an error, also without a dirty mark or fact.
+For a live entity without the component, `remove<C>`, `remove_component` and
+`modify<C>` return `Ok(false)`. A missing entity yields `MutateError::NoSuchEntity`.
+Neither case runs the `modify` closure, marks the entity dirty or emits a fact.
 
 **Idempotent and order-free.** Duplicate triggers for one entity in a tick are safe
 because reread converges regardless; a maintainer may coalesce its dirty set but is
@@ -193,20 +167,15 @@ ends empty for a gone entity. A maintainer must still consume `Destroyed` (both
 `Destroyed`, never a per-component remove, so without it a destroyed tracked entity
 leaves a stale index entry.
 
-**The raw `&mut` bypass.** `ComponentChanged` fires only for writes that pass through
-the `World` mutator. A raw `&mut C` component borrow mutates in place *below* that
-layer and emits nothing, so a tracked index over such a component silently desyncs.
-The public API does not expose such a borrow at all (there is no raw hecs handle; see
-ecs-and-relations.md). `World::modify<C>(id, f)` is the supported in-place path: its
-module-private raw borrow is immediately followed by both the dirty mark and trigger.
-A second production raw-mutation path would have to reproduce both obligations, so it
-must not be added as a component-specific escape hatch.
+**Writes through shared reads or aliases bypass tracking.** Apps must keep
+persisted and indexed state immutable through shared borrows and retained
+handles. For in-place changes, `World::modify<C>(id, f)` marks the entity dirty
+and emits a trigger for tracked components.
 
-A hygiene check (`bb/guards.clj`, run by `bb/hygiene.clj`) closes the remaining
-in-crate gap: every raw `&mut` component borrow in `musce_core` must carry an
-explicit `hygiene:allow-raw-mut` waiver, so a new unwaived one fails the gate rather
-than silently dropping writes from the delta. The one production site (`modify`,
-routed through the private `raw_get_mut` funnel) is waived and greppable.
+The public API excludes raw mutable component borrows. The hygiene check in
+`bb/guards.clj` requires an explicit `hygiene:allow-raw-mut` waiver for each
+raw borrow inside `musce_core`. The single waiver is on `raw_get_mut`, used by
+`modify`.
 
 ## Created, Related, and Unrelated get no fact
 

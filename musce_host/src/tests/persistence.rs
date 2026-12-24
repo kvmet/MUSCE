@@ -3,6 +3,55 @@ use musce_core::Json;
 use musce_proto::ConnectionId;
 
 #[tokio::test]
+async fn capture_failure_preserves_the_last_save_and_pending_delta() {
+    use musce_core::__private::serde;
+
+    #[derive(serde::Serialize, serde::Deserialize)]
+    #[serde(crate = "serde")]
+    struct Price(f64);
+    impl musce_core::NamedComponent for Price {
+        const TAG: &'static str = "price";
+    }
+
+    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    store.init().await.unwrap();
+    let mut world = World::new();
+    world.register_component::<Price>();
+    let item = world.spawn(EntityBuilder::new()).unwrap();
+    let removed = world.spawn(EntityBuilder::new()).unwrap();
+    world.insert(item, Price(5.0)).unwrap();
+    store.save(&world.snapshot()).await.unwrap();
+
+    let other = world.spawn(EntityBuilder::new()).unwrap();
+    world.despawn(removed);
+    world.insert(item, Price(f64::NAN)).unwrap();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (mut pending, mut saves) = (0, 0);
+    let error = send_snapshot(&mut world, &tx, &mut pending, &mut saves).unwrap_err();
+    assert!(error.contains("price"), "{error}");
+    assert!(error.contains(&format!("{item:?}")), "{error}");
+    assert_eq!((pending, saves), (0, 0));
+    assert!(rx.is_empty());
+
+    let saved = store.load().await.unwrap();
+    let mut restored = World::new();
+    restored.register_component::<Price>();
+    restored.load(&saved.entities, saved.next_id).unwrap();
+    assert_eq!(restored.get::<Price>(item).unwrap().0, 5.0);
+    assert!(restored.contains(removed));
+    assert!(!restored.contains(other));
+
+    world.insert(item, Price(7.0)).unwrap();
+    send_snapshot(&mut world, &tx, &mut pending, &mut saves).unwrap();
+    let retry = rx.try_recv().unwrap();
+    assert_eq!(retry.deletes, [removed]);
+    let mut ids: Vec<_> = retry.entities.iter().map(|blob| blob.id).collect();
+    ids.sort();
+    assert_eq!(ids, [item, other]);
+    assert_eq!((pending, saves), (1, 1));
+}
+
+#[tokio::test]
 async fn failed_parent_stops_queued_dependent_saves() {
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
     store.init().await.unwrap();

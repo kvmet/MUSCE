@@ -22,7 +22,7 @@ use relation_handlers::{
     despawn_relation, rebuild_relation, relate_by_tag, unrelate_by_tag, validate_relation,
 };
 
-type DespawnHandler = fn(&mut World, EntityId);
+type DespawnHandler = fn(&mut World, EntityId) -> Vec<EntityId>;
 type ValidateHandler = fn(&World) -> Result<(), LoadError>;
 type RebuildHandler = fn(&mut World);
 type RelateFn = fn(&mut World, EntityId, EntityId) -> Result<(), RelationError>;
@@ -30,18 +30,19 @@ type UnrelateFn = fn(&mut World, EntityId);
 type TargetFn = fn(&World, EntityId) -> Option<EntityId>;
 type SourcesFn = for<'a> fn(&'a World, EntityId) -> &'a [EntityId];
 
+struct DespawnFrame {
+    id: EntityId,
+    fact: Fact,
+    next_handler: usize,
+    children: std::vec::IntoIter<EntityId>,
+}
+
 mod read_query_sealed {
     pub trait Sealed {}
 }
 
-/// The queries [`World::query`] accepts: read-only ones. Implemented for a shared
-/// component borrow `&T` and for tuples of read-only queries, and deliberately *not*
-/// for `&mut T`. This is the bound that lets `World` expose archetypal iteration
-/// without also handing out a write path that bypasses the mutator layer (and so the
-/// dirty set, the index, and the reverse lists). An app names the components in a
-/// query (`world.query::<(&Id, &Foo)>()`); it never names this trait. The private
-/// supertrait seals the implementation set, so an app cannot opt a mutable hecs
-/// query back into this surface.
+/// [`World::query`] accepts shared component borrows and tuples of them.
+/// The private supertrait prevents apps from adding mutable hecs queries.
 ///
 /// ```compile_fail
 /// use musce_core::world::ReadQuery;
@@ -321,37 +322,52 @@ impl World {
         Ok(id)
     }
 
-    /// Despawn an entity, running every relation's cascade first. A directly
-    /// targeted despawn; cascade-removed entities go through `despawn_with_cause`
-    /// with `Cascade`.
+    /// Despawn an entity and run its cascades depth first in registration order.
     pub fn despawn(&mut self, id: EntityId) {
-        self.despawn_with_cause(id, DestroyCause::Direct);
+        let Some(root) = self.begin_despawn(id, DestroyCause::Direct) else {
+            return;
+        };
+        let mut stack = vec![root];
+        while let Some(frame) = stack.last_mut() {
+            if let Some(child) = frame.children.next() {
+                if let Some(child) = self.begin_despawn(child, DestroyCause::Cascade) {
+                    stack.push(child);
+                }
+            } else if let Some(&handler) = self.relations.despawn.get(frame.next_handler) {
+                frame.next_handler += 1;
+                frame.children = handler(self, frame.id).into_iter();
+            } else {
+                self.finish_despawn(stack.pop().unwrap());
+            }
+        }
     }
 
-    /// The despawn body, tagged with why this entity is dying. `cause` rides into
-    /// the `Destroyed` fact so a reaction can tell a directly destroyed entity from
-    /// one swept up by a relation cascade.
-    fn despawn_with_cause(&mut self, id: EntityId, cause: DestroyCause) {
+    fn begin_despawn(&mut self, id: EntityId, cause: DestroyCause) -> Option<DespawnFrame> {
         if self.index.get(id).is_none() || !self.destroying.insert(id) {
-            return;
+            return None;
         }
         let last_locus = self.enclosing_locus(id);
         let name = self
             .name_of(id)
             .or_else(|| self.get::<Description>(id).map(|d| d.0.clone()));
-        // fn pointers are Copy; take a local list so we can call &mut self freely.
         self.write_revision += 1;
         self.journal.push(Change::Died(id));
-        let handlers = self.relations.despawn.clone();
-        for h in handlers {
-            h(self, id);
-        }
-        self.emit_fact(Fact::Destroyed {
-            entity: id,
-            last_locus,
-            name,
-            cause,
-        });
+        Some(DespawnFrame {
+            id,
+            fact: Fact::Destroyed {
+                entity: id,
+                last_locus,
+                name,
+                cause,
+            },
+            next_handler: 0,
+            children: Default::default(),
+        })
+    }
+
+    fn finish_despawn(&mut self, frame: DespawnFrame) {
+        let id = frame.id;
+        self.emit_fact(frame.fact);
         if let Some(e) = self.index.remove(id) {
             let _ = self.ecs.despawn(e);
         }
@@ -359,12 +375,6 @@ impl World {
         // linger in the live dirty set (a snapshot would skip it anyway, but a
         // failed-save `remark_dirty` should never resurrect a dead id).
         self.dirty.remove(&id);
-        // Drop its reverse-index entries (its role as a relation *target*). Its role
-        // as a *source* was already detached from every target's list by the despawn
-        // handlers above.
-        for m in self.reverse.values_mut() {
-            m.remove(&id);
-        }
         self.despawned.push(id);
         self.destroying.remove(&id);
     }
@@ -426,13 +436,14 @@ impl World {
         self.write_revision
     }
 
-    /// The journal's current position.
+    /// The current position, valid only for this world's journal until the next clear.
     pub fn journal_mark(&self) -> Mark {
         self.journal.mark()
     }
 
-    /// Every write since `mark`, in order. Panics when the journal was cleared
-    /// after `mark` was taken.
+    /// Every journaled change since `mark`, in order. Use a mark from this same
+    /// journal. A clear invalidates earlier marks and reading one panics.
+    /// A mark from another world can silently skip changes or panic.
     pub fn changes_since(&self, mark: Mark) -> &[Change] {
         self.journal.since(mark)
     }
@@ -458,33 +469,21 @@ impl World {
     }
 
     /// Read one component of a live entity by id, as a shared guard (deref to `&C`).
-    /// The addressed-by-id read: there is deliberately no by-value entity handle to
-    /// hold, and no `&mut` variant, so the only way to *change* a persisted component
-    /// is through the mutator methods (`set_component`/`insert`/`modify`/…), which
-    /// keep the dirty set, the index, and the reverse lists consistent. See the
-    /// note on `entity_ref`.
+    /// Keep persisted and indexed state immutable through this guard and any
+    /// aliases. Use [`World::modify`] for in-place writes.
     pub fn get<C: Component>(&self, id: EntityId) -> Option<hecs::Ref<'_, C>> {
         self.ecs.get::<&C>(self.index.get(id)?).ok()
     }
 
-    /// Run a read-only archetypal query. The [`ReadQuery`] bound admits only shared
-    /// borrows (`&T` and tuples of them), so a query cannot hand out `&mut C` and
-    /// bypass the mutator layer. Structural mutation (spawn/despawn, relation links,
-    /// component membership) and component writes go through `World`, so the identity
-    /// index, the despawn cascade, the reverse lists, and the persistence dirty set
-    /// stay consistent. Making the raw `hecs::World` unreachable is what enforces
-    /// that: a raw `ecs.despawn` would bypass the cascade, a raw `ecs.spawn` would
-    /// create an `Id`-less entity, and a raw `get::<&mut C>` would drop a persisted
-    /// change from the next delta snapshot.
+    /// Run an archetypal query with shared borrows only. [`ReadQuery`] excludes
+    /// `&mut C`. Apps must keep persisted and indexed state immutable through
+    /// shared borrows and aliases as required by [`NamedComponent`].
     pub fn query<Q: ReadQuery>(&self) -> hecs::QueryBorrow<'_, Q> {
         self.ecs.query::<Q>()
     }
 
-    /// The raw `hecs::EntityRef` for an entity, for **trusted in-crate** use only
-    /// (snapshot serialization, internal reads). It is `pub(crate)` precisely because
-    /// `EntityRef::get::<&mut C>` reaches below the mutator layer; keeping it off the
-    /// public surface is what makes the unmediated mutation the earlier methods forbid
-    /// literally unwritable outside the engine core.
+    /// Keep the raw handle internal because `EntityRef::get::<&mut C>` bypasses
+    /// change tracking.
     pub(crate) fn entity_ref(&self, id: EntityId) -> Option<hecs::EntityRef<'_>> {
         self.ecs.entity(self.index.get(id)?).ok()
     }
@@ -614,14 +613,11 @@ impl World {
         Ok(true)
     }
 
-    /// Mutate a component in place: mark the entity dirty and emit `ComponentChanged`.
-    /// The sanctioned in-place write, and the only one available outside the core
-    /// (there is no public `&mut` component borrow); a raw in-crate `&mut` write would
-    /// mutate below the mutator layer, drop the change from the next delta snapshot,
-    /// and silently desync a tracked index. Returns `false`
-    /// (touching nothing) if the entity or the component is absent, so no trigger or
-    /// dirty mark claims a change that did not happen. Typed and JSON-free, for the
-    /// hot path.
+    /// Mutate a component in place, mark the entity dirty and return `Ok(true)`.
+    /// Tracked components also emit `ComponentChanged`.
+    ///
+    /// A live entity without the component yields `Ok(false)`. A missing entity
+    /// yields [`MutateError::NoSuchEntity`]. Both skip `f` and leave the world unchanged.
     pub fn modify<C: NamedComponent>(
         &mut self,
         id: EntityId,
@@ -641,14 +637,13 @@ impl World {
         Ok(true)
     }
 
-    /// Serialize just one named component back to JSON; `Ok(None)` if the entity
-    /// or the component is absent, an error if `tag` is not registered. The read
-    /// half of merge-patch; the engine implements neither the merge nor the verb.
+    /// Return `Ok(None)` for a missing entity or component. On a live entity,
+    /// an unknown tag or a failed JSON encoding returns a registry error.
     pub fn component_value(&self, id: EntityId, tag: &str) -> Result<Option<Json>, RegistryError> {
         let Some(er) = self.entity_ref(id) else {
             return Ok(None);
         };
-        self.components.component_value(er, tag)
+        self.components.component_value(id, er, tag)
     }
 
     /// Reject the identity tag and relation forward-link tags on the live
@@ -907,9 +902,7 @@ impl World {
     /// `from_locus` is captured by the caller *before* the change (it is
     /// unrecoverable afterward); `to_locus` is read here, after. Called only for the
     /// containment relation (`emits_movement`), and only for the entity whose own
-    /// link changed: a carried subtree keeps its links, so its locus change is
-    /// derivable from this fact and is the consumer's to compute, not ours to emit
-    /// (see `fact.rs` / facts.md).
+    /// link changed. A later walk sees the descendants at the time of the walk.
     fn emit_movement(
         &mut self,
         entity: EntityId,
@@ -940,16 +933,13 @@ impl World {
     }
 
     fn add_source<R: Relation>(&mut self, target: EntityId, source: EntityId) {
-        // `relate` (the sole caller) has already verified `target` is live.
-        let sources = self
-            .reverse
+        // A source has one target and `relate` skips an unchanged link.
+        self.reverse
             .entry(TypeId::of::<R>())
             .or_default()
             .entry(target)
-            .or_default();
-        if !sources.contains(&source) {
-            sources.push(source);
-        }
+            .or_default()
+            .push(source);
     }
 
     /// Overwrite a target's reverse list wholesale. Used by relation rebuild,
@@ -982,12 +972,13 @@ impl World {
         self.despawned.clone()
     }
 
-    /// Take the dirty set for a snapshot, clearing it. Drained (not copied like
-    /// `pending_deletes`) because a live entity re-mutated after the snapshot must
-    /// re-enter the set for the *next* one; a failed save restores the drained ids
-    /// via `remark_dirty`. See the `dirty` field.
-    pub(crate) fn drain_dirty(&mut self) -> Vec<EntityId> {
-        std::mem::take(&mut self.dirty).into_iter().collect()
+    pub(crate) fn dirty_ids(&self) -> impl ExactSizeIterator<Item = EntityId> + '_ {
+        self.dirty.iter().copied()
+    }
+
+    pub(crate) fn clear_dirty(&mut self) {
+        // Iterating a HashSet visits its capacity. A full save can dwarf later deltas.
+        self.dirty = HashSet::new();
     }
 
     /// Return the drained ids of a failed save to the dirty set, so the next

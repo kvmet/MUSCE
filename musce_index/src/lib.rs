@@ -41,9 +41,9 @@ pub struct Index<C, K> {
 }
 
 impl<C: NamedComponent, K: Eq + Hash + Clone> Index<C, K> {
-    /// Track `C`, then scan every entity holding it. The scan covers every earlier
-    /// write and tracking covers every later one. This is the only constructor, so
-    /// an index that was never baselined cannot exist.
+    /// Track `C`, then scan every entity holding it. Update indexed state through
+    /// `World` mutators. Writes through shared reads or aliases bypass tracking
+    /// and leave the index stale.
     pub fn build(
         world: &mut World,
         key: impl Fn(&C) -> K + Send + Sync + 'static,
@@ -324,13 +324,23 @@ mod tests {
 
     #[test]
     fn indexes_over_distinct_components_do_not_cross_react() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
         let mut world = test_world();
         let mut b = EntityBuilder::new();
         b.add(Cell(1));
         b.add(Level(7));
         let a = world.spawn(b).unwrap();
         let mut cells = cell_index(&mut world);
-        let mut levels = Index::build(&mut world, |l: &Level| l.0).unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let level_calls = Arc::clone(&calls);
+        let mut levels = Index::build(&mut world, move |l: &Level| {
+            level_calls.fetch_add(1, Ordering::Relaxed);
+            l.0
+        })
+        .unwrap();
+        calls.store(0, Ordering::Relaxed);
 
         world.insert(a, Cell(9)).unwrap();
         let facts = world.take_facts();
@@ -339,6 +349,14 @@ mod tests {
 
         assert_eq!(cells.get(&9), &[a]);
         assert_eq!(levels.get(&7), &[a]);
+        assert_eq!(calls.load(Ordering::Relaxed), 0);
+
+        assert!(world.modify::<Level>(a, |level| level.0 = 8).unwrap());
+        let facts = world.take_facts();
+        levels.apply(&world, &facts);
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        assert!(levels.get(&7).is_empty());
+        assert_eq!(levels.get(&8), &[a]);
     }
 
     #[test]

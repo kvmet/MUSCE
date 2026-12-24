@@ -138,16 +138,14 @@ that no longer point within their controller's chain before actor resolution run
 
 A reboot dropping your open menu is fine; a reboot dropping the fact you're piloting the robot is not.
 
-### The account, and the root of the control chain
+### Accounts and character attachments
 
 The **account is not a world entity.** It is a persisted DB record (auth, owned characters, permissions, settings) plus a live session, which is the floor.
 
 - Login establishes the session floor. Changing account identity clears any character attachment, including a guest attachment. Reauthenticating the same account preserves it.
 - `@play <char>` attaches the session to a character entity (a session→world `EntityId` pointer), re-established after an account change or reconnect.
-- In-world control extends from that character via `Controls`.
+- The selected character may itself have a controller.
 - On reboot, char→robot and the character's `Focus` persist; on next login only the cheap session→char attachment is rebuilt, and you resume where you left off.
-
-So there are two roots of two different trees, split exactly on the world / non-world line: the **account** is the root of ownership and session (it owns characters and is not a world entity), and the **character** is the root of the control chain (the `Controls` relation between world entities, with its `Focus`). `@play` is the bridge between them, and a session may hold several control-chain roots (the `p1`/`p2` characters) while the account sits above all of them and never enters the world.
 
 ### Resolving a command to an actor
 
@@ -165,7 +163,8 @@ connection  →  session  →  character  →  Focus  →  actor
    Connection-scoped session state: rebuilt after login or future token resumption.
 3. **character → `Focus` → actor**: `actor = focus_of(character).unwrap_or(character)`. World state, read live, so a `pilot` command that changes `Focus` redirects subsequent commands at once.
 
-The reverse traversal, from a driven puppet back up to its character, is `World::control_root` (app verbs like `pilot`/`release` act on the character, not the puppet, so they traverse up from the resolved actor). The two compose safely because `set_focus` refuses a cursor outside the controller's `Controls` chain (`FocusError::NotControlled`): a character's `Focus` is always within its own control subtree, so down-then-up returns where it started. Establishing the `Controls` edge is app/admin policy; constraining where the cursor may point is structure, enforced at the single `set_focus` mutator.
+`World::control_root(actor)` follows `Controls` to the topmost ancestor, or returns the actor itself if uncontrolled.
+Only a character at the root can be recovered this way. Use the session attachment to identify a nested character.
 
 The audience resolver derives actor-to-connection bindings from session attachments and live `Focus`. Each nonempty system output buffer refreshes this mapping once; events and exclusions use that system's final embodiment before the next system runs.
 
@@ -196,11 +195,10 @@ The reference seed keeps one pre-wired `Controls` edge (a character controlling 
 drone) as starter content, so the embodiment loop runs out of the box; `@possess`
 is how a builder wires the same edge onto any other target at runtime.
 
-A **known boundary**, out of scope for this slice: possessing a character that is
-itself actively piloted nests control, and the focused entity's `control_root`
-relocates to wherever that inner character's own pilot writes `Focus`. The flat
-case is what is built: staff drives an NPC or object not itself driving anything.
-Define nested-possession policy with an actual nested-control gameplay consumer.
+The reference app's `pilot` and `release` verbs assume the character is the
+root. If a rival takes control of a mech focused on a drone, the mech can
+keep its focus while the drone's root becomes the rival. The reference app
+leaves nested possession policy open.
 
 The engine/app split holds throughout: `Controls` and `Focus` are engine
 primitives, the resolution path and the possession actions (`Relate`/`Unrelate`

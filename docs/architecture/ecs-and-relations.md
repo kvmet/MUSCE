@@ -121,10 +121,17 @@ Typed `relate` rejects unregistered kinds before writing. A forward link is not 
 one the snapshot serializes. App relations must be registered before constructing
 entities.
 
-Destruction tracks entities whose cascades are in progress. A cascade returning
-through another relation kind cannot destroy the same entity twice. Each removal
-emits one `Destroyed` fact with the first request's cause and captures its name and
-locus before running its cascade handlers.
+Destruction uses a heap stack so deep cascades do not exhaust the thread stack.
+On entry, the world records `Died` in the journal and captures the entity's name,
+locus and first destruction cause. Handlers run in registration order. Each
+`DespawnSources` child finishes before the next child or handler starts. On
+exit, the world emits `Destroyed` and queues the delete. A cascade that reaches
+an active removal through another relation skips that entity.
+
+Each handler takes the dying target's reverse list once. A spill still uses
+`relate` or `unrelate` for each source, so movement facts and saved links follow
+the same rules as ordinary moves. A source has only one target, so after
+skipping unchanged links, `relate` can append without scanning the destination.
 
 Reparenting skips ancestors whose destruction is in progress. It uses the first
 ancestor outside that set, or clears the relation when the path ends or cycles
@@ -186,9 +193,9 @@ session resolves a driven actor (see
   or reparenting a control link, including during a cascade, clears former
   ancestors' cursors that fall outside the resulting chain. Cursors still within
   the chain remain intact. Establishing control stays app policy.
-- Helpers: `focus_of`, `set_focus`, `clear_focus`, and `control_root` (the topmost
-  controller of an entity, traversing `Controls` up; the inverse of resolving a
-  driven actor down through `Focus`).
+- `focus_of`, `set_focus`, and `clear_focus` operate on a controller's cursor.
+  `control_root` follows `Controls` to the topmost ancestor. A nested controller
+  can keep a cursor on a descendant even when the root changes.
 
 ## Exits
 
