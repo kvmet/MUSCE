@@ -41,24 +41,82 @@ fn take_out_of_reach_rejects() {
 }
 
 #[test]
-fn drop_puts_item_in_room() {
+fn drop_narrates_only_what_each_witness_could_see_before_the_move() {
+    use crate::perception::Visibility;
+
     let mut f = fixture();
-    // Give the actor the key first.
     f.world.move_entity(f.key, f.actor).unwrap();
     let witness = crate::witness(&mut f.world, f.hall);
-    let out = run(&mut f.world, f.actor, |c| drop(c, "key"));
+    f.world.insert_resource(Visibility(|world, viewer, item| {
+        world
+            .container_of(item)
+            .is_none_or(|holder| holder == viewer || !world.has::<Player>(holder))
+    }));
 
+    let out = run(&mut f.world, f.actor, |ctx| drop(ctx, "brass key"));
     assert_eq!(f.world.container_of(f.key), Some(f.hall));
-    assert!(
-        self_feedback(&out)
-            .iter()
-            .any(|t| t.contains("You drop a brass key"))
+    assert_eq!(crate::heard(&out, f.actor), ["You drop a brass key."]);
+    assert_eq!(
+        crate::heard(&out, witness),
+        ["a brave adventurer drops something."]
     );
-    assert!(
-        crate::heard(&out, witness)
-            .iter()
-            .any(|t| t.contains("drops a brass key"))
+}
+
+#[test]
+fn drop_moves_a_full_container_without_reaching_inside_it() {
+    let mut f = fixture();
+    let witness = crate::witness(&mut f.world, f.hall);
+    let pack = spawn(&mut f.world, |b| {
+        b.add(Container);
+        b.add(Name("a leather pack".into()));
+    });
+    f.world.move_entity(pack, f.actor).unwrap();
+    f.world.move_entity(f.key, pack).unwrap();
+
+    let out = run(&mut f.world, f.actor, |ctx| drop(ctx, "key"));
+    assert_eq!(self_feedback(&out), ["You aren't carrying that."]);
+    assert_eq!(f.world.container_of(f.key), Some(pack));
+
+    let out = run(&mut f.world, f.actor, |ctx| drop(ctx, "leather pack"));
+    assert_eq!(crate::heard(&out, f.actor), ["You drop a leather pack."]);
+    assert_eq!(
+        crate::heard(&out, witness),
+        ["a brave adventurer drops a leather pack."]
     );
+    assert_eq!(f.world.container_of(pack), Some(f.hall));
+    assert_eq!(f.world.container_of(f.key), Some(pack));
+}
+
+#[test]
+fn drop_refuses_missing_and_hidden_items_privately() {
+    use crate::perception::Visibility;
+
+    let mut f = fixture();
+    crate::witness(&mut f.world, f.hall);
+    f.world.move_entity(f.key, f.actor).unwrap();
+    f.world
+        .insert_resource(Visibility(|world, _, item| !world.has::<Item>(item)));
+    for (query, expected) in [
+        ("", "Drop what?"),
+        ("key", "You aren't carrying that."),
+        ("missing", "You aren't carrying that."),
+    ] {
+        let out = run(&mut f.world, f.actor, |ctx| drop(ctx, query));
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].event.to, Audience::Connection(ConnectionId(1)));
+        assert_eq!(crate::event_text(&out[0]), expected);
+        assert_eq!(f.world.container_of(f.key), Some(f.actor));
+    }
+}
+
+#[test]
+fn drop_without_a_room_leaves_the_item_in_hand() {
+    let mut f = fixture();
+    f.world.move_entity(f.key, f.actor).unwrap();
+    f.world.unrelate::<musce::world::Containment>(f.actor);
+    let out = run(&mut f.world, f.actor, |ctx| drop(ctx, "key"));
+    assert_eq!(self_feedback(&out), ["There is nowhere to drop it."]);
+    assert_eq!(f.world.container_of(f.key), Some(f.actor));
 }
 
 #[test]
