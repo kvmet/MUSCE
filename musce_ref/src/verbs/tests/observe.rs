@@ -204,24 +204,54 @@ fn look_with_an_argument_describes_the_target() {
 }
 
 #[test]
-fn inventory_lists_held_things_and_reports_empty() {
+fn inventory_aliases_show_only_visible_held_items_to_the_requester() {
+    use musce::action::{Actors, Body, Output, dispatch_command};
+
     let mut f = fixture();
+    let app = crate::app();
+    let registry = (app.affordances)(&f.world, &app.caps).unwrap();
+    let mut actors = Actors::default();
+    actors.bind(ConnectionId(1), f.actor);
+    actors.bind(ConnectionId(2), f.actor);
+    let empty = run(&mut f.world, f.actor, |c| inventory(c, ""));
+    assert_eq!(self_feedback(&empty), ["You are carrying nothing."]);
 
-    let out = run(&mut f.world, f.actor, |c| inventory(c, ""));
-    assert!(
-        self_feedback(&out)
-            .iter()
-            .any(|t| t.contains("carrying nothing"))
-    );
-
-    // Give the actor the key, then it shows up in the listing.
+    let pack = spawn(&mut f.world, |b| {
+        b.add(Container);
+        b.add(Name("a pack".into()));
+    });
+    let coin = spawn(&mut f.world, |b| {
+        b.add(Name("a copper coin".into()));
+    });
     f.world.move_entity(f.key, f.actor).unwrap();
-    let out = run(&mut f.world, f.actor, |c| inventory(c, ""));
-    assert!(
-        self_feedback(&out)
-            .iter()
-            .any(|t| t.contains("carrying") && t.contains("a brass key"))
-    );
+    f.world.move_entity(pack, f.actor).unwrap();
+    f.world.move_entity(coin, pack).unwrap();
+
+    for command in ["i", "inv", "inventory"] {
+        let mut replies = Vec::new();
+        let result = dispatch_command(
+            &app.commands,
+            &mut f.world,
+            &registry,
+            &actors,
+            Caller::new(f.actor, ConnectionId(1), &Verdict::guest()),
+            command,
+            Output::new(&mut Default::default(), &mut |d| replies.push(d)),
+        );
+        assert!(!result.performed && !result.refused);
+        assert_eq!(replies.len(), 1);
+        let reply = &replies[0];
+        assert_eq!(reply.to, ConnectionId(1));
+        assert_eq!(
+            reply.body.text(&Settings::default()).unwrap(),
+            "You are carrying: a brass key, a pack."
+        );
+        assert!(matches!(reply.body, Body::View(_)));
+        assert_eq!(
+            reply.body.text(&spoken()).unwrap(),
+            "You are carrying a brass key and a pack."
+        );
+    }
 }
 
 #[test]

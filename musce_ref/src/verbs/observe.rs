@@ -182,13 +182,20 @@ pub fn inventory(ctx: &mut Ctx, _args: &str) {
         .iter()
         .filter_map(|&e| sight.label(e))
         .collect();
-    if items.is_empty() {
-        ctx.emit_self(EventKind::Feedback, "You are carrying nothing.");
-    } else {
-        ctx.emit_self(
-            EventKind::Feedback,
-            format!("You are carrying: {}.", items.join(", ")),
-        );
+    ctx.present_self(EventKind::Feedback, Inventory(items));
+}
+
+struct Inventory(Vec<String>);
+
+impl Present for Inventory {
+    fn render(&self, settings: &Settings) -> RenderNode {
+        if self.0.is_empty() {
+            Text("You are carrying nothing.".into())
+        } else if settings.get(&SCREENREADER) {
+            named_list("You are carrying ", &self.0, " and ", ".")
+        } else {
+            named_list("You are carrying: ", &self.0, ", ", ".")
+        }
     }
 }
 

@@ -61,6 +61,7 @@ pub fn commands() -> CommandTable {
     t.register("read", Gate::Open, read);
     t.register("inscribe", Gate::Open, inscribe);
     t.register("inventory", Gate::Open, inventory);
+    t.register("i", Gate::Open, inventory);
     t.register("go", Gate::Open, go);
     t.register("sethome", Gate::Open, crate::home::sethome);
     t.register("take", Gate::Open, take);

@@ -151,6 +151,9 @@ no channel, which is correct until then. When the need lands, add the field and 
   detail view. Each usage keeps the player's phrase for the selected role and
   shows remaining inputs as placeholders. The app can explain a refusal or
   hide the action. Ordinary `look` output has no action list.
+- `inventory` lists only visible items held directly by the actor. The issuing
+  connection gets a structured list with a spoken form for screenreaders.
+  The exact alias `i` takes precedence over the prefix of `inscribe`.
 - Gating (a silence effect blocks speech) is a rule check in the `say` verb,
   as a take's reachability check is a guard on the `take` affordance. Gating is
   not a property of a mutation.
