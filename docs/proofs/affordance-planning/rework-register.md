@@ -119,8 +119,9 @@ belief roots) are in the
 
 ### Layer 1 decisions
 
-> Status: Agreed design for Extension 1. Formal definitions, proof review
-> and implementation remain open. The [current contracts](../../architecture/affordance-contracts.md)
+> Status: Agreed design for Extension 1. [Section 1](x1-01-state-and-evaluation.md)
+> is reviewed on paper. [Transitions and planning](README.md#extension-1)
+> come next. The [current contracts](../../architecture/affordance-contracts.md)
 > still govern Layer 0. In particular, its advertised effects remain binding.
 
 **State.** Measures and state attributes share a finite set of named values
@@ -198,9 +199,9 @@ and the app can stop pursuit at any time.
 
 **Open work.**
 
-1. Prove preservation of core truth and transitions. Cover interior
-   thresholds, mixed assignment and direction, and the conditions under
-   which changing one subject establishes a comparison with another.
+1. X1-T1.2 covers core truth at one observation. Prove preservation of core
+   transitions. Cover effects on interior thresholds, mixed assignment and
+   direction, and when changing one subject establishes a comparison.
 2. Define the frame for correlated readers, creation and loss of readings
    (O1 and S2). Extend committed observations and reprove T5.4. Test changes
    to fixed values even when component presence and gauge regions stay equal.

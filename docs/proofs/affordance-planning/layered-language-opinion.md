@@ -5,12 +5,12 @@
 > 4 approved the grammar this opinion recommended: the Entity-only core with one
 > value sort and no disjunction constructor, with Text/Symbol execution-only. Its
 > L0.4 discharge policy and category-as-entity deferral are recorded at and
-> approved with step 5. Its gauge-internal
-> recommendations (the measure versus state-attribute split, conforming readers, and
-> raw-constant exclusion) are Extension 1's to ratify when Extension 1 is designed.
-> The decisions are recorded in the README's Layer 0 decision
-> list and the rework register. It edits no other file; the section revisions own
-> their own text.
+> approved with step 5. See the [agreed Layer 1 design](rework-register.md#layer-1-decisions)
+> and the [reviewed evaluation rules](x1-01-state-and-evaluation.md) for gauges.
+> X1 supersedes three recommendations below. Read-only measures can have
+> order. The witness domain selects candidates and `Compare` tests them.
+> A change to a dependency can change a derived comparison even without
+> an explicit gauge effect.
 
 ## The layering is the right order
 

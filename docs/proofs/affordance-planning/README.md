@@ -4,7 +4,8 @@
 > rebased execution and the travel corollary. [Lean coverage](lean-coverage.md)
 > separates machine proofs from the paper results T4.7 to T4.10.
 > [Production correspondence](implementation-correspondence.md) records
-> the narrower Rust contracts. C2 belongs to Extension 1.
+> the narrower Rust contracts. [Extension 1](#extension-1) has reviewed
+> definitions and paper proofs for state vocabulary and evaluation.
 
 This package defines the intended predicate, planning, and execution contract for
 `musce_action` and `musce_agency`. It is the implementation target. Architecture
@@ -90,12 +91,43 @@ theorems carry the detail; Section 4's later revisions are in the
 4. Recorded at step 5: category-as-entity is deferred, additive and syntax-free,
    admitted only when a concrete within-plan need appears.
 
-The gauge-internal design decisions in
-[layered-language-opinion.md](layered-language-opinion.md) (the measure versus
-state-attribute split, conforming readers, and raw-constant exclusion with the
-one-sided interior threshold proof) are Extension 1's to ratify when it is designed;
-they are agreed direction, not approved specification, and are tracked in the [rework register](rework-register.md)'s
-Extension 1 obligations.
+## Extension 1
+
+The [Layer 1 register](rework-register.md#layer-1-decisions) records the
+agreed design. Review each part before implementing the corresponding rules.
+
+| Part | Status | Review questions |
+| --- | --- | --- |
+| 1. [State vocabulary and evaluation](x1-01-state-and-evaluation.md) | Reviewed on paper | Before reusing canonical allocation, prove that the readers and transitions preserve the required renamings. |
+| 2. Transitions and planning | Next discussion | Define [action goals](#action-goals) and target binding. How does intent guide search when outcome lists are incomplete? Define the frame for derived readings, fixed inputs and templates. Decide how outcomes bind results and which predictions can justify later steps. |
+| 3. Execution and progress | Discussion after transitions | How does the driver distinguish a surprise from a broken promise? Check achievement before cleanup, decide when to keep a suffix, extend C1 and bound progress under interference for [C2](06-composition.md#d62-endpoint-pursuit-c2-form-only-owed-by-extension-1). |
+
+Use the reference health gauge to check thresholds, a shirt and its colour
+to check equality, and a consumable to check the timing of achievement.
+The [obligations](obligations.md#extension-1) track the remaining evidence.
+
+### Action goals
+
+> Status: Agreed for the planning discussion. The current planner accepts state goals only.
+
+Support `Perform(action)` alongside a desired state. The planner can find
+the prerequisites, but satisfying the guards alone leaves the action undone.
+How a goal arises is independent of what completes it.
+
+- A habit can request `Perform(smoke())` directly. An app modeling nicotine
+  levels can request the same action with urgency based on the actor's state.
+  A goal to relieve a craving instead leaves the choice of remedy open.
+- For `Perform(tell(carl_id, "hi"))`, goal construction resolves Carl through
+  the actor's knowledge and keeps his ID across replans. Another Carl cannot
+  silently replace him. The message is supplied execution data. A request
+  for any matching person leaves the choice of witness open.
+
+The reference [tell verb](../../../musce_ref/src/verbs/social.rs) has no
+registered action schema yet. The [current planner](../../../musce_agency/src/plan.rs) excludes actions
+with Text inputs even when the caller supplies the text. Define how the
+terminal action receives that payload and which inputs can remain open.
+In the execution discussion, settle which outcomes complete one request
+and when a repeated offer starts a new one.
 
 ## Construction plan
 

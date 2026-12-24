@@ -1,13 +1,9 @@
 # Gauges
 
-> Status: **built through evaluation and executable contracts; planning not
-> built.** `GaugeId`, `GaugeLevel`, `GaugeDirection`, and `GaugeTarget` are
-> built; `StateRegistry` registers point evaluators and total ordered
-> `GaugeRegion`s, maps readings into regions, and evaluates canonical one-sided
-> thresholds, and `EffectOracle` verifies strict post-commit region movement. The
-> reference app exercises evaluation, guards, and perform with its app-owned
-> health gauge and `attack` affordance. The planner admits no gauge condition or
-> effect until Extension 1; the planning rules below are that extension's design.
+> Status: Live evaluation and executable contracts are built. The planner
+> excludes gauges. This page describes the ordered gauge API and its
+> intended planning use. [X1 Section 1](../proofs/affordance-planning/x1-01-state-and-evaluation.md)
+> defines the vocabulary for measures and state attributes.
 
 Component presence and relations describe categorical facts. They do not describe
 an ordered quantity such as health, hunger, temperature, or affinity without
@@ -70,8 +66,9 @@ the gauge's applicable range. Region names are app vocabulary; ordering and
 threshold comparison are engine mechanics. Goals and planner guards use these
 registered ids rather than arbitrary `u8` constants.
 
-The same name on two gauges implies no shared scale. Comparing the hunger of two
-entities, or comparing Hunger with Health, is not a planner operation.
+The [schema](../../musce_action/src/schema.rs) pairs a `GaugeId` with a
+`GaugeRegionId`. Display names can change without changing either ID.
+X1 compares two subjects on one gauge. Hunger and Health have separate scales.
 
 An ordered amount belongs on the entity whose state owns it. Hunger is a gauge on
 the actor; a fungible balance may be a gauge on an account or purse. Proxy entities
@@ -128,7 +125,7 @@ effect; active maintenance requires duration and counter-effect semantics.
 
 ## The condition/effect dual
 
-Gauges enter the planner's closed state algebra as two different types:
+The current schema exposes these ordered conditions and effects.
 
 ```text
 condition:
@@ -142,23 +139,19 @@ effect:
 Threshold conditions are truth-valued in one world snapshot. `ShiftGauge`
 describes a transition and is not itself a predicate.
 
-Static comparison requires:
-
-1. matching entity terms;
-2. the same `GaugeId`;
-3. an effect direction equal to the threshold's required change.
+To advance a threshold directly, a shift must affect the same subject and
+gauge in the required direction. A derived reading can also change when
+an action alters one of its inputs.
 
 An effect promises a strict qualitative-region change in its direction, not a raw
 magnitude or exact landing. A successful `Up` commit must end in a higher registered
 region; a successful `Down` commit must end in a lower one. A raw change that stays
 inside one region is not a planner-visible `ShiftGauge` effect.
 
-The finite registered order provides the bound: each successful shift crosses at
-least one region boundary, so no more than the number of intervening regions is
-needed to reach a one-sided target. A planner may conservatively count one
-region per application; an action that jumps farther only reaches the target
-earlier. Raw numeric distance is never interpreted as effort, utility, or plan
-length.
+Each successful shift toward a threshold crosses at least one region
+boundary. If the reading stays defined and nothing reverses progress,
+at most one such shift per intervening boundary is needed. Attempts can
+still fail. The app owns effort estimates.
 
 This is qualitative simulation: it reasons about ordered regions and directional
 change without pretending to know an app-specific transition function.
@@ -183,9 +176,8 @@ GaugeAtLeast(attitude, Affinity, Fond)
 ShiftGauge(attitude, Affinity, Up)
 ```
 
-`Hunger` and `Affinity` are registered gauge ids; `Sated` and `Fond` are regions
-registered within their respective gauges. Threshold conditions and `ShiftGauge`
-remain the only planning forms.
+`Hunger` and `Affinity` are registered gauge IDs. `Sated` and `Fond` are
+region IDs within their respective gauges.
 
 ## Quantities about relationships
 
@@ -266,15 +258,15 @@ apply to that entity; an unknown gauge or region is an evaluation error.
 The planning obligations are Extension 1 design; the perform obligations are
 built.
 
-- Planning compares only matching gauge ids and terms.
+- Matching a shift to a threshold requires the same subject and gauge ID.
 - The current region and threshold select the required direction.
 - A committed directional effect moves to a strictly different qualitative region
   in that direction.
-- Search bounds repetition by the finite registered region order and its own lower
-  budgets.
+- The horizon limits route length in levels. The meter limits search work.
+  The region count gives no bound on attempts across replans.
 - Perform rechecks any gauge guard before the action commits.
-- After the action commits, an oracle verifies that the registered region moved strictly in
-  the advertised direction for the selected entity, requiring both readings.
+- In contract tests, the oracle checks both readings for the selected entity
+  and verifies strict movement in the advertised direction.
 - Staying in the same region or moving oppositely is metadata drift and fails the
   oracle.
 

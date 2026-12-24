@@ -42,12 +42,25 @@ guards remain separate dispatch obligations (E1, D5.1).
 This concerns modeled facts; it does not promise detection of every hidden handler
 side effect. O1 supplies coherent reads, not their sufficiency for continuation.
 
-## Restrictions requiring justification
+## Extension 1
 
-The agreed endpoint-only gauge vocabulary (pre-rewrite; Extension 1 revises it
-into measure chains and state attributes, see the [rework register](rework-register.md)) is the
-selected language. Further restrictions are not granted by this document. In
-particular:
+[Section 1](x1-01-state-and-evaluation.md) defines readings at one node.
+X1-T1.1 through X1-T1.3 are reviewed on paper. The bounded checks cover
+atom truth, selected validation and read errors, witness scope and renaming.
+They do not test app callbacks, dependency evaluation or term resolution.
+Lean counterparts and production correspondence remain open.
+
+- O1 requires stable opaque projections and terminating derived readers
+  restricted to their declared inputs. Before applying C-T3.6, prove that
+  the actual readers preserve X1-T1.3's renaming premise.
+- S2 must explain how readings appear, change and disappear across a step.
+  A destroyed subject loses every reading. Recompute dependent readings on
+  surviving subjects, including when a query gains or loses a member.
+- O2 and C1 must cover the extended observation and the distinction between
+  an unlisted outcome and a contract violation. C2 still needs the progress
+  and interference argument in the [register](rework-register.md#layer-1-decisions).
+
+## Restrictions requiring justification
 
 - Future results must not be discarded because current planner inputs are
   concrete. Result provenance and value equality are separate concepts.
@@ -55,17 +68,12 @@ particular:
   every temporary identity allocation must be declared, or that all other
   identity observations can be merged.
 - Sparse effects do not prove gauges independent. A reader may observe other
-  entities and may return a reading for a dead identity.
+  entities through its declared inputs.
 - A final-state structural model must account for native consequences. It must
   not silently require handler restoration steps or a particular mutation order.
 
 Resolve technical details within the approved contract. Ask for a decision when
 resolution would change the intended functionality or an app-facing obligation.
-
-S2 conformance is observational: app readers own gauge behavior after death or
-component removal. An undeclared change to an old gauge pair lies outside Nominal,
-including after generic destruction, and triggers observation and replanning.
-No universal absent reading or gauge-dependency metadata is assumed.
 
 C-D3.8 defines the agreed weight interface on Known values and producer references
 in a fixed query context. The app owns the assignment method and defaults;
