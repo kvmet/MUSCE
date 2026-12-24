@@ -1,22 +1,13 @@
-//! Name resolution: turn a player's typed noun into an `EntityId`. This is
-//! opinionated, English-leaning game policy over the world queries the engine
-//! exposes, so it lives in the game, not the engine. A typed noun matches an
-//! entity's `Name` first (exact, then a whole- or per-word prefix so `key`
-//! resolves `a brass key`), then its `Aliases` (extra keywords a builder hangs on
-//! a thing), then falls back to a case-insensitive `Description` substring, over
-//! what the actor can plausibly refer to: the things in their hands, the things
-//! in their room, or the exits leading out of it. A compass direction is just a
-//! common name. First match wins, higher tiers before lower.
+//! Match the observer's vocabulary within one command scope. Exact names and
+//! aliases outrank prefixes, which outrank description substrings.
 
 use musce::world::{Description, EntityId, NamedComponent, World};
 use serde::{Deserialize, Serialize};
 
 use crate::exits::ExitQueries;
+use crate::perception::{Appearance, Sight};
 
-/// Extra keywords a player may type to refer to an entity, beyond its `Name`
-/// (e.g. `light` for a torch). Purely a resolver convenience with no engine
-/// consumer, so it lives game-side and registers through [`register`]. Never
-/// shown; `Name` is the displayed handle.
+/// Alternate search terms for the ordinary appearance of an entity.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Aliases(pub Vec<String>);
 
@@ -90,18 +81,16 @@ struct Card {
     desc: Option<String>,
 }
 
-fn card(world: &World, e: EntityId) -> Card {
-    let name = world.name_of(e).map(|n| n.to_lowercase());
-    let aliases = world
-        .get::<Aliases>(e)
-        .map(|a| a.0.iter().map(|s| s.to_lowercase()).collect())
-        .unwrap_or_default();
-    let desc = world.get::<Description>(e).map(|d| d.0.to_lowercase());
+fn card(id: EntityId, appearance: Appearance) -> Card {
     Card {
-        id: e,
-        name,
-        aliases,
-        desc,
+        id,
+        name: appearance.name.map(|name| name.to_lowercase()),
+        aliases: appearance
+            .aliases
+            .iter()
+            .map(|alias| alias.to_lowercase())
+            .collect(),
+        desc: appearance.description.map(|desc| desc.to_lowercase()),
     }
 }
 
@@ -114,11 +103,12 @@ fn match_query(
     candidates: &[EntityId],
     needle: &str,
 ) -> Option<EntityId> {
+    let sight = Sight::new(world, actor);
     let cards: Vec<Card> = candidates
         .iter()
         .copied()
         .filter(|&e| e != actor)
-        .map(|e| card(world, e))
+        .filter_map(|e| sight.appearance(e).map(|appearance| card(e, appearance)))
         .collect();
 
     // Tier 1: an exact name or an exact alias.
@@ -145,10 +135,7 @@ fn match_query(
 }
 
 /// The short handle for an entity: its `Name`, else its `Description` (quick-
-/// create content carries only the latter). `None` if it has neither, so callers
-/// can skip a thing with no way to name it. The single naming policy the verb,
-/// system, and reaction layers all narrate through, so a thing reads the same
-/// whoever mentions it.
+/// create content carries only the latter). Observer-specific reads use [`Sight::label`].
 pub(crate) fn short_name(world: &World, entity: EntityId) -> Option<String> {
     world
         .name_of(entity)

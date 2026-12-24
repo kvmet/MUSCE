@@ -3,11 +3,12 @@
 use RenderNode::{Heading, Inline, Lines, List, Mention, Paragraphs, Text};
 use musce::action::{Ctx, Present, RenderNode, SCREENREADER, Settings};
 use musce::wire::EventKind;
-use musce::world::{Description, EntityId, Locus, World};
+use musce::world::{EntityId, Locus, World};
 
 use crate::exits::ExitQueries;
-use crate::kinds::{Container, Creature, Player};
-use crate::names::{self, display_name, short_name};
+use crate::kinds::Container;
+use crate::names;
+use crate::perception::Sight;
 
 /// `look`, `look [at] <target>`, or `look in <container>`.
 pub fn look(ctx: &mut Ctx, args: &str) {
@@ -50,7 +51,7 @@ pub fn look(ctx: &mut Ctx, args: &str) {
         }
     } else {
         Detail {
-            appearance: Some(appearance(ctx.world, target)),
+            appearance: Some(appearance(ctx.world, ctx.actor(), target)),
             contents: None,
         }
     };
@@ -58,8 +59,7 @@ pub fn look(ctx: &mut Ctx, args: &str) {
 }
 
 /// `examine <target>` / `x`: look closely at a nearby thing (an item, a creature,
-/// an exit, or yourself, addressed as `me`). Reveals its `Description`; a thing
-/// carrying only a name gets a plain acknowledgement.
+/// an exit, or yourself, addressed as `me`) using the observer's description.
 pub fn examine(ctx: &mut Ctx, args: &str) {
     let query = args.trim();
     if query.is_empty() {
@@ -73,7 +73,7 @@ pub fn examine(ctx: &mut Ctx, args: &str) {
     ctx.present_self(
         EventKind::Narration,
         Detail {
-            appearance: Some(appearance(ctx.world, target)),
+            appearance: Some(appearance(ctx.world, ctx.actor(), target)),
             contents: visible_contents(ctx.world, ctx.actor(), target),
         },
     );
@@ -106,12 +106,13 @@ impl Present for Detail {
     }
 }
 
-fn appearance(world: &World, target: EntityId) -> String {
-    description(world, target).unwrap_or_else(|| {
-        format!(
-            "You see nothing special about {}.",
-            display_name(world, target)
-        )
+fn appearance(world: &World, viewer: EntityId, target: EntityId) -> String {
+    let view = Sight::new(world, viewer)
+        .appearance(target)
+        .expect("resolved visible target");
+    view.description.unwrap_or_else(|| {
+        let label = view.name.unwrap_or_else(|| "something".into());
+        format!("You see nothing special about {label}.")
     })
 }
 
@@ -122,23 +123,24 @@ fn visible_contents(world: &World, viewer: EntityId, container: EntityId) -> Opt
     {
         return None;
     }
+    let sight = Sight::new(world, viewer);
     Some(
         world
             .contents(container)
             .iter()
-            .filter_map(|&e| short_name(world, e))
+            .filter_map(|&e| sight.label(e))
             .collect(),
     )
 }
 
 /// `inventory` / `i`: list what the actor is holding.
 pub fn inventory(ctx: &mut Ctx, _args: &str) {
+    let sight = Sight::new(ctx.world, ctx.actor());
     let items: Vec<String> = ctx
         .world
         .contents(ctx.actor())
         .iter()
-        .copied()
-        .filter_map(|e| short_name(ctx.world, e))
+        .filter_map(|&e| sight.label(e))
         .collect();
     if items.is_empty() {
         ctx.emit_self(EventKind::Feedback, "You are carrying nothing.");
@@ -159,31 +161,33 @@ pub(crate) struct RoomView {
 }
 
 pub(crate) fn describe_room(world: &World, viewer: EntityId) -> Option<RoomView> {
-    let room = world.enclosing_locus(viewer)?;
+    let sight = Sight::new(world, viewer);
+    let room = sight.room()?;
     let mut objects = Vec::new();
     let mut beings = Vec::new();
     for &entity in world.contents(room) {
         if entity == viewer {
             continue;
         }
-        let Some(name) = short_name(world, entity) else {
+        let Some(name) = sight.label(entity) else {
             continue;
         };
-        if world.has::<Creature>(entity) || world.has::<Player>(entity) {
+        if sight.is_being(entity) {
             beings.push(name);
         } else {
             objects.push(name);
         }
     }
+    let view = sight.appearance(room)?;
     Some(RoomView {
-        name: world.name_of(room),
-        description: description(world, room),
+        name: view.name,
+        description: view.description,
         objects,
         beings,
         exits: world
             .exits_of(room)
             .iter()
-            .filter_map(|&e| world.name_of(e))
+            .filter_map(|&e| sight.appearance(e)?.name)
             .collect(),
     })
 }
@@ -261,8 +265,4 @@ impl Present for RoomView {
             Paragraphs(sections)
         }
     }
-}
-
-fn description(world: &World, entity: EntityId) -> Option<String> {
-    world.get::<Description>(entity).map(|d| d.0.clone())
 }

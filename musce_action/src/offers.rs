@@ -23,11 +23,11 @@ use crate::state::EvaluationError;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InputCandidates {
     parameter: ParameterId,
-    values: Box<[Value]>,
+    values: Vec<Value>,
 }
 
 impl InputCandidates {
-    pub fn new(parameter: ParameterId, values: impl Into<Box<[Value]>>) -> Self {
+    pub fn new(parameter: ParameterId, values: impl Into<Vec<Value>>) -> Self {
         Self {
             parameter,
             values: values.into(),
@@ -65,6 +65,12 @@ impl OfferProposal {
 
     pub fn candidates(&self) -> &[InputCandidates] {
         &self.candidates
+    }
+
+    pub fn retain_candidates(&mut self, mut keep: impl FnMut(&Value) -> bool) {
+        for set in &mut self.candidates {
+            set.values.retain(&mut keep);
+        }
     }
 }
 

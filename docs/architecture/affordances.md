@@ -44,6 +44,11 @@ craft(material: Entity) -> (product: Entity)
 cost, agency, and first-person narration are all actor-relative. Parameters define
 the rest of one action occurrence.
 
+The reference app captures names for direct feedback before applying an action.
+A gift can move an item out of sight. The giver and recipient each get the
+labels they could use at the time of the gift. See [observer
+visibility and recognition](command-dispatch.md#what-the-observer-can-see).
+
 Input and result names are local identifiers, like Rust function parameter names.
 Inputs are bound before perform. Results are produced by a successful commit
 and may be referenced by effects and later route steps. Names
@@ -287,4 +292,5 @@ in [affordance-contracts.md](affordance-contracts.md#schema-registration).
 - [mutations.md](mutations.md): the structural mutations a successful action
   ultimately commits.
 - [gauges.md](gauges.md): normalized readings, targets, and directional effects.
-- [offers.md](offers.md): partial actions for pointing clients.
+- [offers.md](offers.md): partial actions, candidate filtering before
+  classification and result disclosure after commit.

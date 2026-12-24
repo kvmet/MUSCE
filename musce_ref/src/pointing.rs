@@ -15,26 +15,24 @@ use musce::action::schema::{
 };
 use musce::action::{InputCandidates, OfferProposal};
 use musce::wire::{Entity, SnapshotData, WireId};
-use musce::world::{Description, EntityId, Locus, World};
+use musce::world::{EntityId, Locus, World};
 
 use crate::exits::ExitQueries;
 use crate::kinds::{Container, Creature, Edible, Exit, Item, Player};
+use crate::perception::Sight;
 use crate::verbs::Locked;
+
+pub fn can_reference(ctx: &InteractionCtx<'_>, id: EntityId) -> bool {
+    Sight::new(ctx.world, ctx.actor()).can_reference(id)
+}
 
 /// Project the perceivable containment tree for `actor`, rooted at its enclosing
 /// room. The actor node's contents are its inventory.
 pub fn snapshot(world: &World, actor: EntityId) -> SnapshotData {
-    let enclosing_locus = world.enclosing_locus(actor);
-    let root = enclosing_locus.unwrap_or(actor);
+    let sight = Sight::new(world, actor);
+    let root = sight.root();
     let mut entities = Vec::new();
-    collect(
-        world,
-        actor,
-        root,
-        enclosing_locus.is_some(),
-        root,
-        &mut entities,
-    );
+    collect(world, &sight, root, &mut entities);
     SnapshotData {
         root: WireId(root.0),
         actor: WireId(actor.0),
@@ -42,15 +40,8 @@ pub fn snapshot(world: &World, actor: EntityId) -> SnapshotData {
     }
 }
 
-fn collect(
-    world: &World,
-    actor: EntityId,
-    root: EntityId,
-    bounded: bool,
-    id: EntityId,
-    out: &mut Vec<Entity>,
-) {
-    let nested_locus = id != root && world.has::<Locus>(id);
+fn collect(world: &World, sight: &Sight<'_>, id: EntityId, out: &mut Vec<Entity>) {
+    let nested_locus = id != sight.root() && world.has::<Locus>(id);
     let mut contents = if nested_locus {
         Vec::new()
     } else {
@@ -59,26 +50,26 @@ fn collect(
     if !nested_locus && world.has::<Locus>(id) {
         contents.extend_from_slice(world.exits_of(id));
     }
-    if bounded {
-        contents.retain(|child| perceivable(world, actor, *child));
-    }
+    contents.retain(|&child| child != sight.root() && sight.can_reference(child));
+    let view = sight
+        .appearance(id)
+        .expect("snapshot includes only visible entities");
     out.push(Entity {
         id: WireId(id.0),
-        name: world.name_of(id).unwrap_or_else(|| "something".into()),
+        name: view
+            .name
+            .or_else(|| view.description.clone())
+            .unwrap_or_else(|| "something".into()),
         kinds: kinds_of(world, id),
         contents: contents.iter().map(|child| WireId(child.0)).collect(),
-        details: details_of(world, id),
+        details: view
+            .description
+            .map(|description| vec![("description".into(), description)])
+            .unwrap_or_default(),
     });
     for child in contents {
-        collect(world, actor, root, bounded, child, out);
+        collect(world, sight, child, out);
     }
-}
-
-fn details_of(world: &World, id: EntityId) -> Vec<(String, String)> {
-    world
-        .get::<Description>(id)
-        .map(|description| vec![("description".into(), description.0.clone())])
-        .unwrap_or_default()
 }
 
 fn kinds_of(world: &World, id: EntityId) -> Vec<String> {
@@ -102,16 +93,18 @@ fn kinds_of(world: &World, id: EntityId) -> Vec<String> {
 /// bound as `recipient`. The actor's current inventory supplies presentation
 /// candidates for the missing `item`; the engine classifies the proposal.
 pub fn offers(ctx: &InteractionCtx<'_>, clicked: EntityId) -> Vec<OfferProposal> {
-    if !perceivable(ctx.world, ctx.actor(), clicked) {
+    if !pointable(ctx.world, ctx.actor(), clicked) {
         return Vec::new();
     }
     let item = ParameterId::new("item").expect("static parameter id");
     let recipient = ParameterId::new("recipient").expect("static parameter id");
+    let sight = Sight::new(ctx.world, ctx.actor());
     let candidates = ctx
         .world
         .contents(ctx.actor())
         .iter()
         .copied()
+        .filter(|&id| sight.can_reference(id))
         .map(Value::Entity)
         .collect::<Vec<_>>();
     vec![OfferProposal::new(
@@ -132,22 +125,18 @@ pub fn validate(ctx: &InteractionCtx<'_>, action: &Action) -> Result<(), String>
     let [Value::Entity(item), Value::Entity(recipient)] = action.inputs() else {
         return Err("You can't do that.".into());
     };
-    if !perceivable(ctx.world, ctx.actor(), *recipient) {
+    if !pointable(ctx.world, ctx.actor(), *recipient) {
         return Err("You don't see that here.".into());
     }
-    if !ctx.world.contents(ctx.actor()).contains(item) {
+    if !ctx.world.contents(ctx.actor()).contains(item) || !can_reference(ctx, *item) {
         return Err("You can't reach that.".into());
     }
     Ok(())
 }
 
-fn perceivable(world: &World, actor: EntityId, id: EntityId) -> bool {
-    match world.enclosing_locus(actor) {
-        Some(locus) => {
-            world.enclosing_locus(id) == Some(locus) || world.exits_of(locus).contains(&id)
-        }
-        None => false,
-    }
+fn pointable(world: &World, actor: EntityId, id: EntityId) -> bool {
+    let sight = Sight::new(world, actor);
+    sight.room().is_some() && id != sight.root() && sight.can_reference(id)
 }
 
 #[cfg(test)]
@@ -155,7 +144,7 @@ mod tests {
     use super::*;
     use musce::action::{CapRegistry, OfferStatus, Verdict};
     use musce::world::EntityBuilder;
-    use musce::world::Name;
+    use musce::world::{Description, Name};
 
     use crate::exits::LeadsFrom;
     use crate::kinds::{Container, GiftRecipient, Item};
@@ -271,7 +260,7 @@ mod tests {
                 .contents
                 .contains(&WireId(exit.0))
         );
-        assert!(perceivable(&fixture.world, fixture.actor, exit));
+        assert!(pointable(&fixture.world, fixture.actor, exit));
     }
 
     #[test]
@@ -323,7 +312,7 @@ mod tests {
         }));
         assert!(snapshot.entities.iter().all(|entity| {
             entity.id == snapshot.root
-                || perceivable(&fixture.world, fixture.actor, EntityId(entity.id.0))
+                || pointable(&fixture.world, fixture.actor, EntityId(entity.id.0))
         }));
     }
 
@@ -352,8 +341,8 @@ mod tests {
 
         let snapshot = snapshot(&fixture.world, fixture.actor);
 
-        assert!(perceivable(&fixture.world, fixture.actor, exit));
-        assert!(!perceivable(&fixture.world, fixture.actor, hidden));
+        assert!(pointable(&fixture.world, fixture.actor, exit));
+        assert!(!pointable(&fixture.world, fixture.actor, hidden));
         assert!(
             snapshot
                 .entities

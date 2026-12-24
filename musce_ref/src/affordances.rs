@@ -16,6 +16,7 @@ use crate::consume::Fed;
 use crate::exits::{LeadsFrom, LeadsTo};
 use crate::kinds::{Container, Creature, Edible, Exit, GiftRecipient, Player, Shiny};
 use crate::names::display_name;
+use crate::perception::Sight;
 use crate::verbs::{
     Health, Locked, attacker_strength, describe_room, register_health_gauge, strike_health,
 };
@@ -203,6 +204,7 @@ affordance! {
 
 pub(crate) struct ItemObservations {
     item: String,
+    item_for_actor: String,
     actor: String,
     locus: Option<EntityId>,
 }
@@ -210,6 +212,8 @@ pub(crate) struct ItemObservations {
 pub(crate) struct AttackObservations {
     actor: String,
     target: String,
+    target_for_actor: String,
+    actor_for_target: String,
     locus: Option<EntityId>,
     health_before: u16,
 }
@@ -218,6 +222,8 @@ fn observe_attack(world: &World, actor: EntityId, inputs: &AttackInputs) -> Atta
     AttackObservations {
         actor: display_name(world, actor),
         target: display_name(world, inputs.target),
+        target_for_actor: Sight::new(world, actor).display_name(inputs.target),
+        actor_for_target: Sight::new(world, inputs.target).display_name(actor),
         locus: world.enclosing_locus(actor),
         health_before: world
             .get::<Health>(inputs.target)
@@ -262,7 +268,7 @@ fn narrate_attack(
     if health_after == 0 {
         ctx.emit_self(
             EventKind::Feedback,
-            format!("You strike {} down!", observations.target),
+            format!("You strike {} down!", observations.target_for_actor),
         );
         if let Some(locus) = observations.locus {
             ctx.emit_locus_except(
@@ -280,12 +286,18 @@ fn narrate_attack(
 
     ctx.emit_self(
         EventKind::Feedback,
-        format!("You hit {} for {damage} damage.", observations.target),
+        format!(
+            "You hit {} for {damage} damage.",
+            observations.target_for_actor
+        ),
     );
     ctx.emit_entity(
         inputs.target,
         EventKind::Narration,
-        format!("{} hits you for {damage} damage.", observations.actor),
+        format!(
+            "{} hits you for {damage} damage.",
+            observations.actor_for_target
+        ),
     );
     if let Some(locus) = observations.locus {
         ctx.emit_locus_except(
@@ -312,6 +324,7 @@ fn observe_food(world: &World, actor: EntityId, inputs: &EatInputs) -> ItemObser
 fn item_observations(world: &World, actor: EntityId, item: EntityId) -> ItemObservations {
     ItemObservations {
         item: display_name(world, item),
+        item_for_actor: Sight::new(world, actor).display_name(item),
         actor: display_name(world, actor),
         locus: world.enclosing_locus(actor),
     }
@@ -382,7 +395,7 @@ fn narrate_item(
 ) {
     ctx.emit_self(
         EventKind::Feedback,
-        format!("You {first_verb} {}.", observations.item),
+        format!("You {first_verb} {}.", observations.item_for_actor),
     );
     if let Some(locus) = observations.locus {
         ctx.emit_locus_except(
@@ -422,6 +435,8 @@ fn narrate_eat(
 }
 
 pub(crate) struct PutObservations {
+    item_for_actor: String,
+    container_for_actor: String,
     item: String,
     container: String,
     actor: String,
@@ -429,7 +444,10 @@ pub(crate) struct PutObservations {
 }
 
 fn observe_put(world: &World, actor: EntityId, inputs: &PutInputs) -> PutObservations {
+    let sight = Sight::new(world, actor);
     PutObservations {
+        item_for_actor: sight.display_name(inputs.item),
+        container_for_actor: sight.display_name(inputs.container),
         item: display_name(world, inputs.item),
         container: display_name(world, inputs.container),
         actor: display_name(world, actor),
@@ -447,7 +465,7 @@ fn narrate_put(
         EventKind::Feedback,
         format!(
             "You put {} in {}.",
-            observations.item, observations.container
+            observations.item_for_actor, observations.container_for_actor
         ),
     );
     if let Some(locus) = observations.locus {
@@ -464,6 +482,10 @@ fn narrate_put(
 }
 
 pub(crate) struct GiveObservations {
+    item_for_actor: String,
+    recipient_for_actor: String,
+    actor_for_recipient: String,
+    item_for_recipient: String,
     item: String,
     recipient: String,
     actor: String,
@@ -471,7 +493,13 @@ pub(crate) struct GiveObservations {
 }
 
 fn observe_give(world: &World, actor: EntityId, inputs: &GiveInputs) -> GiveObservations {
+    let giver = Sight::new(world, actor);
+    let recipient = Sight::new(world, inputs.recipient);
     GiveObservations {
+        item_for_actor: giver.display_name(inputs.item),
+        recipient_for_actor: giver.display_name(inputs.recipient),
+        actor_for_recipient: recipient.display_name(actor),
+        item_for_recipient: recipient.display_name(inputs.item),
         item: display_name(world, inputs.item),
         recipient: display_name(world, inputs.recipient),
         actor: display_name(world, actor),
@@ -499,13 +527,16 @@ fn narrate_give(
         EventKind::Feedback,
         format!(
             "You give {} to {}.",
-            observations.item, observations.recipient
+            observations.item_for_actor, observations.recipient_for_actor
         ),
     );
     ctx.emit_entity(
         inputs.recipient,
         EventKind::Narration,
-        format!("{} gives you {}.", observations.actor, observations.item),
+        format!(
+            "{} gives you {}.",
+            observations.actor_for_recipient, observations.item_for_recipient
+        ),
     );
     if let Some(locus) = observations.locus {
         ctx.emit_locus_except(
@@ -523,12 +554,17 @@ fn narrate_give(
 pub(crate) struct GoObservations {
     actor: String,
     direction: String,
+    direction_for_actor: String,
     origin: Option<EntityId>,
 }
 
 fn observe_go(world: &World, actor: EntityId, inputs: &GoInputs) -> GoObservations {
     GoObservations {
         actor: display_name(world, actor),
+        direction_for_actor: Sight::new(world, actor)
+            .appearance(inputs.exit)
+            .and_then(|view| view.name)
+            .unwrap_or_else(|| "away".into()),
         direction: world.name_of(inputs.exit).unwrap_or_else(|| "away".into()),
         origin: world.enclosing_locus(actor),
     }
@@ -566,7 +602,7 @@ fn narrate_go(
     );
     ctx.emit_self(
         EventKind::Feedback,
-        format!("You go {}.", observations.direction),
+        format!("You go {}.", observations.direction_for_actor),
     );
     if let Some(room) = describe_room(ctx.world, ctx.actor()) {
         ctx.present_self(EventKind::Narration, room);

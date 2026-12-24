@@ -131,22 +131,20 @@ below the action layer as a leaf rather than in a line above `musce_core`.
   at its locus and including that locus's relation-backed exits as clickable nodes.
   A nested locus appears as a visible shell, but its contents, exits, and references
   to them stay behind that perception boundary. Every projected child passes the
-  same visibility predicate as pointing offers. An actor without an enclosing locus
-  keeps the actor-rooted fallback, with the same nested-locus boundary. Each visible
-  node carries passive detail perceived by presence, such as a `Description`. This
+  same ID disclosure check as pointing offers. The app can let a player name a
+  stranger in text while withholding the stranger's ID. The actor is the root
+  outside a locus. Each node carries the observer's name and details for it. This
   is app policy because names, kinds, and detail projection are app vocabulary; the
   engine only routes the read and serializes the result (see
   [networking-and-sessions.md](networking-and-sessions.md) and
   [offers.md](offers.md)). An app with no pointing client returns empty projections.
-- **`interactions: InteractionPolicy`** owns the pointing client's app-specific
-  exposure boundary. Its read-only `offers` function maps a clicked entity to
-  partial canonical actions and optional candidates. Its `validate` function
-  may narrow each complete, untrusted client action before the perform. The host
-  performs schema, sort, liveness, authority, and guard checks itself and invokes
-  the same canonical performer used by commands and systems; the policy has no
-  alternate mutation path. Actor identity comes from the authenticated session's
-  live embodiment and is never supplied by the client message. An app with no pointing
-  surface uses `InteractionPolicy::none()`.
+- **`interactions: InteractionPolicy`** controls what the pointing client can
+  learn and attempt. `can_reference` permits entity IDs and `public_result`
+  permits result fields. Both deny by default in `InteractionPolicy::none()`.
+  The app proposes partial actions and candidates through `offers` and checks
+  complete client actions through `validate`. The host supplies the live actor,
+  enforces [disclosure rules](offers.md), checks the schema, authority and
+  guards, and invokes the same performer as commands and systems.
 
 ### The component boundary
 

@@ -6,6 +6,7 @@ use musce::action::Ctx;
 use musce::wire::EventKind;
 
 use crate::names::{self, Scope, display_name};
+use crate::perception::Sight;
 
 /// `pilot <thing>`: aim the character's control cursor at something it controls,
 /// so bare commands drive that thing. The rule is game policy: you may only pilot
@@ -22,7 +23,7 @@ pub fn pilot(ctx: &mut Ctx, args: &str) {
         return;
     };
 
-    let name = display_name(ctx.world, target);
+    let name = Sight::new(ctx.world, ctx.actor()).display_name(target);
     let who = display_name(ctx.world, character);
     let room = ctx.world.enclosing_locus(character);
 
@@ -53,7 +54,7 @@ pub fn release(ctx: &mut Ctx, _args: &str) {
         return;
     };
 
-    let name = display_name(ctx.world, piloted);
+    let name = Sight::new(ctx.world, ctx.actor()).display_name(piloted);
     let who = display_name(ctx.world, character);
     let room = ctx.world.enclosing_locus(character);
 

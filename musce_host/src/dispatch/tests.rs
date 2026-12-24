@@ -1,4 +1,5 @@
 mod authentication;
+mod disclosure;
 mod queue;
 mod settings;
 mod systems;
@@ -145,7 +146,12 @@ fn test_app() -> App {
             actor: WireId(actor.0),
             entities: Vec::new(),
         },
-        interactions: crate::InteractionPolicy { offers, validate },
+        interactions: crate::InteractionPolicy {
+            can_reference: |ctx, entity| ctx.actor() == entity,
+            offers,
+            validate,
+            ..crate::InteractionPolicy::none()
+        },
     }
 }
 

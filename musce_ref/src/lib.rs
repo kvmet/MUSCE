@@ -15,6 +15,7 @@ mod home;
 mod kinds;
 mod memory;
 mod names;
+mod perception;
 mod pointing;
 mod seed;
 mod sequences;
@@ -60,9 +61,9 @@ pub fn app() -> App {
         register: systems::register,
         affordances: affordances::build,
         caps: Arc::new(caps),
+        settings: Default::default(),
         // This reference game gates no logins beyond the engine's own `Disabled`
         // hard gate, so it admits every authenticated account.
-        settings: Default::default(),
         login_veto: |_| Ok(()),
         // This game's cold content is a book's text, stored as UTF-8. Decoding is
         // the game's job (it owns the encoding); the engine's cold task calls this
@@ -75,8 +76,10 @@ pub fn app() -> App {
         // app-owned exposure/validation policy around canonical actions.
         snapshot: pointing::snapshot,
         interactions: musce::InteractionPolicy {
+            can_reference: pointing::can_reference,
             offers: pointing::offers,
             validate: pointing::validate,
+            ..musce::InteractionPolicy::none()
         },
     }
 }

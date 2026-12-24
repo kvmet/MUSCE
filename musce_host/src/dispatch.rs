@@ -265,20 +265,24 @@ impl Dispatch {
             Lookup::Snapshot => ServerMsg::Snapshot((self.app.snapshot)(world, actor)),
             Lookup::Offers { clicked } => {
                 let target = musce_core::EntityId(clicked.0);
-                if !world.contains(target) {
-                    emit(Outgoing::event(id, EventKind::Feedback, "No such thing."));
-                    return;
-                }
                 let verdict = self.floor.verdict_of(id);
                 let ctx = InteractionCtx::new(world, &self.affordances, actor, &verdict);
-                let offers = (self.app.interactions.offers)(&ctx, target)
+                let policy = &self.app.interactions;
+                let proposals = if policy.visible(&ctx, target) {
+                    (policy.offers)(&ctx, target)
+                } else {
+                    Vec::new()
+                };
+                let offers = proposals
                     .into_iter()
-                    .filter_map(|proposal| {
+                    .filter(|proposal| policy.visible_bindings(&ctx, proposal.partial()))
+                    .filter_map(|mut proposal| {
+                        policy.filter_candidates(&ctx, &mut proposal);
                         match self
                             .affordances
                             .classify_offer(world, &verdict, actor, proposal)
                         {
-                            Ok(offer) => Some(classified_to_wire(&self.affordances, offer)),
+                            Ok(offer) => Some(classified_to_wire(&ctx, policy, offer)),
                             Err(error) => {
                                 tracing::error!(error = %error, "app proposed an invalid offer");
                                 None
@@ -441,6 +445,18 @@ impl Dispatch {
             }
         };
         let actor = resolve_actor(world, character);
+        let verdict = self.floor.verdict_of(id);
+        let interaction = InteractionCtx::new(world, &self.affordances, actor, &verdict);
+        let policy = &self.app.interactions;
+        // Binding diagnostics must not distinguish unseen IDs from missing ones.
+        if !policy.visible_bindings(&interaction, &partial) {
+            emit(Outgoing::event(
+                id,
+                EventKind::Feedback,
+                "You can't do that.",
+            ));
+            return refused;
+        }
         let action = match self.affordances.complete_action(world, actor, &partial) {
             Ok(action) => action,
             Err(error) => {
@@ -453,9 +469,7 @@ impl Dispatch {
                 return refused;
             }
         };
-        let verdict = self.floor.verdict_of(id);
-        let interaction = InteractionCtx::new(world, &self.affordances, actor, &verdict);
-        if let Err(reason) = (self.app.interactions.validate)(&interaction, &action) {
+        if let Err(reason) = (policy.validate)(&interaction, &action) {
             emit(Outgoing::event(id, EventKind::Feedback, reason));
             return refused;
         }
@@ -471,10 +485,9 @@ impl Dispatch {
         let committed = matches!(performed, Ok(PerformOutcome::Committed(_)));
         match performed {
             Ok(PerformOutcome::Committed(outcome)) => {
-                emit(Outgoing::server(
-                    id,
-                    ServerMsg::Performed(performed_to_wire(&self.affordances, &action, &outcome)),
-                ));
+                let after = InteractionCtx::new(world, &self.affordances, actor, &verdict);
+                let reply = performed_to_wire(&after, policy, &action, &outcome);
+                emit(Outgoing::server(id, ServerMsg::Performed(reply)));
             }
             Ok(PerformOutcome::Refused(refusal)) => emit(Outgoing::event(
                 id,

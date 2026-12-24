@@ -24,7 +24,7 @@ observed or reacted to.
 An offer carries:
 
 - the affordance id and display name;
-- its typed input and result declarations;
+- its typed inputs and the result declarations public to this actor;
 - the partial input substitution already supplied;
 - the inputs still requiring values;
 - the result of evaluating every guard that is bound enough to test.
@@ -110,6 +110,27 @@ uses the same structural distinctions as the affordance:
 
 No generic `available(actor, entity)` predicate collapses these meanings.
 
+## What the host discloses
+
+The host checks each entity ID for liveness and calls the app's
+`InteractionPolicy::can_reference` for live IDs. A hidden click and a missing
+click both return an empty offer list with the ID the client supplied.
+Before classification the host skips proposals with inaccessible bindings
+and removes inaccessible entity candidates. A stale candidate is logged and
+cannot cause the other choices to disappear.
+
+When a `Perform` reaches the front of the queue, the host checks every entity
+input again. Missing and hidden inputs get the same refusal before binding
+diagnostics or app validation. A previous offer grants no access.
+
+Result fields are private by default. The app opts a field into both offer
+declarations and replies through `public_result`. After a commit the host checks
+the field policy again and includes entity values only if the actor can still
+reference them. A public declaration can therefore have no value in the reply.
+
+The app must choose safe snapshots, offer names, labels, text, symbols and
+refusal messages. The host cannot infer what a string reveals about the world.
+
 ## Wire shape
 
 The wire representation mirrors the canonical signature rather than fixing an
@@ -166,9 +187,8 @@ bindings and app-supplied candidates against the registered signature, caller
 authority, value sorts, entity liveness, and symbol domains. It evaluates each
 guard as soon as every input that guard references is bound, reports the earliest
 currently provable refusal, and otherwise distinguishes `Needs` from `Available`.
-The app's `InteractionPolicy` decides which `OfferProposal`s and candidate values
-enter that classifier, then validates each complete untrusted action before
-the host invokes the canonical performer. No app callback performs the action.
+The app's `InteractionPolicy` validates each complete client action before
+the host invokes the canonical performer.
 
 ## Relation to the other docs
 

@@ -16,6 +16,7 @@ mod control;
 mod manipulate;
 mod movement;
 mod observe;
+mod perception;
 mod social;
 
 struct Fixture {

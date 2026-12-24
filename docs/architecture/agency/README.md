@@ -117,6 +117,12 @@ The planner binds entity inputs only from the Known values the caller supplies
 and from results earlier steps create. Even when a guard determines an input,
 the [planner](planner.md) uses that value only to narrow the Known values.
 
+In `musce_ref`, immediate perception uses the same visibility rule as
+[direct reads](../command-dispatch.md). A creature knows its room and visible
+entities directly in places it watches, even strangers. Ownership lets it watch
+its nest at a distance, subject to nested locus boundaries. Wider knowledge
+from memory or the map remains separate from current sight.
+
 The current truth about a known entity is read when planning and again when
 executing, except at a knowledge rung's root, where the app's beliefs replace
 remembered slots ([movement.md](movement.md)). That changes the knowledge

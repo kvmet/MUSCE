@@ -165,6 +165,29 @@ event and exclusion in that buffer uses the same mapping and current world,
 including output queued before a focus change. Delivery preserves event order
 and finishes before the next system runs. Empty buffers build no audience index.
 
+## What the observer can see
+
+In `musce_ref`, `Sight` checks the observer's location and the app's optional
+`Visibility` rule. The observer sees the current locus and its exits, or uses
+the actor as the root outside a locus. A nested locus exposes only its shell.
+A hidden container hides its contents.
+
+For a visible entity the app's optional `Recognition` rule supplies an
+`Appearance` for that observer. Ordinary appearances use the entity's name,
+aliases and description. A game can supply a short description or a remembered
+nickname and its own search terms. The resolver uses only the supplied fields.
+For example, an observer who sees “a hooded courier” can examine the courier
+and give the courier a key without learning the character's stored name.
+
+The app decides separately whether the appearance can expose a stable ID.
+Custom appearances default to withholding it. Snapshots and [pointing
+interactions](offers.md) require permission for the entity and each container
+on the path. The actor and snapshot root always have public IDs.
+
+Direct feedback uses each participant's own labels. Shared room narration
+still uses ordinary names. Games with private identities need to filter room
+narration for each witness before enabling those identities.
+
 ## Per-connection presentation
 
 `Ctx::present_self` targets the issuing connection. A post-commit narrator

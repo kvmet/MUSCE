@@ -59,13 +59,54 @@ impl<'a> InteractionCtx<'a> {
 /// afterward and cannot be bypassed.
 #[derive(Clone, Copy)]
 pub struct InteractionPolicy {
+    /// Which live entity IDs this actor may use on the pointing interface.
+    pub can_reference: fn(&InteractionCtx<'_>, EntityId) -> bool,
+    /// Public result fields are opt-in, including their declarations on offers.
+    pub public_result: fn(&InteractionCtx<'_>, &AffordanceId, &ParameterId) -> bool,
     pub offers: for<'a> fn(&InteractionCtx<'a>, EntityId) -> Vec<OfferProposal>,
     pub validate: for<'a> fn(&InteractionCtx<'a>, &Action) -> Result<(), String>,
 }
 
 impl InteractionPolicy {
+    pub(crate) fn visible(&self, ctx: &InteractionCtx<'_>, entity: EntityId) -> bool {
+        ctx.world.contains(entity) && (self.can_reference)(ctx, entity)
+    }
+
+    fn visible_value(&self, ctx: &InteractionCtx<'_>, value: &Value) -> bool {
+        match value {
+            Value::Entity(entity) => self.visible(ctx, *entity),
+            Value::Text(_) | Value::Symbol(_) => true,
+        }
+    }
+
+    pub(crate) fn visible_bindings(
+        &self,
+        ctx: &InteractionCtx<'_>,
+        partial: &PartialAction,
+    ) -> bool {
+        partial
+            .bindings()
+            .iter()
+            .all(|binding| self.visible_value(ctx, binding.value()))
+    }
+
+    pub(crate) fn filter_candidates(&self, ctx: &InteractionCtx<'_>, proposal: &mut OfferProposal) {
+        proposal.retain_candidates(|value| {
+            let visible = self.visible_value(ctx, value);
+            if !visible
+                && let Value::Entity(entity) = value
+                && !ctx.world.contains(*entity)
+            {
+                tracing::error!(?entity, "app proposed a dead offer candidate");
+            }
+            visible
+        });
+    }
+
     pub fn none() -> Self {
         Self {
+            can_reference: |_, _| false,
+            public_result: |_, _, _| false,
             offers: |_, _| Vec::new(),
             validate: |_, _| Err("You can't do that.".into()),
         }
@@ -114,16 +155,22 @@ fn value_to_wire(value: &Value) -> AffordanceValue {
 }
 
 pub(crate) fn classified_to_wire(
-    registry: &AffordanceRegistry,
+    ctx: &InteractionCtx<'_>,
+    policy: &InteractionPolicy,
     offer: ClassifiedOffer,
 ) -> WireOffer {
     let partial = offer.proposal().partial();
-    let schema = registry
+    let schema = ctx
+        .affordances
         .schema(partial.affordance())
         .expect("classified offer retains its registered schema");
     let parameters = schema
         .parameters()
         .iter()
+        .filter(|parameter| {
+            parameter.mode() == ActionParameterMode::Input
+                || (policy.public_result)(ctx, schema.id(), parameter.id())
+        })
         .map(|parameter| ParameterDecl {
             id: parameter.id().to_string(),
             label: parameter.label().to_string(),
@@ -177,18 +224,24 @@ pub(crate) fn classified_to_wire(
 }
 
 pub(crate) fn performed_to_wire(
-    registry: &AffordanceRegistry,
+    ctx: &InteractionCtx<'_>,
+    policy: &InteractionPolicy,
     action: &Action,
     outcome: &musce_action::schema::ActionResults,
 ) -> Performed {
-    let schema = registry
+    let schema = ctx
+        .affordances
         .schema(action.affordance())
         .expect("performed action retains its registered schema");
     let results = schema
         .results()
-        .map(|parameter| WireBinding {
-            parameter: parameter.id().to_string(),
-            value: value_to_wire(&outcome.results()[parameter.slot() as usize]),
+        .filter(|parameter| (policy.public_result)(ctx, schema.id(), parameter.id()))
+        .filter_map(|parameter| {
+            let value = &outcome.results()[parameter.slot() as usize];
+            policy.visible_value(ctx, value).then(|| WireBinding {
+                parameter: parameter.id().to_string(),
+                value: value_to_wire(value),
+            })
         })
         .collect();
     Performed {
@@ -282,11 +335,17 @@ mod tests {
             .unwrap();
         let registry = builder.build(&world).unwrap();
         let action = Action::new(AffordanceId::new("speak").unwrap(), EntityId(1), Vec::new());
-        let performed = performed_to_wire(
-            &registry,
-            &action,
-            &ActionResults::new(vec![Value::text("hello")]),
+        let verdict = Verdict::guest();
+        let ctx = InteractionCtx::new(&world, &registry, action.actor(), &verdict);
+        let mut policy = InteractionPolicy::none();
+        let results = ActionResults::new(vec![Value::text("hello")]);
+        assert!(
+            performed_to_wire(&ctx, &policy, &action, &results)
+                .results
+                .is_empty()
         );
+        policy.public_result = |_, _, id| id.as_str() == "reply";
+        let performed = performed_to_wire(&ctx, &policy, &action, &results);
 
         assert_eq!(performed.affordance, "speak");
         assert_eq!(performed.results.len(), 1);

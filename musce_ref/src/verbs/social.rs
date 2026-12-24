@@ -7,6 +7,7 @@ use musce::action::Ctx;
 use musce::wire::EventKind;
 
 use crate::names::{self, Scope, display_name};
+use crate::perception::Sight;
 
 /// `say <message>`: speak to the room. Mutates nothing; pure output.
 pub fn say(ctx: &mut Ctx, args: &str) {
@@ -49,14 +50,13 @@ pub fn tell(ctx: &mut Ctx, args: &str) {
         );
         return;
     };
+    let them = Sight::new(ctx.world, ctx.actor()).display_name(target);
     if msg.is_empty() {
-        let them = display_name(ctx.world, target);
         ctx.emit_self(EventKind::Feedback, format!("Tell {them} what?"));
         return;
     }
 
-    let who = display_name(ctx.world, ctx.actor());
-    let them = display_name(ctx.world, target);
+    let who = Sight::new(ctx.world, target).display_name(ctx.actor());
     ctx.emit_self(EventKind::Feedback, format!("You tell {them}, \"{msg}\""));
     ctx.emit_entity(
         target,
@@ -96,9 +96,15 @@ pub fn wave(ctx: &mut Ctx, args: &str) {
         );
         return;
     };
-    let them = display_name(ctx.world, target);
+    let them = Sight::new(ctx.world, actor).display_name(target);
+    let sender = Sight::new(ctx.world, target).display_name(actor);
     ctx.emit_entity(actor, EventKind::Feedback, format!("You wave at {them}."));
-    ctx.emit_entity(target, EventKind::Narration, format!("{who} waves at you."));
+    ctx.emit_entity(
+        target,
+        EventKind::Narration,
+        format!("{sender} waves at you."),
+    );
+    let them = display_name(ctx.world, target);
     ctx.emit_locus_except(
         room,
         EventKind::Narration,

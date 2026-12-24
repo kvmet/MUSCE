@@ -9,6 +9,7 @@ use musce::world::{Controls, EntityId, Id, Locus, World};
 
 use crate::hoard::Nest;
 use crate::kinds::Exit;
+use crate::perception::Sight;
 
 /// Two levels allow a take followed by a put or an eat, with a walk before each.
 pub const HORIZON: usize = 2;
@@ -31,10 +32,11 @@ pub const CONFIG: Config = Config {
 /// witnesses every `same_locus` guard. The app decides this knowledge scope;
 /// the generic planner never broadens it.
 pub fn known_here(world: &World, actor: EntityId) -> Vec<EntityId> {
-    match world.enclosing_locus(actor) {
+    let sight = Sight::new(world, actor);
+    match sight.room() {
         Some(locus) => std::iter::once(locus)
             .chain(world.contents(locus).iter().copied())
-            .filter(|&entity| entity != actor)
+            .filter(|&entity| entity != actor && sight.visible(entity))
             .collect(),
         None => Vec::new(),
     }
@@ -44,24 +46,39 @@ pub fn known_here(world: &World, actor: EntityId) -> Vec<EntityId> {
 /// the nest it owns, because those are its own state. A creature is not
 /// assumed to see into every container it carries.
 pub fn watched(world: &World, actor: EntityId) -> Vec<EntityId> {
-    world
-        .enclosing_locus(actor)
+    watched_places(world, actor, &Sight::new(world, actor))
+}
+
+fn watched_places(world: &World, actor: EntityId, sight: &Sight<'_>) -> Vec<EntityId> {
+    let inventory = (actor == sight.root() || !world.has::<Locus>(actor)).then_some(actor);
+    // Nest ownership extends range, but never opens a nested locus.
+    let nest = world.target_of::<Nest>(actor).filter(|&nest| {
+        if world.has::<Locus>(nest) || !sight.visible_in_place(nest) {
+            return false;
+        }
+        world
+            .enclosing_locus(nest)
+            .is_none_or(|room| room == sight.root() || world.enclosing_locus(room).is_none())
+    });
+    sight
+        .room()
         .into_iter()
-        .chain([actor])
-        .chain(world.target_of::<Nest>(actor))
+        .chain(inventory)
+        .chain(nest)
         .collect()
 }
 
 /// What a creature can perceive for planning: its room and the direct
 /// contents of each [`watched`] place.
 pub fn known(world: &World, actor: EntityId) -> Vec<EntityId> {
-    let mut known: Vec<EntityId> = world.enclosing_locus(actor).into_iter().collect();
-    for place in watched(world, actor) {
+    let sight = Sight::new(world, actor);
+    let mut known: Vec<EntityId> = sight.room().into_iter().collect();
+    for place in watched_places(world, actor, &sight) {
         known.extend(
             world
                 .contents(place)
                 .iter()
-                .filter(|&&entity| entity != actor),
+                .filter(|&&entity| entity != actor && sight.visible_in_place(entity)),
         );
     }
     known

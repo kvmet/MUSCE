@@ -94,10 +94,10 @@
   admin/builder verbs
   (`@tel`/`@goto`/`@summon`/`@create`/`@dig`/`@set`/`@destroy`/`@purge`/`@possess`/`@unpossess`)
   and their parsing (gated on the app's own `build`/`possess` capabilities), the
-  unified
-  name resolver (a typed noun matches a thing's `Name` exact-then-word-prefix, then
-  its app-side `Aliases`, then a `Description` substring; movement resolves an exit
-  through the same path), its own kind markers
+  observer's `Sight` for direct reads, pointing and local knowledge, and the
+  name resolver (a typed noun matches the observer's names and aliases by exact
+  match, then prefix, then a description substring, including for exits),
+  its own kind markers
   (`item`/`creature`/`container`/`exit`/the player avatar, all app vocabulary the
   engine never interprets, with `container` its first consumers: `put` stashes a
   held thing in it, `give` hands one to a being, and `examine` reveals its

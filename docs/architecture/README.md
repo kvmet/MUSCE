@@ -110,8 +110,8 @@ These hold across every subsystem:
   directional effect verification, and the reference health / attack vertical;
   gauge planning waits on Extension 1.)*
 - [offers.md](offers.md): parameter-aware affordance enumeration for pointing
-  clients, partial typed input substitutions, result declarations,
-  missing-input picks, and the generic perform wire shape. *(Built.)*
+  clients, partial typed inputs, candidate choices, entity visibility,
+  public result fields and the generic perform wire shape. *(Built.)*
 - [agency/](agency/README.md): autonomous behavior on the shared affordance layer:
   drives, goal arbitration, bounded forward planning over declared effects,
   knowledge-scoped input binding, and performing routes with replanning.
