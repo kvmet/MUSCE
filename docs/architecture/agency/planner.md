@@ -4,8 +4,8 @@
 > the guided search (D4.11). The [driver](execution.md) plans every replan
 > through `Request::plan`, which runs one query per knowledge rung. Gauge
 > vocabulary does not plan (Extension 1), and no node merging runs (D4.7).
-> [X1 Section 2](../../proofs/affordance-planning/x1-02-planning.md) specifies
-> action goals, pricing per successor and bounded improvement on paper.
+> The reviewed [X1-T2.3 Lean proof](../../proofs/affordance-planning/x1-02-planning.md#lean-coverage)
+> covers action goals, pricing per successor and bounded improvement.
 > Rust still stops at the first route and prices each label once.
 
 The planner implements D4.8 through D4.11 of the

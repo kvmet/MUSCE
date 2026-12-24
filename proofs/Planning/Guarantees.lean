@@ -33,7 +33,7 @@ theorem returned {r : Report N L E} (h : correct cfg s lim r) {w : Witness N L}
   split at out
   next eq =>
     cases out
-    exact h.1.witness eq
+    exact h.1.1.witness eq
   next => split at out <;> contradiction
 
 omit [DecidableEq L] in
@@ -49,13 +49,25 @@ theorem absent {r : Report N L E} (h : correct cfg s lim r) (out : answer r = .n
       split at out
       next empty =>
         subst reason
-        rcases h.2 .empty stop with opt | fail
+        rcases h.1.2 .empty stop with opt | fail
         · rintro ⟨w, hw⟩
           obtain ⟨_, eq, _⟩ := (show optimal s r.1.book from opt) w hw
           simp [none] at eq
         · unfold blocked at fail
           split_ifs at fail <;> contradiction
       next => contradiction
+
+omit [DecidableEq L] in
+theorem first_plan {r : Report N L E} (h : correct cfg s lim r) (one : cfg.cap = some 1)
+    (published : r.1.published ≠ []) :
+    ∃ w, r.1.published = [w] ∧ answer r = .route w .cap := by
+  rcases h.2 1 one Nat.one_pos with lt | ⟨_, stop, w, prior, hist, _, first⟩
+  · obtain ⟨u, hu⟩ := List.exists_mem_of_ne_nil _ published
+    have mem := (h.1.1.keys (key u)).mpr ⟨by simp [one], u, hu, rfl⟩
+    have empty : r.1.book.seen = [] := List.length_eq_zero_iff.mp (by omega)
+    simp [empty] at mem
+  · obtain ⟨rfl, best⟩ := first rfl
+    exact ⟨w, hist, by simp [answer, stop, best]⟩
 
 def work : Program N L → Nat
   | .stop _ => 0
@@ -83,7 +95,7 @@ theorem sufficient {p : Program N L} (ok : safe cfg s t.book p) (enough : Enough
     have present : (install cfg t w).book.best.isSome = true := by
       simp only [install, record, better]
       cases t.book.best <;> simp [apply_ite]
-    apply ih ok.2
+    apply ih ok.2.2
     constructor
     · exact enough.engine
     · rw [present]; exact enough.search
@@ -105,8 +117,8 @@ theorem sufficient {p : Program N L} (ok : safe cfg s t.book p) (enough : Enough
 
 structure Complete (cfg : Config) (s : Search N L) (r : Report N L E) : Prop where
   absence : answer r = .noRoute ↔ ¬∃ w, success s.model s.root s.horizon w
-  found : ∀ w, r.1.book.best = some w →
-    ∃ why, answer r = .route w why ∧
+  found : (∃ u, success s.model s.root s.horizon u) →
+    ∃ w why, answer r = .route w why ∧ success s.model s.root s.horizon w ∧
       (cfg.cap = none → 0 < cfg.improvement → minimum s.model s.root s.horizon w.2)
 
 omit [DecidableEq L] in
@@ -121,12 +133,13 @@ theorem complete {r : Report N L E} (v : Valid cfg s lim r.1)
       rintro ⟨w, hw⟩
       obtain ⟨u, h, _⟩ := empty.2 w hw
       simp [hb] at h
-    exact ⟨by simp [answer, stop, hb, empty.1, no], by simp [hb]⟩
+    exact ⟨by simp [answer, stop, hb, empty.1, no], fun ex => (no ex).elim⟩
   | some w =>
     have ex : ∃ w, success s.model s.root s.horizon w := ⟨w, (v.witness hb).1⟩
     refine ⟨by simp [answer, stop, hb, ex], ?_⟩
-    intro u hu
-    refine ⟨why, by simp [answer, stop, hu], fun uncapped pos => v.minimum hu ?_⟩
+    intro _
+    refine ⟨w, why, by simp [answer, stop, hb], (v.witness hb).1,
+      fun uncapped pos => v.minimum hb ?_⟩
     cases why <;> simp [finished, uncapped, Nat.ne_of_gt pos] at ok
     · exact ok
     · exact ok.2
@@ -136,7 +149,7 @@ theorem guarantees (cfg : Config) (lim : Limits) (hs : Exact s) (fault : Fault E
     (Enough cfg lim {} (program cfg s) →
       Complete cfg s (run cfg lim (reliable (E := E)) {} (program cfg s))) := by
   have ok := program_safe cfg hs
-  exact ⟨run_correct fault (initial cfg s lim) ok, fun h =>
-    complete (run_correct reliable (initial cfg s lim) ok).1 (sufficient ok h)⟩
+  exact ⟨run_correct fault ok, fun h =>
+    complete (run_accounted reliable (initial cfg s lim) ok).1 (sufficient ok h)⟩
 
 end Planning.Guided

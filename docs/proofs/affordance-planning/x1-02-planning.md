@@ -1,7 +1,7 @@
 # X1 Section 2. Action goals and bounded planning
 
-> Status: Reviewed on paper. The Lean proof of X1-T2.3 is written, pending
-> review. X1-T2.4 and Rust correspondence remain open.
+> Status: Reviewed on paper. X1-T2.3 is reviewed in Lean.
+> The Lean proof of X1-T2.4 and Rust correspondence remain open.
 
 Use the [predictions](x1-02-transitions.md) over [X1 state](x1-01-state-and-evaluation.md).
 The reference objective remains a cheapest modeled route within the horizon.
@@ -183,11 +183,19 @@ these premises or a separately proved reduction.
 ## Lean coverage
 
 [Query](../../../proofs/Planning/Query.lean) and [Goals](../../../proofs/Planning/Goals.lean)
-check the query over a registered vocabulary. Payload slots follow declaration
-order. `resolves` covers Known inputs and active references. `allowed_iff`,
+check the query over a registered vocabulary. Exclusions retain the actor,
+resolved arguments and payload. Registration certifies native kinds,
+prediction scope, disjoint parameters, declaration filters and template
+assignments.
+Query validation checks request filters against the same active roles.
+`resolves` covers Known inputs and active references. `allowed_iff`,
 `reached_iff` and `request_iff` connect guards and both goal forms to X1-T1.2.
 [Edges](../../../proofs/Planning/Edges.lean) uses X1-T2.1 with the supplied
-finite domains. `edges_exact` compares observable states. The incoming bit
+finite domains. Each point retains evidence of coherence and a safe frontier.
+After query validation, provider bounds apply only to admitted actions
+at such points. `pinTable_iff` justifies a single pin lookup per applicable
+action from the registered schema.
+`edges_exact` compares observable states. The incoming bit
 records the predecessor test. Only the planned labels enter the plan key.
 
 [Routes](../../../proofs/Planning/Routes.lean) defines success and the
@@ -202,14 +210,26 @@ counts remaining subtrees. [Coverage](../../../proofs/Planning/Coverage.lean)
 proves that every successful trace either extends a queued prefix or costs
 at least the published best. Only accumulated costs justify the bound.
 
-[Work](../../../proofs/Planning/Work.lean) counts validation, dependency
-reads, witness attempts, candidates, bindings, native repairs and gauge
-choices. [Meter](../../../proofs/Planning/Meter.lean) interprets the
+`validation` returns the result and the work through the first failure.
+`invalid_detected` proves that paying for those checks without a fault
+returns the validation error, independent of later faults.
+[Work](../../../proofs/Planning/Work.lean) counts dependency reads,
+witness attempts, candidates, Create scans, bindings, native repairs,
+fixed field reads and gauge choices. The meter charges one search for
+each birth's template before reusing the result for subsequent reads.
+`opaqueChecks_exact` relates the charged tests for each attempted value
+to the joint clause test. Rejection stops the checks for that value.
+[Meter](../../../proofs/Planning/Meter.lean) interprets the
 operation sequence one charge at a time. A diagnostic is indexed by the
-charged operation and its position. The publication history records proof
-evidence. [Guarantees](../../../proofs/Planning/Guarantees.lean) separates
+charged operation and its position. `run_cap` bounds distinct published
+keys and proves that reaching the cap stops the run at a new key.
+`first_plan` gives the singleton publication history and route at cap one.
+[Guarantees](../../../proofs/Planning/Guarantees.lean) separates
 the two phases at the first publication. `Enough` checks each phase's
 actual demand and their combined demand on the engine.
+For a solvable query, `Complete.found` supplies a successful route and
+stop reason. With no cap and positive improvement work the returned
+cost attains the minimum under `Enough`.
 
 [Planner](../../../proofs/Planning/Planner.lean) instantiates `x1_t2_3`
 with the X1 enumerator. The premises include a coherent snapshot, a safe
@@ -217,7 +237,8 @@ frontier, registered predictions, bounded providers and conforming readers.
 The procedure models exact natural arithmetic and charged operations.
 Rust data structures, callback internals and runtime costs remain outside
 the proof. [PlannerTests](../../../proofs/Planning/PlannerTests.lean)
-checks payloads, goal forms, ties, duplicate keys, publication cutoffs,
+checks actor exclusions, invalid filters, validation work, repeated gauge
+clauses, payloads, goal forms, ties, duplicate keys, publication cutoffs,
 simultaneous exhaustion and errors during improvement.
 
 ## Evidence and limits

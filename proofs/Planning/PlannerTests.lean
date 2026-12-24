@@ -14,7 +14,7 @@ def graph : Search Nat Bool where
   root := 0
   horizon := 1
   estimate x := x.node * 10
-  validationWork := 1
+  validationWork := 2
   goalWork _ := 1
   expansionWork _ := 1
 
@@ -117,10 +117,45 @@ def literal : Label Unit Unit := ⟨((), message), [.known 2]⟩
 #guard !matchesRequest tell tell.root {action with values := [1]}
 #guard !matchesRequest tell tell.root {action with payload := [(.symbol, "hi")]}
 #guard accepts tell tell.root action
-#guard !accepts {tell with excluded := [action]} tell.root action
+#guard !accepts {tell with excluded := [(1, action)]} tell.root action
 #guard !accepts {tell with policy := ∅} tell.root action
-#guard !shape tell () []
-#guard !shape tell () [(.symbol, "hi")]
+#guard accepts {tell with excluded := [(2, action)]} tell.root action
+#guard !(payloadChecks tell () []).2
+#guard !(payloadChecks tell () [(.symbol, "hi")]).2
 #guard reached {tell with goal := .state (fun _ => 1) ∅ ⟨⟨[], []⟩, none⟩} tell.root false
+
+example (q : Request) (reg : Registered q) :
+    (q.model.native.mt q.model.native.controls).acyclic = true :=
+  reg.nativeKinds _ (Multiset.mem_cons_of_mem (Multiset.mem_singleton_self _))
+
+example : (formulaChecks tell ∅ ∅
+    ⟨[], [.core (.existsE (.input ()) true)]⟩).2 = false := by
+  simp [formulaChecks, allC_snd, checks, Test.terms, Atom.terms, Term.AdmittedAt, context]
+
+def outOfRange : Request :=
+  {tell with schemas := fun a =>
+    {tell.schemas a with requestFilter := ⟨[], [.core (.existsE (.constant (maxIdentity + 1)) true)]⟩}}
+
+example : validate outOfRange = false := by
+  apply Bool.eq_false_iff.mpr
+  intro ok
+  have bad := ((validated outOfRange ok).2.2 ()).2
+  change (formulaChecks tell {()} ∅
+    ⟨[], [.core (.existsE (.constant (maxIdentity + 1)) true)]⟩).2 = true at bad
+  simp [formulaChecks, allC_snd, checks, Test.terms, Atom.terms] at bad
+
+example : validation {tell with actor := maxIdentity + 1, excluded := [(2, action)]} =
+    (1, false) := by simp [validation, allC]
+
+#guard fixedReads {0} tell.root.node.core tell.root.node.core
+  (ResolvedEffect.setComponent (Prm := Unit) 1 0) == 4
+#guard fixedReads {0} tell.root.node.core tell.root.node.core
+  (ResolvedEffect.removeComponent (Prm := Unit) 3 0) == 2
+
+def up : Change Inventory.scale := .up rfl
+
+#guard opaqueChecks true (some Inventory.light) none (some Inventory.heavy) [up] == (2, true)
+#guard opaqueChecks true (some Inventory.light) none (some Inventory.heavy) [up, up] == (3, true)
+#guard opaqueChecks true (some Inventory.light) none (some Inventory.light) [up, up] == (2, false)
 
 end Planning.Search.Tests

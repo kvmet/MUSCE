@@ -53,17 +53,6 @@ def goalWork :=
   | .state bindings _ c => testWork q s ⟨q.actor, bindings, fun _ => q.actor⟩ c
   | .perform .. => 0
 
-def validationWork :=
-  let check := fun (c : Condition S P L R C) =>
-    c.formula.locals.length + each c.formula.atoms (fun a => a.terms.length) +
-      (c.mask.map Finset.card).getD 0
-  let request := match q.goal with
-    | .state _ ctx c => ctx.card + check c
-    | .perform _ fixed payload c => fixed.length + payload.length + check c
-  request + each q.excluded (fun x => x.values.length + x.payload.length) +
-    each q.order fun a => (q.schemas a).inputs.length + each (q.schemas a).guards check +
-      each (Finset.univ : Finset P).toList fun p => (q.known a p).length
-
 def candidateWork (l : Label A P) :=
   l.inputs.length + match resolveAction l (Core.store s.trace) with
   | none => 0
@@ -79,31 +68,76 @@ def candidateWork (l : Label A P) :=
           let checks := allC (fixed.map fun (p, e) => (1, decide (η.inputVal p = e)))
           1 + checks.1 + if checks.2 then testWork q s η c else 0
         else 1
+    let excluded := checks q.excluded fun y => (1, decide ((q.actor, x) ≠ y))
     (allC ([(1, decide (α.mode ≠ .opaque ∧ α.mode ∈ q.policy)),
       (1, decide (q.actor ∈ s.node.core.live))] ++
       vs.map (fun e => (1, decide (e ∈ s.node.core.live))) ++
-      [(1, q.gate q.actor x), (1, decide (x ∉ q.excluded))] ++
+      [(1, q.gate q.actor x), excluded] ++
       α.guards.map (fun c => (1 + testWork q s η c, test q s η c)) ++
       [(request, true)])).1
 
 variable (act : Step (A × List Payload) P L R V S)
 
+def changeChecks {scale : Scale} (prior final : Option scale.Value) (ops : List (Change scale)) :=
+  checks ops fun op => (1, op.test prior final)
+
+def opaqueChecks {scale : Scale} (live : Bool) (prior initial final : Option scale.Value)
+    (ops : List (Change scale)) :=
+  allC [(1, live || final.isNone),
+    if ops.isEmpty then (1, final == (if live then initial else none))
+    else changeChecks prior final ops]
+
+theorem opaqueChecks_exact {scale : Scale} (live : Bool) (prior initial final : Option scale.Value)
+    (ops : List (Change scale)) :
+    (opaqueChecks live prior initial final ops).2 = Modeled.accepts live prior initial final ops := by
+  cases ops <;> simp [opaqueChecks, Modeled.accepts, changeChecks, checks, allC_snd,
+    List.all_map, Function.comp_def]
+
+def opaqueWork (η : Env P) (base : Modeled.Node R F S) (k : Entity × G) :=
+  let ops := changes act η k.2 k.1
+  let prior := Modeled.projection s.node k.2 k.1
+  let initial := Gauges.initial act η s k
+  let live := decide (k.1 ∈ base.core.live)
+  let direction := anyC (ops.map fun op => (1, match op with
+    | .down _ => true
+    | _ => false))
+  act.prediction.effects.length + 3 + direction.1 +
+    each (none :: (Modeled.ranks ops).map some) fun v => (opaqueChecks live prior initial v ops).1
+
+def fixedReads (tracked : Finset C) (before core : Observation R C) :
+    ResolvedEffect R C P → Nat
+  | .setComponent e c | .removeComponent e c =>
+    if c ∉ tracked then 0 else
+      let field := if e ∈ before.live then 1 else 1 + if core.componentRead c e then 1 else 0
+      2 + if e ∈ core.live then 1 + field else 0
+  | _ => 0
+
 def frameWork (η : Env P) (core : Observation R C) :=
   let m := q.model
   let p := patch act s η
-  (allC (p.effects.map fun e => (1, fixedEdit p m s.node core e))).1 +
+  (checks p.effects fun e =>
+    (1 + fixedReads m.tracked s.node.core core e, fixedEdit p m s.node core e)).1 +
     match constructFixed p m s.node core with
     | none => 0
     | some fixed =>
       let base := {s.node with core, fixed}
       let slots := Gauges.slots act η m
-      each slots (fun k => 1 + (S k.2).size) +
+      act.prediction.effects.length + each slots (opaqueWork s act η base) +
         productWork (slots.map fun k => (Gauges.domain act η s base k).length) +
         each (Gauges.assignments act η m s base) fun f =>
-          each (Gauges.mentioned act η) fun k =>
-            if m.isOpaque k.2 then 0 else
-              (changes act η k.2 k.1).length + readWork q s k.2 k.1 +
-                readWork q {s with node := Gauges.materialize base f} k.2 k.1
+          let after := Gauges.materialize base f
+          (checks (Gauges.mentioned act η) fun k =>
+            if m.isOpaque k.2 then (1, true) else
+              let ops := changes act η k.2 k.1
+              let checked := changeChecks (readings m s.node k.2 k.1)
+                (readings m after k.2 k.1) ops
+              (1 + act.prediction.effects.length + readWork q s k.2 k.1 +
+                readWork q {s with node := after} k.2 k.1 + checked.1, checked.2)).1
+
+/-- Build the birth table once. Each search stops at its first matching Create. -/
+def templateWork (p : Patch R P V S) :=
+  each p.births.toList fun e =>
+    (anyC (p.effects.map fun ef => (1, (owner p.results e ef).isSome))).1
 
 def nativeWork (η : Env P) :=
   let n := q.model.native
@@ -120,7 +154,8 @@ def nativeWork (η : Env P) :=
       (relValsC n.alias_of p.effects p.seed u r e).1
   let componentReads := each cs fun c => each (finList v) fun e =>
     (compValsC n.idComp n.alias_of rs p.effects p.seed u c e).1
-  relationReads + componentReads + productWork widths +
+  act.prediction.effects.length + p.effects.length + templateWork p +
+    relationReads + componentReads + productWork widths +
     each (tabsGen rs cs u v (p.targets n) components) fun t =>
       let cand := Tabulated.ofTab u v t
       let checks := validTabChecks n.idComp n.alias_of rs cs n.controls n.focus n.containment
@@ -134,10 +169,26 @@ def nativeWork (η : Env P) :=
             p.effects n.mt p.seed p.births cand)
         else 0
 
+def targetChecks :=
+  checks (created act) fun role =>
+    match act.templates role with
+    | none => (1, true)
+    | some t => allC [(1, true), checks q.vocab.relations fun r =>
+      (if (t.link r).isSome then 2 else 1,
+        (t.link r).all fun e => decide (e ∈ s.node.core.live))]
+
+omit [DecidableEq C] [DecidableEq A] [DecidableEq L] [DecidableEq R] [Fintype P]
+    [Fintype C] [Fintype R] [LinearOrder G] in
+theorem targetChecks_exact : (targetChecks q s act).2 ↔ liveTargets act s q.vocab := by
+  rw [targetChecks, checks_pass, liveTargets, List.all_eq_true]
+  refine forall_congr' fun role => forall_congr' fun _ => ?_
+  cases act.templates role <;> simp [allC_snd, checks_pass, List.all_eq_true]
+
 def bindingWork (α : Schema P L R V S) :=
   let pre := predecessor q.model act s
-  each (created act) (fun _ => q.vocab.relations.length) +
-    if liveTargets act s q.vocab && decide (FrontierAt s.frontier s.node.core) then
+  let targets := targetChecks q s act
+  act.prediction.effects.length + targets.1 +
+    if targets.2 && decide (FrontierAt s.frontier s.node.core) then
       each (frontiers s.frontier maxIdentity) fun finish =>
         let roles := created act
         productWork (roles.map fun _ => finish - s.frontier) +
@@ -161,6 +212,7 @@ def expansionWork :=
     each q.order (fun a => (payloads q a).length *
       productWork ((choices q s a).map List.length)) +
     each (candidates q s) (candidateWork q s) +
+    (applicable q s).length +
     each (admitted q s) fun (l, x) => bindingWork q s (step q l x) (q.schemas x.schema)
 
 end Planning.Search

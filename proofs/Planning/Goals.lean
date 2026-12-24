@@ -53,34 +53,31 @@ def allowed (l : Label A P) (x : Action A) : Prop :=
     resolveAction l (Core.store s.trace) = some x.values ∧
     x.schema = l.affordance.1 ∧ x.payload = l.affordance.2 ∧
     α.mode ≠ .opaque ∧ α.mode ∈ q.policy ∧ q.actor ∈ s.node.core.live ∧
-    (∀ e ∈ x.values, e ∈ s.node.core.live) ∧ q.gate q.actor x ∧ x ∉ q.excluded ∧
+    (∀ e ∈ x.values, e ∈ s.node.core.live) ∧ q.gate q.actor x ∧ (q.actor, x) ∉ q.excluded ∧
     (∀ c ∈ α.guards, satisfies q s (env q x.schema x.values) c) ∧
     (α.payload = [] ∨ requested q s x)
 
 omit [DecidableEq A] in
 theorem reached_iff (ok : validate q) (hit : Bool) :
     reached q s hit ↔ achieved q s hit := by
-  simp only [validate, Bool.and_eq_true] at ok
-  have goal := ok.1.1.2
-  cases hg : q.goal <;> simp only [validGoal, hg, reached, achieved] at goal ⊢
-  · exact test_iff q s goal
+  have goal := (validated q ok).2.1
+  cases hg : q.goal <;> simp only [goalChecks, hg, reached, achieved, allC_snd, List.all_cons,
+    List.all_nil, Bool.and_eq_true, and_true] at goal ⊢
+  · exact test_iff q s goal.2
 
 theorem request_iff (ok : validate q) (x : Action A) :
     matchesRequest q s x ↔ requested q s x := by
-  simp only [validate, Bool.and_eq_true] at ok
-  have goal := ok.1.1.2
+  have goal := (validated q ok).2.1
   cases hg : q.goal with
   | state => simp [hg, matchesRequest, requested]
   | perform a fixed payload c =>
-    simp only [validGoal, hg, Bool.and_eq_true] at goal
+    simp only [goalChecks, hg, allC_snd, List.all_cons, List.all_nil, Bool.and_eq_true, and_true] at goal
     simp only [matchesRequest, requested, hg, Bool.and_eq_true, decide_eq_true_iff,
-      List.all_eq_true, test_iff q s goal.2, satisfies, and_assoc]
+      List.all_eq_true, test_iff q s goal.2.2.2, satisfies, and_assoc]
 
 theorem allowed_iff (ok : validate q) (l : Label A P) (x : Action A) :
     (l, x) ∈ applicable q s ↔ allowed q s l x := by
-  have checks := ok
-  simp only [validate, Bool.and_eq_true, List.all_eq_true] at checks
-  have guard := (checks.1.2 x.schema (q.covers _)).2
+  have guard := ((validated q ok).2.2 x.schema).1
   have same : (q.schemas x.schema).guards.all (test q s (env q x.schema x.values)) ↔
       ∀ c ∈ (q.schemas x.schema).guards, satisfies q s (env q x.schema x.values) c := by
     rw [List.all_eq_true]

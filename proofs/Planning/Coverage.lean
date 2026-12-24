@@ -26,7 +26,8 @@ def finished (b : Book N L) : Stop → Prop
 def safe : Book N L → Program N L → Prop
   | b, .stop r => finished cfg s b r
   | b, .tick _ p => safe b p
-  | b, .publish w p => success s.model s.root s.horizon w ∧ safe (record cfg b w) p
+  | b, .publish w p => success s.model s.root s.horizon w ∧
+      (capped cfg (record cfg b w) → p = .stop .cap) ∧ safe (record cfg b w) p
 
 theorem safe_charge (op : Op) (k : Nat) (b : Book N L) (p : Program N L) :
     safe cfg s b (charge op k p) ↔ safe cfg s b p := by
@@ -64,7 +65,7 @@ theorem publish_safe {b : Book N L} {w : Witness N L} {p : Program N L}
   rw [safe]
   split <;> try rw [safe_charge, safe]
   all_goals
-    refine ⟨hw, ?_⟩
+    refine ⟨hw, fun hit => ite_eq_left hit, ?_⟩
     split
     next h =>
       exact ⟨by cases hc : cfg.cap <;> simp_all [capped], present, h⟩

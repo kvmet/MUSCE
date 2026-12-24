@@ -11,13 +11,13 @@ variable {G R C A P L : Type} {V F : C → Type} {S : G → Scale}
     (reg : Registered q) (price : Price R A P F S)
     (estimate : Guided.Entry (Point q) (Label A P) → Nat)
 
-noncomputable def search (reg : Registered q) (price : Price R A P F S)
+noncomputable def search (reg : Registered q) (ok : validate q) (price : Price R A P F S)
     (estimate : Guided.Entry (Point q) (Label A P) → Nat) :
     Guided.Search (Point q) (Label A P) where
   model := model q price
   root := point q q.root reg.root false
   horizon := q.horizon
-  children := edges q reg
+  children := edges q reg ok
   goal p := reached q (Point.scene q p) p.incoming
   estimate := estimate
   validationWork := validationWork q
@@ -39,10 +39,10 @@ noncomputable def plan (reg : Registered q) (price : Price R A P F S)
     (improve : Nat) (lim : Guided.Limits) (fault : Guided.Fault Diagnostic) :
     Guided.Report (Point q) (Label A P) Diagnostic :=
   let cfg := config q improve
-  if validate q then
-    Guided.run cfg lim fault {} (Guided.program cfg (search q reg price estimate))
+  if ok : validate q then
+    Guided.run cfg lim fault {} (Guided.program cfg (search q reg ok price estimate))
   else
-    let check := Guided.charge .validate (validationWork q + 1) (.stop .empty)
+    let check := Guided.charge .validate (validationWork q) (.stop .empty)
     let r := Guided.run cfg lim fault {} check
     match r.2 with
     | .ok .empty => (r.1, .error .invalid)
@@ -52,18 +52,28 @@ theorem invalid (bad : validate q = false) :
     let out := Guided.answer (plan q reg price estimate improve lim fault)
     out = .exhausted .engine ∨ out = .exhausted .search ∨ ∃ e, out = .error e := by
   have checks := Guided.validate_only (N := Point q) (L := Label A P)
-    (config q improve) lim fault {} (validationWork q + 1) rfl
-  simp only [plan, bad, Bool.false_eq_true, ite_false]
+    (config q improve) lim fault {} (validationWork q) rfl
+  simp only [plan, bad, Bool.false_eq_true, dite_false]
   obtain ⟨empty, h | h | h | ⟨e, h⟩⟩ := checks <;> simp [h, Guided.answer, empty]
 
-theorem x1_t2_3 (valid : validate q) :
+theorem invalid_detected (bad : validate q = false)
+    (engine : validationWork q ≤ lim.engine) (budget : validationWork q ≤ lim.search)
+    (clean : ∀ i < validationWork q, fault i .validate = none) :
+    Guided.answer (plan q reg price estimate improve lim fault) = .error .invalid := by
+  have paid := Guided.validation_paid (N := Point q) (L := Label A P)
+    (config q improve) lim fault {} (validationWork q) rfl
+    (by simpa [Guided.used] using engine) (by simpa using budget)
+    (by simpa [Guided.used] using clean)
+  simp [plan, bad, paid, Guided.answer]
+
+theorem x1_t2_3 (ok : validate q) :
     let cfg := config q improve
-    let s := search q reg price estimate
+    let s := search q reg ok price estimate
     Guided.correct cfg s lim (plan q reg price estimate improve lim fault) ∧
       (Guided.Enough cfg lim {} (Guided.program cfg s) →
         Guided.Complete cfg s (plan q reg price estimate improve lim Guided.reliable)) := by
-  have hs : Guided.Exact (search q reg price estimate) := ⟨edges_exact q reg valid, fun p =>
-    reached_iff q (Point.scene q p) valid p.incoming⟩
-  simpa only [plan, valid, ite_true] using Guided.guarantees (config q improve) lim hs fault
+  have hs : Guided.Exact (search q reg ok price estimate) := ⟨edges_exact q reg ok, fun p =>
+    reached_iff q (Point.scene q p) ok p.incoming⟩
+  simpa only [plan, ok, dite_true] using Guided.guarantees (config q improve) lim hs fault
 
 end Planning.Search

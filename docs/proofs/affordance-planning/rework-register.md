@@ -11,8 +11,9 @@
 > [Allocation and result enumeration](lean-coverage.md#x1-allocation-and-results) and
 > [fixed input construction](x1-02-transitions.md#fixed-input-construction) are reviewed in Lean.
 > [Joint gauge enumeration](x1-02-transitions.md#joint-gauge-enumeration) is reviewed in Lean.
-> [X1-T2.1](x1-02-transitions.md#x1-t21-exact-successors-and-frame) and
-> [X1-T2.2](x1-02-transitions.md#x1-t22-preservation-of-core-predictions) are reviewed in Lean.
+> [X1-T2.1](x1-02-transitions.md#x1-t21-exact-successors-and-frame),
+> [X1-T2.2](x1-02-transitions.md#x1-t22-preservation-of-core-predictions) and
+> [X1-T2.3](x1-02-planning.md#lean-coverage) are reviewed in Lean.
 
 The package is being rewritten to the Entity-only core proposed in
 [layered-language-opinion.md](layered-language-opinion.md). The opinion doc's

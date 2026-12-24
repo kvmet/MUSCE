@@ -136,6 +136,6 @@ decreasing_by
 
 def program : Program N L :=
   let xs := [start s.root s.horizon]
-  charge .validate (s.validationWork + 1) (file (loop cfg s xs {}))
+  charge .validate s.validationWork (file (loop cfg s xs {}))
 
 end Planning.Guided

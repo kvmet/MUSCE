@@ -54,7 +54,7 @@ structure Query (A P L R : Type) (V F : C → Type) (S : G → Scale) where
   policy : Finset ResolutionMode
   actor : Entity
   gate : Entity → Action A → Bool
-  excluded : List (Action A)
+  excluded : List (Entity × Action A)
   known : A → P → List Entity
   goal : Goal S A P L R C
   root : Scene R A P F S
@@ -68,36 +68,105 @@ variable [DecidableEq P] [DecidableEq L] [DecidableEq A] [DecidableEq R] [Decida
 def env (a : A) (vs : List Entity) : Env P :=
   ⟨q.actor, fun p => vs.getD ((q.schemas a).inputs.idxOf p) 0, fun _ => q.actor⟩
 
-def validTest (inputs : Finset P) (η : Env P) (c : Condition S P L R C) : Bool :=
-  valid η ⟨inputs, ∅, q.vocab.relations.toFinset, q.vocab.components.toFinset, identities⟩ c.formula &&
-    c.mask.all fun es => decide (es ⊆ identities)
+def checks {α : Type} (xs : List α) (f : α → Nat × Bool) := allC (xs.map f)
 
-def shape (a : A) (payload : List Payload) : Bool :=
-  decide (payload.map Prod.fst = (q.schemas a).payload)
+theorem checks_pass {α : Type} (xs : List α) (f : α → Nat × Bool) :
+    (checks xs f).2 ↔ ∀ x ∈ xs, (f x).2 := by
+  simp [checks, allC_snd]
 
-def validGoal : Bool :=
+def unique {α : Type} [DecidableEq α] : List α → Nat × Bool
+  | [] => (0, true)
+  | x :: xs => allC [(1, decide (x ∉ xs)), unique xs]
+
+theorem unique_pass {α : Type} [DecidableEq α] (xs : List α) :
+    (unique xs).2 ↔ xs.Nodup := by
+  induction xs <;> simp_all [unique, allC_snd]
+
+def context (inputs results : Finset P) : Context R C P :=
+  ⟨inputs, results, q.vocab.relations.toFinset, q.vocab.components.toFinset, identities⟩
+
+/-- Only joint filters bind results. The remaining terms use formula scope. -/
+def formulaChecks (inputs results : Finset P) (f : Planning.Formula S P L R C) :=
+  let Γ := context q inputs results
+  allC [unique f.locals, checks f.atoms fun a =>
+    allC [(1, registered Γ a), checks a.terms fun t =>
+      (1, match t with
+        | .result p => decide (p ∈ results)
+        | .constant e => decide (e ≤ maxIdentity)
+        | _ => t.scopedIn f.locals && decide (t.AdmittedAt Γ .formula))]]
+
+omit [DecidableEq A] in
+theorem filter_admitted {E : Type} (part : Part P E) (inputs : Finset P)
+    (f : Planning.Formula S P L R C) (h : (formulaChecks q inputs part.roles f).2) :
+    Results.admitted part f := by
+  simp only [formulaChecks, allC_snd, List.all_cons, Bool.and_eq_true, List.all_nil,
+    and_true, checks_pass, unique_pass] at h
+  refine ⟨h.1, ?_, ?_⟩
+  · rintro a ha t ht x rfl
+    have localOk := (h.2 a ha).2 _ ht
+    simp only [Term.scopedIn, Bool.and_eq_true, decide_eq_true_eq] at localOk
+    exact localOk.1
+  · rintro a ha t ht x rfl
+    simpa using (h.2 a ha).2 _ ht
+
+def ids (xs : Finset Entity) := checks xs.toList fun e => (1, decide (e ≤ maxIdentity))
+
+def conditionChecks (inputs : Finset P) (c : Condition S P L R C) :=
+  allC [formulaChecks q inputs ∅ c.formula, ids (c.mask.getD ∅)]
+
+def payloadChecks (a : A) (payload : List Payload) :=
+  allC [(1, decide (payload.length = (q.schemas a).payload.length)),
+    checks (payload.zip (q.schemas a).payload) fun v => (1, decide (v.1.1 = v.2))]
+
+def goalChecks :=
   match q.goal with
-  | .state bindings ctx c => validTest q ctx ⟨q.actor, bindings, fun _ => q.actor⟩ c
+  | .state bindings ctx c =>
+    allC [checks ctx.toList (fun p => (1, decide (bindings p ≤ maxIdentity))),
+      conditionChecks q ctx c]
   | .perform a fixed payload c =>
     let slots := (q.schemas a).inputs
-    shape q a payload && decide (fixed.map Prod.fst).Nodup &&
-      fixed.all (fun (p, e) => decide (p ∈ slots ∧ e ∈ identities)) &&
-      validTest q slots.toFinset (env q a []) c
+    allC [payloadChecks q a payload, unique (fixed.map Prod.fst),
+      checks fixed (fun (p, e) => (1, decide (p ∈ slots ∧ e ≤ maxIdentity))),
+      conditionChecks q slots.toFinset c]
 
 variable [Fintype P]
 
-/-- Registration and coherent snapshot certificates are fixed before query validation. -/
-def validate : Bool :=
-  decide (q.actor ∈ identities ∧ .opaque ∉ q.policy) && q.cap.all (fun n => decide (0 < n)) && validGoal q &&
-    q.order.all (fun a =>
-      let slots := (q.schemas a).inputs
-      decide slots.Nodup &&
-      (Finset.univ : Finset P).toList.all (fun p =>
-        (q.known a p).all fun e => decide (p ∈ slots ∧ e ∈ identities)) &&
-      (q.schemas a).guards.all (validTest q slots.toFinset (env q a []))) &&
-    q.excluded.all (fun x => shape q x.schema x.payload &&
-      decide (x.values.length = (q.schemas x.schema).inputs.length) &&
-      x.values.all fun e => decide (e ∈ identities))
+def schemaChecks (a : A) :=
+  let α := q.schemas a
+  let slots := α.inputs.toFinset
+  allC [unique α.inputs,
+    checks (Finset.univ : Finset P).toList (fun p =>
+      allC [(1, true), checks (q.known a p) fun e => (1, decide (p ∈ slots ∧ e ≤ maxIdentity))]),
+    ids α.known, ids α.witnesses,
+    checks α.guards (fun c => allC [(1, true), conditionChecks q slots c]),
+    formulaChecks q slots α.prediction.roles α.requestFilter]
+
+def exclusionChecks (pair : Entity × Action A) :=
+  let x := pair.2
+  allC [(1, decide (pair.1 ≤ maxIdentity)), payloadChecks q x.schema x.payload,
+    (1, decide (x.values.length = (q.schemas x.schema).inputs.length)),
+    checks x.values fun e => (1, decide (e ≤ maxIdentity))]
+
+/-- The failing check consumes its charge. No later check contributes work. -/
+def validation :=
+  allC [(1, decide (q.actor ≤ maxIdentity)), (1, decide (.opaque ∉ q.policy)),
+    (1, q.cap.all (fun n => decide (0 < n))), goalChecks q,
+    checks q.order (fun a => allC [(1, true), schemaChecks q a]),
+    checks q.excluded (exclusionChecks q)]
+
+def validate := (validation q).2
+def validationWork := (validation q).1
+
+omit [DecidableEq A] in
+theorem validated (h : validate q) :
+    (q.cap.all (fun n => decide (0 < n))) ∧ (goalChecks q).2 ∧ ∀ a,
+      (∀ c ∈ (q.schemas a).guards, (conditionChecks q (q.schemas a).inputs.toFinset c).2) ∧
+      (formulaChecks q (q.schemas a).inputs.toFinset (q.schemas a).prediction.roles
+        (q.schemas a).requestFilter).2 := by
+  simp only [validate, validation, schemaChecks, allC_snd, List.all_cons, Bool.and_eq_true,
+    List.all_nil, and_true, true_and, checks_pass] at h
+  refine ⟨h.2.2.1, h.2.2.2.1, fun a => ?_⟩
+  exact (h.2.2.2.2.1 a (q.covers a)).2.2.2.2
 
 variable (s : Scene R A P F S)
 
@@ -106,15 +175,15 @@ def test (η : Env P) (c : Condition S P L R C) : Bool :=
     η (maskDom s.node.core c.mask) c.formula.atoms c.formula.locals (fun _ => 0)
 
 omit [DecidableEq A] [Fintype P] in
-theorem test_iff {ctx : Finset P} {η η' : Env P} {c : Condition S P L R C}
-    (h : validTest q ctx η' c) :
+theorem test_iff {ctx : Finset P} {η : Env P} {c : Condition S P L R C}
+    (h : (conditionChecks q ctx c).2) :
     test q s η c ↔ truth q.model.native.containment q.model.native.marker s.node.core
       (readings q.model s.node) η c.formula (maskDom s.node.core c.mask) := by
-  simp only [validTest, valid, Bool.and_eq_true, decide_eq_true_iff, List.all_eq_true] at h
-  apply x1_t1_2 _ _ _ _ _ _ _ h.1.1.2.2
-  intro a ha t ht x eq
-  subst t
-  simpa [Term.scopedIn] using ((h.1.2 a ha).2 _ ht).1
+  have ok : (formulaChecks q ctx ∅ c.formula).2 := by
+    simp only [conditionChecks, allC_snd, List.all_cons, Bool.and_eq_true] at h
+    exact h.1
+  have scope := filter_admitted q (Part.mk (E := Unit) ∅ []) ctx c.formula ok
+  exact x1_t1_2 _ _ _ _ _ _ _ scope.1 scope.2.1 (fun _ => 0)
 
 def reached (incoming : Bool) : Bool :=
   match q.goal with
@@ -133,7 +202,7 @@ def accepts (x : Action A) : Bool :=
   let α := q.schemas x.schema
   decide (α.mode ≠ .opaque ∧ α.mode ∈ q.policy ∧ q.actor ∈ s.node.core.live) &&
     x.values.all (fun e => decide (e ∈ s.node.core.live)) && q.gate q.actor x &&
-    decide (x ∉ q.excluded) && α.guards.all (test q s (env q x.schema x.values)) &&
+    decide ((q.actor, x) ∉ q.excluded) && α.guards.all (test q s (env q x.schema x.values)) &&
     (α.payload.isEmpty || matchesRequest q s x)
 
 def references : List (PlanArgument P) :=

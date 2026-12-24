@@ -5,8 +5,7 @@
 > [Production correspondence](implementation-correspondence.md) covers Rust limits.
 > [Extension 1](#extension-1) is reviewed on paper through X1-T3.3.
 > Rust and Lean are reviewed through X1-D2.3 and ordinary result binding in X1-D2.4.
-> Lean is reviewed through [X1-T2.2](x1-02-transitions.md#x1-t22-preservation-of-core-predictions).
-> [X1-T2.3 in Lean](x1-02-planning.md#lean-coverage) awaits review.
+> Lean is reviewed through [X1-T2.3](x1-02-planning.md#lean-coverage).
 
 This package defines the intended predicate, planning, and execution contract for
 `musce_action` and `musce_agency`. It is the implementation target. Architecture
@@ -100,9 +99,9 @@ agreed design.
 | Part | Status | Scope and limits |
 | --- | --- | --- |
 | 1. [State vocabulary and evaluation](x1-01-state-and-evaluation.md) | Reviewed in Rust and Lean | Check reader conformance before using X1-T2.4. |
-| 2A. [Action goals](x1-02-planning.md#x1-d25-queries-edges-and-goals) and [selection](x1-02-transitions.md#x1-d21-two-uses-of-a-declaration) | Selection reviewed in Rust and Lean | [Action goals](#action-goals) remain on paper. |
+| 2A. [Action goals](x1-02-planning.md#x1-d25-queries-edges-and-goals) and [selection](x1-02-transitions.md#x1-d21-two-uses-of-a-declaration) | Both reviewed in Lean. Selection reviewed in Rust. | Rust accepts state goals only. |
 | 2B. [Transitions](x1-02-transitions.md) | Rust binds ordinary roles and checks fixed inputs and gauges. Lean proves [allocation and result enumeration](lean-coverage.md#x1-allocation-and-results), [native enumeration](lean-coverage.md#x1-native-construction) for supplied bindings, [fixed input construction](x1-02-transitions.md#fixed-input-construction), [joint gauge enumeration](x1-02-transitions.md#joint-gauge-enumeration) and [reader preservation](lean-coverage.md#x1-reader-dependencies) for equal inputs. [X1-T2.1](x1-02-transitions.md#x1-t21-exact-successors-and-frame) and [X1-T2.2](x1-02-transitions.md#x1-t22-preservation-of-core-predictions) are reviewed in Lean. | [X1-D3.3](x1-03-execution.md#x1-d33-resolution-and-publication) checks fixed inputs and active roles. |
-| 2C. [Search and cost](x1-02-planning.md) | Reviewed on paper | C1 preserves the predicted trace cost. |
+| 2C. [Search and cost](x1-02-planning.md) | X1-T2.3 reviewed in Lean | [Canonical allocation](x1-02-planning.md#x1-t24-canonical-allocation-is-conditional) is next in Lean. Rust correspondence remains open. |
 | 3A. [Action completion](x1-03-execution.md#x1-d34-achievement-and-continuation) | Reviewed on paper | A matching valid commit completes one request before cleanup. |
 | 3B. [Conditional exclusions and revalidation](x1-02-continuation.md) | Reviewed on paper | Replay uses actual bindings. A cutoff discards the tail. |
 | 3C. [Execution](x1-03-execution.md) and [proofs](x1-03-proof.md) | Reviewed on paper | O2, C1 and the C2 progress bound under interference. |
@@ -111,7 +110,7 @@ See the [remaining obligations](obligations.md#extension-1).
 
 ### Action goals
 
-> Status: [X1-D2.5](x1-02-planning.md) is reviewed on paper. Rust accepts state goals only.
+> Status: [X1-D2.5](x1-02-planning.md) is reviewed in Lean. Rust accepts state goals only.
 
 Support `Perform(action)` alongside state goals. The planner can find the
 prerequisites, but satisfying the guards alone leaves the action undone.
