@@ -94,6 +94,48 @@ fn wave_bare_greets_the_room() {
 }
 
 #[test]
+fn say_and_apostrophe_perform_the_same_speech() {
+    use musce::action::{Actors, Output, QueueInput, dispatch_command};
+
+    let mut f = fixture();
+    let app = crate::app();
+    let registry = (app.affordances)(&f.world, &app.caps).unwrap();
+    let mut actors = Actors::default();
+    actors.bind(ConnectionId(1), f.actor);
+    let mut speak = |line: &str| {
+        assert!(matches!(app.commands.prepare(line), Ok(QueueInput::Single)));
+        let mut lines = Vec::new();
+        let result = dispatch_command(
+            &app.commands,
+            &mut f.world,
+            &registry,
+            &actors,
+            Caller::new(f.actor, ConnectionId(1), &Verdict::guest()),
+            line,
+            Output::new(&mut Default::default(), &mut |d| {
+                lines.push(d.body.text(&Default::default()).unwrap());
+            }),
+        );
+        (result, lines)
+    };
+    for command in [
+        "'Éowyn's  HERE!",
+        "' Éowyn's  HERE!",
+        "say Éowyn's  HERE!",
+        "sa Éowyn's  HERE!",
+    ] {
+        let (result, lines) = speak(command);
+        assert_eq!(lines, [r#"You say, "Éowyn's  HERE!""#]);
+        assert!(result.performed && !result.refused);
+    }
+    for command in ["'", "say   "] {
+        let (result, lines) = speak(command);
+        assert_eq!(lines, ["Say what?"]);
+        assert!(result.refused);
+    }
+}
+
+#[test]
 fn say_emits_both_views_and_mutates_nothing() {
     let mut f = fixture();
     let viewer = witness(&mut f.world, f.hall);
@@ -111,6 +153,25 @@ fn say_emits_both_views_and_mutates_nothing() {
             .iter()
             .any(|t| t.contains("says, \"hello\""))
     );
+}
+
+#[test]
+fn direct_speech_refuses_blank_text_and_speakers_outside_a_room() {
+    use musce::action::PerformOutcome;
+    let mut f = fixture();
+    let refused = |world: &mut World, text: &str| {
+        let action = crate::affordances::say_action(f.actor, text.into());
+        let out = run(world, f.actor, |ctx| {
+            assert!(matches!(
+                ctx.perform(&action),
+                Ok(PerformOutcome::Refused(_))
+            ));
+        });
+        assert!(out.is_empty());
+    };
+    refused(&mut f.world, "  \t");
+    f.world.unrelate::<musce::world::Containment>(f.actor);
+    refused(&mut f.world, "hello");
 }
 
 #[test]

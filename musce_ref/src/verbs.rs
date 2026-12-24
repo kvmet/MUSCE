@@ -98,6 +98,7 @@ pub fn commands() -> CommandTable {
     t.register("pilot", Gate::Open, pilot);
     t.register("release", Gate::Open, release);
     t.register("say", Gate::Open, say);
+    t.register_shorthand('\'', "say");
     t.register("tell", Gate::Open, tell);
     t.register("wave", Gate::Open, wave);
     t.register("attack", Gate::Open, attack);
@@ -118,7 +119,7 @@ pub fn help(ctx: &mut Ctx, _args: &str) {
          stop, sethome, go home, \
          take <item> [from <container>] (or get), drop <item>, \
          put <item> in <container>, eat <food>, give <item> to <someone>, \
-         pilot <thing>, release, say <message>, tell <someone> <message>, \
+         pilot <thing>, release, say <message> or '<message>, tell <someone> <message>, \
          wave (or wave at <someone>), attack <thing> (or kill), help.",
     );
 }

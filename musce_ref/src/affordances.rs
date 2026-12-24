@@ -36,6 +36,7 @@ pub(crate) fn build(
     let put = Put::register(&mut state)?;
     let eat = Eat::register(&mut state)?;
     let give = Give::register(&mut state)?;
+    let say = Say::register(&mut state)?;
     let go = Go::register(&mut state)?;
     let attack = Attack::register(&mut state)?;
     let mut builder = AffordanceRegistryBuilder::new(state);
@@ -45,6 +46,7 @@ pub(crate) fn build(
     builder.register_typed(put)?;
     builder.register_typed(eat)?;
     builder.register_typed(give)?;
+    builder.register_typed(say)?;
     builder.register_typed(go)?;
     builder.register_typed(attack)?;
     builder.build(world)
@@ -223,6 +225,34 @@ affordance! {
         execute execute_give;
         narrate narrate_give;
     }
+}
+
+affordance! {
+    pub(crate) say(text: Text) {
+        requires {
+            exists(room: Entity) {
+                Actor.at_locus(room);
+            } => "There is no one to hear you.";
+        }
+        effects {}
+        gate Open;
+        resolution Opaque;
+        execute execute_say;
+        narrate narrate_say;
+    }
+}
+
+fn execute_say(_ctx: &mut PerformCtx<'_>, inputs: &SayInputs) -> TypedHandlerOutcome<SayResults> {
+    if inputs.text.trim().is_empty() {
+        return TypedHandlerOutcome::refused("Say what?");
+    }
+    TypedHandlerOutcome::committed(SayResults {})
+}
+
+fn narrate_say(ctx: &mut NarrationCtx<'_>, inputs: &SayInputs, _results: &SayResults, _: &()) {
+    let words = std::sync::Arc::<str>::from(inputs.text.trim());
+    ctx.emit_self(EventKind::Feedback, format!("You say, \"{words}\""));
+    Witnesses::listeners(ctx.world, ctx.actor()).narrate(ctx, |_| Activity::Said(words.clone()));
 }
 
 affordance! {
@@ -760,6 +790,13 @@ mod tests {
     #[test]
     fn every_reference_affordance_keeps_its_effect_contract() {
         let mut fixture = self::fixture();
+        assert!(matches!(
+            perform(
+                &mut fixture.world,
+                &say_action(fixture.actor, "Hello".into())
+            ),
+            PerformOutcome::Committed(_)
+        ));
         assert!(matches!(
             perform(
                 &mut fixture.world,

@@ -65,12 +65,6 @@ pub enum QueueInput {
     Cancel,
 }
 
-fn split_command(line: &str) -> (&str, &str) {
-    let line = line.trim();
-    line.split_once(char::is_whitespace)
-        .map_or((line, ""), |(word, rest)| (word, rest.trim_start()))
-}
-
 struct Verb {
     name: &'static str,
     gate: Gate,
@@ -84,12 +78,45 @@ struct Verb {
 /// across ticks.
 pub struct CommandTable {
     verbs: Vec<Verb>,
+    shorthands: Vec<(char, &'static str)>,
 }
 
 impl CommandTable {
     /// A fresh, empty table. An app fills it by `register`ing its verbs.
     pub fn new() -> Self {
-        CommandTable { verbs: Vec::new() }
+        CommandTable {
+            verbs: Vec::new(),
+            shorthands: Vec::new(),
+        }
+    }
+
+    /// Reserve a leading symbol for an existing verb, with no space required.
+    pub fn register_shorthand(&mut self, symbol: char, name: &'static str) {
+        assert!(
+            !symbol.is_whitespace() && !symbol.is_alphanumeric(),
+            "expected a command symbol"
+        );
+        assert!(
+            self.verbs.iter().any(|v| v.name == name),
+            "unknown command {name:?}"
+        );
+        assert!(
+            !self.verbs.iter().any(|v| v.name.starts_with(symbol))
+                && !self.shorthands.iter().any(|&(s, _)| s == symbol),
+            "command symbol {symbol:?} is already in use"
+        );
+        self.shorthands.push((symbol, name));
+    }
+
+    fn split_command<'a>(&self, line: &'a str) -> (&'a str, &'a str) {
+        let line = line.trim();
+        for &(symbol, name) in &self.shorthands {
+            if let Some(rest) = line.strip_prefix(symbol) {
+                return (name, rest.trim_start());
+            }
+        }
+        line.split_once(char::is_whitespace)
+            .map_or((line, ""), |(word, rest)| (word, rest.trim_start()))
     }
 
     /// Register a verb: its name, its permission gate, and its function. Order
@@ -131,6 +158,10 @@ impl CommandTable {
             !self.verbs.iter().any(|verb| verb.name == name),
             "command name {name:?} is already registered"
         );
+        assert!(
+            !self.shorthands.iter().any(|&(s, _)| name.starts_with(s)),
+            "command name {name:?} starts with a reserved shorthand"
+        );
         self.verbs.push(Verb {
             name,
             gate,
@@ -139,7 +170,7 @@ impl CommandTable {
     }
 
     pub fn prepare(&self, line: &str) -> Result<QueueInput, &'static str> {
-        let (word, args) = split_command(line);
+        let (word, args) = self.split_command(line);
         let Some(verb) = self.lookup(&word.to_lowercase()) else {
             return Ok(QueueInput::Single);
         };
@@ -191,7 +222,7 @@ pub fn dispatch_command(
     line: &str,
     mut output: Output<'_>,
 ) -> Dispatched {
-    let (word, rest) = split_command(line);
+    let (word, rest) = table.split_command(line);
 
     // A wordless line is a no-op, not a match. The empty string is a prefix of every
     // verb, so lookup would otherwise fire the first-registered one; the `@`-namespace
@@ -337,6 +368,40 @@ mod tests {
     }
 
     #[test]
+    fn shorthand_uses_the_registered_verb_for_queueing_and_dispatch() {
+        let mut t = table();
+        t.register_sequence(
+            "walk",
+            Gate::Open,
+            |args| Ok(vec![args.to_owned()]),
+            |_, args| assert_eq!(args, "North Gate"),
+        );
+        t.register_shorthand('>', "walk");
+        let Ok(QueueInput::Sequence(steps)) = t.prepare(">North Gate") else {
+            panic!("expected a walk sequence");
+        };
+        assert_eq!(steps, ["walk North Gate"]);
+        assert!(!dispatched(&t, ">North Gate").refused);
+        assert!(dispatched(&table(), ">North Gate").refused);
+    }
+
+    #[test]
+    #[should_panic(expected = "already in use")]
+    fn shorthand_cannot_shadow_a_command() {
+        let mut t = table();
+        t.register("?help", Gate::Open, |_, _| {});
+        t.register_shorthand('?', "ping");
+    }
+
+    #[test]
+    #[should_panic(expected = "reserved shorthand")]
+    fn commands_cannot_start_with_a_shorthand() {
+        let mut t = table();
+        t.register_shorthand('?', "ping");
+        t.register("?help", Gate::Open, |_, _| {});
+    }
+
+    #[test]
     fn exact_name_beats_prefix() {
         let (mut world, actors, actor, conn) = world_with_player();
         // `petal` is registered before `pet`, but the exact pass must still win.
@@ -457,6 +522,7 @@ mod tests {
 
         let mut t = CommandTable::new();
         t.register("smite", Gate::Cap(cap), |c, _| c.feedback("zap"));
+        t.register_shorthand('!', "smite");
         let affordances = AffordanceRegistry::empty(&world).unwrap();
 
         // Guest verdict lacks the cap: refused.
@@ -468,7 +534,7 @@ mod tests {
             &affordances,
             &actors,
             Caller::new(actor, conn, &guest),
-            "smite",
+            "!target",
             crate::Output::new(&mut Default::default(), &mut |o| out.push(o)),
         );
         let text = match &out[..] {

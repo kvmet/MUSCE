@@ -6,7 +6,7 @@ use musce::wire::EventKind;
 use musce::world::{Controls, EntityId, Locus, World};
 
 use crate::kinds::{Creature, Player};
-use crate::perception::Sight;
+use crate::perception::{Hearing, Sight};
 
 pub(crate) fn visit_witnesses(
     world: &World,
@@ -41,6 +41,21 @@ struct Witness<T> {
 
 pub(crate) struct Witnesses<T>(Vec<Witness<T>>);
 
+impl Witnesses<()> {
+    pub fn listeners(world: &World, speaker: EntityId) -> Self {
+        let hearing = world.resource::<Hearing>();
+        Self::capture_with_limit(world, speaker, EventBatch::LIMIT, |body| {
+            if hearing.is_some_and(|rule| !(rule.0)(world, body, speaker)) {
+                return None;
+            }
+            let label = Sight::new(world, body)
+                .label(speaker)
+                .unwrap_or_else(|| "Someone".into());
+            Some((label, ()))
+        })
+    }
+}
+
 impl<T> Witnesses<T> {
     pub fn capture(
         world: &World,
@@ -48,28 +63,35 @@ impl<T> Witnesses<T> {
         except: &[EntityId],
         evidence: impl Fn(&Sight<'_>) -> T,
     ) -> Self {
-        Self::capture_with_limit(world, subject, except, evidence, EventBatch::LIMIT)
+        Self::capture_with_limit(world, subject, EventBatch::LIMIT, |body| {
+            if except.contains(&body) {
+                return None;
+            }
+            let sight = Sight::new(world, body);
+            let label = sight
+                .appearance(subject)?
+                .label()
+                .unwrap_or_else(|| "something".into());
+            Some((label, evidence(&sight)))
+        })
     }
 
     fn capture_with_limit(
         world: &World,
         subject: EntityId,
-        except: &[EntityId],
-        evidence: impl Fn(&Sight<'_>) -> T,
         limit: usize,
+        view: impl Fn(EntityId) -> Option<(String, T)>,
     ) -> Self {
         let mut witnesses = Vec::new();
         if let Some(room) = world.enclosing_locus(subject) {
             visit_witnesses(world, room, |body| {
-                if body == subject || except.contains(&body) {
-                    return true;
-                }
-                let sight = Sight::new(world, body);
-                if let Some(view) = sight.appearance(subject) {
+                if body != subject
+                    && let Some((subject, evidence)) = view(body)
+                {
                     witnesses.push(Witness {
                         body,
-                        subject: view.label().unwrap_or_else(|| "something".into()),
-                        evidence: evidence(&sight),
+                        subject,
+                        evidence,
                     });
                 }
                 // The first excess view triggers the same staging error as any other event.
@@ -227,7 +249,8 @@ mod tests {
         for _ in 0..5 {
             crate::witness(&mut world, room);
         }
-        let witnesses = Witnesses::capture_with_limit(&world, subject, &[], |_| (), 1);
+        let witnesses =
+            Witnesses::capture_with_limit(&world, subject, 1, |_| Some(("speaker".into(), ())));
         assert_eq!(witnesses.0.len(), 2);
     }
 }

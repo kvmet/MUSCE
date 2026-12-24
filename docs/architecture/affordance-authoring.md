@@ -5,7 +5,7 @@
 > encoding, and post-commit narration. The app-facing Rust `affordance!` procedural
 > macro implements that boundary and lowers directly into the canonical
 > representation in [affordances.md](affordances.md). The reference `take`,
-> `take_from`, `drop`, `put`, `eat`, `give`, `go`, and `attack` affordances exercise generated
+> `take_from`, `drop`, `put`, `eat`, `give`, `go`, `say`, and `attack` affordances exercise generated
 > registration, binding, execution, and narration.
 
 The authoring language resembles a typed function signature with a logical
@@ -192,16 +192,17 @@ Non-entity sorts use the same signature form:
 affordance! {
     say(text: Text) {
         requires {
-            Actor.has_component(Voice) => "You cannot speak.";
-            not(Actor.has_component(Muted)) => "You are muted.";
+            exists(room: Entity) {
+                Actor.at_locus(room);
+            } => "There is no one to hear you.";
         }
 
         effects {}
 
         gate Open;
-        resolution Deterministic;
-        execute musce_ref::act::say;
-        narrate musce_ref::act::narrate_say;
+        resolution Opaque;
+        execute execute_say;
+        narrate narrate_say;
     }
 }
 ```

@@ -10,22 +10,9 @@ use crate::names::{self, Scope};
 use crate::narration::{Activity, announce, announce_to};
 use crate::perception::Sight;
 
-/// `say <message>`: speak to the room. Mutates nothing; pure output.
 pub fn say(ctx: &mut Ctx, args: &str) {
-    let msg = args.trim();
-    if msg.is_empty() {
-        ctx.emit_self(EventKind::Feedback, "Say what?");
-        return;
-    }
-    if ctx.world.enclosing_locus(ctx.actor()).is_none() {
-        ctx.emit_self(EventKind::Feedback, "There is no one to hear you.");
-        return;
-    }
-
-    let actor = ctx.actor();
-    ctx.emit_entity(actor, EventKind::Feedback, format!("You say, \"{msg}\""));
-    let words = std::sync::Arc::<str>::from(msg);
-    announce(ctx, actor, &[], |_| Activity::Said(words.clone()));
+    let action = crate::affordances::say_action(ctx.actor(), args.into());
+    crate::affordances::perform_command(ctx, &action, "You can't speak.");
 }
 
 /// Private speech reaches the target and the issuing connection.

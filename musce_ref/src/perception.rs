@@ -1,10 +1,12 @@
-//! App rules for what an observer sees and how they refer to it.
+//! App rules for hearing, visibility and recognition.
 use musce::world::{Containment, Description, EntityId, Locus, World};
 
 use crate::exits::LeadsFrom;
 use crate::kinds::{Creature, Player};
 use crate::names::Aliases;
 
+/// The listener and speaker already share a room.
+pub(crate) struct Hearing(pub fn(&World, EntityId, EntityId) -> bool);
 pub(crate) struct Visibility(pub fn(&World, EntityId, EntityId) -> bool);
 pub(crate) struct Recognition(pub fn(&World, EntityId, EntityId) -> Appearance);
 

@@ -13,7 +13,7 @@
 > it into every command and system context. Generic offer classification, app
 > exposure policy, and the typed perform wire run through that registry. The
 > `affordance!` macro authors the reference `take`, `take_from`, `drop`, `put`, `eat`, `give`,
-> `go`, and `attack` affordances. Text, pointing, systems, sequences, and agency all
+> `go`, `say`, and `attack` affordances. Text, pointing, systems, sequences, and agency all
 > converge on the registry performer. `EffectOracle` verifies the advertised
 > post-commit effects of all reference affordances.
 

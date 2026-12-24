@@ -61,9 +61,9 @@ These hold across every subsystem:
   `World` resource store it is homed in, its `ComponentChanged`-driven maintenance,
   and the reference spatial consumer (`Xyz` on rooms, `@nearby`). *(Built.)*
 - [command-dispatch.md](command-dispatch.md): the command/action boundary, the
-  `CommandTable` registry, queued steps and cancellation, and the `Event` output
-  channel with per-witness narration, typed NPC observations and per-connection
-  render nodes. *(Built.)*
+  `CommandTable` registry, shorthand, queued steps and cancellation. The `Event`
+  channel supports per-witness narration, room speech with independent hearing,
+  typed NPC observations and per-connection render nodes. *(Built.)*
 - [admin-verbs.md](admin-verbs.md): the admin/builder `@`-verbs and the
   type-erased reflection primitives they ride (the full `Mutation` set,
   `SetComponent` granularity, the generic mutators and guards). *(Built.)*

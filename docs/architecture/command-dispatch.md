@@ -39,22 +39,15 @@ rule-bypassing admin path and a beat's rule-free self-`Destroy`. (See
 
 ## Dispatch: a command table the runtime invokes
 
-The parser is a **registry**, not one growing `match`. Verbs register into an
-ordered command table. Lookup prefers an exact name, then the first
-registered verb whose name starts with the input, so abbreviations fall out for
-free (`n` → `north`, `inv` → `inventory`) and registration order is the explicit
-tie-break for ambiguous prefixes. Each entry is a small parse function plus its
-permission gate; verbs group by module (movement, combat, communication, building)
-and register themselves, so adding a verb is a local change, not an edit to a
-central switch. The current `Vec` performs at most two linear scans, exact and
-then prefix, so lookup is O(verbs × name length). A trie or auxiliary exact-name map is
-deferred until command-count measurements justify the added structure.
+An app registers verbs and their gates in a `CommandTable`. Lookup prefers an
+exact name, then the first registered name that starts with the input. Thus
+`s` selects `south` and `sa` selects `say` in the reference game. Registration
+requires a unique, nonempty, lowercase name without whitespace.
 
-Registration is startup schema, not runtime input: `register` asserts that a name
-is nonempty, already lowercase, contains no parser-recognized whitespace, and is
-not an exact duplicate. Those states would otherwise be unreachable or shadowed.
-Ambiguous prefixes are not rejected because the documented first-registration
-tie-break makes them deliberate.
+An app can reserve a leading symbol for an existing verb with
+`register_shorthand`. The symbol must be unique and cannot begin a verb name.
+Queue preparation and dispatch both use the original verb, gate and arguments.
+The symbol takes the place of the verb and needs no following space.
 
 Two things keep a large command surface cheap:
 
@@ -174,11 +167,8 @@ no channel, which is correct until then. When the need lands, add the field and 
   held item with its contents intact. A giver cannot give to `me`, `self` or
   `myself`. The parser accepts multiword names without a leading article and
   matches `in`, `from` and `to` regardless of case.
-- Gating (a silence effect blocks speech) is a rule check in the `say` verb,
-  as a take's reachability check is a guard on the `take` affordance. Gating is
-  not a property of a mutation.
-- The app can let an NPC hear speech by staging its filtered view with
-  `Ctx::observe_entity`. Speech needs no world mutation.
+- `say Hello!` and `'Hello!` perform the same speech action. Only surrounding
+  whitespace is trimmed. A blank message gets a private `Say what?` reply.
 
 So mutation funnels through `apply` (which emits nothing); output flows out as
 Events from verbs and affordance narrators; the sim resolves their audiences to
@@ -219,12 +209,14 @@ ordinary containers and stops at nested loci. A body with several roles occurs
 once in the tree. Direct participants receive their own lines and are excluded
 from bystander narration.
 
-Each witness has its own `Sight`. A witness who cannot see the subject gets
-no bystander message, including for speech. Seeing the action can reveal that
-someone received something without revealing the person or object. A witness
-who cannot see the exit sees the departure without a direction. These are
-reference game rules. A game with independent hearing can choose its own
-speech policy.
+For visual actions a witness must see the subject. A witness who cannot see
+the exit sees the departure without a direction.
+
+For `say`, everyone in the room can hear by default. An optional app rule,
+`Hearing(world, listener, speaker)`, can exclude individual listeners. A
+listener's `Sight` supplies the permitted speaker label. An unseen or unlabeled
+speaker is `Someone`. Clients and NPCs receive the same filtered label and
+words. A listener who cannot hear receives neither.
 
 The app captures the witness bodies and their permitted labels before an
 affordance changes the world. The narrator stages their views only on success.

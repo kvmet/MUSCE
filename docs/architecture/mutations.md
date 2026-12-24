@@ -102,8 +102,8 @@ Sorting everything into three buckets keeps the layering clear:
    mutators, directly, skipping gameplay rules. A builder spawning a sword should
    not run through "can you reach and take this."
 
-Both verb buckets end in mutations; the split is rule-checked vs
-permission-gated, not two mechanisms. `@set`/`SetComponent` lives in bucket 3,
+Both kinds of verb use the same mutators when changing the world.
+`@set`/`SetComponent` lives in bucket 3,
 mapping straight to the component-insert mutator the way `@tel` maps to
 `move_entity`. Gameplay never calls the generic setter.
 
@@ -148,9 +148,8 @@ The reference `take`, `take_from`, `drop`, `put`, `eat`, `give`, and `go` rows a
 canonical affordances. Admin rows intentionally remain direct privileged uses of
 `apply`.
 
-Communication mutates nothing, so it is not in the mutation vocabulary: mutation
-funnels through `apply` (which emits no perception events), while output flows
-out as `Event`s from verbs and systems, audience-resolved sim-side. The
+The `say` affordance commits with no mutation. Its narrator sends speech
+to each listener. The sim resolves the audience for each `Event`. The
 Event channel and its audience model are covered in
 [command-dispatch.md](command-dispatch.md).
 

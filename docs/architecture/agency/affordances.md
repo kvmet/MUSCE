@@ -113,20 +113,12 @@ the fastener is consumed, the same parameter appears in `Destroy(fastener)`.
 
 ### Speech as an executable, non-planning affordance
 
-```text
-say(text: Text)
-
-requires:
-    HasComponent(Actor, Voice)
-    ¬HasComponent(Actor, Muted)
-
-effects:
-    []
-```
-
-The handler emits `Speech { speaker: Actor, text }`. Because there is no persistent
-effect, and its `Text` input takes no Known values, the planner never selects
-`say` to satisfy a world-state goal.
+The reference `say(text: Text)` requires the actor to be in a room. The
+handler refuses blank text. The schema uses `Opaque` because the guard
+vocabulary cannot test text content. Speech has no persistent effects and
+the planner never invents words. Commands and scripts supply the text.
+After a commit the narrator sends each listener a filtered `Said` observation
+under the [hearing rules](../command-dispatch.md#per-witness-narration).
 
 ## Binding paths
 

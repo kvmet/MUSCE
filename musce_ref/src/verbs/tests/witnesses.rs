@@ -88,16 +88,83 @@ fn speech_freezes_each_witness_once_across_containers_and_shared_sessions() {
 }
 
 #[test]
-fn hidden_speaker_and_gesture_are_silent_to_that_witness() {
+fn a_hidden_speaker_is_anonymous_and_a_hidden_wave_stays_invisible() {
     let mut f = fixture();
     let viewer = witness(&mut f.world, f.hall);
     views(&mut f.world, viewer, f.actor, f.actor);
-    for out in [
-        run(&mut f.world, f.actor, |ctx| say(ctx, "secret")),
-        run(&mut f.world, f.actor, |ctx| wave(ctx, "")),
-    ] {
-        assert!(delivered(&f.world, &out, &[viewer])[0].is_empty());
+    let speech = run(&mut f.world, f.actor, |ctx| say(ctx, "hello"));
+    assert_eq!(heard(&speech, viewer), [r#"Someone says, "hello""#]);
+    let gesture = run(&mut f.world, f.actor, |ctx| wave(ctx, ""));
+    assert!(heard(&gesture, viewer).is_empty());
+}
+
+#[test]
+fn hearing_filters_both_client_nodes_and_npc_observations() {
+    use crate::kinds::Creature;
+    use crate::narration::{Activity, Observation};
+    use crate::perception::Hearing;
+    use musce::action::{
+        Body, NoSessions, ObservationQueue, Output, RenderNode, SystemCtx, run_systems,
+    };
+    use std::time::SystemTime;
+
+    fn listen(ctx: &mut SystemCtx) {
+        let mut messages = ctx.observations::<Observation>();
+        let (listener, view) = messages.next().unwrap();
+        assert_eq!(listener, ctx.world.resource::<Views>().unwrap().viewer);
+        assert_eq!(view.subject, "Someone");
+        assert!(matches!(&view.activity, Activity::Said(words) if &**words == "Hello!"));
+        assert!(messages.next().is_none());
     }
+
+    let mut f = fixture();
+    let listener = witness(&mut f.world, f.hall);
+    let other = witness(&mut f.world, f.hall);
+    for body in [listener, other, f.actor] {
+        f.world.insert(body, Creature).unwrap();
+    }
+    views(&mut f.world, listener, f.actor, f.actor);
+    f.world.insert_resource(Hearing(|world, body, speaker| {
+        let rule = world.resource::<Views>().unwrap();
+        body == rule.viewer && speaker == rule.subject
+    }));
+    let wave = run(&mut f.world, f.actor, |ctx| wave(ctx, ""));
+    assert_eq!(heard(&wave, other), ["a brave adventurer waves."]);
+
+    let speech = run(&mut f.world, f.actor, |ctx| say(ctx, "Hello!"));
+    let mut actors = Actors::default();
+    actors.bind(ConnectionId(1), listener);
+    actors.bind(ConnectionId(2), other);
+    let mut queue = ObservationQueue::default();
+    let mut nodes = Vec::new();
+    Output::new(&mut queue, &mut |delivery| {
+        assert_eq!(delivery.to, ConnectionId(1));
+        let Body::View(view) = delivery.body else {
+            panic!("expected speech view")
+        };
+        nodes.push(view.render(&Default::default()));
+    })
+    .publish(&f.world, &actors, speech);
+    assert_eq!(
+        nodes,
+        [RenderNode::Inline(vec![
+            RenderNode::Mention("Someone".into()),
+            RenderNode::Text(r#" says, "Hello!""#.into()),
+        ])]
+    );
+    queue.check().unwrap();
+    queue.advance();
+    let registry = crate::affordances::build(&f.world, &Default::default()).unwrap();
+    run_systems(
+        &mut f.world,
+        &registry,
+        &[listen],
+        |_| Actors::default(),
+        &NoSessions,
+        1,
+        SystemTime::UNIX_EPOCH,
+        Output::new(&mut queue, &mut |_| {}),
+    );
 }
 
 #[test]
