@@ -267,11 +267,6 @@ fn narrate_attack(
             EventKind::Feedback,
             format!("You strike {} down!", observations.target_for_actor),
         );
-        ctx.emit_entity(
-            inputs.target,
-            EventKind::Narration,
-            format!("{} strikes you down.", observations.actor_for_target),
-        );
     } else {
         ctx.emit_self(
             EventKind::Feedback,
@@ -280,15 +275,17 @@ fn narrate_attack(
                 observations.target_for_actor
             ),
         );
-        ctx.emit_entity(
-            inputs.target,
-            EventKind::Narration,
-            format!(
-                "{} hits you for {damage} damage.",
-                observations.actor_for_target
-            ),
-        );
     }
+    crate::narration::narrate_to(
+        ctx,
+        inputs.target,
+        observations.actor_for_target.clone(),
+        if fatal {
+            Activity::StruckDown
+        } else {
+            Activity::Struck(damage)
+        },
+    );
     observations.witnesses.narrate(ctx, |target| Activity::Hit {
         target: target.clone(),
         fatal,
@@ -502,13 +499,11 @@ fn narrate_give(
             observations.item_for_actor, observations.recipient_for_actor
         ),
     );
-    ctx.emit_entity(
+    crate::narration::narrate_to(
+        ctx,
         inputs.recipient,
-        EventKind::Narration,
-        format!(
-            "{} gives you {}.",
-            observations.actor_for_recipient, observations.item_for_recipient
-        ),
+        observations.actor_for_recipient.clone(),
+        Activity::Received(observations.item_for_recipient.clone()),
     );
     observations
         .witnesses
@@ -567,7 +562,7 @@ mod tests {
     use crate::consume::Fed;
     use crate::exits::{LeadsFrom, LeadsTo};
     use crate::kinds::{Container, Edible, Exit, GiftRecipient, Item, Player};
-    use musce::action::{EffectContractError, EffectOracle, StagedEvent, SystemCtx, Verdict};
+    use musce::action::{EffectContractError, EffectOracle, SystemCtx, Verdict};
     use musce::world::EntityBuilder;
     use musce::world::{Description, Locus, Name};
     use std::time::SystemTime;
@@ -633,7 +628,7 @@ mod tests {
     fn perform(world: &mut World, action: &Action) -> PerformOutcome {
         let registry = build(world, &musce::action::CapRegistry::new()).unwrap();
         let oracle = EffectOracle::capture(&registry, world, action).unwrap();
-        let mut out: Vec<StagedEvent> = Vec::new();
+        let mut out = musce::action::EventBatch::default();
         let result = {
             let mut ctx =
                 SystemCtx::new(world, &registry, 1, SystemTime::UNIX_EPOCH, &[], &mut out);

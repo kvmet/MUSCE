@@ -26,7 +26,7 @@ fn focused_session(systems: Vec<musce_action::System>) -> (World, Dispatch, Bodi
     (world, dispatch, bodies)
 }
 
-fn tick(dispatch: &Dispatch, world: &mut World) -> Vec<Outgoing> {
+fn tick(dispatch: &mut Dispatch, world: &mut World) -> Vec<Outgoing> {
     let mut out = Vec::new();
     dispatch.run_systems(
         world,
@@ -56,8 +56,9 @@ fn system_destruction_restores_character_audience_in_the_same_tick() {
             )));
     }
 
-    let (mut world, dispatch, bodies) = focused_session(vec![destroy_puppet, narrate_to_character]);
-    let out = tick(&dispatch, &mut world);
+    let (mut world, mut dispatch, bodies) =
+        focused_session(vec![destroy_puppet, narrate_to_character]);
+    let out = tick(&mut dispatch, &mut world);
     assert!(!world.contains(bodies.puppet));
     assert!(world.contains(bodies.character));
     assert_eq!(world.focus_of(bodies.character), None);
@@ -174,7 +175,7 @@ fn system_output_uses_final_focus_and_world_before_the_next_system_runs() {
         old_room,
     });
 
-    let out = tick(&dispatch, &mut world);
+    let out = tick(&mut dispatch, &mut world);
     let expected = [
         (
             ConnectionId(1),

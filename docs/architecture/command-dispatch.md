@@ -150,8 +150,8 @@ no channel, which is correct until then. When the need lands, add the field and 
 - Gating (a silence effect blocks speech) is a rule check in the `say` verb,
   as a take's reachability check is a guard on the `take` affordance. Gating is
   not a property of a mutation.
-- An NPC overhearing speech is the perception layer reading Events off the bus
-  (deferred sense-propagation), not a dependency on speech being a mutation.
+- The app can let an NPC hear speech by staging its filtered view with
+  `Ctx::observe_entity`. Speech needs no world mutation.
 
 So mutation funnels through `apply` (which emits nothing); output flows out as
 Events from verbs and affordance narrators; the sim resolves their audiences to
@@ -210,7 +210,38 @@ observation per body. Each observation contains only approved labels and
 event details. Delivery follows the body even if it changes rooms before
 the buffer flushes. Later arrivals get no earlier events. Despawned bodies
 receive nothing. A body without connections produces no rendered output.
-NPC reaction queues remain deferred.
+
+## NPC observations
+
+The app calls `observe_entity` on `Ctx`, `NarrationCtx` or `SystemCtx` to share
+one filtered `Present` value between a listener and its connections. `Output`
+queues the value once for the live body before resolving connections. No
+connection or rendering is required. Plain text, ordinary presentation,
+account replies and room broadcasts never enter the queue.
+
+In `musce_ref`, creatures receive typed views of witnessed actions and social
+verbs, including their own view as a direct target. A private `tell` reaches
+only its target as an observation. Actor feedback and `look` stay private.
+The destruction reaction sends text only.
+
+Dispatch rotates its `ObservationQueue` before waiting commands run. Each
+system can read the same previous tick through `ctx.observations::<T>()`.
+The iterator yields live listener IDs and borrowed views of type `T` in
+occurrence order. A reaction publishes for the following tick. The app assigns
+each reaction to one system and decides what to remember. Batches expire on
+rotation and never enter snapshots or the wire protocol.
+
+The reference planner still gives every creature the map. Creatures with
+memory use their sightings. Creatures without memory can search the direct
+contents of every room.
+
+A command, pointed action or system stages at most 4096 events in an
+`EventBatch`. Narrators share the remaining budget. Witness capture stops
+at the first excess view so staging reports overflow. The host also limits
+observations across the tick with `RuntimeLimits::observation_capacity`
+(default 4096). Either overflow stops the sim. A committed action stays
+committed. Custom dispatch loops must check `ObservationQueue::check` before
+advancing the tick.
 
 ## Per-connection presentation
 

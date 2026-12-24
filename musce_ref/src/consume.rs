@@ -170,7 +170,6 @@ fn step_need(level: u32, satisfied: bool) -> u32 {
 mod tests {
     use super::*;
     use crate::kinds::{Creature, Edible, Item};
-    use musce::action::StagedEvent;
     use musce::world::EntityBuilder;
     use musce::world::{Description, Locus, Name};
     use std::time::SystemTime;
@@ -223,10 +222,10 @@ mod tests {
 
     /// Run `consume` at `tick`, then the pursuits through the cadence period it
     /// starts, returning the output.
-    fn tick(world: &mut World, tick: u64) -> Vec<StagedEvent> {
+    fn tick(world: &mut World, tick: u64) -> musce::action::EventBatch {
         let affordances =
             crate::affordances::build(world, &musce::action::CapRegistry::new()).unwrap();
-        let mut out = Vec::new();
+        let mut out = musce::action::EventBatch::default();
         let mut ctx = SystemCtx::new(
             world,
             &affordances,
@@ -236,7 +235,7 @@ mod tests {
             &mut out,
         );
         consume(&mut ctx);
-        out.extend(crate::agency::pursue_for(
+        out.append(crate::agency::pursue_for(
             world,
             &affordances,
             tick,
@@ -269,7 +268,7 @@ mod tests {
         // Advance to the threshold tick. The mouse eats: it is now fed and the bread
         // is spent (no longer edible). The pang peaked at the meal (relief is
         // gradual, not an instant reset).
-        let mut out = Vec::new();
+        let mut out = musce::action::EventBatch::default();
         for n in 2..=THRESHOLD as u64 {
             out = tick(&mut f.world, CONSUME_EVERY * n);
         }
@@ -314,7 +313,7 @@ mod tests {
         let room = f.world.enclosing_locus(f.mouse).unwrap();
         let witness = crate::witness(&mut f.world, room);
 
-        let mut out = Vec::new();
+        let mut out = musce::action::EventBatch::default();
         for n in 1..=THRESHOLD as u64 {
             out = tick(&mut f.world, CONSUME_EVERY * n);
         }

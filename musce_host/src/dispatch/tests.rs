@@ -557,7 +557,7 @@ fn run_systems_runs_every_registered_system() {
     let mut world = World::new();
     world.register_component::<MarkA>();
     world.register_component::<MarkB>();
-    let dispatch = Dispatch::new(app, &world).unwrap();
+    let mut dispatch = Dispatch::new(app, &world).unwrap();
     let ctx = TickCtx {
         tick: 1,
         now: SystemTime::UNIX_EPOCH,

@@ -6,10 +6,9 @@
 //! mechanism; the verbs themselves are app content. See
 //! `docs/architecture/mutations.md`.
 
-use crate::event::Delivery;
+use crate::{EventBatch, Output};
 use musce_core::World;
 
-use crate::audience::{self, StagedEvent};
 use crate::bindings::Actors;
 use crate::caps::{CapId, Verdict};
 use crate::ctx::{Caller, Ctx, Dispatched};
@@ -107,7 +106,7 @@ impl Default for CommandTable {
 
 /// Dispatch one command line against a command table for a [`Caller`]: look the verb
 /// up, gate-check it on the caller's verdict, run it to gather semantic
-/// output, then resolve those events' audiences to connections through `emit`. Input
+/// output, then publish observations and connection deliveries. Input
 /// stack selection (`@`-floor vs embodiment vs admin) is the host's job; this runs
 /// whichever table the host hands it, so it serves both the bare embodiment frame
 /// (the app table) and the admin frame (the `@`-verb table), the gate carrying the
@@ -119,7 +118,7 @@ pub fn dispatch_command(
     actors: &Actors,
     caller: Caller,
     line: &str,
-    emit: &mut impl FnMut(Delivery),
+    mut output: Output<'_>,
 ) -> Dispatched {
     let line = line.trim();
     let (word, rest) = match line.split_once(char::is_whitespace) {
@@ -135,7 +134,7 @@ pub fn dispatch_command(
         return Dispatched::default();
     }
 
-    let mut out: Vec<StagedEvent> = Vec::new();
+    let mut out = EventBatch::default();
     // The block scopes `ctx` so its `&mut out` borrow ends before `out` is resolved.
     let dispatched = {
         let mut ctx = Ctx::new(world, affordances, caller, &mut out);
@@ -147,9 +146,7 @@ pub fn dispatch_command(
         ctx.finish()
     };
 
-    for ob in out {
-        audience::resolve(world, actors, ob, emit);
-    }
+    output.publish(world, actors, out);
 
     dispatched
 }
@@ -163,24 +160,22 @@ pub fn dispatch_perform(
     actors: &Actors,
     caller: Caller,
     action: &Action,
-    emit: &mut impl FnMut(Delivery),
+    mut output: Output<'_>,
 ) -> Result<PerformOutcome, PerformError> {
-    let mut out: Vec<StagedEvent> = Vec::new();
+    let mut out = EventBatch::default();
     let outcome = {
         let mut ctx = Ctx::new(world, affordances, caller, &mut out);
         ctx.perform(action)
     };
 
-    for ob in out {
-        audience::resolve(world, actors, ob, emit);
-    }
+    output.publish(world, actors, out);
     outcome
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::CapSet;
+    use crate::{CapSet, Delivery};
     use musce_core::EntityBuilder;
     use musce_core::{Description, EntityId, Locus};
     use musce_proto::{ConnectionId, EventKind};
@@ -260,7 +255,7 @@ mod tests {
             actors,
             Caller::new(actor, conn, &Verdict::guest()),
             line,
-            &mut |o| out.push(o),
+            crate::Output::new(&mut Default::default(), &mut |o| out.push(o)),
         );
         out.into_iter()
             .map(|delivery| delivery.body.text(&Default::default()).unwrap())
@@ -312,7 +307,7 @@ mod tests {
             &actors,
             Caller::new(actor, conn, &Verdict::guest()),
             line,
-            &mut |_| {},
+            crate::Output::new(&mut Default::default(), &mut |_| {}),
         )
     }
 
@@ -366,7 +361,7 @@ mod tests {
             &actors,
             Caller::new(actor, conn, &Verdict::guest()),
             "yell",
-            &mut |o| out.push(o),
+            crate::Output::new(&mut Default::default(), &mut |o| out.push(o)),
         );
         assert!(matches!(
             out.as_slice(),
@@ -400,7 +395,7 @@ mod tests {
             &actors,
             Caller::new(actor, conn, &guest),
             "smite",
-            &mut |o| out.push(o),
+            crate::Output::new(&mut Default::default(), &mut |o| out.push(o)),
         );
         let text = match &out[..] {
             [
@@ -423,7 +418,7 @@ mod tests {
             &actors,
             Caller::new(actor, conn, &granted),
             "smite",
-            &mut |o| out.push(o),
+            crate::Output::new(&mut Default::default(), &mut |o| out.push(o)),
         );
         assert!(
             matches!(&out[..], [Delivery { body: crate::Body::Text(text), .. }] if text.contains("zap")),
@@ -440,7 +435,7 @@ mod tests {
             &actors,
             Caller::new(actor, conn, &su),
             "smite",
-            &mut |o| out.push(o),
+            crate::Output::new(&mut Default::default(), &mut |o| out.push(o)),
         );
         assert!(
             matches!(&out[..], [Delivery { body: crate::Body::Text(text), .. }] if text.contains("zap")),

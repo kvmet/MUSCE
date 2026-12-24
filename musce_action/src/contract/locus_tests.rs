@@ -87,7 +87,12 @@ fn run(
     let action = Action::new(AffordanceId::new("move").unwrap(), root, Vec::new());
     let oracle = EffectOracle::capture(registry, world, &action).unwrap();
     let PerformOutcome::Committed(outcome) = registry
-        .perform(world, &mut Vec::new(), &Verdict::guest(), &action)
+        .perform(
+            world,
+            &mut crate::EventBatch::default(),
+            &Verdict::guest(),
+            &action,
+        )
         .unwrap()
     else {
         panic!("expected commit");

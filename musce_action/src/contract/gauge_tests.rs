@@ -113,7 +113,12 @@ fn registry(
 
 fn perform(registry: &AffordanceRegistry, world: &mut World, action: &Action) -> ActionResults {
     let PerformOutcome::Committed(outcome) = registry
-        .perform(world, &mut Vec::new(), &Verdict::guest(), action)
+        .perform(
+            world,
+            &mut crate::EventBatch::default(),
+            &Verdict::guest(),
+            action,
+        )
         .unwrap()
     else {
         panic!("expected commit");

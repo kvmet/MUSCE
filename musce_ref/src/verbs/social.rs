@@ -7,7 +7,7 @@ use musce::action::Ctx;
 use musce::wire::EventKind;
 
 use crate::names::{self, Scope};
-use crate::narration::{Activity, announce};
+use crate::narration::{Activity, announce, announce_to};
 use crate::perception::Sight;
 
 /// `say <message>`: speak to the room. Mutates nothing; pure output.
@@ -53,11 +53,7 @@ pub fn tell(ctx: &mut Ctx, args: &str) {
 
     let who = Sight::new(ctx.world, target).display_name(ctx.actor());
     ctx.emit_self(EventKind::Feedback, format!("You tell {them}, \"{msg}\""));
-    ctx.emit_entity(
-        target,
-        EventKind::Narration,
-        format!("{who} tells you, \"{msg}\""),
-    );
+    announce_to(ctx, target, who, Activity::Told(msg.into()));
 }
 
 /// A directed wave gives each participant a separate view.
@@ -90,7 +86,7 @@ pub fn wave(ctx: &mut Ctx, args: &str) {
     ctx.emit_entity(actor, EventKind::Feedback, format!("You wave at {them}."));
     if let Some(sender) = Sight::new(ctx.world, target).appearance(actor) {
         let who = sender.label().unwrap_or_else(|| "someone".into());
-        ctx.emit_entity(target, EventKind::Narration, format!("{who} waves at you."));
+        announce_to(ctx, target, who, Activity::WavedAtYou);
     }
     announce(ctx, actor, &[target], |sight| {
         Activity::Waved(Some(sight.person(target)))

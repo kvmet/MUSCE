@@ -83,7 +83,8 @@
   system reads: who acted this tick and each open connection's verdict), the
   conn->actor audience index
   (`Actors`, derived from the floor's session attachments resolved through
-  `Focus`), and the sim-side audience resolver.
+  `Focus`), bounded event staging, typed observation queues and audience resolution.
+  The host rotates the queue once per tick.
 - `musce_macros`: the dependency-light procedural authoring front end. It parses
   app `affordance!` declarations, rejects declaration-local errors at compile
   time, and emits only the typed adapters and canonical `musce` affordance types.

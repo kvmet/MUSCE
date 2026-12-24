@@ -13,7 +13,7 @@ use musce::action::schema::{
     ComponentId, Condition, Formula, Local, LocalId, OptionalEntity, RelationId, Term, ValueSort,
 };
 use musce::action::state::WitnessDomain;
-use musce::action::{AffordanceRegistry, Meter, StagedEvent, SystemCtx, Verdict};
+use musce::action::{AffordanceRegistry, EventBatch, Meter, SystemCtx, Verdict};
 use musce::agency::plan::{Knowledge, KnowledgePolicy, Query, Request, ResolutionPolicy, Unit};
 use musce::agency::{Driver, Next, Progress};
 use musce::world::{Containment, EntityBuilder, EntityId, Json, Locus, Relation, World};
@@ -261,7 +261,7 @@ fn pursuit(c: &mut Criterion) {
                             Next::Complete(progress) => break progress,
                             other => panic!("unexpected {other:?}"),
                         };
-                        let mut out: Vec<StagedEvent> = Vec::new();
+                        let mut out = EventBatch::default();
                         let result = SystemCtx::new(
                             &mut scene.world,
                             &scene.registry,

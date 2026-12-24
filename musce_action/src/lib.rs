@@ -6,7 +6,7 @@
 //! in the reference app `musce_ref`. See `docs/architecture/mutations.md` and
 //! `docs/architecture/engine-and-app.md`.
 //!
-//! Three pieces fit together:
+//! The action layer connects these operations.
 //! - [`apply`] writes a typed [`Mutation`] to the world, structurally only.
 //! - the [`CommandTable`] looks an app's registered verbs up and
 //!   `dispatch_command` runs them through a [`Ctx`] whose emit API is the surface
@@ -14,8 +14,8 @@
 //!   table per the input-stack frame.
 //! - [`AffordanceRegistry`] freezes canonical schemas with their handlers, and
 //!   `Ctx`/`SystemCtx` lend it actions through one shared performer.
-//! - the audience resolver expands room/entity-addressed output into the
-//!   connections that should see it, before anything reaches net.
+//! - [`Output`] queues typed observations for systems and resolves deliveries
+//!   to the connections that should see them.
 
 mod audience;
 mod bindings;
@@ -28,6 +28,7 @@ mod gauge;
 mod meter;
 mod mutation;
 mod offers;
+mod output;
 pub mod perform;
 mod registry;
 mod render;
@@ -50,6 +51,7 @@ pub use meter::{Abort, Exhausted, Meter};
 pub use musce_proto::ConnectionId;
 pub use mutation::{ApplyError, Mutation, MutationKind, apply};
 pub use offers::{BindingError, ClassifiedOffer, InputCandidates, OfferProposal, OfferStatus};
+pub use output::{EventBatch, ObservationQueue, Output};
 pub use perform::{
     AdapterError, AffordanceDefinition, AffordanceHandler, AffordanceRegistry,
     AffordanceRegistryBuilder, HandlerOutcome, NarrationCtx, PerformCtx, PerformError,

@@ -111,6 +111,36 @@ async fn continuous_input_cannot_starve_tick_systems() {
 
 #[tokio::test]
 async fn output_overflow_stops_the_sim_instead_of_hiding_loss() {
+    assert_eq!(
+        overflow(test_app(), 2).await,
+        "event outbox reached its limit"
+    );
+}
+
+#[tokio::test]
+async fn observation_overflow_stops_the_sim_without_connections() {
+    struct Noise;
+    impl musce_action::Present for Noise {
+        fn render(&self, _: &musce_action::Settings) -> musce_action::RenderNode {
+            panic!("no connections")
+        }
+    }
+    let mut app = test_app();
+    app.systems.push(|ctx| {
+        let listener = ctx.world.spawn(EntityBuilder::new()).unwrap();
+        for _ in 0..2 {
+            ctx.observe_entity(listener, musce_proto::EventKind::Narration, Noise);
+        }
+    });
+    assert_eq!(
+        overflow(app, 0).await,
+        "observation queue reached its limit"
+    );
+}
+
+async fn overflow(app: App, connections: u64) -> String {
+    let mut config = headless_config(Duration::from_millis(1), 10_000);
+    config.limits.observation_capacity = 1;
     let (snap_tx, _snap_rx) = tokio::sync::mpsc::unbounded_channel::<Snapshot>();
     let (_ack_tx, ack_rx) = crossbeam_channel::unbounded();
     let (inbox_tx, inbox_rx) = tokio::sync::mpsc::channel(8);
@@ -119,7 +149,7 @@ async fn output_overflow_stops_the_sim_instead_of_hiding_loss() {
     let (account_tx, _account_rx) = tokio::sync::mpsc::channel(8);
     let (_result_tx, result_rx) = crossbeam_channel::unbounded();
     let (done_tx, done_rx) = oneshot::channel();
-    for connection in [1, 2] {
+    for connection in 1..=connections {
         inbox_tx
             .send(Incoming {
                 connection: musce_proto::ConnectionId(connection),
@@ -154,8 +184,8 @@ async fn output_overflow_stops_the_sim_instead_of_hiding_loss() {
             account_tx,
             result_rx,
             Arc::new(AtomicBool::new(false)),
-            headless_config(Duration::from_millis(1), 10_000),
-            test_app(),
+            config,
+            app,
             done_tx,
         );
     });
@@ -164,8 +194,8 @@ async fn output_overflow_stops_the_sim_instead_of_hiding_loss() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(result.unwrap_err(), "event outbox reached its limit");
     sim.await.unwrap();
+    result.unwrap_err()
 }
 
 /// The delta is drained at snapshot time, so a failed save must re-dirty it or

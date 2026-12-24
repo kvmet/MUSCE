@@ -149,7 +149,11 @@ pub fn death_cry(ctx: &mut SystemCtx) {
                     EventKind::Narration,
                     format!("{name} crumbles to dust."),
                 )));
+                !out.overflowed()
             });
+            if out.overflowed() {
+                return;
+            }
         }
     }
 }
@@ -159,7 +163,6 @@ mod tests {
     use super::*;
     use crate::exits::{LeadsFrom, LeadsTo};
     use crate::kinds::{Creature, Exit, Player};
-    use musce::action::StagedEvent;
     use musce::world::EntityBuilder;
     use musce::world::{Description, DestroyCause, Fact, Locus, Name};
     use std::time::SystemTime;
@@ -212,10 +215,10 @@ mod tests {
     }
 
     /// Run `wander` at an explicit tick, returning its staged events.
-    fn tick(world: &mut World, tick: u64) -> Vec<StagedEvent> {
+    fn tick(world: &mut World, tick: u64) -> musce::action::EventBatch {
         let affordances =
             crate::affordances::build(world, &musce::action::CapRegistry::new()).unwrap();
-        let mut out = Vec::new();
+        let mut out = musce::action::EventBatch::default();
         let mut ctx = SystemCtx::new(
             world,
             &affordances,
@@ -229,10 +232,10 @@ mod tests {
     }
 
     /// Run `death_cry` against a given fact batch, returning its staged events.
-    fn cry(world: &mut World, facts: &[Fact]) -> Vec<StagedEvent> {
+    fn cry(world: &mut World, facts: &[Fact]) -> musce::action::EventBatch {
         let affordances =
             crate::affordances::build(world, &musce::action::CapRegistry::new()).unwrap();
-        let mut out = Vec::new();
+        let mut out = musce::action::EventBatch::default();
         let mut ctx = SystemCtx::new(
             world,
             &affordances,

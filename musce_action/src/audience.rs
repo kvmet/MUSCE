@@ -21,6 +21,7 @@ use musce_core::{EntityId, World};
 pub struct StagedEvent {
     pub event: Event,
     pub exclude: Vec<EntityId>,
+    pub(crate) observation: Option<crate::output::Observation>,
 }
 
 impl StagedEvent {
@@ -28,6 +29,7 @@ impl StagedEvent {
         StagedEvent {
             event,
             exclude: Vec::new(),
+            observation: None,
         }
     }
 
@@ -35,6 +37,7 @@ impl StagedEvent {
         StagedEvent {
             event,
             exclude: entities,
+            observation: None,
         }
     }
 }
@@ -44,7 +47,7 @@ impl StagedEvent {
 /// connection driving that entity; `Locus` fans out to every connection whose
 /// actor's enclosing perception locus is that locus.
 pub fn resolve(world: &World, actors: &Actors, out: StagedEvent, emit: &mut impl FnMut(Delivery)) {
-    let StagedEvent { event, exclude } = out;
+    let StagedEvent { event, exclude, .. } = out;
 
     let excluded_conns: Vec<musce_proto::ConnectionId> =
         exclude.iter().flat_map(|e| actors.conns_for(*e)).collect();

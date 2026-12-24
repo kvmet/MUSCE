@@ -11,6 +11,7 @@ use std::fmt;
 use musce_core::{EntityId, World};
 use musce_proto::EventKind;
 
+use crate::EventBatch;
 use crate::audience::StagedEvent;
 use crate::caps::Verdict;
 use crate::event::Event;
@@ -525,7 +526,7 @@ impl AffordanceRegistry {
     pub(crate) fn perform(
         &self,
         world: &mut World,
-        out: &mut Vec<StagedEvent>,
+        out: &mut EventBatch,
         verdict: &Verdict,
         action: &Action,
     ) -> Result<PerformOutcome, PerformError> {
@@ -570,7 +571,7 @@ impl AffordanceRegistry {
         match outcome {
             HandlerOutcome::Committed(outcome) => {
                 validate_results(&entry.schema, &self.state, &outcome)?;
-                let mut pending_out = Vec::new();
+                let mut pending_out = EventBatch::with_limit(out.limit_remaining());
                 let mut ctx = NarrationCtx::new(world, &mut pending_out, action.actor());
                 invocation
                     .narrate(&mut ctx, &outcome)
@@ -578,7 +579,7 @@ impl AffordanceRegistry {
                         affordance: action.affordance().clone(),
                         error,
                     })?;
-                out.extend(pending_out);
+                out.append(pending_out);
                 Ok(PerformOutcome::Committed(outcome))
             }
             HandlerOutcome::Refused(reason) if world.write_revision() != before => {
@@ -647,12 +648,12 @@ impl<'a> PerformCtx<'a> {
 /// consumed or moved state never has to be reconstructed from the new world.
 pub struct NarrationCtx<'a> {
     pub world: &'a World,
-    out: &'a mut Vec<StagedEvent>,
+    out: &'a mut EventBatch,
     actor: EntityId,
 }
 
 impl<'a> NarrationCtx<'a> {
-    fn new(world: &'a World, out: &'a mut Vec<StagedEvent>, actor: EntityId) -> Self {
+    fn new(world: &'a World, out: &'a mut EventBatch, actor: EntityId) -> Self {
         Self { world, out, actor }
     }
 
@@ -666,6 +667,16 @@ impl<'a> NarrationCtx<'a> {
 
     pub fn present_self(&mut self, kind: EventKind, view: impl crate::Present) {
         self.present_entity(self.actor, kind, view);
+    }
+
+    /// Share one filtered value with the listener's systems and its connections.
+    pub fn observe_entity(
+        &mut self,
+        listener: EntityId,
+        kind: EventKind,
+        view: impl crate::Present,
+    ) {
+        self.out.observe_entity(listener, kind, view);
     }
 
     pub fn present_entity(&mut self, target: EntityId, kind: EventKind, view: impl crate::Present) {

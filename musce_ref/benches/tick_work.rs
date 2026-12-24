@@ -54,7 +54,9 @@ fn tick_work(c: &mut Criterion) {
             b.iter_batched_ref(
                 || setup(crowd),
                 |(world, affordances, systems)| {
+                    let mut queue = musce::action::ObservationQueue::default();
                     for t in 1..=TICKS {
+                        queue.advance();
                         run_systems(
                             world,
                             affordances,
@@ -63,10 +65,11 @@ fn tick_work(c: &mut Criterion) {
                             &NoSessions,
                             t,
                             SystemTime::UNIX_EPOCH,
-                            &mut |o| {
+                            musce::action::Output::new(&mut queue, &mut |o| {
                                 black_box(o);
-                            },
+                            }),
                         );
+                        queue.check().unwrap();
                     }
                 },
                 BatchSize::SmallInput,

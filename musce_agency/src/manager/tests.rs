@@ -2,7 +2,7 @@ use std::cell::Cell;
 use std::time::SystemTime;
 
 use musce_action::schema::{ComponentId, Condition, Term};
-use musce_action::{CapRegistry, Gate, NoSessions, SessionView, StagedEvent};
+use musce_action::{CapRegistry, EventBatch, Gate, NoSessions, SessionView};
 use musce_core::{EntityBuilder, Locus};
 
 use super::*;
@@ -34,7 +34,7 @@ fn tick_on(
     known: &dyn KnowledgePolicy,
     floor: &dyn SessionView,
 ) {
-    let mut out: Vec<StagedEvent> = Vec::new();
+    let mut out = EventBatch::default();
     let mut ctx = SystemCtx::new(
         &mut fixture.world,
         &fixture.registry,

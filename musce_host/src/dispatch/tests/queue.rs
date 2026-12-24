@@ -33,6 +33,9 @@ fn session_with(systems: Vec<musce_action::System>) -> (World, Dispatch, Connect
     commands.register("ping", Gate::Open, ping);
     commands.register("balk", Gate::Open, balk);
     commands.register("note", Gate::Open, note);
+    commands.register("listen", Gate::Open, |ctx, _| {
+        ctx.observe_entity(ctx.actor(), EventKind::Narration, Bell);
+    });
     app.commands = commands;
     let mut world = test_world();
     (app.seed)(&mut world);
@@ -173,7 +176,7 @@ fn observe(ctx: &mut musce_action::SystemCtx) {
     ctx.world.insert_resource(seen);
 }
 
-fn seen(dispatch: &Dispatch, world: &mut World) -> Seen {
+fn seen(dispatch: &mut Dispatch, world: &mut World) -> Seen {
     dispatch.run_systems(
         world,
         &TickCtx {
@@ -194,14 +197,14 @@ fn systems_see_who_acted_this_tick_and_which_connections_are_open() {
         acted: false,
         open: true,
     };
-    assert_eq!(seen(&dispatch, &mut world), idle);
+    assert_eq!(seen(&mut dispatch, &mut world), idle);
 
     line(&mut dispatch, &mut world, id, "note");
-    assert_eq!(seen(&dispatch, &mut world), idle);
+    assert_eq!(seen(&mut dispatch, &mut world), idle);
 
     line(&mut dispatch, &mut world, id, "ping");
     assert_eq!(
-        seen(&dispatch, &mut world),
+        seen(&mut dispatch, &mut world),
         Seen {
             acted: true,
             open: true,
@@ -209,7 +212,7 @@ fn systems_see_who_acted_this_tick_and_which_connections_are_open() {
     );
 
     start_tick(&mut dispatch, &mut world);
-    assert_eq!(seen(&dispatch, &mut world), idle);
+    assert_eq!(seen(&mut dispatch, &mut world), idle);
 
     dispatch.handle(
         Incoming {
@@ -219,5 +222,44 @@ fn systems_see_who_acted_this_tick_and_which_connections_are_open() {
         &mut world,
         &mut |_| {},
     );
-    assert!(!seen(&dispatch, &mut world).open);
+    assert!(!seen(&mut dispatch, &mut world).open);
+}
+
+struct Bell;
+
+impl musce_action::Present for Bell {
+    fn render(&self, _: &musce_action::Settings) -> musce_action::RenderNode {
+        musce_action::RenderNode::Text("ring".into())
+    }
+}
+
+#[test]
+fn a_waiting_command_publishes_for_the_tick_after_it_runs() {
+    fn count(ctx: &mut musce_action::SystemCtx) {
+        let n = ctx.observations::<Bell>().count();
+        ctx.world.insert_resource(n);
+    }
+    let (mut world, mut dispatch, id) = session_with(vec![count]);
+    assert_eq!(
+        lines(&mut dispatch, &mut world, id, &["ping", "listen"]),
+        ["pinged"]
+    );
+    for (tick, expected) in [(1, 0), (2, 1), (3, 0)] {
+        let out = start_tick(&mut dispatch, &mut world);
+        if tick == 1 {
+            assert_eq!(conn_texts(&out), ["ring"]);
+        } else {
+            assert!(out.is_empty());
+        }
+        dispatch.run_systems(
+            &mut world,
+            &TickCtx {
+                tick,
+                now: std::time::SystemTime::UNIX_EPOCH,
+            },
+            &mut |_| {},
+        );
+        dispatch.check_output().unwrap();
+        assert_eq!(world.resource::<usize>(), Some(&expected));
+    }
 }

@@ -82,9 +82,9 @@ fn link(w: &mut World, from: EntityId, to: EntityId, dir: &str) {
 }
 
 /// Run a verb and return its emitted (pre-resolution) staged events.
-fn run(world: &mut World, actor: EntityId, f: impl FnOnce(&mut Ctx)) -> Vec<StagedEvent> {
+fn run(world: &mut World, actor: EntityId, f: impl FnOnce(&mut Ctx)) -> musce::action::EventBatch {
     let affordances = crate::affordances::build(world, &musce::action::CapRegistry::new()).unwrap();
-    let mut out = Vec::new();
+    let mut out = musce::action::EventBatch::default();
     let verdict = Verdict::guest();
     let mut ctx = Ctx::new(
         world,

@@ -220,8 +220,9 @@ moving files.
   typed values, adapters, and registration metadata, then lowers to the canonical AST; see
   [affordance-authoring.md](affordance-authoring.md).
 - **The audience resolver, `StagedEvent`, and `Actors`.** The app chooses the
-  witness bodies and the information each may receive. The engine resolves
-  live bodies to connections and renders each view with account settings.
+  witness bodies, what each can perceive and which views to queue for systems.
+  The engine publishes each selected view once per listener, resolves live
+  bodies to connections and renders each view with account settings.
 
 Name resolution leaves the engine entirely. Matching a typed noun against
 descriptions is opinionated, English-leaning policy, so it lives in `musce_ref`
@@ -261,7 +262,7 @@ invisible to games that do not enable it.
 | `Mutation`, `apply`, `ApplyError` | `musce_action` (engine) |
 | `CommandTable` lookup + `register`, `Gate` | `musce_action` (engine) |
 | `Ctx` + public emit API, the verb type (`VerbFn`) | `musce_action` (engine) |
-| audience resolver, `StagedEvent`, `Actors` | `musce_action` (engine) |
+| audience resolver, `EventBatch`, `ObservationQueue`, `Actors` | `musce_action` (engine) |
 | `Locus` (perception boundary), `enclosing_locus`, containment, the relation layer | `musce_core` (engine) |
 | the runtime, `run`, the `App` type, the floor | `musce_host` (engine) |
 | exit connectivity (`LeadsFrom`/`LeadsTo`, `exits_of`) | `musce_ref` (app) |

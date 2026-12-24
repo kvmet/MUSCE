@@ -25,6 +25,7 @@ struct Bench {
     world: World,
     actor: EntityId,
     actors: Actors,
+    observations: musce::action::ObservationQueue,
 }
 
 fn setup() -> Bench {
@@ -47,6 +48,7 @@ fn setup() -> Bench {
         world,
         actor,
         actors,
+        observations: Default::default(),
     }
 }
 
@@ -55,6 +57,7 @@ fn setup() -> Bench {
 fn run(bench: &mut Bench, line: &str) {
     let verdict = Verdict::guest();
     let caller = Caller::new(bench.actor, CONN, &verdict);
+    bench.observations.advance();
     dispatch_command(
         &bench.commands,
         &mut bench.world,
@@ -62,10 +65,11 @@ fn run(bench: &mut Bench, line: &str) {
         &bench.actors,
         caller,
         line,
-        &mut |o| {
+        musce::action::Output::new(&mut bench.observations, &mut |o| {
             black_box(o);
-        },
+        }),
     );
+    bench.observations.check().unwrap();
 }
 
 fn look(c: &mut Criterion) {
@@ -105,6 +109,21 @@ fn say(c: &mut Criterion) {
     }
     c.bench_function("dispatch/say_128", |b| {
         b.iter(|| run(&mut bench, "say hello"));
+    });
+    let mut npcs = setup();
+    let room = npcs.world.enclosing_locus(npcs.actor).unwrap();
+    for _ in 0..128 {
+        let body = npcs
+            .world
+            .spawn(musce::world::EntityBuilder::new())
+            .unwrap();
+        npcs.world
+            .set_component(body, "creature", musce::world::Json::Null)
+            .unwrap();
+        npcs.world.move_entity(body, room).unwrap();
+    }
+    c.bench_function("dispatch/say_npc_128", |b| {
+        b.iter(|| run(&mut npcs, "say hello"));
     });
 }
 

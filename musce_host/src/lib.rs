@@ -43,6 +43,8 @@ pub const WS_LISTEN_ADDR: &str = "127.0.0.1:4001";
 pub struct RuntimeLimits {
     pub inbox_capacity: usize,
     pub event_capacity: usize,
+    /// Maximum observations per tick across all listeners.
+    pub observation_capacity: usize,
     pub account_capacity: usize,
     pub max_incoming_per_tick: usize,
     /// The most bare commands one connection may have waiting to run.
@@ -55,6 +57,7 @@ impl Default for RuntimeLimits {
         Self {
             inbox_capacity: 1024,
             event_capacity: 1024,
+            observation_capacity: musce_action::ObservationQueue::DEFAULT_CAPACITY,
             account_capacity: 64,
             max_incoming_per_tick: 128,
             max_queued_commands: 16,
@@ -341,6 +344,7 @@ fn validate_config(config: &Config) -> Result<(), std::io::Error> {
         || config.tick_interval.is_zero()
         || limits.inbox_capacity == 0
         || limits.event_capacity == 0
+        || limits.observation_capacity == 0
         || limits.account_capacity == 0
         || limits.max_incoming_per_tick == 0
         || limits.max_queued_commands == 0
@@ -506,6 +510,7 @@ fn sim_loop(
         &world,
         credential_limits,
         config.limits.max_queued_commands,
+        config.limits.observation_capacity,
     ) {
         Ok(dispatch) => dispatch,
         Err(e) => {
@@ -600,6 +605,10 @@ fn sim_loop(
         }
 
         dispatch.run_systems(&mut world, &ctx, &mut emit);
+        if let Err(reason) = dispatch.check_output() {
+            tracing::error!(%reason, "simulation output failed");
+            break Err(reason.into());
+        }
         if let Some(error) = output_error {
             break Err(error);
         }

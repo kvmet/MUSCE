@@ -166,8 +166,8 @@ pub(crate) fn pursue_for(
     affordances: &musce::action::AffordanceRegistry,
     from: u64,
     ticks: u64,
-) -> Vec<musce::action::StagedEvent> {
-    let mut out = Vec::new();
+) -> musce::action::EventBatch {
+    let mut out = musce::action::EventBatch::default();
     for tick in from..from + ticks {
         let mut ctx = SystemCtx::new(
             world,
@@ -312,7 +312,7 @@ mod tests {
                 Next::Stale(_) | Next::Excluded(_) => continue,
             };
             let before = scene.world.enclosing_locus(scene.magpie);
-            let mut out = Vec::new();
+            let mut out = musce::action::EventBatch::default();
             let result = SystemCtx::new(
                 &mut scene.world,
                 &registry,

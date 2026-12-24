@@ -136,10 +136,14 @@ mod tests {
         w.spawn(b).unwrap()
     }
 
-    fn run(world: &mut World, actor: EntityId, f: impl FnOnce(&mut Ctx)) -> Vec<StagedEvent> {
+    fn run(
+        world: &mut World,
+        actor: EntityId,
+        f: impl FnOnce(&mut Ctx),
+    ) -> musce::action::EventBatch {
         use musce::action::{Caller, Verdict};
 
-        let mut out = Vec::new();
+        let mut out = musce::action::EventBatch::default();
         let verdict = Verdict::guest();
         let caps = musce::action::CapRegistry::new();
         let affordances = crate::affordances::build(world, &caps).unwrap();
@@ -158,13 +162,16 @@ mod tests {
         actor: EntityId,
         item: EntityId,
         recipient: EntityId,
-    ) -> (Result<PerformOutcome, PerformError>, Vec<StagedEvent>) {
+    ) -> (
+        Result<PerformOutcome, PerformError>,
+        musce::action::EventBatch,
+    ) {
         use musce::action::{Caller, Verdict};
 
         let caps = musce::action::CapRegistry::new();
         let affordances = crate::affordances::build(world, &caps).unwrap();
         let verdict = Verdict::guest();
-        let mut out = Vec::new();
+        let mut out = musce::action::EventBatch::default();
         let result = {
             let mut ctx = Ctx::new(
                 world,

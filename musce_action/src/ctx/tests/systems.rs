@@ -48,7 +48,7 @@ fn provider_runs_once_per_nonempty_buffer_after_the_system_returns() {
         &NoSessions,
         1,
         SystemTime::UNIX_EPOCH,
-        &mut |event| out.push(event),
+        crate::Output::new(&mut Default::default(), &mut |event| out.push(event)),
     );
     assert_eq!(calls, [1, 2]);
     let deliveries: Vec<_> = out
@@ -83,7 +83,9 @@ fn empty_pipeline_and_empty_buffers_never_call_the_provider() {
             &NoSessions,
             1,
             SystemTime::UNIX_EPOCH,
-            &mut |_| panic!("empty output must not deliver"),
+            crate::Output::new(&mut Default::default(), &mut |_| {
+                panic!("empty output must not deliver")
+            }),
         );
     }
 }
@@ -169,7 +171,7 @@ fn all_systems_share_tick_start_facts_and_new_facts_wait_until_next_tick() {
             &NoSessions,
             tick,
             SystemTime::UNIX_EPOCH,
-            &mut |_| deliveries += 1,
+            crate::Output::new(&mut Default::default(), &mut |_| deliveries += 1),
         );
     }
     assert_eq!(provider_calls, 6);

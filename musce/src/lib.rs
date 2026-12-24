@@ -57,6 +57,7 @@ pub mod action {
     pub use musce_action::{
         ColdOp, Ctx, Dispatched, NoSessions, SessionView, System, SystemCtx, run_systems,
     };
+    pub use musce_action::{EventBatch, ObservationQueue, Output};
     pub use musce_action::{GaugeDirection, GaugeId, GaugeLevel, GaugeTarget};
     pub use musce_action::{SCREENREADER, Setting, SettingRegistry, Settings};
 

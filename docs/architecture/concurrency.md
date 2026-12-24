@@ -25,6 +25,7 @@ A fixed-order pipeline of phases:
 
 ```
 loop {
+    rotate observations        // make the previous tick readable to all systems
     run waiting commands       // each connection's queue, one action per actor
     drain at most N messages   // the only entry point for external mutation
     run systems in fixed order // App.systems, flush each system's output to outbox
@@ -51,7 +52,10 @@ indexes.md) so a later system in the same tick reads the updated index. A `Syste
 mirrors a verb's `Ctx` for the simulation half: it carries the world the system
 mutates through `apply` and an output buffer addressed to bodies or rooms.
 The reference app captures witnesses during each action. The runtime uses
-the same audience resolver for systems and verbs.
+the same audience resolver for systems and verbs. Dispatch rotates the
+[observation queue](command-dispatch.md#npc-observations) before waiting
+commands. All commands and systems publish into the next batch. Staging
+or queue overflow stops the sim at the end of the tick.
 
 Before the pipeline, `run_systems` drains structural facts once. Every system sees
 that same batch; facts emitted during the pipeline wait for the next tick. Output

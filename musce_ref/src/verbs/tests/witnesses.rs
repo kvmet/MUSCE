@@ -219,15 +219,214 @@ fn a_system_uses_the_witness_at_action_time_and_focus_at_delivery() {
         &NoSessions,
         1,
         SystemTime::UNIX_EPOCH,
-        &mut |delivery| {
+        musce::action::Output::new(&mut Default::default(), &mut |delivery| {
             delivered.push((
                 delivery.to,
                 delivery.body.text(&Default::default()).unwrap(),
             ));
-        },
+        }),
     );
     assert_eq!(
         delivered,
         [(ConnectionId(1), "Red takes a brass key.".into())]
+    );
+}
+
+#[test]
+fn creatures_observe_a_filtered_gift_once_with_or_without_connections() {
+    use crate::kinds::Creature;
+    use crate::narration::{Activity, Observation};
+    use musce::action::{
+        NoSessions, ObservationQueue, Output, PerformOutcome, SystemCtx, dispatch_command,
+        dispatch_perform, run_systems,
+    };
+    use std::time::SystemTime;
+
+    #[derive(Debug, PartialEq)]
+    struct Gift {
+        listener: EntityId,
+        giver: String,
+        item: String,
+        recipient: String,
+    }
+    fn remember(ctx: &mut SystemCtx) {
+        let gifts: Vec<_> = ctx
+            .observations::<Observation>()
+            .map(|(listener, view)| {
+                let Activity::Gave { item, recipient } = &view.activity else {
+                    panic!("unexpected observation");
+                };
+                Gift {
+                    listener,
+                    giver: view.subject.clone(),
+                    item: item.clone(),
+                    recipient: recipient.clone(),
+                }
+            })
+            .collect();
+        ctx.world.insert_resource(gifts);
+    }
+
+    for pointed in [false, true] {
+        let mut f = fixture();
+        let viewer = witness(&mut f.world, f.hall);
+        f.world.insert(viewer, Creature).unwrap();
+        let recipient = witness(&mut f.world, f.hall);
+        f.world.insert(recipient, GiftRecipient).unwrap();
+        f.world.insert(recipient, Name("Mara".into())).unwrap();
+        witness(&mut f.world, f.hall);
+        f.world.move_entity(f.key, f.actor).unwrap();
+        views(&mut f.world, viewer, recipient, f.key);
+
+        let app = crate::app();
+        let registry = (app.affordances)(&f.world, &app.caps).unwrap();
+        let verdict = Verdict::guest();
+        let caller = || Caller::new(f.actor, ConnectionId(1), &verdict);
+        let mut actors = Actors::default();
+        let mut queue = ObservationQueue::default();
+        let action = crate::affordances::give_action(f.actor, f.key, recipient);
+        if pointed {
+            assert!(matches!(
+                dispatch_perform(
+                    &mut f.world,
+                    &registry,
+                    &actors,
+                    caller(),
+                    &action,
+                    Output::new(&mut queue, &mut |_| panic!("no connections"))
+                )
+                .unwrap(),
+                PerformOutcome::Committed(_)
+            ));
+        } else {
+            actors.bind(ConnectionId(2), viewer);
+            actors.bind(ConnectionId(3), viewer);
+            let mut lines = Vec::new();
+            for command in ["look", "give key to Mara"] {
+                dispatch_command(
+                    &app.commands,
+                    &mut f.world,
+                    &registry,
+                    &actors,
+                    caller(),
+                    command,
+                    Output::new(&mut queue, &mut |d| {
+                        if d.to != ConnectionId(1) {
+                            lines.push(d.body.text(&Default::default()).unwrap());
+                        }
+                    }),
+                );
+            }
+            assert_eq!(lines, ["a brave adventurer gives something to Red."; 2]);
+        }
+        assert!(matches!(
+            dispatch_perform(
+                &mut f.world,
+                &registry,
+                &actors,
+                caller(),
+                &action,
+                Output::new(&mut queue, &mut |_| {})
+            )
+            .unwrap(),
+            PerformOutcome::Refused(_)
+        ));
+        f.world.move_entity(viewer, f.garden).unwrap();
+        f.world.insert(f.actor, Name("changed".into())).unwrap();
+        queue.check().unwrap();
+        queue.advance();
+        run_systems(
+            &mut f.world,
+            &registry,
+            &[remember],
+            |_| Actors::default(),
+            &NoSessions,
+            1,
+            SystemTime::UNIX_EPOCH,
+            Output::new(&mut queue, &mut |_| {}),
+        );
+        assert_eq!(
+            f.world.take_resource::<Vec<Gift>>().unwrap(),
+            [Gift {
+                listener: viewer,
+                giver: "a brave adventurer".into(),
+                item: "something".into(),
+                recipient: "Red".into(),
+            }]
+        );
+    }
+}
+
+#[test]
+fn observation_overflow_keeps_the_committed_gift() {
+    use musce::action::{ObservationQueue, Output, PerformOutcome, dispatch_perform};
+    let mut f = fixture();
+    let recipient = witness(&mut f.world, f.hall);
+    f.world.insert(recipient, GiftRecipient).unwrap();
+    f.world.move_entity(f.key, f.actor).unwrap();
+    for _ in 0..2 {
+        let viewer = witness(&mut f.world, f.hall);
+        f.world.insert(viewer, crate::kinds::Creature).unwrap();
+    }
+    let app = crate::app();
+    let registry = (app.affordances)(&f.world, &app.caps).unwrap();
+    let mut queue = ObservationQueue::new(1);
+    let result = dispatch_perform(
+        &mut f.world,
+        &registry,
+        &Actors::default(),
+        Caller::new(f.actor, ConnectionId(1), &Verdict::guest()),
+        &crate::affordances::give_action(f.actor, f.key, recipient),
+        Output::new(&mut queue, &mut |_| {}),
+    )
+    .unwrap();
+    assert!(matches!(result, PerformOutcome::Committed(_)));
+    assert_eq!(f.world.container_of(f.key), Some(recipient));
+    assert_eq!(queue.check(), Err("observation queue reached its limit"));
+}
+
+#[test]
+fn only_the_addressed_creature_hears_a_private_tell() {
+    use crate::kinds::Creature;
+    use crate::narration::{Activity, Observation};
+    use musce::action::{NoSessions, ObservationQueue, Output, SystemCtx, run_systems};
+    use std::time::SystemTime;
+
+    fn listen(ctx: &mut SystemCtx) {
+        let target = *ctx.world.resource::<EntityId>().unwrap();
+        let mut messages = ctx.observations::<Observation>();
+        let (listener, view) = messages.next().unwrap();
+        assert_eq!(listener, target);
+        assert_eq!(view.subject, "Red");
+        assert!(matches!(&view.activity, Activity::Told(words) if words == "secret"));
+        assert!(messages.next().is_none());
+    }
+
+    let mut f = fixture();
+    let target = witness(&mut f.world, f.hall);
+    let other = witness(&mut f.world, f.hall);
+    for body in [target, other, f.actor] {
+        f.world.insert(body, Creature).unwrap();
+    }
+    f.world.insert(target, Name("Mara".into())).unwrap();
+    f.world.insert_resource(target);
+    views(&mut f.world, target, f.actor, f.key);
+    let batch = run(&mut f.world, f.actor, |ctx| {
+        crate::verbs::tell(ctx, "Mara secret")
+    });
+    let mut queue = ObservationQueue::default();
+    Output::new(&mut queue, &mut |_| {}).publish(&f.world, &Actors::default(), batch);
+    queue.check().unwrap();
+    queue.advance();
+    let registry = musce::action::AffordanceRegistry::empty(&f.world).unwrap();
+    run_systems(
+        &mut f.world,
+        &registry,
+        &[listen],
+        |_| Actors::default(),
+        &NoSessions,
+        1,
+        SystemTime::UNIX_EPOCH,
+        Output::new(&mut queue, &mut |_| {}),
     );
 }

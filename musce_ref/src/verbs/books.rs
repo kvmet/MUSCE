@@ -83,7 +83,7 @@ fn key_of(ctx: &Ctx, entity: EntityId) -> Option<String> {
 mod tests {
     use super::*;
     use crate::kinds::Item;
-    use musce::action::{ColdOp, StagedEvent};
+    use musce::action::ColdOp;
     use musce::wire::ConnectionId;
     use musce::world::EntityBuilder;
     use musce::world::{Description, Locus, Name, World};
@@ -136,7 +136,7 @@ mod tests {
     fn cold_ops(world: &mut World, actor: EntityId, f: impl FnOnce(&mut Ctx)) -> Vec<String> {
         use musce::action::{Caller, Verdict};
 
-        let mut out: Vec<StagedEvent> = Vec::new();
+        let mut out = musce::action::EventBatch::default();
         let verdict = Verdict::guest();
         let affordances = musce::action::AffordanceRegistry::empty(world).unwrap();
         let mut ctx = Ctx::new(

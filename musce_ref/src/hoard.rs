@@ -410,7 +410,6 @@ mod tests {
     use crate::exits::{LeadsFrom, LeadsTo};
     use crate::kinds::{Container, Creature, Exit, Item, Shiny};
     use crate::memory::Sighting;
-    use musce::action::StagedEvent;
     use musce::world::EntityBuilder;
     use musce::world::{Description, Locus, Name};
     use std::time::SystemTime;
@@ -483,10 +482,10 @@ mod tests {
     }
 
     /// Run `hoard` at an explicit tick, returning its emitted outbound buffer.
-    fn tick(world: &mut World, tick: u64) -> Vec<StagedEvent> {
+    fn tick(world: &mut World, tick: u64) -> musce::action::EventBatch {
         let affordances =
             crate::affordances::build(world, &musce::action::CapRegistry::new()).unwrap();
-        let mut out = Vec::new();
+        let mut out = musce::action::EventBatch::default();
         let mut ctx = SystemCtx::new(
             world,
             &affordances,
@@ -496,7 +495,7 @@ mod tests {
             &mut out,
         );
         hoard(&mut ctx);
-        out.extend(crate::agency::pursue_for(
+        out.append(crate::agency::pursue_for(
             world,
             &affordances,
             tick,
@@ -526,7 +525,7 @@ mod tests {
 
         // Advance to the threshold tick. The bead ends up in the nest; the urge peaked
         // at the stow (relief is gradual, not an instant reset).
-        let mut out = Vec::new();
+        let mut out = musce::action::EventBatch::default();
         for n in 2..=THRESHOLD as u64 {
             out = tick(&mut f.world, HOARD_EVERY * n);
         }

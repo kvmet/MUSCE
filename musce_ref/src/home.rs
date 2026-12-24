@@ -194,7 +194,7 @@ mod tests {
     fn command(world: &mut World, actor: EntityId, line: &str) -> Vec<String> {
         let affordances = crate::affordances::build(world, &CapRegistry::new()).unwrap();
         let verdict = Verdict::guest();
-        let mut out = Vec::new();
+        let mut out = musce::action::EventBatch::default();
         let mut ctx = Ctx::new(
             world,
             &affordances,
@@ -213,7 +213,7 @@ mod tests {
     /// lines addressed to an entity.
     fn tick(world: &mut World, tick: u64, floor: &Floor) -> Vec<String> {
         let affordances = crate::affordances::build(world, &CapRegistry::new()).unwrap();
-        let mut out = Vec::new();
+        let mut out = musce::action::EventBatch::default();
         let mut ctx = SystemCtx::new(
             world,
             &affordances,

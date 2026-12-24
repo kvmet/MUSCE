@@ -58,7 +58,7 @@ fn a_missing_exit_refuses_the_command() {
         &musce::action::Actors::default(),
         Caller::new(f.actor, ConnectionId(1), &verdict),
         "go west",
-        &mut |_| {},
+        musce::action::Output::new(&mut Default::default(), &mut |_| {}),
     );
     assert!(ended.refused && !ended.performed);
 }

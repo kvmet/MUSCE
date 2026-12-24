@@ -641,7 +641,12 @@ fn dispatch_reports_a_guard_evaluation_error_as_an_error_not_a_refusal() {
         .unwrap();
     let registry = builder.build(&world).unwrap();
     let action = Action::new(AffordanceId::new("test").unwrap(), actor, Vec::new());
-    let actual = registry.perform(&mut world, &mut Vec::new(), &Verdict::guest(), &action);
+    let actual = registry.perform(
+        &mut world,
+        &mut crate::EventBatch::default(),
+        &Verdict::guest(),
+        &action,
+    );
     assert!(
         matches!(
             actual,

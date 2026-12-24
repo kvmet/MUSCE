@@ -78,7 +78,7 @@ mod tests {
     fn perform(world: &mut World, actor: EntityId, food: EntityId) -> PerformOutcome {
         let affordances =
             crate::affordances::build(world, &musce::action::CapRegistry::new()).unwrap();
-        let mut out = Vec::new();
+        let mut out = musce::action::EventBatch::default();
         let mut ctx = SystemCtx::new(
             world,
             &affordances,
@@ -146,7 +146,7 @@ mod tests {
     /// The room hears a third-person line when a being eats; the eater reads its own.
     #[test]
     fn the_room_hears_the_eating() {
-        use musce::action::{Caller, StagedEvent, Verdict};
+        use musce::action::{Caller, Verdict};
         use musce::wire::ConnectionId;
 
         let mut f = fixture();
@@ -154,7 +154,7 @@ mod tests {
 
         let room = f.world.enclosing_locus(f.mouse).unwrap();
         let witness = crate::witness(&mut f.world, room);
-        let mut out: Vec<StagedEvent> = Vec::new();
+        let mut out = musce::action::EventBatch::default();
         let verdict = Verdict::guest();
         let affordances =
             crate::affordances::build(&f.world, &musce::action::CapRegistry::new()).unwrap();

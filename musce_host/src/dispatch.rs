@@ -75,6 +75,7 @@ pub struct Dispatch {
     acted: HashSet<EntityId>,
     /// The most commands one connection's queue holds.
     max_queued: usize,
+    observations: musce_action::ObservationQueue,
 }
 
 impl Dispatch {
@@ -87,6 +88,7 @@ impl Dispatch {
                 password_bytes: 1024,
             },
             16,
+            crate::RuntimeLimits::default().observation_capacity,
         )
     }
 
@@ -95,6 +97,7 @@ impl Dispatch {
         world: &World,
         credential_limits: CredentialLimits,
         max_queued: usize,
+        observation_capacity: usize,
     ) -> Result<Self, RegistryError> {
         let affordances = (app.affordances)(world, &app.caps)?;
         Ok(Self {
@@ -104,7 +107,12 @@ impl Dispatch {
             queues: BTreeMap::new(),
             acted: HashSet::new(),
             max_queued,
+            observations: musce_action::ObservationQueue::new(observation_capacity),
         })
+    }
+
+    pub fn check_output(&self) -> Result<(), &'static str> {
+        self.observations.check()
     }
 
     /// Start a tick: every actor may perform again, and each connection's waiting
@@ -114,6 +122,7 @@ impl Dispatch {
         world: &mut World,
         emit: &mut impl FnMut(Outgoing),
     ) -> Vec<HostOp> {
+        self.observations.advance();
         self.acted.clear();
         let ids: Vec<ConnectionId> = self.queues.keys().copied().collect();
         let mut ops = Vec::new();
@@ -222,7 +231,12 @@ impl Dispatch {
     /// output is then audience-resolved to connections through `emit`, exactly as
     /// `dispatch_command` does for a verb. Each nonempty buffer uses the sessions'
     /// current embodiment after that system returns.
-    pub fn run_systems(&self, world: &mut World, ctx: &TickCtx, emit: &mut impl FnMut(Outgoing)) {
+    pub fn run_systems(
+        &mut self,
+        world: &mut World,
+        ctx: &TickCtx,
+        emit: &mut impl FnMut(Outgoing),
+    ) {
         run_systems(
             world,
             &self.affordances,
@@ -234,7 +248,7 @@ impl Dispatch {
             },
             ctx.tick,
             ctx.now,
-            &mut deliver(&self.floor, emit),
+            musce_action::Output::new(&mut self.observations, &mut deliver(&self.floor, emit)),
         );
     }
 
@@ -376,6 +390,7 @@ impl Dispatch {
             };
             let dispatched = match command {
                 Queued::Line(line) => dispatch_through_actor(
+                    &mut self.observations,
                     &self.floor,
                     &self.app.commands,
                     &self.affordances,
@@ -480,7 +495,7 @@ impl Dispatch {
             &actors,
             Caller::new(actor, id, &verdict).with_settings(self.floor.settings(id)),
             &action,
-            &mut deliver(&self.floor, emit),
+            musce_action::Output::new(&mut self.observations, &mut deliver(&self.floor, emit)),
         );
         let committed = matches!(performed, Ok(PerformOutcome::Committed(_)));
         match performed {
@@ -546,6 +561,7 @@ impl Dispatch {
                 ops.into_iter().map(HostOp::Account).collect()
             } else {
                 dispatch_through_actor(
+                    &mut self.observations,
                     &self.floor,
                     &self.app.admin,
                     &self.affordances,
@@ -570,7 +586,9 @@ impl Dispatch {
 /// its `Focus` (so piloting redirects bare commands and admin verbs alike). A
 /// connection with no character has nothing to act through, is told to `@play`,
 /// and the command is refused.
+#[allow(clippy::too_many_arguments)]
 fn dispatch_through_actor(
+    observations: &mut musce_action::ObservationQueue,
     floor: &Sessions,
     table: &CommandTable,
     affordances: &AffordanceRegistry,
@@ -603,7 +621,7 @@ fn dispatch_through_actor(
         &actors,
         Caller::new(actor, id, &verdict).with_settings(floor.settings(id)),
         line,
-        &mut deliver(floor, emit),
+        musce_action::Output::new(observations, &mut deliver(floor, emit)),
     )
 }
 

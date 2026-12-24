@@ -1,27 +1,36 @@
 //! Capture the evidence for each body before it can move or lose sight of the action.
 use std::sync::Arc;
 
-use musce::action::{Ctx, NarrationCtx, Present, RenderNode, Settings};
+use musce::action::{Ctx, EventBatch, NarrationCtx, Present, RenderNode, Settings};
 use musce::wire::EventKind;
-use musce::world::{Containment, Controls, EntityId, Locus, Walk, World};
+use musce::world::{Controls, EntityId, Locus, World};
 
 use crate::kinds::{Creature, Player};
 use crate::perception::Sight;
 
-pub(crate) fn visit_witnesses(world: &World, room: EntityId, mut visit: impl FnMut(EntityId)) {
-    world.walk_descendants::<Containment>(room, |id| {
-        if world.has::<Player>(id)
+pub(crate) fn visit_witnesses(
+    world: &World,
+    room: EntityId,
+    mut visit: impl FnMut(EntityId) -> bool,
+) {
+    // Keep one cursor per depth so a crowded room never copies the entire audience.
+    let mut stack = vec![world.contents(room).iter().rev()];
+    while let Some(children) = stack.last_mut() {
+        let Some(&id) = children.next() else {
+            stack.pop();
+            continue;
+        };
+        if (world.has::<Player>(id)
             || world.has::<Creature>(id)
-            || world.target_of::<Controls>(id).is_some()
+            || world.target_of::<Controls>(id).is_some())
+            && !visit(id)
         {
-            visit(id);
+            return;
         }
-        if world.has::<Locus>(id) {
-            Walk::Prune
-        } else {
-            Walk::Descend
+        if !world.has::<Locus>(id) && !world.contents(id).is_empty() {
+            stack.push(world.contents(id).iter().rev());
         }
-    });
+    }
 }
 
 struct Witness<T> {
@@ -39,11 +48,21 @@ impl<T> Witnesses<T> {
         except: &[EntityId],
         evidence: impl Fn(&Sight<'_>) -> T,
     ) -> Self {
+        Self::capture_with_limit(world, subject, except, evidence, EventBatch::LIMIT)
+    }
+
+    fn capture_with_limit(
+        world: &World,
+        subject: EntityId,
+        except: &[EntityId],
+        evidence: impl Fn(&Sight<'_>) -> T,
+        limit: usize,
+    ) -> Self {
         let mut witnesses = Vec::new();
         if let Some(room) = world.enclosing_locus(subject) {
             visit_witnesses(world, room, |body| {
                 if body == subject || except.contains(&body) {
-                    return;
+                    return true;
                 }
                 let sight = Sight::new(world, body);
                 if let Some(view) = sight.appearance(subject) {
@@ -53,6 +72,8 @@ impl<T> Witnesses<T> {
                         evidence: evidence(&sight),
                     });
                 }
+                // The first excess view triggers the same staging error as any other event.
+                witnesses.len() <= limit
             });
         }
         Self(witnesses)
@@ -60,15 +81,36 @@ impl<T> Witnesses<T> {
 
     pub fn narrate(&self, ctx: &mut NarrationCtx<'_>, action: impl Fn(&T) -> Activity) {
         for witness in &self.0 {
-            ctx.present_entity(
+            narrate_to(
+                ctx,
                 witness.body,
-                EventKind::Narration,
-                Observation {
-                    subject: witness.subject.clone(),
-                    activity: action(&witness.evidence),
-                },
+                witness.subject.clone(),
+                action(&witness.evidence),
             );
         }
+    }
+}
+
+pub(crate) fn narrate_to(
+    ctx: &mut NarrationCtx<'_>,
+    body: EntityId,
+    subject: String,
+    activity: Activity,
+) {
+    let view = Observation { subject, activity };
+    if ctx.world.has::<Creature>(body) {
+        ctx.observe_entity(body, EventKind::Narration, view);
+    } else {
+        ctx.present_entity(body, EventKind::Narration, view);
+    }
+}
+
+pub(crate) fn announce_to(ctx: &mut Ctx<'_>, body: EntityId, subject: String, activity: Activity) {
+    let view = Observation { subject, activity };
+    if ctx.world.has::<Creature>(body) {
+        ctx.observe_entity(body, EventKind::Narration, view);
+    } else {
+        ctx.present_entity(body, EventKind::Narration, view);
     }
 }
 
@@ -79,24 +121,22 @@ pub(crate) fn announce(
     action: impl Fn(&Sight<'_>) -> Activity,
 ) {
     for witness in Witnesses::capture(ctx.world, subject, except, action).0 {
-        ctx.present_entity(
-            witness.body,
-            EventKind::Narration,
-            Observation {
-                subject: witness.subject,
-                activity: witness.evidence,
-            },
-        );
+        announce_to(ctx, witness.body, witness.subject, witness.evidence);
     }
 }
 
-struct Observation {
-    subject: String,
-    activity: Activity,
+pub(crate) struct Observation {
+    pub subject: String,
+    pub activity: Activity,
 }
 
 pub(crate) enum Activity {
     Said(Arc<str>),
+    Told(String),
+    WavedAtYou,
+    Received(String),
+    Struck(u16),
+    StruckDown,
     Waved(Option<String>),
     Gave { item: String, recipient: String },
     Put { item: String, container: String },
@@ -119,6 +159,11 @@ impl Present for Observation {
         let mention = |s: &String| Mention(s.clone());
         match &self.activity {
             Said(words) => nodes.push(Text(format!(" says, \"{words}\""))),
+            Told(words) => nodes.push(Text(format!(" tells you, \"{words}\""))),
+            WavedAtYou => nodes.push(text(" waves at you.")),
+            Received(item) => nodes.extend([text(" gives you "), mention(item), text(".")]),
+            StruckDown => nodes.push(text(" strikes you down.")),
+            Struck(damage) => nodes.push(Text(format!(" hits you for {damage} damage."))),
             Waved(None) => nodes.push(text(" waves.")),
             Waved(Some(target)) => nodes.extend([text(" waves at "), mention(target), text(".")]),
             Gave { item, recipient } => nodes.extend([
@@ -155,5 +200,26 @@ impl Present for Observation {
             Stirred => nodes.push(text(" stirs and looks around.")),
         }
         Inline(nodes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use musce::world::EntityBuilder;
+
+    #[test]
+    fn crowded_rooms_stop_at_the_first_excess_witness() {
+        let mut world = World::new();
+        crate::systems::register(&mut world);
+        let mut room = EntityBuilder::new();
+        room.add(Locus);
+        let room = world.spawn(room).unwrap();
+        let subject = crate::witness(&mut world, room);
+        for _ in 0..5 {
+            crate::witness(&mut world, room);
+        }
+        let witnesses = Witnesses::capture_with_limit(&world, subject, &[], |_| (), 1);
+        assert_eq!(witnesses.0.len(), 2);
     }
 }

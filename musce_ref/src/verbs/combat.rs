@@ -211,10 +211,14 @@ mod tests {
         w.spawn(b).unwrap()
     }
 
-    fn run(world: &mut World, actor: EntityId, f: impl FnOnce(&mut Ctx)) -> Vec<StagedEvent> {
+    fn run(
+        world: &mut World,
+        actor: EntityId,
+        f: impl FnOnce(&mut Ctx),
+    ) -> musce::action::EventBatch {
         use musce::action::{Caller, Verdict};
 
-        let mut out = Vec::new();
+        let mut out = musce::action::EventBatch::default();
         let verdict = Verdict::guest();
         let caps = musce::action::CapRegistry::new();
         let affordances = crate::affordances::build(world, &caps).unwrap();
@@ -245,7 +249,7 @@ mod tests {
     fn reap(world: &mut World) {
         let caps = musce::action::CapRegistry::new();
         let affordances = crate::affordances::build(world, &caps).unwrap();
-        let mut out = Vec::new();
+        let mut out = musce::action::EventBatch::default();
         let mut ctx = musce::action::SystemCtx::new(
             world,
             &affordances,

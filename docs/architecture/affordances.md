@@ -46,8 +46,8 @@ the rest of one action occurrence.
 
 The reference app captures labels for each participant and witness before
 applying an action. A gift can move an item out of sight. The narrator uses
-the evidence at handoff and publishes only after commit. See [per-witness
-narration](command-dispatch.md#per-witness-narration).
+the evidence at handoff. Only a commit publishes views to connections and
+[NPC listeners](command-dispatch.md#npc-observations).
 
 Input and result names are local identifiers, like Rust function parameter names.
 Inputs are bound before perform. Results are produced by a successful commit

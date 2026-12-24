@@ -271,7 +271,8 @@ minimal:
 
 Verbs can send feedback to the issuing connection or address a body.
 The reference app stages a separate [view for each witness](command-dispatch.md#per-witness-narration),
-excluding participants who already have a direct view. The audience resolver
+excluding participants who already have a direct view. Publication queues
+selected views once per live listener for the next tick. The audience resolver
 expands each live body to all its connections. A plain `Locus` broadcast
 selects current occupants when the buffer flushes. Both paths produce
 connection-bound `Delivery` values before anything reaches the network.

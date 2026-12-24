@@ -323,7 +323,12 @@ fn binding_and_gate_checks_run_before_guards_and_handler() {
 
     assert_eq!(
         registry
-            .perform(&mut world, &mut Vec::new(), &Verdict::guest(), &action)
+            .perform(
+                &mut world,
+                &mut crate::EventBatch::default(),
+                &Verdict::guest(),
+                &action
+            )
             .unwrap(),
         PerformOutcome::Refused(Refusal::DeadInput {
             slot: 0,
@@ -333,13 +338,23 @@ fn binding_and_gate_checks_run_before_guards_and_handler() {
     let orphan = Action::new(id("touch"), dead, vec![Value::Entity(actor)]);
     assert_eq!(
         registry
-            .perform(&mut world, &mut Vec::new(), &Verdict::guest(), &orphan)
+            .perform(
+                &mut world,
+                &mut crate::EventBatch::default(),
+                &Verdict::guest(),
+                &orphan
+            )
             .unwrap(),
         PerformOutcome::Refused(Refusal::DeadActor(dead))
     );
     let malformed = Action::new(id("touch"), dead, Vec::new());
     assert!(matches!(
-        registry.perform(&mut world, &mut Vec::new(), &Verdict::guest(), &malformed),
+        registry.perform(
+            &mut world,
+            &mut crate::EventBatch::default(),
+            &Verdict::guest(),
+            &malformed
+        ),
         Err(PerformError::InputCount {
             expected: 1,
             actual: 0
@@ -390,7 +405,7 @@ fn gate_precedes_ordered_guard_refusal() {
         .unwrap();
     let registry = builder.build(&world).unwrap();
     let action = Action::new(id("enter"), actor, Vec::new());
-    let mut out = Vec::new();
+    let mut out = EventBatch::default();
 
     assert_eq!(
         registry
@@ -446,7 +461,7 @@ fn deterministic_refusal_is_contract_drift_but_contested_refusal_is_normal() {
     assert!(matches!(
         registry.perform(
             &mut world,
-            &mut Vec::new(),
+            &mut crate::EventBatch::default(),
             &Verdict::guest(),
             &Action::new(id("certain"), actor, Vec::new()),
         ),
@@ -455,7 +470,7 @@ fn deterministic_refusal_is_contract_drift_but_contested_refusal_is_normal() {
     assert!(matches!(
         registry.perform(
             &mut world,
-            &mut Vec::new(),
+            &mut crate::EventBatch::default(),
             &Verdict::guest(),
             &Action::new(id("contest"), actor, Vec::new()),
         ),
@@ -514,7 +529,7 @@ fn a_refusal_after_a_write_is_an_error() {
             let registry = builder.build(&world).unwrap();
             let result = registry.perform(
                 &mut world,
-                &mut Vec::new(),
+                &mut crate::EventBatch::default(),
                 &Verdict::guest(),
                 &Action::new(id("try"), actor, Vec::new()),
             );
@@ -611,7 +626,7 @@ fn handler_failure_is_an_error_even_when_contested() {
         ("raw_stuck", "raw write lost"),
         ("stuck", "typed write lost"),
     ] {
-        let mut out = Vec::new();
+        let mut out = EventBatch::default();
         let result = registry.perform(
             &mut world,
             &mut out,
@@ -638,7 +653,7 @@ fn committed_results_are_checked_and_self_output_is_entity_addressed() {
     let mut builder = AffordanceRegistryBuilder::new(StateRegistry::new());
     builder.register_typed(Speak).unwrap();
     let registry = builder.build(&world).unwrap();
-    let mut out = Vec::new();
+    let mut out = EventBatch::default();
     let outcome = registry
         .perform(
             &mut world,
@@ -665,7 +680,7 @@ fn malformed_handler_results_are_contract_errors() {
         .unwrap();
     let registry = builder.build(&world).unwrap();
 
-    let mut out = Vec::new();
+    let mut out = EventBatch::default();
     assert!(matches!(
         registry.perform(
             &mut world,
@@ -723,7 +738,7 @@ fn player_context_cannot_substitute_another_actor() {
     let registry = builder.build(&world).unwrap();
     let verdict = Verdict::guest();
     let caller = Caller::new(caller_actor, ConnectionId(1), &verdict);
-    let mut out = Vec::new();
+    let mut out = EventBatch::default();
     let mut ctx = Ctx::new(&mut world, &registry, caller, &mut out);
 
     assert!(matches!(
@@ -758,7 +773,7 @@ fn system_context_requires_an_explicit_verdict_for_autonomous_actions() {
     let registry = builder.build(&world).unwrap();
     let action = Action::new(id("autonomous"), actor, Vec::new());
     let facts = Vec::new();
-    let mut out = Vec::new();
+    let mut out = EventBatch::default();
     let granted = Verdict::new([cap].into_iter().collect(), false);
     let mut ctx = SystemCtx::new(
         &mut world,

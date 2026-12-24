@@ -13,9 +13,10 @@ use std::time::SystemTime;
 use musce_core::{EntityId, Fact, World};
 use musce_proto::{ConnectionId, EventKind};
 
-use crate::event::Delivery;
+use crate::output::Observation;
+use crate::{EventBatch, Output};
 
-use crate::audience::{StagedEvent, resolve};
+use crate::audience::StagedEvent;
 use crate::bindings::Actors;
 use crate::caps::{CapId, Verdict};
 use crate::event::Event;
@@ -118,7 +119,7 @@ pub struct Ctx<'a> {
     pub world: &'a mut World,
     affordances: &'a AffordanceRegistry,
     caller: Caller<'a>,
-    out: &'a mut Vec<StagedEvent>,
+    out: &'a mut EventBatch,
     /// Cold-store requests the verb recorded. Owned (not a borrowed sink like
     /// `out`) because a cold op is self-contained and needs no world/actor
     /// resolution: the dispatcher moves this vec out after the verb and routes it
@@ -133,7 +134,7 @@ impl<'a> Ctx<'a> {
         world: &'a mut World,
         affordances: &'a AffordanceRegistry,
         caller: Caller<'a>,
-        out: &'a mut Vec<StagedEvent>,
+        out: &'a mut EventBatch,
     ) -> Self {
         Ctx {
             world,
@@ -185,7 +186,7 @@ impl<'a> Ctx<'a> {
     /// explicitly and each caller yields them from whatever context it holds. Split
     /// out as a pair because the routine mutates the world and emits at once, which a
     /// single `&mut self` accessor to either field alone could not satisfy.
-    pub fn world_and_out(&mut self) -> (&mut World, &mut Vec<StagedEvent>) {
+    pub fn world_and_out(&mut self) -> (&mut World, &mut EventBatch) {
         (self.world, self.out)
     }
 
@@ -279,6 +280,16 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    /// Share one filtered value with the listener's systems and its connections.
+    pub fn observe_entity(
+        &mut self,
+        listener: EntityId,
+        kind: EventKind,
+        view: impl crate::Present,
+    ) {
+        self.out.observe_entity(listener, kind, view);
+    }
+
     pub fn present_entity(&mut self, target: EntityId, kind: EventKind, view: impl crate::Present) {
         self.out.push(StagedEvent::new(Event::present(
             crate::Audience::Entity(target),
@@ -354,8 +365,9 @@ pub struct SystemCtx<'a> {
     pub tick: u64,
     pub now: SystemTime,
     pub facts: &'a [Fact],
-    out: &'a mut Vec<StagedEvent>,
+    out: &'a mut EventBatch,
     sessions: &'a dyn SessionView,
+    observations: &'a [Observation],
 }
 
 impl<'a> SystemCtx<'a> {
@@ -365,7 +377,7 @@ impl<'a> SystemCtx<'a> {
         tick: u64,
         now: SystemTime,
         facts: &'a [Fact],
-        out: &'a mut Vec<StagedEvent>,
+        out: &'a mut EventBatch,
     ) -> Self {
         SystemCtx {
             world,
@@ -375,6 +387,7 @@ impl<'a> SystemCtx<'a> {
             facts,
             out,
             sessions: &NoSessions,
+            observations: &[],
         }
     }
 
@@ -382,6 +395,26 @@ impl<'a> SystemCtx<'a> {
     pub fn with_sessions(mut self, sessions: &'a dyn SessionView) -> Self {
         self.sessions = sessions;
         self
+    }
+
+    /// Share one filtered value with the listener's systems and its connections.
+    pub fn observe_entity(
+        &mut self,
+        listener: EntityId,
+        kind: EventKind,
+        view: impl crate::Present,
+    ) {
+        self.out.observe_entity(listener, kind, view);
+    }
+
+    /// Last tick's observations in occurrence order, filtered by type and live listener.
+    pub fn observations<T: 'static>(&self) -> impl Iterator<Item = (EntityId, &'a T)> + '_ {
+        self.observations.iter().filter_map(|entry| {
+            let value = entry.value.downcast_ref::<T>()?;
+            self.world
+                .contains(entry.listener)
+                .then_some((entry.listener, value))
+        })
     }
 
     /// Whether `actor` performed an action through command dispatch this tick.
@@ -405,7 +438,7 @@ impl<'a> SystemCtx<'a> {
     /// analogue for the simulation half: a tick system driving an autonomous agent
     /// through the shared narrating perform hands the routine these two borrows, so
     /// an NPC's action narrates to the room from the same code a player's does.
-    pub fn world_and_out(&mut self) -> (&mut World, &mut Vec<StagedEvent>) {
+    pub fn world_and_out(&mut self) -> (&mut World, &mut EventBatch) {
         (self.world, self.out)
     }
 
@@ -436,8 +469,8 @@ impl<'a> SystemCtx<'a> {
 /// batch and a fact a system emits buffers for the next tick rather than being seen
 /// within this pass. Each system mutates the world and emits into its own buffer.
 /// After it returns, a nonempty buffer calls `audience_index` once with the current
-/// world. All events and exclusions resolve against that mapping and world through
-/// `emit`, before the next system runs. Empty buffers do not build an index.
+/// world. Publication uses that mapping before the next system runs. Each system
+/// reads the previous tick's observations. Empty buffers do not build an index.
 /// Every system reads the session floor through `sessions`.
 ///
 /// This is the single system-loop implementation: the runtime's per-tick step
@@ -452,22 +485,20 @@ pub fn run_systems(
     sessions: &dyn SessionView,
     tick: u64,
     now: SystemTime,
-    emit: &mut impl FnMut(Delivery),
+    mut output: Output<'_>,
 ) {
     let facts = world.take_facts();
     world.clear_journal();
     for system in systems {
-        let mut out: Vec<StagedEvent> = Vec::new();
+        let mut out = EventBatch::default();
         {
             let mut sctx = SystemCtx::new(world, affordances, tick, now, &facts, &mut out)
                 .with_sessions(sessions);
+            sctx.observations = &output.observations.readable;
             system(&mut sctx);
         }
-        if !out.is_empty() {
-            let actors = audience_index(world);
-            for ob in out {
-                resolve(world, &actors, ob, emit);
-            }
+        if !out.is_empty() || out.overflowed() {
+            output.publish(world, &audience_index(world), out);
         }
     }
 }
@@ -492,7 +523,7 @@ mod tests {
 
         let mut world = World::new();
         let affordances = AffordanceRegistry::empty(&world).unwrap();
-        let mut out = Vec::new();
+        let mut out = EventBatch::default();
         let mut ctx = Ctx::new(&mut world, &affordances, caller, &mut out);
         assert_eq!(ctx.actor(), EntityId(7));
         assert_eq!(ctx.conn(), ConnectionId(3));

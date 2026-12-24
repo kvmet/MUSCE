@@ -290,7 +290,6 @@ mod tests {
     use super::*;
     use crate::exits::{LeadsFrom, LeadsTo};
     use crate::kinds::{Creature, Exit, Item};
-    use musce::action::StagedEvent;
     use musce::world::EntityBuilder;
     use musce::world::{Description, Locus, Name};
     use std::time::SystemTime;
@@ -375,10 +374,10 @@ mod tests {
         })
     }
 
-    fn sweep(world: &mut World, tick: u64) -> Vec<StagedEvent> {
+    fn sweep(world: &mut World, tick: u64) -> musce::action::EventBatch {
         let affordances =
             crate::affordances::build(world, &musce::action::CapRegistry::new()).unwrap();
-        let mut out = Vec::new();
+        let mut out = musce::action::EventBatch::default();
         let mut ctx = SystemCtx::new(
             world,
             &affordances,

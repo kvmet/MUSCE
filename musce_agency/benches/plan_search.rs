@@ -20,7 +20,7 @@ use musce_action::schema::{
 };
 use musce_action::state::{StateRegistry, WitnessDomain};
 use musce_action::{
-    AffordanceRegistry, AffordanceRegistryBuilder, Gate, HandlerOutcome, Meter, StagedEvent,
+    AffordanceRegistry, AffordanceRegistryBuilder, EventBatch, Gate, HandlerOutcome, Meter,
     SystemCtx, Verdict,
 };
 use musce_agency::plan::{Knowledge, Query, ResolutionPolicy, Route, Unit};
@@ -424,7 +424,7 @@ fn support(c: &mut Criterion) {
                     ) else {
                         panic!("the key is in reach");
                     };
-                    let mut out: Vec<StagedEvent> = Vec::new();
+                    let mut out = EventBatch::default();
                     let result = SystemCtx::new(
                         &mut scene.world,
                         &registry,

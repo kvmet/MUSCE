@@ -6,7 +6,7 @@ use musce_action::schema::{
 };
 use musce_action::state::StateRegistry;
 use musce_action::{
-    AffordanceRegistryBuilder, Gate, HandlerOutcome, Refusal, StagedEvent, SystemCtx, Verdict,
+    AffordanceRegistryBuilder, EventBatch, Gate, HandlerOutcome, Refusal, SystemCtx, Verdict,
 };
 use musce_core::EntityBuilder;
 use musce_core::{Containment, Description, Locus, NamedComponent, Relation};
@@ -312,7 +312,7 @@ fn perform(
     registry: &AffordanceRegistry,
     action: &Action,
 ) -> Result<PerformOutcome, PerformError> {
-    let mut out: Vec<StagedEvent> = Vec::new();
+    let mut out = EventBatch::default();
     let mut ctx = SystemCtx::new(world, registry, 0, SystemTime::UNIX_EPOCH, &[], &mut out);
     ctx.perform(&Verdict::guest(), action)
 }

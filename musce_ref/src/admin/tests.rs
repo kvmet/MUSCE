@@ -43,9 +43,9 @@ fn world_with_builder() -> (World, EntityId, EntityId) {
     (w, hall, builder)
 }
 
-fn run(world: &mut World, actor: EntityId, f: impl FnOnce(&mut Ctx)) -> Vec<StagedEvent> {
+fn run(world: &mut World, actor: EntityId, f: impl FnOnce(&mut Ctx)) -> musce::action::EventBatch {
     let affordances = musce::action::AffordanceRegistry::empty(world).unwrap();
-    let mut out = Vec::new();
+    let mut out = musce::action::EventBatch::default();
     let verdict = Verdict::guest();
     let mut ctx = Ctx::new(
         world,
