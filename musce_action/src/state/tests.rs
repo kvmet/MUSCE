@@ -10,7 +10,7 @@ mod gauges;
 mod guards;
 
 fn schema(parameters: Vec<Parameter>) -> AffordanceSchema {
-    AffordanceSchema::new(
+    AffordanceSchema::guaranteed(
         AffordanceId::new("test").unwrap(),
         "Test",
         parameters,
@@ -26,8 +26,7 @@ fn input(name: &str, slot: u16) -> Parameter {
         ParameterId::new(name).unwrap(),
         name,
         ValueSort::Entity,
-        ParameterMode::Input,
-        slot,
+        Some(slot),
     )
     .unwrap()
 }
@@ -362,7 +361,10 @@ fn oracle_propagates_gauge_evaluation_errors_in_both_phases() {
                 .register_gauge(
                     gauge.clone(),
                     GaugeKind::Measure,
-                    [GaugeRegionId::new("all").unwrap()],
+                    [
+                        GaugeRegionId::new("all").unwrap(),
+                        GaugeRegionId::new("higher").unwrap(),
+                    ],
                     |world, entity| {
                         Ok(Some(
                             GaugeRegionId::new(if world.has::<Description>(entity) {
@@ -377,21 +379,12 @@ fn oracle_propagates_gauge_evaluation_errors_in_both_phases() {
                 .unwrap();
             let result = ParameterId::new("selected").unwrap();
             let parameters = if result_subject {
-                vec![
-                    Parameter::new(
-                        result.clone(),
-                        "selected",
-                        ValueSort::Entity,
-                        ParameterMode::Result,
-                        0,
-                    )
-                    .unwrap(),
-                ]
+                vec![Parameter::new(result.clone(), "selected", ValueSort::Entity, None).unwrap()]
             } else {
                 Vec::new()
             };
             let mut builder = AffordanceRegistryBuilder::new(state);
-            let schema = AffordanceSchema::new(
+            let schema = AffordanceSchema::guaranteed(
                 AffordanceId::new("test").unwrap(),
                 "test",
                 parameters,
@@ -420,7 +413,13 @@ fn oracle_propagates_gauge_evaluation_errors_in_both_phases() {
                 oracle.verify(
                     &registry,
                     &world,
-                    &ActionResults::new(vec![Value::Entity(actor)]),
+                    &if result_subject {
+                        ActionResults::new(
+                            [(ParameterId::new("selected").unwrap(), actor.into())].into(),
+                        )
+                    } else {
+                        ActionResults::empty()
+                    },
                 )
             });
             assert_eq!(
@@ -590,7 +589,7 @@ fn dispatch_reports_a_guard_evaluation_error_as_an_error_not_a_refusal() {
         })
         .unwrap();
     let mut builder = AffordanceRegistryBuilder::new(state);
-    let schema = AffordanceSchema::new(
+    let schema = AffordanceSchema::guaranteed(
         AffordanceId::new("test").unwrap(),
         "test",
         Vec::new(),

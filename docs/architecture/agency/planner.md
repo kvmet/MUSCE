@@ -14,7 +14,7 @@ holds its occurrences (`StepId`), planned inputs (`PlanArgument::Known` or
 `ResultRef`), and the result store (`Bindings`, filled from each successor's
 results). `admitted` applies the planning admission rule: a mode in the query's
 `ResolutionPolicy`, Entity parameters only, a `Create` for each result,
-no gauge condition, gauge effect,
+no intent clauses, outcome rows, gauge condition, gauge effect,
 non-Entity local, or non-Entity `Distinct` constant, and a `SetRelation` on the
 same source term for each relation-presence constraint, whose target would
 otherwise branch over every live entity. `Query::labels` builds the

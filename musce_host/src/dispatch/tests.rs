@@ -80,7 +80,7 @@ fn test_app() -> App {
     ) -> Result<AffordanceRegistry, RegistryError> {
         let mut builder = AffordanceRegistryBuilder::new(StateRegistry::new());
         builder.register(
-            AffordanceSchema::new(
+            AffordanceSchema::guaranteed(
                 AffordanceId::new("ping").expect("static affordance id"),
                 "Ping",
                 Vec::new(),
@@ -92,7 +92,7 @@ fn test_app() -> App {
             |_, _| HandlerOutcome::committed(ActionResults::empty()),
         )?;
         builder.register(
-            AffordanceSchema::new(
+            AffordanceSchema::guaranteed(
                 AffordanceId::new("hidden").expect("static affordance id"),
                 "Hidden",
                 Vec::new(),

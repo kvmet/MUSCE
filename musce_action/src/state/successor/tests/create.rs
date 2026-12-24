@@ -69,11 +69,14 @@ fn a_child_allocates_from_its_advanced_frontier() {
     };
     let root = Node::new(&fx.world);
     let child = only(step(&root));
-    assert_eq!(child.results.results(), [Value::Entity(fx.ids[WORLD])]);
+    assert_eq!(
+        child.results.bindings()[&made(0)],
+        Value::Entity(fx.ids[WORLD])
+    );
     let grandchild = only(step(&child.node));
     assert_eq!(
-        grandchild.results.results(),
-        [Value::Entity(fx.ids[WORLD + 1])]
+        grandchild.results.bindings()[&made(0)],
+        Value::Entity(fx.ids[WORLD + 1])
     );
     assert_eq!(
         read(&fx, &grandchild.node).live,
@@ -98,9 +101,9 @@ fn the_identity_space_bounds_allocation() {
     };
     assert_eq!(
         count(1),
-        [ActionResults::new(vec![Value::Entity(EntityId(
-            u64::MAX - 1
-        ))])]
+        [ActionResults::new(
+            [(made(0), Value::Entity(EntityId(u64::MAX - 1)))].into()
+        )]
     );
     assert_eq!(count(2), []);
 }
@@ -108,9 +111,8 @@ fn the_identity_space_bounds_allocation() {
 #[test]
 fn a_result_no_create_binds_is_an_error() {
     let fx = fixture([None; 3], [None; 3], false);
-    let result =
-        Parameter::new(made(0), "made", ValueSort::Entity, ParameterMode::Result, 0).unwrap();
-    let schema = AffordanceSchema::new(
+    let result = Parameter::new(made(0), "made", ValueSort::Entity, None).unwrap();
+    let schema = AffordanceSchema::guaranteed(
         AffordanceId::new("test").unwrap(),
         "Test",
         vec![result],

@@ -118,7 +118,7 @@ pub(super) fn pure_movement(query: &Query<'_>, schema: &AffordanceSchema) -> boo
     let containment = RelationId::new(Containment::TARGET_TAG).expect("static relation id");
     let mut places = Vec::new();
     let (mut loci, mut contained) = (0, 0);
-    for effect in schema.effects() {
+    for effect in &schema.contract().guarantees.effects {
         match effect {
             Effect::SetLocus {
                 entity: Term::Actor,
@@ -206,8 +206,7 @@ impl<'q> Query<'q> {
                     })?;
                 for successor in successors {
                     let mut next = walk.clone();
-                    next.bindings
-                        .record(label.planned.step, schema, &successor.results);
+                    next.bindings.record(label.planned.step, &successor.results);
                     next.prefix.push(label.planned.clone());
                     next.steps.push(RouteStep {
                         planned: label.planned.clone(),
@@ -277,7 +276,7 @@ impl<'q> Query<'q> {
     ) -> Planned<Vec<&'p Walk<'q>>> {
         let schema = self.schema(&label.planned.affordance)?;
         let mut inputs: Vec<_> = schema.inputs().collect();
-        inputs.sort_by_key(|parameter| parameter.slot());
+        inputs.sort_by_key(|parameter| parameter.input_slot());
         let chosen: Vec<_> = inputs
             .iter()
             .zip(label.action.inputs())

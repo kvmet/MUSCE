@@ -1,6 +1,6 @@
 //! Scheduler-independent canonical pursuit state.
 
-use musce_action::schema::{Action, ActionResults, Formula, ParameterId, Value};
+use musce_action::schema::{Action, ActionResults, Formula, Value};
 use musce_action::state::{Baseline, Expected, Node, WitnessDomain};
 use musce_action::{
     Abort, AffordanceRegistry, Meter, PerformError, PerformOutcome, Refusal, Verdict,
@@ -314,10 +314,6 @@ impl Driver {
         self.pending = Some(Pending {
             step: planned.step,
             action: action.clone(),
-            results: schema
-                .results()
-                .map(|result| (result.id().clone(), usize::from(result.slot())))
-                .collect(),
             baseline: state.baseline(world),
             successors,
         });
@@ -341,21 +337,14 @@ impl Driver {
                 let candidates: Vec<&Expected> = pending
                     .successors
                     .iter()
-                    .filter(|(modeled, _)| modeled.results() == outcome.results())
+                    .filter(|(modeled, _)| modeled.bindings() == outcome.bindings())
                     .map(|(_, expected)| expected)
                     .collect();
                 match registry
                     .state()
                     .supporting(&pending.baseline, &candidates, world)
                 {
-                    Ok(Some(_)) => {
-                        for (result, slot) in pending.results {
-                            let entity = outcome.results()[slot]
-                                .as_entity()
-                                .expect("a supported tuple equals a modeled Entity tuple");
-                            self.bindings.bind(pending.step, result, entity);
-                        }
-                    }
+                    Ok(Some(_)) => self.bindings.record(pending.step, outcome),
                     Ok(None) => self.stop(Progress::Mismatch(pending.step)),
                     Err(error) => self.stop(Progress::PlanError(PlanError::Evaluation(error))),
                 }
@@ -383,13 +372,10 @@ impl Driver {
     }
 }
 
-/// A dispatched turn: its route step, its resolved action, the slot of each
-/// result its commit binds, the observation of the world it starts in, and
-/// each modeled successor's results and writes.
+/// Keep the pre-dispatch baseline until the driver checks the committed bindings and writes.
 struct Pending {
     step: StepId,
     action: Action,
-    results: Vec<(ParameterId, usize)>,
     baseline: Baseline,
     successors: Vec<(ActionResults, Expected)>,
 }

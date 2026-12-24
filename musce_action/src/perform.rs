@@ -16,7 +16,10 @@ use crate::audience::StagedEvent;
 use crate::caps::Verdict;
 use crate::event::Event;
 use crate::meter::{Abort, Meter};
-use crate::schema::{Action, ActionResults, AffordanceId, AffordanceSchema, Resolution, Value};
+use crate::schema::{
+    Action, ActionResults, AffordanceId, AffordanceSchema, OutcomeId, ParameterId, Resolution,
+    Value,
+};
 use crate::state::{
     EvaluationError, StateActivationError, StateReads, StateRegistrationError, StateRegistry,
     WitnessDomain,
@@ -183,7 +186,7 @@ pub trait AffordanceDefinition: Send + Sync + 'static {
         inputs: &Self::Inputs,
     ) -> TypedHandlerOutcome<Self::Results>;
 
-    fn encode_results(&self, results: &Self::Results) -> ActionResults;
+    fn encode_results(&self, results: &Self::Results) -> Result<ActionResults, AdapterError>;
 
     fn narrate(
         &self,
@@ -312,7 +315,7 @@ impl<D: AffordanceDefinition> Invocation for TypedInvocation<'_, D> {
     fn execute(&mut self, ctx: &mut PerformCtx<'_>) -> Result<HandlerOutcome, AdapterError> {
         match self.definition.execute(ctx, &self.inputs) {
             TypedHandlerOutcome::Committed(results) => {
-                let outcome = self.definition.encode_results(&results);
+                let outcome = self.definition.encode_results(&results)?;
                 self.results = Some(results);
                 Ok(HandlerOutcome::Committed(outcome))
             }
@@ -424,7 +427,7 @@ pub(crate) fn validate_inputs(
         });
     }
     for parameter in schema.inputs() {
-        let slot = parameter.slot() as usize;
+        let slot = parameter.input_slot().expect("input parameter") as usize;
         let value = &action.inputs()[slot];
         if value.sort() != *parameter.sort() {
             return Err(PerformError::WrongInputSort {
@@ -760,17 +763,19 @@ pub enum PerformError {
         slot: usize,
     },
     Evaluation(EvaluationError),
+    UnlistedOutcome(Option<OutcomeId>),
+    MissingResult(ParameterId),
     ResultCount {
         expected: usize,
         actual: usize,
     },
     WrongResultSort {
-        slot: usize,
+        role: ParameterId,
         expected: crate::schema::ValueSort,
         actual: crate::schema::ValueSort,
     },
     UnknownResultSymbol {
-        slot: usize,
+        role: ParameterId,
     },
     Adapter {
         affordance: AffordanceId,
@@ -813,21 +818,24 @@ impl fmt::Display for PerformError {
                 "symbol input at slot {slot} is not in its registered domain"
             ),
             PerformError::Evaluation(error) => error.fmt(f),
+            PerformError::UnlistedOutcome(name) => {
+                write!(f, "unlisted outcome {name:?} on an exhaustive table")
+            }
+            PerformError::MissingResult(role) => write!(f, "missing result for {role}"),
             PerformError::ResultCount { expected, actual } => {
                 write!(f, "handler returned {actual} results, expected {expected}")
             }
             PerformError::WrongResultSort {
-                slot,
+                role,
                 expected,
                 actual,
             } => write!(
                 f,
-                "result slot {slot} has sort {actual:?}, expected {expected:?}"
+                "result {role} has sort {actual:?}, expected {expected:?}"
             ),
-            PerformError::UnknownResultSymbol { slot } => write!(
-                f,
-                "symbol result at slot {slot} is not in its registered domain"
-            ),
+            PerformError::UnknownResultSymbol { role } => {
+                write!(f, "symbol result at {role} is not in its registered domain")
+            }
             PerformError::Adapter { affordance, error } => {
                 write!(
                     f,
@@ -866,30 +874,37 @@ impl From<EvaluationError> for PerformError {
     }
 }
 
-fn validate_results(
+pub(crate) fn validate_results(
     schema: &AffordanceSchema,
     state: &StateRegistry,
     outcome: &ActionResults,
 ) -> Result<(), PerformError> {
-    let expected = schema.results().count();
-    if outcome.results().len() != expected {
+    let active = schema
+        .contract()
+        .resolution(outcome.outcome())
+        .ok_or_else(|| PerformError::UnlistedOutcome(outcome.outcome().cloned()))?;
+    let expected = active.roles().count();
+    if outcome.bindings().len() != expected {
         return Err(PerformError::ResultCount {
             expected,
-            actual: outcome.results().len(),
+            actual: outcome.bindings().len(),
         });
     }
-    for parameter in schema.results() {
-        let slot = parameter.slot() as usize;
-        let value = &outcome.results()[slot];
+    for role in active.roles() {
+        let parameter = schema.parameter(role).expect("registered result role");
+        let value = outcome
+            .bindings()
+            .get(role)
+            .ok_or_else(|| PerformError::MissingResult(role.clone()))?;
         if value.sort() != *parameter.sort() {
             return Err(PerformError::WrongResultSort {
-                slot,
+                role: role.clone(),
                 expected: parameter.sort().clone(),
                 actual: value.sort(),
             });
         }
         if matches!(value, Value::Symbol(symbol) if !state.has_symbol(symbol)) {
-            return Err(PerformError::UnknownResultSymbol { slot });
+            return Err(PerformError::UnknownResultSymbol { role: role.clone() });
         }
     }
     Ok(())

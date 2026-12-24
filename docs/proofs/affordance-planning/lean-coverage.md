@@ -35,6 +35,26 @@ Paths: `Lg` Language, `Ob` Observation, `Tn` Transitions, `N` Nominal,
 | X1-T1.3 | `x1_t1_3_substitution`, `x1_t1_3_assignment`, `x1_t1_3_domain`, `x1_t1_3_perm`, `x1_t1_3_locals`, `x1_t1_3_entities` | Domain extension preserves each witness assignment. Identity transport assumes corresponding readings and fixed free terms. |
 | Inventory | `Inventory.transfer`, `Inventory.validation` | Transferring the book satisfies the load goal. Checked comparisons exercise identity bounds, input bindings and local scope even after a false test or over an empty domain. |
 
+## X1 declarations
+
+> Status: [Contracts.lean](../../../proofs/Planning/Contracts.lean) covers X1-D2.1
+> and the clause semantics of X1-D2.2. Both are reviewed.
+
+| Item | Lean definitions and theorems | Scope |
+| --- | --- | --- |
+| Selection | `Declaration.prediction`, `resolution`, `valid`, `joint_holds`, `resolution_guarantees` | Each check combines guarantees with at most one other part. The caller supplies the joint registration check. |
+| Roles | `Part.scoped`, `exact`, `bound`, `Resolution.env`, `Declaration.accepts`, `promised` | Active roles have unique bindings. Guaranteed clauses read the reported tuple. The caller supplies a scoped declaration. Text and Symbol stay outside the model. |
+| Joint clauses | `Clause.holds`, `Change.test`, `allowed`, `compatible_iff` | Reuse the core final clause. Check all changes on one gauge against the same pair, including absence at birth and death. |
+| Examples | `Examples.crafting`, `Examples.reported_load`, `Examples.healing` | Shared product, alternate role, open and exhaustive selection, wrong or missing subject, compatible and impossible shifts. |
+
+Rust checks [static conflicts](../../../musce_action/src/perform/validation/effects.rs)
+and [committed promises](../../../musce_action/src/contract.rs) with
+[crafting and healing tests](../../../musce_ref/tests/outcomes.rs).
+The Lean model assumes coherent readings. The Rust oracle checks freshness
+and distinctness of created identities. The X1 proofs for allocation, template
+repairs and successor enumeration remain open. The model does not certify
+the Rust registration algorithm.
+
 ## Section 1
 
 | Item | Lean | Verdict |

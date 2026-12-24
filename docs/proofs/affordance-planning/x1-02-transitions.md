@@ -1,6 +1,7 @@
 # X1 Section 2. Predictions and outcome contracts
 
-> Status: Reviewed on paper. Rust and Lean coverage remain open.
+> Status: Rust and [Lean](lean-coverage.md#x1-declarations) cover declaration
+> selection and joint clauses. X1-D2.3 through X1-T2.2 remain on paper.
 
 Use [X1 observations](x1-01-state-and-evaluation.md), the
 [core transition](02-transitions.md) and [allocation](03-arguments-and-allocation.md).

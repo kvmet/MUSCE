@@ -64,7 +64,13 @@ fn param(name: &str) -> ParameterId {
 }
 
 fn parameter(name: &str, sort: ValueSort, mode: ParameterMode) -> Parameter {
-    Parameter::new(param(name), name, sort, mode, 0).unwrap()
+    Parameter::new(
+        param(name),
+        name,
+        sort,
+        (mode == ParameterMode::Input).then_some(0),
+    )
+    .unwrap()
 }
 
 fn schema(
@@ -75,7 +81,7 @@ fn schema(
     gate: Gate,
     resolution: Resolution,
 ) -> AffordanceSchema {
-    AffordanceSchema::new(
+    AffordanceSchema::guaranteed(
         id(name),
         name,
         parameters,
@@ -294,7 +300,7 @@ fn unbound_labels(
             continue;
         }
         let mut inputs: Vec<_> = schema.inputs().collect();
-        inputs.sort_by_key(|parameter| parameter.slot());
+        inputs.sort_by_key(|parameter| parameter.input_slot());
         let mut groundings: Vec<Vec<PlanArgument>> = vec![Vec::new()];
         for parameter in inputs {
             let known = query
@@ -414,16 +420,28 @@ fn a_dead_actor_has_no_labels() {
     assert_eq!(labels_at(&query, &Node::new(&fx.world)), []);
 }
 
+#[test]
+fn result_references_keep_only_bound_entity_roles() {
+    let results = ActionResults::new(
+        [
+            (param("receipt"), Value::text("done")),
+            (param("scrap"), Value::Entity(EntityId(42))),
+        ]
+        .into(),
+    );
+    let mut bindings = Bindings::default();
+    bindings.record(StepId(3), &results);
+    assert_eq!(bindings.get(StepId(3), &param("scrap")), Some(EntityId(42)));
+    assert_eq!(bindings.get(StepId(3), &param("product")), None);
+    assert_eq!(bindings.get(StepId(3), &param("receipt")), None);
+}
+
 /// The node after `make`, its prefix, and its bindings.
 fn after_make(fx: &Fixture) -> (Node<'_>, Vec<PlannedAction>, Bindings, EntityId) {
     let make = ground("make", fx.actor, &[]);
     let made = step(fx, &Node::new(&fx.world), &make);
     let mut bindings = Bindings::default();
-    bindings.record(
-        StepId(0),
-        fx.registry.schema(&id("make")).unwrap(),
-        &made.results,
-    );
+    bindings.record(StepId(0), &made.results);
     let value = bindings.get(StepId(0), &param("made")).unwrap();
     let prefix = vec![PlannedAction {
         step: StepId(0),
@@ -672,7 +690,6 @@ fn a_bound_input_keeps_the_earlier_results() {
     let query = query(&fx, &guest);
     let (made_node, mut prefix, mut bindings, made) = after_make(&fx);
     let took = step(&fx, &made_node, &ground("take", fx.actor, &[made]));
-    let take = fx.registry.schema(&id("take")).unwrap();
     let reference = PlanArgument::ResultRef {
         step: prefix[0].step,
         result: param("made"),
@@ -682,7 +699,7 @@ fn a_bound_input_keeps_the_earlier_results() {
         affordance: id("take"),
         inputs: vec![reference.clone()].into(),
     });
-    bindings.record(StepId(1), take, &took.results);
+    bindings.record(StepId(1), &took.results);
     let labels = query
         .labels(&took.node, &prefix, &bindings, &mut Meter::new(u64::MAX))
         .unwrap();

@@ -396,7 +396,7 @@ fn link_relation(tag: &str) -> RelationId {
 /// `schema`'s inputs in slot order.
 fn slot_inputs(schema: &AffordanceSchema) -> Vec<&ParameterId> {
     let mut inputs: Vec<_> = schema.inputs().collect();
-    inputs.sort_by_key(|parameter| parameter.slot());
+    inputs.sort_by_key(|parameter| parameter.input_slot());
     inputs.into_iter().map(|parameter| parameter.id()).collect()
 }
 
@@ -616,7 +616,9 @@ impl Query<'_> {
             Effect::SetLocus { .. } | Effect::ClearLocus { .. } | Effect::Create { .. } => {
                 Row::None
             }
-            Effect::ShiftGauge { .. } => unreachable!("admission excludes gauge effects"),
+            Effect::ShiftGauge { .. } | Effect::SetGauge { .. } | Effect::ClearGauge { .. } => {
+                unreachable!("admission excludes gauge effects")
+            }
         })
     }
 
@@ -721,7 +723,7 @@ impl Query<'_> {
             let inputs = slot_inputs(schema);
             let name = |term: &Term| self.name(term, &inputs, &slots);
             let mut gives = Vec::new();
-            for effect in schema.effects() {
+            for effect in &schema.contract().guarantees.effects {
                 meter.charge()?;
                 let row = self.row(effect, &name, Ground::Unnamed)?;
                 for &at in slots_index.candidates(&row, &controls, &focus) {

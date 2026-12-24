@@ -8,9 +8,9 @@ fn expands(source: &str) -> Result<TokenStream2> {
 fn rejects_duplicate_parameter_names() {
     let error = expands(
         r#"
-        sample(item: Entity) -> (item: Entity) {
+        sample(item: Entity) {
             requires {}
-            effects {}
+            guarantees -> (item: Entity) {}
             gate Open;
             resolution Deterministic;
             execute execute_sample;
@@ -25,9 +25,9 @@ fn rejects_duplicate_parameter_names() {
 fn rejects_result_use_in_requirements() {
     let error = expands(
         r#"
-        sample() -> (product: Entity) {
+        sample() {
             requires { product.has_component(Item) => "missing"; }
-            effects { product.create(); }
+            guarantees -> (product: Entity) { product.create(); }
             gate Open;
             resolution Deterministic;
             execute execute_sample;
@@ -44,7 +44,7 @@ fn rejects_undeclared_terms() {
         r#"
         sample(item: Entity) {
             requires { missing.has_component(Item) => "missing"; }
-            effects {}
+            guarantees {}
             gate Open;
             resolution Deterministic;
             execute execute_sample;
@@ -59,11 +59,11 @@ fn rejects_undeclared_terms() {
 fn raw_identifiers_lower_to_ids_without_the_raw_prefix() {
     let expanded = expands(
         r#"
-        sample(r#type: Entity) -> (r#move: Entity) {
+        sample(r#type: Entity) {
             requires {
                 exists(r#loop: Entity) { r#type.at_locus(r#loop); } => "far";
             }
-            effects { r#move.create(); r#move.set_locus(r#type); }
+            guarantees -> (r#move: Entity) { r#move.create(); r#move.set_locus(r#type); }
             gate Open;
             resolution Deterministic;
             execute execute_sample;
@@ -81,9 +81,9 @@ fn raw_identifiers_lower_to_ids_without_the_raw_prefix() {
 fn refusal(requires: &str, effects: &str) -> String {
     expands(&format!(
         r#"
-        sample(item: Entity, note: Text) -> (product: Entity) {{
+        sample(item: Entity, note: Text) {{
             requires {{ {requires} }}
-            effects {{ {effects} }}
+            guarantees -> (product: Entity) {{ {effects} }}
             gate Open;
             resolution Deterministic;
             execute execute_sample;
@@ -160,7 +160,7 @@ fn rejects_invalid_parameter_symbol_domain() {
         r#"
         sample(mode: Symbol("bad domain")) {
             requires {}
-            effects {}
+            guarantees {}
             gate Open;
             resolution Deterministic;
             execute execute_sample;
@@ -185,8 +185,7 @@ fn rejects_create_on_an_input() {
 fn lowers_the_documented_closed_vocabulary() {
     expands(
         r#"
-        sample(item: Entity, support: Entity, text: Text, mode: Symbol("modes"))
-            -> (product: Entity) {
+        sample(item: Entity, support: Entity, text: Text, mode: Symbol("modes")) {
             requires {
                 item.relation_is(Containment, Actor) => "held";
                 not(item.has_component(Locked)) => "locked";
@@ -196,7 +195,7 @@ fn lowers_the_documented_closed_vocabulary() {
                     support.at_locus(locus);
                 } => "far";
             }
-            effects {
+            guarantees -> (product: Entity) {
                 item.set_relation(Containment, support);
                 item.set_component(Mounted);
                 item.shift_gauge("health", Down);
@@ -225,7 +224,7 @@ fn lowers_named_gauge_tests_with_a_compared_subject() {
                 item.gauge_is_unset("owner") => "owned";
                 item.gauge_compare("load", Lt, Actor) => "heavy";
             }
-            effects {}
+            guarantees {}
             gate Open;
             resolution Deterministic;
             execute execute_sample;
@@ -238,4 +237,40 @@ fn lowers_named_gauge_tests_with_a_compared_subject() {
         assert!(expanded.contains(&format!("GaugeTest :: {variant}")));
     }
     assert!(expanded.contains("Comparison :: Lt"));
+}
+
+#[test]
+fn only_active_roles_can_be_used_and_shared_roles_have_one_sort() {
+    for (contract, diagnostic) in [
+        (
+            "intent -> (x: Entity) {} outcomes { bad -> (x: Text) {} }",
+            "conflicting sorts",
+        ),
+        (
+            "intent -> (x: Entity) {} outcomes { bad { x.create(); } }",
+            "undeclared",
+        ),
+        (
+            "guarantees { x.create(); } intent -> (x: Entity) {}",
+            "undeclared",
+        ),
+        ("outcomes { bad = intent; }", "declare intent"),
+        ("exhaustive outcomes {}", "needs an outcome"),
+        ("outcomes { other {} }", "duplicate outcome"),
+        ("outcomes { yes {} yes {} }", "duplicate outcome"),
+        (
+            "outcomes { yes -> (a: Entity, a: Entity) {} }",
+            "duplicate result",
+        ),
+        ("effects {}", "gate"),
+        (
+            "guarantees -> (outcome: Text) {} outcomes { ok {} }",
+            "reported ID",
+        ),
+    ] {
+        let source =
+            format!("sample() {{ {contract} gate Open; resolution Contested; execute run; }}");
+        let error = expands(&source).unwrap_err().to_string();
+        assert!(error.contains(diagnostic), "{source}: {error}");
+    }
 }

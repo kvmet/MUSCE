@@ -9,9 +9,8 @@
 > `EffectOracle` captures the identity allocation frontier and gauge state before
 > perform. After a commit, it requires every `Create`
 > result to be a fresh, live identity distinct from the other created results and
-> verifies every advertised categorical, existence, boundary-aware locus, and
-> directional gauge effect. All reference affordances run successful paths
-> through it.
+> verifies the guarantees and the selected outcome against the committed
+> world. All reference affordances run successful paths through it.
 
 Logical planning requires more than effects that describe successful outcomes. It
 also requires a contract for when an applicable action succeeds and which effects
@@ -143,9 +142,8 @@ deterministic handler contains calculations, mutations, and result
 construction, not another applicability policy. Contested resolution is the
 explicit exception to a guaranteed commit, not a general handler-refusal hatch.
 
-`Committed` means the action completed successfully; it need not imply a persistent
-world mutation. Speech can commit with empty effects and shared narration while
-never helping the planner reach a world-state goal.
+`Committed` means the attempt resolved. A gameplay failure can commit.
+Speech can commit with empty effects and shared narration.
 
 ## Perform outcomes
 
@@ -174,11 +172,18 @@ acyclic relation. The planner must reject the same invalid successor; `apply`
 is the commit-time backstop. An `ApplyError` in an applicable
 deterministic action is a schema, planner, or implementation bug.
 
-## Unconditional effects
+## Predictions and promises
 
-Every advertised effect is an unconditional promise of every successful commit.
-Conditional or delayed consequences are modeled as reactions to guaranteed state
-changes, not as effects that sometimes occur.
+Registration checks guarantees alone, with intent and separately with each
+outcome. Prediction uses guarantees and intent. Verification uses guarantees
+and the reported row. An unnamed or unlisted commit on an open table owes
+only the guarantees. An exhaustive table rejects either case. The performer
+validates the selected roles, sorts and symbol domains before narration.
+The typed adapter returns an `AdapterError` from `encode_results` if
+`Other` names a listed outcome.
+The [effect oracle](../../musce_action/src/contract.rs) checks the actual
+state changes in tests. Runtime enforcement of all promises belongs to X1
+Section 3.
 
 `SetLocus` and `ClearLocus` promise the root's enclosing locus and the same locus
 for descendants reached through ordinary containers. A nested locus's shell is
@@ -195,13 +200,8 @@ Declare that parent with `SetRelation` or `ClearRelation` separately.
 
 For example, an attack may guarantee `ShiftGauge(target, Health, Down)`. A kill
 goal targets the fatal health threshold; reaching it triggers a death reaction
-that destroys the entity. The attack does not advertise `Destroy(target)` unless
-every successful attack destroys it.
-
-A contested affordance may have several outcomes, but every effect in its schema
-must hold for every successful committed outcome. An outcome-specific state change
-requires an explicit outcome model. Defer that extension until a concrete affordance
-needs different effects for different successful outcomes.
+that destroys the entity. Only guarantee
+`Destroy(target)` if every commit destroys the target.
 
 Narration is not an effect. `PerformCtx` has no output capability. A typed
 definition captures app-owned observations before mutation; after the handler
@@ -214,14 +214,18 @@ invoke it or release output.
 
 Affordance registration rejects malformed schemas:
 
-- duplicate parameter ids or mode-local slots, and non-dense slot layouts;
+- duplicate parameter IDs, duplicate input slots or gaps in input slots;
 - a discovery template with no entity input or a placeholder outside the inputs;
 - a term referring to an undeclared parameter or local;
 - a value sort used in an incompatible condition/effect position;
 - an input or result used in an illegal position;
 - `Create` not targeting exactly one entity result;
 - incompatible assignments to the same state slot;
-- both gauge directions on the same gauge slot;
+- duplicate outcome IDs, role scope errors and empty exhaustive tables;
+- contradictory liveness or gauge requirements after native normalization.
+  Distinct target terms can alias. Reject a clash only when the targets
+  must differ. A strict shift requires an existing subject, so a shifted
+  target cannot equal a fresh result.
 - an effect whose declared state id is not registered;
 - a positive `Exists` condition on an entity input whose binding already proves
   liveness;
@@ -242,15 +246,15 @@ and sort errors knowable during Rust compilation; registration handles errors th
 depend on the assembled app vocabulary, such as unknown ids or duplicate
 registrations.
 The built performer treats a deterministic handler refusal and malformed result
-bindings as contract errors, and a handler's `Failed` as a commit error. `EffectOracle` enforces advertised post-commit
-effects that registration cannot infer from arbitrary Rust handler code. It is a
+bindings as contract errors, and a handler's `Failed` as a commit error. `EffectOracle` checks guarantees and outcome
+promises that registration cannot infer from arbitrary Rust handler code. It is a
 test utility rather than a performer phase: discovering drift after mutation
 cannot retroactively roll the mutation back.
 
 ## Behavioral oracles
 
 Registration validates the schema but cannot inspect arbitrary Rust behavior.
-Executable affordance tests use the reusable oracle to:
+Each behavioral test uses the reusable oracle and checks the applicable cases.
 
 1. binds live inputs across representative applicable states;
 2. proves refusal when each declared guard is false;
@@ -259,12 +263,12 @@ Executable affordance tests use the reusable oracle to:
 5. requires every `Create` result to be live, distinct from the other created
    results, and at or beyond the identity allocation frontier captured before
    perform;
-6. verifies every advertised state-slot assignment after the commit, including
+6. verifies every active state-slot assignment after the commit, including
    the root and its descendants through ordinary containers, stopping below each
    locus boundary, for a `SetLocus` or `ClearLocus` effect;
 7. verifies movement to a strictly different registered region for every
-   advertised gauge shift;
-8. exercises every successful contested outcome and verifies the common effects;
+   active gauge shift;
+8. checks the guarantees and the promises of each reported outcome;
 9. treats structural failure in an applicable deterministic case as a test
    failure.
 
@@ -272,13 +276,10 @@ These tests do not mathematically prove arbitrary code over every world. They ma
 the intended completeness and soundness obligations executable, reviewable, and
 fail-fast when content changes.
 
-Gauge capture reads actor, input, and constant subjects directly. Result subjects
-are unknown until commit, so the oracle captures sparse readings before perform by
-entity identity across live entities once per distinct result gauge. Verification
-resolves the returned identity and requires both its before and after readings.
-Unrelated unreadable entities are skipped during capture; evaluator errors
-propagate. A newly created result has no before reading and cannot satisfy a
-directional shift. This scan stays inside the test oracle; direct-only contracts
+Gauge capture reads actor, input and constant subjects directly. For a result
+subject the oracle reads every live entity once per relevant gauge. It keeps
+the values, absences and errors by identity. Only the active shifts require
+successful readings on their resolved subjects. Direct contracts
 retain their existing capture cost.
 
 ## Relation to the other docs

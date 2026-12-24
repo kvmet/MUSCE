@@ -6,7 +6,10 @@ use syn::{Expr, Ident, LitStr, Path, Result, Token, Type, Visibility, braced, pa
 mod kw {
     syn::custom_keyword!(discover);
     syn::custom_keyword!(requires);
-    syn::custom_keyword!(effects);
+    syn::custom_keyword!(guarantees);
+    syn::custom_keyword!(intent);
+    syn::custom_keyword!(outcomes);
+    syn::custom_keyword!(exhaustive);
     syn::custom_keyword!(gate);
     syn::custom_keyword!(resolution);
     syn::custom_keyword!(observe);
@@ -21,10 +24,12 @@ pub(crate) struct Definition {
     pub(crate) visibility: Visibility,
     pub(crate) name: Ident,
     pub(crate) inputs: Vec<ParameterDecl>,
-    pub(crate) results: Vec<ParameterDecl>,
+    pub(crate) guarantees: Part,
+    pub(crate) intent: Part,
+    pub(crate) outcomes: Vec<(Ident, Part)>,
+    pub(crate) exhaustive: bool,
     pub(crate) discover: Option<LitStr>,
     pub(crate) guards: Vec<GuardDecl>,
-    pub(crate) effects: Vec<Expr>,
     pub(crate) gate: GateDecl,
     pub(crate) resolution: Ident,
     pub(crate) observation: Option<ObservationDecl>,
@@ -44,18 +49,6 @@ impl Parse for Definition {
             .into_iter()
             .collect();
 
-        let results = if input.peek(Token![->]) {
-            input.parse::<Token![->]>()?;
-            let parameters;
-            parenthesized!(parameters in input);
-            parameters
-                .parse_terminated(ParameterDecl::parse, Token![,])?
-                .into_iter()
-                .collect()
-        } else {
-            Vec::new()
-        };
-
         let body;
         braced!(body in input);
 
@@ -68,21 +61,59 @@ impl Parse for Definition {
             None
         };
 
-        body.parse::<kw::requires>()?;
-        let guard_body;
-        braced!(guard_body in body);
         let mut guards = Vec::new();
-        while !guard_body.is_empty() {
-            guards.push(guard_body.parse()?);
+        if body.peek(kw::requires) {
+            body.parse::<kw::requires>()?;
+            let guard_body;
+            braced!(guard_body in body);
+            while !guard_body.is_empty() {
+                guards.push(guard_body.parse()?);
+            }
         }
-
-        body.parse::<kw::effects>()?;
-        let effect_body;
-        braced!(effect_body in body);
-        let effects = effect_body
-            .parse_terminated(Expr::parse, Token![;])?
-            .into_iter()
-            .collect();
+        let guarantees = if body.peek(kw::guarantees) {
+            body.parse::<kw::guarantees>()?;
+            body.parse()?
+        } else {
+            Part::default()
+        };
+        let intent = if body.peek(kw::intent) {
+            body.parse::<kw::intent>()?;
+            Some(body.parse::<Part>()?)
+        } else {
+            None
+        };
+        let exhaustive = body.parse::<Option<kw::exhaustive>>()?.is_some();
+        let mut outcomes = Vec::new();
+        if exhaustive || body.peek(kw::outcomes) {
+            body.parse::<kw::outcomes>()?;
+            let rows;
+            braced!(rows in body);
+            while !rows.is_empty() {
+                let id = rows.parse()?;
+                let part = if rows.peek(Token![=]) {
+                    rows.parse::<Token![=]>()?;
+                    rows.parse::<kw::intent>()?;
+                    let mut part = intent
+                        .clone()
+                        .ok_or_else(|| rows.error("declare intent before inheriting it"))?;
+                    if rows.peek(Token![;]) {
+                        rows.parse::<Token![;]>()?;
+                    } else {
+                        let extra;
+                        braced!(extra in rows);
+                        part.effects.extend(parse_expressions(&extra)?);
+                    }
+                    part
+                } else {
+                    rows.parse()?
+                };
+                outcomes.push((id, part));
+            }
+            if exhaustive && outcomes.is_empty() {
+                return Err(rows.error("an exhaustive table needs an outcome"));
+            }
+        }
+        let intent = intent.unwrap_or_default();
 
         body.parse::<kw::gate>()?;
         let gate = body.parse()?;
@@ -122,10 +153,12 @@ impl Parse for Definition {
             visibility,
             name,
             inputs,
-            results,
+            guarantees,
+            intent,
+            outcomes,
+            exhaustive,
             discover,
             guards,
-            effects,
             gate,
             resolution,
             observation,
@@ -135,6 +168,35 @@ impl Parse for Definition {
     }
 }
 
+#[derive(Clone, Default)]
+pub(crate) struct Part {
+    pub(crate) roles: Vec<ParameterDecl>,
+    pub(crate) effects: Vec<Expr>,
+}
+
+impl Parse for Part {
+    fn parse(input: ParseStream<'_>) -> Result<Self> {
+        let roles = if input.peek(Token![->]) {
+            input.parse::<Token![->]>()?;
+            let parameters;
+            parenthesized!(parameters in input);
+            parameters
+                .parse_terminated(ParameterDecl::parse, Token![,])?
+                .into_iter()
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let body;
+        braced!(body in input);
+        Ok(Self {
+            roles,
+            effects: parse_expressions(&body)?,
+        })
+    }
+}
+
+#[derive(Clone)]
 pub(crate) struct ParameterDecl {
     pub(crate) name: Ident,
     pub(crate) sort: Sort,

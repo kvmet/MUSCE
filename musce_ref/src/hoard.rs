@@ -890,7 +890,7 @@ mod tests {
     fn a_perform_error_stops_the_pursuit_instead_of_replanning() {
         use musce::action::schema::{
             ActionResults, AffordanceId, AffordanceSchema, Effect, Guard, Parameter, ParameterId,
-            ParameterMode, Resolution,
+            Resolution,
         };
         use musce::action::state::StateRegistry;
         use musce::action::{AffordanceRegistryBuilder, Gate, HandlerOutcome};
@@ -906,19 +906,10 @@ mod tests {
         f.world.move_entity(second, f.room).unwrap();
 
         let item = ParameterId::new("item").unwrap();
-        let snatch = AffordanceSchema::new(
+        let snatch = AffordanceSchema::guaranteed(
             AffordanceId::new("snatch").unwrap(),
             "snatch",
-            vec![
-                Parameter::new(
-                    item.clone(),
-                    "item",
-                    ValueSort::Entity,
-                    ParameterMode::Input,
-                    0,
-                )
-                .unwrap(),
-            ],
+            vec![Parameter::new(item.clone(), "item", ValueSort::Entity, Some(0)).unwrap()],
             vec![Guard::new(
                 Formula::all(vec![Condition::ComponentPresent {
                     entity: Term::Input(item.clone()),

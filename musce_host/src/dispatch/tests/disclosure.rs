@@ -10,10 +10,16 @@ fn probe_app() -> App {
     app.affordances = |world, _| {
         let mut builder = AffordanceRegistryBuilder::new(StateRegistry::new());
         let parameter = |name: &str, sort, mode, slot| {
-            Parameter::new(ParameterId::new(name).unwrap(), name, sort, mode, slot).unwrap()
+            Parameter::new(
+                ParameterId::new(name).unwrap(),
+                name,
+                sort,
+                (mode == ParameterMode::Input).then_some(slot),
+            )
+            .unwrap()
         };
         builder.register(
-            AffordanceSchema::new(
+            AffordanceSchema::guaranteed(
                 AffordanceId::new("inspect").unwrap(),
                 "Inspect",
                 vec![
@@ -32,11 +38,14 @@ fn probe_app() -> App {
                 if ctx.world.has::<Avatar>(other) {
                     ctx.world.remove::<Avatar>(other).unwrap();
                 }
-                HandlerOutcome::committed(ActionResults::new(vec![
-                    Value::text("seen"),
-                    Value::text("private"),
-                    Value::Entity(other),
-                ]))
+                HandlerOutcome::committed(ActionResults::new(
+                    [
+                        (ParameterId::new("other").unwrap(), Value::Entity(other)),
+                        (ParameterId::new("secret").unwrap(), Value::text("private")),
+                        (ParameterId::new("reply").unwrap(), Value::text("seen")),
+                    ]
+                    .into(),
+                ))
             },
         )?;
         builder.build(world)
@@ -235,18 +244,10 @@ fn the_host_rederives_private_inputs_and_never_trusts_the_client_to_send_them() 
     app.affordances = |world, _| {
         let mut builder = AffordanceRegistryBuilder::new(StateRegistry::new());
         let id = |name| ParameterId::new(name).unwrap();
-        let input = |name, slot| {
-            Parameter::new(
-                id(name),
-                name,
-                ValueSort::Entity,
-                ParameterMode::Input,
-                slot,
-            )
-            .unwrap()
-        };
+        let input =
+            |name, slot| Parameter::new(id(name), name, ValueSort::Entity, Some(slot)).unwrap();
         builder.register(
-            AffordanceSchema::new(
+            AffordanceSchema::guaranteed(
                 AffordanceId::new("inspect").unwrap(),
                 "Inspect",
                 vec![input("target", 0), input("room", 1)],

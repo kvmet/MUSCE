@@ -25,17 +25,13 @@ fn action(name: &str, input: EntityId) -> Action {
 
 /// A turn dispatched at `world` whose one modeled successor writes nothing
 /// and returns `results`.
-fn pending(world: &World, action: Action, results: Vec<Value>) -> Pending {
+fn pending(world: &World, action: Action, results: ActionResults) -> Pending {
     let state = StateRegistry::new();
     Pending {
         step: StepId(0),
         action,
-        results: Vec::new(),
         baseline: state.baseline(world),
-        successors: vec![(
-            ActionResults::new(results),
-            Node::new(world).expected(&state).unwrap(),
-        )],
+        successors: vec![(results, Node::new(world).expected(&state).unwrap())],
     }
 }
 
@@ -53,7 +49,7 @@ fn a_handler_refusal_excludes_the_exact_pending_action_and_discards_the_stale_ta
     let registry = AffordanceRegistry::empty(&world).unwrap();
     let refused = action("try", EntityId(2));
     let mut pursuit = Driver::new(EntityId(1), Formula::default(), 0, u64::MAX);
-    pursuit.pending = Some(pending(&world, refused.clone(), Vec::new()));
+    pursuit.pending = Some(pending(&world, refused.clone(), ActionResults::empty()));
     pursuit
         .remaining
         .push(planned("finish", 1, PlanArgument::Known(EntityId(3))));
@@ -89,7 +85,11 @@ fn a_refusal_the_planner_can_read_replans_without_excluding() {
     ];
     for refusal in refusals {
         let mut pursuit = Driver::new(EntityId(1), Formula::default(), 0, u64::MAX);
-        pursuit.pending = Some(pending(&world, action("try", EntityId(2)), Vec::new()));
+        pursuit.pending = Some(pending(
+            &world,
+            action("try", EntityId(2)),
+            ActionResults::empty(),
+        ));
         pursuit
             .remaining
             .push(planned("finish", 1, PlanArgument::Known(EntityId(3))));
@@ -107,7 +107,11 @@ fn a_commit_preserves_the_remaining_route() {
     let registry = AffordanceRegistry::empty(&world).unwrap();
     let next = planned("finish", 1, PlanArgument::Known(EntityId(3)));
     let mut pursuit = Driver::new(EntityId(1), Formula::default(), 0, u64::MAX);
-    pursuit.pending = Some(pending(&world, action("start", EntityId(2)), Vec::new()));
+    pursuit.pending = Some(pending(
+        &world,
+        action("start", EntityId(2)),
+        ActionResults::empty(),
+    ));
     pursuit.remaining.push(next.clone());
 
     pursuit.record(
@@ -126,7 +130,7 @@ fn an_error_stops_the_pursuit_without_excluding_the_action() {
     let registry = AffordanceRegistry::empty(&world).unwrap();
     let failing = action("try", EntityId(2));
     let mut pursuit = Driver::new(EntityId(1), Formula::default(), 0, u64::MAX);
-    pursuit.pending = Some(pending(&world, failing.clone(), Vec::new()));
+    pursuit.pending = Some(pending(&world, failing.clone(), ActionResults::empty()));
     pursuit
         .remaining
         .push(planned("finish", 1, PlanArgument::Known(EntityId(3))));
@@ -207,18 +211,11 @@ pub(crate) fn gated_fixture(
     let mut builder = AffordanceRegistryBuilder::new(state);
 
     if with_take {
-        let take = AffordanceSchema::new(
+        let take = AffordanceSchema::guaranteed(
             AffordanceId::new("take").unwrap(),
             "take",
             vec![
-                Parameter::new(
-                    item_parameter.clone(),
-                    "item",
-                    ValueSort::Entity,
-                    ParameterMode::Input,
-                    0,
-                )
-                .unwrap(),
+                Parameter::new(item_parameter.clone(), "item", ValueSort::Entity, Some(0)).unwrap(),
             ],
             Vec::new(),
             vec![Effect::SetRelation {
@@ -240,19 +237,10 @@ pub(crate) fn gated_fixture(
             .unwrap();
     }
 
-    let finish = AffordanceSchema::new(
+    let finish = AffordanceSchema::guaranteed(
         AffordanceId::new("finish").unwrap(),
         "finish",
-        vec![
-            Parameter::new(
-                tool_parameter.clone(),
-                "tool",
-                ValueSort::Entity,
-                ParameterMode::Input,
-                0,
-            )
-            .unwrap(),
-        ],
+        vec![Parameter::new(tool_parameter.clone(), "tool", ValueSort::Entity, Some(0)).unwrap()],
         vec![
             Guard::new(
                 Formula::all(vec![Condition::RelationTarget {
@@ -551,7 +539,7 @@ fn schema(
     effects: Vec<Effect>,
     gate: Gate,
 ) -> AffordanceSchema {
-    AffordanceSchema::new(
+    AffordanceSchema::guaranteed(
         AffordanceId::new(name).unwrap(),
         name,
         parameters,
@@ -567,8 +555,7 @@ fn entity(name: &str, mode: ParameterMode) -> Parameter {
         ParameterId::new(name).unwrap(),
         name,
         ValueSort::Entity,
-        mode,
-        0,
+        (mode == ParameterMode::Input).then_some(0),
     )
     .unwrap()
 }
@@ -726,8 +713,7 @@ fn a_text_input_takes_no_known_values() {
                 ParameterId::new("words").unwrap(),
                 "words",
                 ValueSort::Text,
-                ParameterMode::Input,
-                0,
+                Some(0),
             )
             .unwrap(),
         ],

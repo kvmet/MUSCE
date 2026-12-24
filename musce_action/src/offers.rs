@@ -299,7 +299,7 @@ impl AffordanceRegistry {
             let mut pending = None;
             let mut changed = false;
             for input in schema.inputs().filter(|p| !schema.public_input(p.id())) {
-                let slot = input.slot() as usize;
+                let slot = input.input_slot().expect("input parameter") as usize;
                 if values[slot].is_some() {
                     continue;
                 }
@@ -309,7 +309,9 @@ impl AffordanceRegistry {
                 let chosen: Vec<_> = schema
                     .inputs()
                     .filter_map(|p| {
-                        let entity = values[p.slot() as usize].as_ref()?.as_entity()?;
+                        let entity = values[p.input_slot().expect("input parameter") as usize]
+                            .as_ref()?
+                            .as_entity()?;
                         Some((p.id(), Some(entity)))
                     })
                     .collect();
@@ -380,7 +382,8 @@ impl AffordanceRegistry {
                 return Err(BindingError::DuplicateBinding(id.clone()));
             }
             validate_value(self, world, id, parameter.sort(), binding.value())?;
-            values[parameter.slot() as usize] = Some(binding.value().clone());
+            values[parameter.input_slot().expect("input parameter") as usize] =
+                Some(binding.value().clone());
         }
 
         if schema.discovery().is_some() && schema.inputs().any(|p| !schema.public_input(p.id())) {
@@ -388,7 +391,9 @@ impl AffordanceRegistry {
         }
         let missing: Vec<_> = schema
             .inputs()
-            .filter(|parameter| values[parameter.slot() as usize].is_none())
+            .filter(|parameter| {
+                values[parameter.input_slot().expect("input parameter") as usize].is_none()
+            })
             .map(|parameter| parameter.id().clone())
             .collect();
         // A guard with bound inputs never reads an unbound parameter. Fill the
@@ -400,7 +405,9 @@ impl AffordanceRegistry {
                 values[slot].clone().unwrap_or_else(|| {
                     let parameter = schema
                         .inputs()
-                        .find(|parameter| parameter.slot() as usize == slot)
+                        .find(|parameter| {
+                            parameter.input_slot().expect("input parameter") as usize == slot
+                        })
                         .expect("validated input slots are dense");
                     placeholder(parameter.sort(), actor, self)
                 })

@@ -244,7 +244,8 @@ fn validate(ctx: &InteractionCtx<'_>, action: &Action) -> Result<(), String> {
         return Err("You can't do that.".into());
     }
     for input in schema.inputs().filter(|p| schema.public_input(p.id())) {
-        if let Value::Entity(entity) = &action.inputs()[input.slot() as usize]
+        if let Value::Entity(entity) =
+            &action.inputs()[input.input_slot().expect("input parameter") as usize]
             && !in_scope(ctx, schema.id().as_str(), input.id().as_str(), *entity)
         {
             return Err(if input.id().as_str() == "item" {

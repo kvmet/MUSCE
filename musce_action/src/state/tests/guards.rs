@@ -435,7 +435,7 @@ fn scene(
             .collect::<Vec<_>>(),
         conditions,
     );
-    let schema = AffordanceSchema::new(
+    let schema = AffordanceSchema::guaranteed(
         AffordanceId::new("test").unwrap(),
         "Test",
         vec![input("x", 0), input("y", 1)],
@@ -473,7 +473,7 @@ fn only_forward_reads_determine_an_input() {
 
     let x = ParameterId::new("x").unwrap();
     let bind = |guards: Vec<Vec<Condition>>| {
-        let schema = AffordanceSchema::new(
+        let schema = AffordanceSchema::guaranteed(
             AffordanceId::new("test").unwrap(),
             "Test",
             vec![input("x", 0)],

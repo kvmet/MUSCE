@@ -6,7 +6,7 @@
 > [Production correspondence](implementation-correspondence.md) records
 > the narrower Rust contracts. [Extension 1](#extension-1) is reviewed
 > on paper through X1-T3.3. Section 1 has reviewed Rust and Lean implementations.
-> Sections 2 and 3 remain paper specifications.
+> Section 2 declarations are reviewed in Rust and Lean. Search and execution remain on paper.
 
 This package defines the intended predicate, planning, and execution contract for
 `musce_action` and `musce_agency`. It is the implementation target. Architecture
@@ -100,8 +100,8 @@ agreed design.
 | Part | Status | Scope and limits |
 | --- | --- | --- |
 | 1. [State vocabulary and evaluation](x1-01-state-and-evaluation.md) | Reviewed in Rust and Lean | Check reader conformance before using X1-T2.4. |
-| 2A. [Action goals](x1-02-planning.md#x1-d25-queries-edges-and-goals) and [selection](x1-02-transitions.md#x1-d21-two-uses-of-a-declaration) | Reviewed on paper | See [action goals](#action-goals) for execution semantics. |
-| 2B. [Transitions](x1-02-transitions.md) | Reviewed on paper | [X1-D3.3](x1-03-execution.md#x1-d33-resolution-and-publication) checks fixed inputs and active roles. |
+| 2A. [Action goals](x1-02-planning.md#x1-d25-queries-edges-and-goals) and [selection](x1-02-transitions.md#x1-d21-two-uses-of-a-declaration) | Selection reviewed in Rust and Lean | [Action goals](#action-goals) remain on paper. |
+| 2B. [Transitions](x1-02-transitions.md) | Joint clauses reviewed in Rust and Lean, successors on paper | [X1-D3.3](x1-03-execution.md#x1-d33-resolution-and-publication) checks fixed inputs and active roles. |
 | 2C. [Search and cost](x1-02-planning.md) | Reviewed on paper | C1 preserves the predicted trace cost. |
 | 3A. [Action completion](x1-03-execution.md#x1-d34-achievement-and-continuation) | Reviewed on paper | A matching valid commit completes one request before cleanup. |
 | 3B. [Conditional exclusions and revalidation](x1-02-continuation.md) | Reviewed on paper | Replay uses actual bindings. A cutoff discards the tail. |

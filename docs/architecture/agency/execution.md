@@ -105,14 +105,15 @@ same successors the planner expands, and keeps a `Baseline` (the world's
 plus each successor's results and `Expected` writes. `record` then requires the
 committed world to agree with one successor:
 
-1. the actual results equal the successor's modeled results;
+1. actual and modeled bindings match by role ID and value, regardless of order;
 2. every native relation, registered stored component and liveness read
    agrees, including relations only a cascade uses;
 3. the frontier equals the successor's frontier.
 
 Locus and the identity and relation-link components are functions of those
-reads, so they agree whenever the primitive reads do. Handlers must create results in effect order
-without temporary allocations. The driver checks the canonical frontier.
+reads, so they agree whenever the primitive reads do. Handlers must allocate
+each role once, in order of its last `Create` clause, without temporary
+allocations. The driver checks the canonical frontier.
 
 The witness node of each step is the live world at its dispatch: D5.3's
 witness, the previous step's supported successor rebased onto the world the
@@ -207,17 +208,13 @@ action inputs and guards against the live world.
 
 ## Gauge steps
 
-After a committed `ShiftGauge` affordance, execution re-reads the gauge:
+The planner excludes gauge effects. The [effect oracle](../affordance-contracts.md#behavioral-oracles)
+checks promised shifts in tests. A shift requires defined readings before
+and after the commit and strict movement in the promised direction.
 
-- movement to a different registered region in the advertised direction validates
-  the effect;
-- reaching the goal may finish the pursuit;
-- the same region or opposite movement is a contract violation;
-- partial movement permits another planned application within bounds.
-
-The region movement must be strict. The driver never assumes a raw numeric
-magnitude from `GaugeDirection`; the finite registered region order bounds
-progress.
+[X1 execution](../../proofs/affordance-planning/x1-03-execution.md) will check
+the guarantees and the reported outcome before publishing results. A shift
+declared only in intent can fail or reverse without breaking a promise.
 
 ## Duration
 
@@ -275,13 +272,12 @@ Tests must prove:
 - a perform error stops the pursuit as `Failed` without excluding the action
   or attempting another;
 - deterministic applicable steps commit and bind well-typed results;
-- a later step takes the live created result, even when it differs from the
-  modeled one;
+- a later step uses the created identity from a supported commit;
 - a result that resolves to an excluded action is never performed;
 - a commit outside the step's modeled successors stops the pursuit as a
   mismatch, and a commit matching any one successor is supported;
 - another actor's commit between turns leaves the next step supported;
-- gauge effects cross a qualitative region strictly in their advertised direction.
+- the effect oracle checks each promised gauge shift against both readings.
 
 ## Relation to the other docs
 

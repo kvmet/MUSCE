@@ -1,9 +1,9 @@
 use std::collections::{HashMap, HashSet};
 
-use crate::GaugeDirection;
+mod effects;
 use crate::schema::{
-    AffordanceSchema, Condition, Effect, Formula, OptionalEntity, ParameterMode, Term, UsagePart,
-    Value, ValueSort,
+    AffordanceSchema, Condition, Formula, OptionalEntity, ParameterMode, Term, UsagePart, Value,
+    ValueSort,
 };
 use crate::state::StateRegistry;
 
@@ -63,7 +63,7 @@ pub(super) fn validate_schema(
             ));
         }
     }
-    validate_effects(schema, state).map_err(&fail)
+    effects::validate(schema, state).map_err(&fail)
 }
 
 pub(crate) fn validate_signature(
@@ -73,26 +73,18 @@ pub(crate) fn validate_signature(
     let fail = |issue: String| SchemaError::new(schema.id().clone(), issue);
     let mut ids = HashSet::new();
     let mut input_slots = HashSet::new();
-    let mut result_slots = HashSet::new();
     for parameter in schema.parameters() {
         if !ids.insert(parameter.id().clone()) {
             return Err(fail(format!("duplicate parameter id {}", parameter.id())));
         }
         validate_sort(parameter.sort(), state).map_err(&fail)?;
-        let slots = match parameter.mode() {
-            ParameterMode::Input => &mut input_slots,
-            ParameterMode::Result => &mut result_slots,
-        };
-        if !slots.insert(parameter.slot()) {
-            return Err(fail(format!(
-                "duplicate {:?} slot {}",
-                parameter.mode(),
-                parameter.slot()
-            )));
+        if let Some(slot) = parameter.input_slot()
+            && !input_slots.insert(slot)
+        {
+            return Err(fail(format!("duplicate input slot {slot}")));
         }
     }
     validate_dense_slots(ParameterMode::Input, &input_slots).map_err(&fail)?;
-    validate_dense_slots(ParameterMode::Result, &result_slots).map_err(&fail)?;
     Ok(())
 }
 
@@ -214,129 +206,6 @@ fn validate_optional_entity(
         }
         OptionalEntity::IsUnset => Ok(()),
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-enum Slot {
-    Relation(Term, crate::schema::RelationId),
-    Component(Term, crate::schema::ComponentId),
-    Locus(Term),
-    Gauge(Term, crate::GaugeId),
-    Existence(Term),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Assignment {
-    Entity(Option<Term>),
-    Present(bool),
-    Direction(GaugeDirection),
-}
-
-fn validate_effects(schema: &AffordanceSchema, state: &StateRegistry) -> Result<(), String> {
-    let mut assignments = HashMap::new();
-    let mut creates = HashSet::new();
-    for effect in schema.effects() {
-        let (slot, assignment) = match effect {
-            Effect::SetRelation {
-                source,
-                relation,
-                target,
-            } => {
-                require_entity(source, TermScope::Effect, schema, state)?;
-                require_entity(target, TermScope::Effect, schema, state)?;
-                if !state.has_relation(relation) {
-                    return Err(format!("unknown relation {relation}"));
-                }
-                (
-                    Slot::Relation(source.clone(), relation.clone()),
-                    Assignment::Entity(Some(target.clone())),
-                )
-            }
-            Effect::ClearRelation { source, relation } => {
-                require_entity(source, TermScope::Effect, schema, state)?;
-                if !state.has_relation(relation) {
-                    return Err(format!("unknown relation {relation}"));
-                }
-                (
-                    Slot::Relation(source.clone(), relation.clone()),
-                    Assignment::Entity(None),
-                )
-            }
-            Effect::SetComponent { entity, component } => {
-                require_entity(entity, TermScope::Effect, schema, state)?;
-                if !state.has_component(component) {
-                    return Err(format!("unknown component {component}"));
-                }
-                (
-                    Slot::Component(entity.clone(), component.clone()),
-                    Assignment::Present(true),
-                )
-            }
-            Effect::RemoveComponent { entity, component } => {
-                require_entity(entity, TermScope::Effect, schema, state)?;
-                if !state.has_component(component) {
-                    return Err(format!("unknown component {component}"));
-                }
-                (
-                    Slot::Component(entity.clone(), component.clone()),
-                    Assignment::Present(false),
-                )
-            }
-            Effect::SetLocus { entity, locus } => {
-                require_entity(entity, TermScope::Effect, schema, state)?;
-                require_entity(locus, TermScope::Effect, schema, state)?;
-                (
-                    Slot::Locus(entity.clone()),
-                    Assignment::Entity(Some(locus.clone())),
-                )
-            }
-            Effect::ClearLocus { entity } => {
-                require_entity(entity, TermScope::Effect, schema, state)?;
-                (Slot::Locus(entity.clone()), Assignment::Entity(None))
-            }
-            Effect::ShiftGauge {
-                entity,
-                gauge,
-                direction,
-            } => {
-                require_entity(entity, TermScope::Effect, schema, state)?;
-                state
-                    .require_measure(gauge)
-                    .map_err(|error| error.to_string())?;
-                (
-                    Slot::Gauge(entity.clone(), gauge.clone()),
-                    Assignment::Direction(*direction),
-                )
-            }
-            Effect::Create { result } => {
-                let parameter = schema
-                    .parameter(result)
-                    .ok_or_else(|| format!("Create refers to undeclared result {result}"))?;
-                if parameter.mode() != ParameterMode::Result
-                    || *parameter.sort() != ValueSort::Entity
-                {
-                    return Err(format!("Create target {result} must be an entity result"));
-                }
-                if !creates.insert(result.clone()) {
-                    return Err(format!("result {result} is created more than once"));
-                }
-                (
-                    Slot::Existence(Term::Result(result.clone())),
-                    Assignment::Present(true),
-                )
-            }
-            Effect::Destroy { entity } => {
-                require_entity(entity, TermScope::Effect, schema, state)?;
-                (Slot::Existence(entity.clone()), Assignment::Present(false))
-            }
-        };
-        if let Some(existing) = assignments.insert(slot.clone(), assignment.clone())
-            && existing != assignment
-        {
-            return Err(format!("effects make incompatible assignments to {slot:?}"));
-        }
-    }
-    Ok(())
 }
 
 #[derive(Clone, Copy)]

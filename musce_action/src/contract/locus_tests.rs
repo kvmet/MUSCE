@@ -28,7 +28,7 @@ fn registry(
     let mut builder = AffordanceRegistryBuilder::new(state);
     builder
         .register(
-            AffordanceSchema::new(
+            AffordanceSchema::guaranteed(
                 AffordanceId::new("move").unwrap(),
                 "move",
                 Vec::new(),

@@ -239,28 +239,32 @@ fn every_schema_walked_costs_budget() {
 
 #[test]
 fn only_schemas_that_create_every_result_supply_labels() {
-    let result = |name, slot| {
-        Parameter::new(
-            param(name),
-            name,
-            ValueSort::Entity,
-            ParameterMode::Result,
-            slot,
-        )
-        .unwrap()
-    };
+    let result = |name| Parameter::new(param(name), name, ValueSort::Entity, None).unwrap();
     let fx = fixture_with(vec![
         schema(
             "find",
-            vec![result("found", 0)],
+            vec![result("found")],
             vec![],
             vec![],
             Gate::Open,
             Resolution::Deterministic,
         ),
         schema(
+            "repeated",
+            vec![result("made"), result("found")],
+            vec![],
+            vec![
+                Effect::Create {
+                    result: param("made")
+                };
+                2
+            ],
+            Gate::Open,
+            Resolution::Deterministic,
+        ),
+        schema(
             "mixed",
-            vec![result("made", 0), result("found", 1)],
+            vec![result("made"), result("found")],
             vec![],
             vec![Effect::Create {
                 result: param("made"),
@@ -272,8 +276,52 @@ fn only_schemas_that_create_every_result_supply_labels() {
     let guest = Verdict::guest();
     let labels = actions(&labels_at(&query(&fx, &guest), &Node::new(&fx.world)));
     assert!(labels.contains(&ground("make", fx.actor, &[])));
-    for name in ["find", "mixed"] {
+    for name in ["find", "mixed", "repeated"] {
         assert!(fx.registry.schema(&id(name)).is_some());
         assert!(!labels.contains(&ground(name, fx.actor, &[])));
+    }
+}
+
+#[test]
+fn layer_zero_excludes_intent_named_rows_and_gauge_assignments() {
+    use musce_action::schema::{Clauses, Contract, GaugeRegionId, OutcomeId};
+    let fx = fixture();
+    let accepts = |contract| {
+        let action = AffordanceSchema::new(
+            id("act"),
+            "act",
+            vec![],
+            vec![],
+            contract,
+            Gate::Open,
+            Resolution::Deterministic,
+        );
+        admitted(fx.registry.state(), &action, BOTH)
+    };
+    assert!(accepts(Contract::default()));
+    let mut contract = Contract::default();
+    contract.intent.effects.push(Effect::ClearLocus {
+        entity: Term::Actor,
+    });
+    assert!(!accepts(contract));
+    let mut contract = Contract::default();
+    contract
+        .outcomes
+        .push((OutcomeId::new("miss").unwrap(), Clauses::default()));
+    assert!(!accepts(contract));
+    for effect in [
+        Effect::SetGauge {
+            entity: Term::Actor,
+            gauge: "health".into(),
+            value: GaugeRegionId::new("low").unwrap(),
+        },
+        Effect::ClearGauge {
+            entity: Term::Actor,
+            gauge: "health".into(),
+        },
+    ] {
+        let mut contract = Contract::default();
+        contract.guarantees.effects.push(effect);
+        assert!(!accepts(contract));
     }
 }

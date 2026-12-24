@@ -154,7 +154,7 @@ pass but no successor exists. Both trigger replanning. Live inputs, an admitting
 and true guards require a deterministic affordance to commit; refusal after that point is
 a contract violation, reported as an error. A contested failure triggers
 replanning from live state. A perform error stops the pursuit without replanning.
-Only schemas that create every result enter planning. Opaque affordances
+Planning admits guarantees alone and requires Create for every result. Opaque affordances
 stay outside planning. A completed search with no route lets a drive give up
 a goal. Exhaustion and the replan limit report separate outcomes.
 
@@ -191,8 +191,8 @@ This keeps the dependency direction clean:
 
 The canonical AST defines the semantics, and the normal app-facing authoring
 surface is a Rust-embedded `affordance!` description language. Its typed signature
-declares inputs and results; `requires` and `effects` construct the closed logical
-algebra; `resolution` states the execution guarantee; `execute` names an ordinary
+declares inputs. Guarantees, intent and outcome rows declare result roles
+and effects. `resolution` states the commit policy. `execute` names an ordinary
 Rust handler; and `narrate` names the typed shared narrator. Each ordered
 requirement carries the refusal reason used when it is the first failed guard. The
 procedural macro generates typed values, adapters, and registration metadata

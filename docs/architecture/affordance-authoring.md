@@ -37,7 +37,7 @@ affordance! {
             } => "You cannot reach that support.";
         }
 
-        effects {
+        guarantees {
             item.set_relation(MountedOn, support);
         }
 
@@ -69,9 +69,9 @@ conjunctive precondition. Perform reports the first failed guard in declaration
 order; the planner reads only the conditions, and the refusal prose never
 affects planning.
 
-`effects` contains unconditional planner-visible promises of every successful
-commit. Planner-eligible affordances declare every resulting containment and `Locus`
-marker change, including changes made through helpers. Effects describe final
+Only `gate`, `resolution` and `execute` are required. Omitted guards, guarantees,
+intent and outcomes are empty. Guarantees apply to every commit. Planner-eligible
+affordances declare every resulting containment and `Locus` marker change, including changes made through helpers. Effects describe final
 state. Reference `go` declares both `Actor.set_relation(Containment, destination)`
 and `Actor.set_locus(destination)`; the derived locus guarantee alone does not
 identify the immediate container. `gate` is either `Open` or `Cap(name)`. The latter adds an app-minted
@@ -154,37 +154,47 @@ Rust types and are registered idempotently. Gauge readers and regions remain
 explicit app registry setup because their evaluator behavior cannot be derived
 from a gauge's symbolic id.
 
-## Result parameters
+## Result roles and outcomes
 
-Results use function-return syntax:
+Declare each role where it applies. The macro assigns one `ParameterId` to
+each name and checks that repeated declarations agree on the sort.
 
 ```rust
 affordance! {
-    craft(material: Entity) -> (product: Entity) {
-        requires {
-            material.relation_is(ControlledBy, Actor)
-                => "You do not control that material.";
-        }
-
-        effects {
+    craft(material: Entity) {
+        guarantees { material.destroy(); }
+        intent -> (product: Entity) {
             product.create();
-            product.set_component(CraftedItem);
-            product.set_relation(ControlledBy, Actor);
+            product.set_component(Sword);
         }
-
+        outcomes {
+            success = intent;
+            inferior = intent { product.set_component(Damaged); }
+            failure -> (scrap: Entity) { scrap.create(); }
+            spoiled {}
+        }
         gate Open;
         resolution Deterministic;
-        execute musce_ref::act::craft;
-        narrate musce_ref::act::narrate_craft;
+        execute craft;
     }
 }
 ```
 
-Inputs must be bound before perform. Results cannot appear in `requires`, are
-absent from `Perform` messages and `Needs`, and must be returned on every successful
-path. Effects and narration may reference them. The planner models `product` as
-a fresh entity at the frontier, and the schema, generated types, perform
-contract, and wire distinguish and verify the result.
+Prediction combines guarantees with intent. A commit combines guarantees
+with the selected row. Both shorthand forms copy intent roles and explicit
+effects before validation. The block adds constraints. Changes to intent
+therefore change the promises of inherited rows.
+
+With named outcomes the macro generates a result enum. Each variant carries
+the guaranteed roles plus its own roles, each once. Here `Success` and
+`Inferior` carry `product`, `Failure` carries `scrap`, and `Spoiled` is a unit
+variant. An open table adds `Other { outcome: Option<OutcomeId>, ... }`
+with the guaranteed roles. Use `None` for an unnamed commit. A listed ID in
+`Other` fails encoding before narration. Use the named variant instead. Open tables
+with named rows reserve `Other` and the guaranteed field name `outcome`.
+`exhaustive outcomes` omits `Other` and requires a listed row.
+Without named outcomes the result is a struct of guaranteed fields.
+Results stay out of guards, `Perform` requests and `Needs`.
 
 Non-entity sorts use the same signature form:
 
@@ -196,8 +206,6 @@ affordance! {
                 Actor.at_locus(room);
             } => "There is no one to hear you.";
         }
-
-        effects {}
 
         gate Open;
         resolution Opaque;

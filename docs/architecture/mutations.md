@@ -168,10 +168,10 @@ not a missing feature; see the README principle.
 
 For a deterministic affordance, the shared gate and guards are the complete
 gameplay validation phase. An implementation that refuses afterward violates its
-contract. A contested implementation may resolve the valid attempt as failure
-before the first mutation. Once mutation begins, every advertised effect is an
-unconditional promise of the successful commit; threshold-triggered or delayed
-consequences belong to reactions.
+contract. A contested handler may refuse before the first mutation. A
+gameplay failure can also commit. Every commit must satisfy the guarantees
+and any promises of the reported outcome. Intent guides prediction only.
+Threshold-triggered or delayed consequences belong to reactions.
 
 A handler that still cannot complete its commit reports `Failed(diagnostic)`,
 never a refusal or a panic. The performer returns it as

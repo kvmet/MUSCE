@@ -1,9 +1,8 @@
 //! Canonical affordance schema and action values.
 //!
-//! Stable symbolic ids cross process and wire boundaries; compact parameter slots index
-//! runtime input/result arrays. The two identities are deliberately separate so
-//! reordering storage never renames an authored parameter.
+//! Inputs use positional slots. A commit binds only the roles active for its outcome.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use musce_core::EntityId;
@@ -108,6 +107,7 @@ macro_rules! symbolic_id {
 }
 
 symbolic_id!(AffordanceId, "affordance id");
+symbolic_id!(OutcomeId, "outcome id");
 symbolic_id!(ParameterId, "parameter id");
 symbolic_id!(LocalId, "local id");
 symbolic_id!(RelationId, "relation id");
@@ -193,8 +193,7 @@ pub struct Parameter {
     id: ParameterId,
     label: Box<str>,
     sort: ValueSort,
-    mode: ParameterMode,
-    slot: u16,
+    input_slot: Option<u16>,
 }
 
 impl Parameter {
@@ -202,15 +201,13 @@ impl Parameter {
         id: ParameterId,
         label: impl Into<String>,
         sort: ValueSort,
-        mode: ParameterMode,
-        slot: u16,
+        input_slot: Option<u16>,
     ) -> Result<Self, NameError> {
         Ok(Self {
             id,
             label: validate_label(label)?,
             sort,
-            mode,
-            slot,
+            input_slot,
         })
     }
 
@@ -227,11 +224,15 @@ impl Parameter {
     }
 
     pub fn mode(&self) -> ParameterMode {
-        self.mode
+        if self.input_slot.is_some() {
+            ParameterMode::Input
+        } else {
+            ParameterMode::Result
+        }
     }
 
-    pub fn slot(&self) -> u16 {
-        self.slot
+    pub fn input_slot(&self) -> Option<u16> {
+        self.input_slot
     }
 }
 
@@ -401,7 +402,7 @@ impl Formula {
     }
 }
 
-/// One unconditional successful transition promised by an affordance.
+/// One constraint on a pair of observations.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Effect {
     SetRelation {
@@ -428,6 +429,15 @@ pub enum Effect {
     ClearLocus {
         entity: Term,
     },
+    SetGauge {
+        entity: Term,
+        gauge: GaugeId,
+        value: GaugeRegionId,
+    },
+    ClearGauge {
+        entity: Term,
+        gauge: GaugeId,
+    },
     ShiftGauge {
         entity: Term,
         gauge: GaugeId,
@@ -452,6 +462,8 @@ impl Effect {
             | Effect::SetComponent { entity, .. }
             | Effect::RemoveComponent { entity, .. }
             | Effect::ClearLocus { entity }
+            | Effect::SetGauge { entity, .. }
+            | Effect::ClearGauge { entity, .. }
             | Effect::ShiftGauge { entity, .. }
             | Effect::Destroy { entity } => vec![entity],
             Effect::Create { .. } => Vec::new(),
@@ -498,6 +510,64 @@ pub enum UsagePart {
     Input(ParameterId),
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Clauses {
+    pub roles: Vec<ParameterId>,
+    pub effects: Vec<Effect>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Contract {
+    pub guarantees: Clauses,
+    pub intent: Clauses,
+    pub outcomes: Vec<(OutcomeId, Clauses)>,
+    pub exhaustive: bool,
+}
+
+pub struct Active<'a> {
+    guarantees: &'a Clauses,
+    extra: Option<&'a Clauses>,
+}
+
+impl<'a> Active<'a> {
+    pub fn roles(&self) -> impl Iterator<Item = &ParameterId> {
+        self.guarantees.roles.iter().chain(
+            self.extra
+                .into_iter()
+                .flat_map(|part| &part.roles)
+                .filter(|id| !self.guarantees.roles.contains(id)),
+        )
+    }
+
+    pub fn effects(&self) -> impl Iterator<Item = &'a Effect> {
+        self.guarantees
+            .effects
+            .iter()
+            .chain(self.extra.into_iter().flat_map(|part| &part.effects))
+    }
+}
+
+impl Contract {
+    pub fn prediction(&self) -> Active<'_> {
+        self.with(Some(&self.intent))
+    }
+
+    pub fn resolution(&self, name: Option<&OutcomeId>) -> Option<Active<'_>> {
+        let row = self.outcomes.iter().find(|(id, _)| Some(id) == name);
+        if self.exhaustive && row.is_none() {
+            return None;
+        }
+        Some(self.with(row.map(|(_, part)| part)))
+    }
+
+    pub(crate) fn with<'a>(&'a self, extra: Option<&'a Clauses>) -> Active<'a> {
+        Active {
+            guarantees: &self.guarantees,
+            extra,
+        }
+    }
+}
+
 /// The declarative, implementation-independent shape of one affordance.
 #[derive(Clone, Debug)]
 pub struct AffordanceSchema {
@@ -505,7 +575,7 @@ pub struct AffordanceSchema {
     display_name: Box<str>,
     parameters: Box<[Parameter]>,
     guards: Box<[Guard]>,
-    effects: Box<[Effect]>,
+    contract: Contract,
     gate: Gate,
     resolution: Resolution,
     discovery: Option<Box<[UsagePart]>>,
@@ -517,7 +587,7 @@ impl AffordanceSchema {
         display_name: impl Into<String>,
         parameters: impl Into<Box<[Parameter]>>,
         guards: impl Into<Box<[Guard]>>,
-        effects: impl Into<Box<[Effect]>>,
+        contract: Contract,
         gate: Gate,
         resolution: Resolution,
     ) -> Self {
@@ -526,11 +596,42 @@ impl AffordanceSchema {
             display_name: display_name.into().into_boxed_str(),
             parameters: parameters.into(),
             guards: guards.into(),
-            effects: effects.into(),
+            contract,
             gate,
             resolution,
             discovery: None,
         }
+    }
+
+    /// All results and effects apply to every commit.
+    pub fn guaranteed(
+        id: AffordanceId,
+        display_name: impl Into<String>,
+        parameters: impl Into<Box<[Parameter]>>,
+        guards: impl Into<Box<[Guard]>>,
+        effects: Vec<Effect>,
+        gate: Gate,
+        resolution: Resolution,
+    ) -> Self {
+        let parameters = parameters.into();
+        let roles = parameters
+            .iter()
+            .filter(|p| p.mode() == ParameterMode::Result)
+            .map(|p| p.id().clone())
+            .collect();
+        let contract = Contract {
+            guarantees: Clauses { roles, effects },
+            ..Contract::default()
+        };
+        Self::new(
+            id,
+            display_name,
+            parameters,
+            guards,
+            contract,
+            gate,
+            resolution,
+        )
     }
 
     pub fn with_discovery(mut self, parts: impl Into<Box<[UsagePart]>>) -> Self {
@@ -567,8 +668,8 @@ impl AffordanceSchema {
         &self.guards
     }
 
-    pub fn effects(&self) -> &[Effect] {
-        &self.effects
+    pub fn contract(&self) -> &Contract {
+        &self.contract
     }
 
     pub fn gate(&self) -> Gate {
@@ -673,25 +774,36 @@ impl Action {
     }
 }
 
-/// Values produced by a successful action, ordered by result slot.
+/// The outcome is private to the app unless its disclosure policy says otherwise.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ActionResults {
-    results: Box<[Value]>,
+    outcome: Option<OutcomeId>,
+    bindings: BTreeMap<ParameterId, Value>,
 }
 
 impl ActionResults {
-    pub fn new(results: impl Into<Box<[Value]>>) -> Self {
+    pub fn new(bindings: BTreeMap<ParameterId, Value>) -> Self {
         Self {
-            results: results.into(),
+            outcome: None,
+            bindings,
         }
+    }
+
+    pub fn with_outcome(mut self, outcome: Option<OutcomeId>) -> Self {
+        self.outcome = outcome;
+        self
     }
 
     pub fn empty() -> Self {
         Self::default()
     }
 
-    pub fn results(&self) -> &[Value] {
-        &self.results
+    pub fn outcome(&self) -> Option<&OutcomeId> {
+        self.outcome.as_ref()
+    }
+
+    pub fn bindings(&self) -> &BTreeMap<ParameterId, Value> {
+        &self.bindings
     }
 }
 
@@ -736,13 +848,12 @@ mod tests {
             id("destination"),
             "Destination room",
             ValueSort::Entity,
-            ParameterMode::Input,
-            2,
+            Some(2),
         )
         .unwrap();
         assert_eq!(parameter.id().as_str(), "destination");
         assert_eq!(parameter.label(), "Destination room");
-        assert_eq!(parameter.slot(), 2);
+        assert_eq!(parameter.input_slot(), Some(2));
     }
 
     #[test]

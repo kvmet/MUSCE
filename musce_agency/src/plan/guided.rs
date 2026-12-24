@@ -129,7 +129,7 @@ impl<'q> Query<'q> {
             .into_iter()
             .map(|successor| {
                 let mut bindings: Bindings = from.bindings.clone();
-                bindings.record(label.planned.step, schema, &successor.results);
+                bindings.record(label.planned.step, &successor.results);
                 let mut prefix = from.prefix.clone();
                 prefix.push(label.planned.clone());
                 let mut steps = from.steps.clone();

@@ -374,7 +374,7 @@ mod tests {
 
         assert_eq!(schema.resolution(), Resolution::Contested);
         assert!(matches!(
-            schema.effects(),
+            schema.contract().guarantees.effects.as_slice(),
             [Effect::SetRelation {
                 source: Term::Input(item),
                 relation,

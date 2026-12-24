@@ -24,7 +24,7 @@ Cost is not intrinsic to the affordance. The app's `Weights` reads the query's
 snapshot, the planned prefix, and the planned action, so a weight may vary by
 actor and selected inputs.
 
-The declared effects are unconditional promises of every successful action.
+Each commit owes the guarantees and the selected outcome’s promises.
 Execution does not interpret them as structural commands. The shared performer
 checks the gate and guards, then calls the app implementation to resolve the
 declared mode and commit through the `Mutation` vocabulary. A deterministic
@@ -156,12 +156,10 @@ food entity and alter a backing hunger component; its planning effects are
 event and applies no mutation.
 
 Executable-oracle tests bind the affordance's inputs and run its real
-implementation. A deterministic applicable action must commit, every result must
-have its declared sort, every advertised slot assignment must hold afterward, and
-every gauge shift must cross into a different registered region in its
-advertised direction. Contested affordances are checked across successful
-outcomes; opaque affordances have no planner contract.
-This prevents metadata from drifting from gameplay truth.
+implementation. An applicable deterministic action must commit. Every active
+role must have its declared sort. Check each guarantee and each promise of
+the reported outcome against the same commit. A promised gauge shift must
+cross into a different registered region in the specified direction.
 
 ## Guards and resolution
 
@@ -178,16 +176,15 @@ rules, but it never plans. A
 containment-cycle check belongs to the declared acyclic relation transition
 semantics, which both the planner and the mutation path enforce.
 
-Effects describe only what every successful commit guarantees. A consequence that
-fires only at a threshold or on some outcomes is a reaction to a guaranteed state
-change, not a conditional affordance effect.
+Intent describes the predicted change. A commit can contradict intent.
+Use a named outcome to describe a consequence promised only for that result.
+Use a reaction for a consequence triggered separately by a state change.
 
 ## Indexes over affordances
 
 The registry indexes affordances by id for commands, pointing, scripts, and
 the driver's dispatch. The planner walks every registered schema in id order and
-skips the schemas the admission rule rejects. The registry also builds an index
-by effect shape, which no planner reads.
+skips the schemas the admission rule rejects.
 
 ## Authoring surface
 
@@ -203,7 +200,7 @@ affordance! {
                 => "That attitude cannot be influenced.";
         }
 
-        effects {
+        guarantees {
             attitude.shift_gauge("affinity", Up);
         }
 
@@ -215,7 +212,7 @@ affordance! {
 }
 ```
 
-The procedural macro generates typed input/result structs, execution and narration
+The procedural macro generates typed inputs and result structs or enums, execution and narration
 adapters, and registration metadata, then lowers the logical declarations into the
 canonical AST. Each `requires` entry pairs a condition with its ordered execution
 refusal reason; the planner consumes the condition and ignores the prose.

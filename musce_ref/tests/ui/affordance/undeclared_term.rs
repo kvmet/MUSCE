@@ -5,7 +5,7 @@ affordance! {
         requires {
             missing.has_component(Item) => "missing";
         }
-        effects {}
+        guarantees {}
         gate Open;
         resolution Deterministic;
         execute execute_sample;

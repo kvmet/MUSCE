@@ -4,7 +4,7 @@ use musce::affordance;
 affordance! {
     sample(r#Actor: Entity) {
         requires {}
-        effects {}
+        guarantees {}
         gate Open;
         resolution Deterministic;
         execute execute_sample;

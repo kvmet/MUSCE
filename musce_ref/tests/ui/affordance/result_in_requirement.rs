@@ -1,11 +1,11 @@
 use musce::affordance;
 
 affordance! {
-    sample() -> (product: Entity) {
+    sample() {
         requires {
             product.has_component(Item) => "missing";
         }
-        effects {
+        guarantees -> (product: Entity) {
             product.create();
         }
         gate Open;

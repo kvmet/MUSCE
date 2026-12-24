@@ -16,7 +16,7 @@ use std::time::SystemTime;
 use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use musce_action::schema::{
     ActionResults, AffordanceId, AffordanceSchema, ComponentId, Condition, Effect, Formula, Guard,
-    OptionalEntity, Parameter, ParameterId, ParameterMode, RelationId, Resolution, Term, ValueSort,
+    OptionalEntity, Parameter, ParameterId, RelationId, Resolution, Term, ValueSort,
 };
 use musce_action::state::{StateRegistry, WitnessDomain};
 use musce_action::{
@@ -55,14 +55,7 @@ fn id(name: &str) -> ParameterId {
 }
 
 fn input(name: &str, slot: u16) -> Parameter {
-    Parameter::new(
-        id(name),
-        name,
-        ValueSort::Entity,
-        ParameterMode::Input,
-        slot,
-    )
-    .unwrap()
+    Parameter::new(id(name), name, ValueSort::Entity, Some(slot)).unwrap()
 }
 
 fn containment() -> RelationId {
@@ -87,7 +80,7 @@ fn schema(
     guards: Vec<Condition>,
     effects: Vec<Effect>,
 ) -> AffordanceSchema {
-    AffordanceSchema::new(
+    AffordanceSchema::guaranteed(
         AffordanceId::new(name).unwrap(),
         name,
         inputs,

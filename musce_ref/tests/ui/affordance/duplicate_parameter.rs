@@ -1,9 +1,9 @@
 use musce::affordance;
 
 affordance! {
-    sample(item: Entity) -> (item: Entity) {
+    sample(item: Entity) {
         requires {}
-        effects {}
+        guarantees -> (item: Entity) {}
         gate Open;
         resolution Deterministic;
         execute execute_sample;

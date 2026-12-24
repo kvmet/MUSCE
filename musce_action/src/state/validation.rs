@@ -21,7 +21,7 @@ impl StateRegistry {
         }
     }
 
-    pub(super) fn value_index(
+    pub(crate) fn value_index(
         &self,
         gauge: &GaugeId,
         region: &GaugeRegionId,

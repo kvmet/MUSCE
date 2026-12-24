@@ -104,7 +104,12 @@ containment in a hypothetical node and from the live world after the move.
 The actor can leave the chest outside its witness domain without changing
 the chest's contents.
 
-## Directional effects
+## Gauge effects
+
+`target.set_gauge("health", "hurt")` requires the final named reading.
+`target.clear_gauge("health")` requires absence. Both work on attributes
+and measures. A shift requires a measure. All active clauses constrain the
+same pair of readings. Repeated shifts require only one strict change.
 
 `ShiftGauge` requires a measure. A committed `Up` or `Down` shift must
 cross at least one region boundary with both readings defined. A hit
@@ -170,13 +175,11 @@ built.
 - Staying in the same region or moving oppositely is metadata drift and fails the
   oracle.
 
-`EffectOracle` snapshots actor, input, and constant subjects directly. For result
-subjects it reads all live entities once per distinct result gauge, storing only
-applicable readings by identity. After commit it resolves each result slot and
-compares that identity's before and after regions. Unrelated absent gauges are
-normal. Evaluator errors propagate. Missing selected readings fail with the effect
-index and phase. A newly created result has no before reading and cannot promise a
-shift. Only the test oracle runs these scans.
+`EffectOracle` captures potential shifts in guarantees and outcome rows.
+It reads actor, input and constant subjects directly and scans live identities
+for result subjects. The selected row determines which readings to check.
+A missing reading on a selected shift fails with the effect index and phase.
+A birth has no before reading, so registration rejects a shift on that role.
 
 ## Relation to the other docs
 

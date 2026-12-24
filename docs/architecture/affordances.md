@@ -1,7 +1,7 @@
 # Affordances, Conditions, and Effects
 
 > Status: **built.** `musce_action::schema` provides stable symbolic affordance and
-> parameter ids, separate dense parameter slots, typed values, input/result
+> parameter ids, dense input slots, results keyed by role, typed values,
 > declarations, canonical terms, formulas, effects, resolution modes, partial
 > actions, actions, and results. `musce_action::state` registers typed
 > relation/component readers, finite symbol domains, and qualitative gauge readers,
@@ -14,8 +14,8 @@
 > exposure policy, and the typed perform wire run through that registry. The
 > `affordance!` macro authors the reference `take`, `take_from`, `drop`, `put`, `eat`, `give`,
 > `go`, `say`, and `attack` affordances. Text, pointing, systems, sequences, and agency all
-> converge on the registry performer. `EffectOracle` verifies the advertised
-> post-commit effects of all reference affordances.
+> converge on the registry performer. `EffectOracle` verifies the guarantees
+> and selected outcome promises of all reference affordances.
 
 An **affordance** describes an attempt an actor can make: the values that identify
 the attempt, the world conditions under which it is applicable, the state changes
@@ -49,50 +49,27 @@ applying an action. A gift can move an item out of sight. The narrator uses
 the evidence at handoff. Only a commit publishes views to connections and
 [NPC listeners](command-dispatch.md#npc-observations).
 
-Input and result names are local identifiers, like Rust function parameter names.
-Inputs are bound before perform. Results are produced by a successful commit
-and may be referenced by effects and later route steps. Names
-carry no engine-wide semantics: `target`, `item`, `recipient`, and `fastener` are
-not members of a universal role taxonomy. Parameter order provides a compact
-runtime index and a stable display order; the engine assigns no meaning such as
-"argument zero is the patient."
-
-The canonical representation keeps a name and sort:
+Input and result names are local to an affordance. Each input has a dense
+slot in `Action.inputs`. Each result role has a stable `ParameterId`.
+`AffordanceSchema::results` lists the union of roles. A role can occur in
+several parts of the contract with the same sort.
 
 ```rust
-struct Parameter {
-    id: ParameterId,
-    name: String,
-    sort: ValueSort,
-    mode: ParameterMode, // Input | Result
-    slot: u16,           // compact within its mode
-}
-```
-
-Conditions and effects refer to `Actor` or a parameter by id. An action
-stores only its bound inputs. A successful commit returns its results:
-
-```rust
-struct Action {
-    affordance: AffordanceId,
-    actor: EntityId,
-    inputs: Box<[Value]>,
-}
-
 struct ActionResults {
-    results: Box<[Value]>,
+    outcome: Option<OutcomeId>,
+    bindings: BTreeMap<ParameterId, Value>,
 }
 ```
 
-`ParameterId` is the stable schema identity used by terms and the wire. `slot`
-indexes the dense input or result array for its mode, so result declarations do not
-leave holes in `Action.inputs`.
+`Contract` holds guarantees, intent, named outcomes and the exhaustive flag.
+Each part lists its roles and effects. Guarantees are always active. Add
+intent for prediction or the selected row at resolution. The committed
+bindings must cover exactly the active roles. A planned `ResultRef` names
+a step and a role. Only Entity roles enter planning. Text and Symbol results
+remain available to handlers, narration and disclosure policy.
 
-An input may also be affected; no separate `InOut` mode is needed. A result is
-absent from a `Perform` message and from `Needs`, cannot appear in a requirement,
-and must be produced on every successful commit. A planned action carries a
-symbolic reference (`ResultRef`) to a prior step's result until that step
-commits.
+The host sends only bound, public, visible results, in declaration order.
+The outcome ID stays inside the engine and app.
 
 The normal authoring surface is the Rust-embedded `affordance!` description
 language specified below. It assigns the compact ids and lowers its typed names
@@ -104,7 +81,7 @@ coordinate parameter ids or type-erased values.
 
 App content normally uses a procedural `affordance!` macro rather than manually
 assembling ids and type-erased values. It presents the canonical representation as
-a typed function signature with `requires`, `effects`, and an `execute` handler.
+a typed signature with guards, guarantees, intent, outcomes and an `execute` handler.
 The macro generates typed inputs/results, execution and narration adapters, and
 registration metadata.
 
@@ -169,7 +146,7 @@ Effects assign or move those same slots:
 | `RelationTarget(source, K): Option<Entity>` | equals target, unset, or differs from target | `SetRelation(source, K, target)`, `ClearRelation(source, K)` |
 | `ComponentPresent(entity, C): bool` | present or absent | `SetComponent(entity, C)`, `RemoveComponent(entity, C)` |
 | `LocusOf(entity): Option<Entity>` | equals locus, unset, or differs from locus | `SetLocus(entity, locus)`, `ClearLocus(entity)` |
-| `Gauge(entity, G, test)` | named value, presence or same-gauge comparison | `ShiftGauge(entity, G, Up/Down)` for measures |
+| `Gauge(entity, G, test)` | named value, presence or same-gauge comparison | `SetGauge`, `ClearGauge`, and, for measures, `ShiftGauge` |
 | `Exists(entity): bool` | exists or absent | `Create(result)`, `Destroy(entity)` |
 
 Relations are source-functional in the world: a source has at most one target for
@@ -245,8 +222,8 @@ also declares `Deterministic`, `Contested`, or `Opaque` resolution. For a
 deterministic affordance, bound inputs whose entity values are live plus an admitting
 gate plus true guards require a successful commit; contested failure is explicit,
 and opaque affordances do not enter planning. A handler that writes to the world and then refuses raises
-`RefusalAfterWrite`. Advertised effects are unconditional
-promises of every successful commit. A perform ends as a commit, a refusal (a
+`RefusalAfterWrite`. Every commit must establish the guarantees and the
+promises of the selected outcome. A perform ends as a commit, a refusal (a
 pre-handler block or a contested declination), or an error; the outcome table is
 in [affordance-contracts.md](affordance-contracts.md#perform-outcomes).
 
@@ -282,7 +259,7 @@ in [affordance-contracts.md](affordance-contracts.md#schema-registration).
 - [affordance-authoring.md](affordance-authoring.md): the Rust macro syntax and
   generated typed handler interface.
 - [affordance-contracts.md](affordance-contracts.md): applicability, resolution
-  modes, unconditional effects, and behavioral oracles.
+  modes, active promises and behavioral oracles.
 - [agency/affordances.md](agency/affordances.md): how app verbs instantiate this
   representation and lower actions to handlers.
 - [agency/preconditions.md](agency/preconditions.md): formula evaluation and input

@@ -539,7 +539,7 @@ mod tests {
     #[test]
     fn a_guard_evaluates_at_a_node_through_the_same_evaluator() {
         let fx = fixture();
-        let schema = AffordanceSchema::new(
+        let schema = AffordanceSchema::guaranteed(
             AffordanceId::new("test").unwrap(),
             "Test",
             Vec::new(),

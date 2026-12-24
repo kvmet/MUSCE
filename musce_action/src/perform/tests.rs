@@ -21,7 +21,13 @@ fn id(value: &str) -> AffordanceId {
 }
 
 fn parameter(value: &str, mode: ParameterMode, sort: ValueSort, slot: u16) -> Parameter {
-    Parameter::new(ParameterId::new(value).unwrap(), value, sort, mode, slot).unwrap()
+    Parameter::new(
+        ParameterId::new(value).unwrap(),
+        value,
+        sort,
+        (mode == ParameterMode::Input).then_some(slot),
+    )
+    .unwrap()
 }
 
 fn schema(
@@ -32,7 +38,7 @@ fn schema(
     gate: Gate,
     resolution: Resolution,
 ) -> AffordanceSchema {
-    AffordanceSchema::new(
+    AffordanceSchema::guaranteed(
         id(name),
         name,
         parameters,
@@ -94,8 +100,10 @@ impl AffordanceDefinition for Speak {
         TypedHandlerOutcome::committed("hello".into())
     }
 
-    fn encode_results(&self, results: &Self::Results) -> ActionResults {
-        ActionResults::new(vec![Value::text(results)])
+    fn encode_results(&self, results: &Self::Results) -> Result<ActionResults, AdapterError> {
+        Ok(ActionResults::new(
+            [(ParameterId::new("echo").unwrap(), Value::text(results))].into(),
+        ))
     }
 
     fn narrate(
@@ -149,8 +157,14 @@ impl AffordanceDefinition for BadResult {
         TypedHandlerOutcome::committed(())
     }
 
-    fn encode_results(&self, _results: &Self::Results) -> ActionResults {
-        ActionResults::new(vec![Value::Entity(EntityId(4))])
+    fn encode_results(&self, _results: &Self::Results) -> Result<ActionResults, AdapterError> {
+        Ok(ActionResults::new(
+            [(
+                ParameterId::new("text").unwrap(),
+                Value::Entity(EntityId(4)),
+            )]
+            .into(),
+        ))
     }
 
     fn narrate(
@@ -581,8 +595,8 @@ impl AffordanceDefinition for Stuck {
         TypedHandlerOutcome::failed("typed write lost")
     }
 
-    fn encode_results(&self, _results: &Self::Results) -> ActionResults {
-        ActionResults::empty()
+    fn encode_results(&self, _results: &Self::Results) -> Result<ActionResults, AdapterError> {
+        Ok(ActionResults::empty())
     }
 
     fn narrate(

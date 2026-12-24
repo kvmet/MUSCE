@@ -139,7 +139,7 @@ fn replay(query: &Query<'_>, route: &Route) {
             .into_iter()
             .find(|successor| successor.results == step.results)
             .expect("the step's outcome is a successor");
-        bindings.record(step.planned.step, schema, &successor.results);
+        bindings.record(step.planned.step, &successor.results);
         prefix.push(step.planned.clone());
         node = successor.node;
     }

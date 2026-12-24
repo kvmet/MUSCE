@@ -87,7 +87,7 @@ These hold across every subsystem:
   representation: actor plus typed inputs/results, functional state slots,
   boundary-aware derived locus, input binding, guards, resolution contracts, gates,
   and schema validation. *(Built: canonical identifiers, typed values and
-  input/result declarations, formulas/effects, partial bindings, actions,
+  input declarations, role bindings, guarantees, intent, outcome tables,
   results, typed state-reader registration, closed-condition evaluation, finite
   symbol domains, qualitative gauge regions, immutable schema/handler
   registration, structural schema validation, the shared
@@ -100,7 +100,7 @@ These hold across every subsystem:
   boundary, and path to future non-Rust front ends. *(Built and used by all
   reference gameplay affordances.)*
 - [affordance-contracts.md](affordance-contracts.md): ordered applicability
-  guards, deterministic/contested/opaque resolution, unconditional effects, and
+  guards, resolution modes, guarantees, selected outcome promises and
   executable-oracle obligations. *(Built: structural registration checks, shared
   binding/gate/guard checks, resolution enforcement, result validation, and
   post-commit typed narration, plus result-aware gauge and locus verification used

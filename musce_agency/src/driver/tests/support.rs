@@ -208,8 +208,7 @@ fn putting(world: &World) -> AffordanceRegistry {
             ParameterId::new(name).unwrap(),
             name,
             ValueSort::Entity,
-            ParameterMode::Input,
-            slot,
+            Some(slot),
         )
         .unwrap()
     };

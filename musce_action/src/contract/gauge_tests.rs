@@ -36,8 +36,7 @@ fn parameter(name: &str, mode: ParameterMode, slot: u16) -> Parameter {
         ParameterId::new(name).unwrap(),
         name,
         ValueSort::Entity,
-        mode,
-        slot,
+        (mode == ParameterMode::Input).then_some(slot),
     )
     .unwrap()
 }
@@ -86,7 +85,7 @@ fn registry(
     let mut builder = AffordanceRegistryBuilder::new(state);
     builder
         .register(
-            AffordanceSchema::new(
+            AffordanceSchema::guaranteed(
                 AffordanceId::new("shift").unwrap(),
                 "shift",
                 parameters,
@@ -144,7 +143,13 @@ fn result_gauge_compares_the_returned_existing_identity() {
             move |world| {
                 set_level(world, selected, Some(after));
                 set_level(world, unrelated, Some(25));
-                ActionResults::new(vec![Value::Entity(selected)])
+                ActionResults::new(
+                    [(
+                        ParameterId::new("selected").unwrap(),
+                        Value::Entity(selected),
+                    )]
+                    .into(),
+                )
             },
         );
         let action = action(actor);
@@ -194,7 +199,13 @@ fn result_gauge_requires_selected_readings_before_and_after() {
                     set_level(world, existing, after);
                     existing
                 };
-                ActionResults::new(vec![Value::Entity(selected)])
+                ActionResults::new(
+                    [(
+                        ParameterId::new("selected").unwrap(),
+                        Value::Entity(selected),
+                    )]
+                    .into(),
+                )
             },
         );
         let action = action(actor);
@@ -204,7 +215,9 @@ fn result_gauge_requires_selected_readings_before_and_after() {
             oracle.verify(&registry, &world, &outcome),
             Err(EffectContractError::GaugeUnreadable {
                 index: 0,
-                entity: outcome.results()[0].as_entity().unwrap(),
+                entity: outcome.bindings()[&ParameterId::new("selected").unwrap()]
+                    .as_entity()
+                    .unwrap(),
                 gauge: GaugeId::new("health"),
                 phase,
             })
@@ -213,7 +226,7 @@ fn result_gauge_requires_selected_readings_before_and_after() {
 }
 
 #[test]
-fn result_slots_share_each_gauge_scan_for_distinct_and_aliased_entities() {
+fn result_roles_share_each_gauge_scan_for_distinct_and_aliased_entities() {
     for alias in [false, true] {
         let mut world = World::new();
         let actor = spawn(&mut world, None);
@@ -242,7 +255,13 @@ fn result_slots_share_each_gauge_scan_for_distinct_and_aliased_entities() {
             move |world| {
                 set_level(world, first, Some(25));
                 set_level(world, second, Some(25));
-                ActionResults::new(vec![Value::Entity(first), Value::Entity(second)])
+                ActionResults::new(
+                    [
+                        (ParameterId::new("second").unwrap(), Value::Entity(second)),
+                        (ParameterId::new("first").unwrap(), Value::Entity(first)),
+                    ]
+                    .into(),
+                )
             },
         );
         let action = action(actor);
@@ -312,33 +331,23 @@ fn result_gauge_reports_missing_and_wrong_sort_results() {
         vec![parameter("selected", ParameterMode::Result, 0)],
         vec![shift(result("selected"), "health", GaugeDirection::Up)],
         &[("health", Arc::new(AtomicUsize::new(0)))],
-        move |_world| ActionResults::new(vec![Value::Entity(actor)]),
+        move |_world| {
+            ActionResults::new(
+                [(ParameterId::new("selected").unwrap(), Value::Entity(actor))].into(),
+            )
+        },
     );
     let oracle = EffectOracle::capture(&registry, &world, &action(actor)).unwrap();
-    assert_eq!(
+    assert!(matches!(
         oracle.verify(&registry, &world, &ActionResults::empty()),
-        Err(EffectContractError::Evaluation(
-            EvaluationError::MissingParameterValue {
-                parameter: ParameterId::new("selected").unwrap(),
-                mode: ParameterMode::Result,
-                slot: 0
-            }
-        ))
-    );
-    assert_eq!(
-        oracle.verify(
-            &registry,
-            &world,
-            &ActionResults::new(vec![Value::Text("wrong".into())])
-        ),
-        Err(EffectContractError::Evaluation(
-            EvaluationError::WrongValueSort {
-                parameter: ParameterId::new("selected").unwrap(),
-                expected: ValueSort::Entity,
-                actual: ValueSort::Text
-            }
-        ))
-    );
+        Err(EffectContractError::InvalidResults(_))
+    ));
+    let wrong =
+        ActionResults::new([(ParameterId::new("selected").unwrap(), Value::text("wrong"))].into());
+    assert!(matches!(
+        oracle.verify(&registry, &world, &wrong),
+        Err(EffectContractError::InvalidResults(_))
+    ));
 }
 
 #[test]
@@ -360,13 +369,19 @@ fn mixed_direct_and_result_shifts_report_the_failing_result_index() {
             move |world| {
                 set_level(world, actor, Some(25));
                 set_level(world, selected, after);
-                ActionResults::new(vec![Value::Entity(selected)])
+                ActionResults::new(
+                    [(
+                        ParameterId::new("selected").unwrap(),
+                        Value::Entity(selected),
+                    )]
+                    .into(),
+                )
             },
         );
         let action = action(actor);
         let oracle = EffectOracle::capture(&registry, &world, &action).unwrap();
-        assert_eq!(count.load(Ordering::SeqCst), 4);
-        assert_eq!(oracle.result_gauges[&GaugeId::new("health")].len(), 2);
+        assert_eq!(count.load(Ordering::SeqCst), 3);
+        assert_eq!(oracle.gauges.len(), 3);
         let outcome = perform(&registry, &mut world, &action);
         let expected = if after.is_some() {
             EffectContractError::GaugeDirectionNotSatisfied {
@@ -386,7 +401,7 @@ fn mixed_direct_and_result_shifts_report_the_failing_result_index() {
             }
         };
         assert_eq!(oracle.verify(&registry, &world, &outcome), Err(expected));
-        assert_eq!(count.load(Ordering::SeqCst), 6);
+        assert_eq!(count.load(Ordering::SeqCst), 5);
     }
 }
 
@@ -423,5 +438,45 @@ fn direct_subjects_still_require_readings_before_and_after() {
                 },
             })
         );
+    }
+}
+
+#[test]
+fn setting_and_clearing_a_reading_check_the_final_value() {
+    for (effect, expected) in [
+        (
+            Effect::SetGauge {
+                entity: Term::Actor,
+                gauge: "health".into(),
+                value: GaugeRegionId::new("high").unwrap(),
+            },
+            Some(25),
+        ),
+        (
+            Effect::ClearGauge {
+                entity: Term::Actor,
+                gauge: "health".into(),
+            },
+            None,
+        ),
+    ] {
+        let mut world = World::new();
+        let actor = spawn(&mut world, Some(5));
+        let registry = registry(
+            &world,
+            vec![],
+            vec![effect],
+            &[("health", Arc::new(AtomicUsize::new(0)))],
+            |_| ActionResults::empty(),
+        );
+        let oracle = EffectOracle::capture(&registry, &world, &action(actor)).unwrap();
+        assert!(matches!(
+            oracle.verify(&registry, &world, &ActionResults::empty()),
+            Err(EffectContractError::EffectNotSatisfied { .. })
+        ));
+        set_level(&mut world, actor, expected);
+        oracle
+            .verify(&registry, &world, &ActionResults::empty())
+            .unwrap();
     }
 }

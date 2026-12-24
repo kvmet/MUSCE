@@ -282,7 +282,7 @@ pub(crate) fn performed_to_wire(
         .results()
         .filter(|parameter| (policy.public_result)(ctx, schema.id(), parameter.id()))
         .filter_map(|parameter| {
-            let value = &outcome.results()[parameter.slot() as usize];
+            let value = outcome.bindings().get(parameter.id())?;
             policy.visible_value(ctx, value).then(|| WireBinding {
                 parameter: parameter.id().to_string(),
                 value: value_to_wire(value),
@@ -308,7 +308,7 @@ pub(crate) fn refusal_text(refusal: Refusal) -> String {
 mod tests {
     use super::*;
     use musce_action::schema::{
-        ActionResults, AffordanceSchema, Parameter, ParameterMode, Resolution,
+        ActionResults, AffordanceSchema, Clauses, Contract, OutcomeId, Parameter, Resolution,
     };
     use musce_action::state::StateRegistry;
     use musce_action::{AffordanceRegistryBuilder, Gate, HandlerOutcome};
@@ -352,7 +352,7 @@ mod tests {
     }
 
     #[test]
-    fn performed_results_recover_declared_ids_from_dense_slots() {
+    fn performed_results_include_only_bound_public_roles() {
         let world = World::new();
         let mut builder = AffordanceRegistryBuilder::new(StateRegistry::new());
         builder
@@ -360,22 +360,33 @@ mod tests {
                 AffordanceSchema::new(
                     AffordanceId::new("speak").unwrap(),
                     "Speak",
-                    vec![
-                        Parameter::new(
-                            ParameterId::new("reply").unwrap(),
-                            "reply",
-                            ValueSort::Text,
-                            ParameterMode::Result,
-                            0,
-                        )
-                        .unwrap(),
-                    ],
+                    ["echo", "reply"].map(|id| {
+                        Parameter::new(ParameterId::new(id).unwrap(), id, ValueSort::Text, None)
+                            .unwrap()
+                    }),
                     Vec::new(),
-                    Vec::new(),
+                    Contract {
+                        guarantees: Clauses {
+                            roles: vec![ParameterId::new("reply").unwrap()],
+                            effects: vec![],
+                        },
+                        outcomes: vec![(
+                            OutcomeId::new("loud").unwrap(),
+                            Clauses {
+                                roles: vec![ParameterId::new("echo").unwrap()],
+                                effects: vec![],
+                            },
+                        )],
+                        ..Contract::default()
+                    },
                     Gate::Open,
                     Resolution::Deterministic,
                 ),
-                |_, _| HandlerOutcome::committed(ActionResults::new(vec![Value::text("hello")])),
+                |_, _| {
+                    HandlerOutcome::committed(ActionResults::new(
+                        [(ParameterId::new("reply").unwrap(), Value::text("hello"))].into(),
+                    ))
+                },
             )
             .unwrap();
         let registry = builder.build(&world).unwrap();
@@ -383,13 +394,14 @@ mod tests {
         let verdict = Verdict::guest();
         let ctx = InteractionCtx::new(&world, &registry, action.actor(), &verdict);
         let mut policy = InteractionPolicy::none();
-        let results = ActionResults::new(vec![Value::text("hello")]);
+        let results =
+            ActionResults::new([(ParameterId::new("reply").unwrap(), Value::text("hello"))].into());
         assert!(
             performed_to_wire(&ctx, &policy, &action, &results)
                 .results
                 .is_empty()
         );
-        policy.public_result = |_, _, id| id.as_str() == "reply";
+        policy.public_result = |_, _, _| true;
         let performed = performed_to_wire(&ctx, &policy, &action, &results);
 
         assert_eq!(performed.affordance, "speak");

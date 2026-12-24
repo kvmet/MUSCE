@@ -1,11 +1,6 @@
-//! Test-time verification of the unconditional effects advertised by an
-//! affordance schema.
-//!
-//! Capture happens before execution; verification happens after a committed
-//! outcome. The oracle is deliberately separate from the performer: discovering
-//! a contract violation after mutation cannot make that mutation atomic again.
+//! Capture before resolution so a selected promise can compare both observations.
 
-use std::collections::{HashMap, HashSet, hash_map::Entry};
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use musce_core::{Containment, EntityId, Id, Locus, Walk, World};
@@ -27,6 +22,7 @@ mod locus_tests;
 pub enum EffectContractError {
     UnknownAffordance(AffordanceId),
     Evaluation(EvaluationError),
+    InvalidResults(String),
     EffectNotSatisfied {
         index: usize,
         effect: Effect,
@@ -59,6 +55,7 @@ impl fmt::Display for EffectContractError {
         match self {
             Self::UnknownAffordance(id) => write!(f, "unknown affordance {id}"),
             Self::Evaluation(error) => error.fmt(f),
+            Self::InvalidResults(reason) => f.write_str(reason),
             Self::EffectNotSatisfied { index, effect } => {
                 write!(f, "effect {index} was not satisfied: {effect:?}")
             }
@@ -114,20 +111,9 @@ impl From<EvaluationError> for EffectContractError {
 }
 
 #[derive(Clone, Debug)]
-struct GaugeBefore {
-    index: usize,
-    entity: EntityId,
-    ordinal: usize,
-}
-
-/// A pre-execution snapshot sufficient to verify every advertised effect after
-/// a successful commit.
-#[derive(Clone, Debug)]
 pub struct EffectOracle {
     action: Action,
-    effects: Box<[Effect]>,
-    gauges: Box<[GaugeBefore]>,
-    result_gauges: HashMap<GaugeId, HashMap<EntityId, usize>>,
+    gauges: HashMap<(GaugeId, EntityId), Result<Option<usize>, EvaluationError>>,
     identity_frontier: EntityId,
 }
 
@@ -140,50 +126,43 @@ impl EffectOracle {
         let schema = registry
             .schema(action.affordance())
             .ok_or_else(|| EffectContractError::UnknownAffordance(action.affordance().clone()))?;
-        let mut gauges = Vec::new();
-        let mut result_gauges = HashMap::new();
-        for (index, effect) in schema.effects().iter().enumerate() {
-            let Effect::ShiftGauge { entity, gauge, .. } = effect else {
-                continue;
-            };
-            if matches!(entity, Term::Result(_)) {
-                if let Entry::Vacant(entry) = result_gauges.entry(gauge.clone()) {
-                    let mut readings = HashMap::new();
-                    for id in world.query::<&Id>().iter() {
-                        if let Some(reading) = registry.state().read_rank(gauge, world, id.0)? {
-                            readings.insert(id.0, reading);
+        let mut gauges = HashMap::new();
+        let mut scanned = HashSet::new();
+        let contract = schema.contract();
+        for part in
+            std::iter::once(&contract.guarantees).chain(contract.outcomes.iter().map(|(_, p)| p))
+        {
+            for effect in &part.effects {
+                let Effect::ShiftGauge { entity, gauge, .. } = effect else {
+                    continue;
+                };
+                // Only the reported row and its bound subjects require these reads.
+                let mut capture = |id| {
+                    gauges
+                        .entry((gauge.clone(), id))
+                        .or_insert_with(|| registry.state().read_rank(gauge, world, id));
+                };
+                if matches!(entity, Term::Result(_)) {
+                    if scanned.insert(gauge) {
+                        for id in world.query::<&Id>().iter() {
+                            capture(id.0);
                         }
                     }
-                    entry.insert(readings);
+                } else {
+                    let value = registry
+                        .state()
+                        .resolve_ground_term(entity, schema, action, None)?;
+                    capture(
+                        value
+                            .as_entity()
+                            .ok_or_else(|| EvaluationError::ExpectedEntity(value.sort()))?,
+                    );
                 }
-                continue;
             }
-            let value = registry
-                .state()
-                .resolve_ground_term(entity, schema, action, None)?;
-            let entity = value.as_entity().ok_or_else(|| {
-                EffectContractError::Evaluation(EvaluationError::ExpectedEntity(value.sort()))
-            })?;
-            let reading = registry
-                .state()
-                .read_rank(gauge, world, entity)?
-                .ok_or_else(|| EffectContractError::GaugeUnreadable {
-                    index,
-                    entity,
-                    gauge: gauge.clone(),
-                    phase: "before execution",
-                })?;
-            gauges.push(GaugeBefore {
-                index,
-                entity,
-                ordinal: reading,
-            });
         }
         Ok(Self {
             action: action.clone(),
-            effects: schema.effects().into(),
-            gauges: gauges.into_boxed_slice(),
-            result_gauges,
+            gauges,
             identity_frontier: EntityId(world.next_id()),
         })
     }
@@ -197,8 +176,14 @@ impl EffectOracle {
         let schema = registry.schema(self.action.affordance()).ok_or_else(|| {
             EffectContractError::UnknownAffordance(self.action.affordance().clone())
         })?;
-        let mut created = HashSet::new();
-        for (index, effect) in self.effects.iter().enumerate() {
+        crate::perform::validate_results(schema, registry.state(), outcome)
+            .map_err(|e| EffectContractError::InvalidResults(e.to_string()))?;
+        let active = schema
+            .contract()
+            .resolution(outcome.outcome())
+            .expect("validated outcome");
+        let mut created = HashMap::new();
+        for (index, effect) in active.effects().enumerate() {
             match effect {
                 Effect::Create { result } => {
                     let entity = entity_value(
@@ -210,7 +195,9 @@ impl EffectOracle {
                     )?;
                     if !world.contains(entity)
                         || entity < self.identity_frontier
-                        || !created.insert(entity)
+                        || created
+                            .insert(entity, result)
+                            .is_some_and(|other| other != result)
                     {
                         return Err(EffectContractError::EffectNotSatisfied {
                             index,
@@ -218,7 +205,22 @@ impl EffectOracle {
                         });
                     }
                 }
-                Effect::ShiftGauge { .. } => self.verify_gauge(registry, world, outcome, index)?,
+                Effect::ShiftGauge { .. } => {
+                    self.verify_gauge(registry, world, outcome, index, effect)?
+                }
+                Effect::SetGauge { entity, gauge, .. } | Effect::ClearGauge { entity, gauge } => {
+                    let subject = entity_value(registry, schema, &self.action, outcome, entity)?;
+                    let expected = match effect {
+                        Effect::SetGauge { value, .. } => Some(value),
+                        _ => None,
+                    };
+                    if registry.state().read_gauge(gauge, world, subject)?.as_ref() != expected {
+                        return Err(EffectContractError::EffectNotSatisfied {
+                            index,
+                            effect: effect.clone(),
+                        });
+                    }
+                }
                 Effect::SetLocus { entity, locus } => {
                     let expected = entity_value(registry, schema, &self.action, outcome, locus)?;
                     self.verify_condition(
@@ -291,38 +293,32 @@ impl EffectOracle {
         world: &World,
         outcome: &ActionResults,
         index: usize,
+        effect: &Effect,
     ) -> Result<(), EffectContractError> {
         let Effect::ShiftGauge {
             entity,
             gauge,
             direction,
-        } = &self.effects[index]
+        } = effect
         else {
             unreachable!("only gauge effects need before readings")
         };
-        let (entity, before) = if matches!(entity, Term::Result(_)) {
-            let schema = registry
-                .schema(self.action.affordance())
-                .expect("verify established the schema");
-            let entity = entity_value(registry, schema, &self.action, outcome, entity)?;
-            let ordinal = self.result_gauges[gauge]
-                .get(&entity)
-                .copied()
-                .ok_or_else(|| EffectContractError::GaugeUnreadable {
-                    index,
-                    entity,
-                    gauge: gauge.clone(),
-                    phase: "before execution",
-                })?;
-            (entity, ordinal)
-        } else {
-            let snapshot = self
-                .gauges
-                .iter()
-                .find(|snapshot| snapshot.index == index)
-                .expect("capture snapshots every direct gauge effect");
-            (snapshot.entity, snapshot.ordinal)
-        };
+        let schema = registry
+            .schema(self.action.affordance())
+            .expect("registered action");
+        let entity = entity_value(registry, schema, &self.action, outcome, entity)?;
+        let before = self
+            .gauges
+            .get(&(gauge.clone(), entity))
+            .cloned()
+            .transpose()?
+            .flatten()
+            .ok_or_else(|| EffectContractError::GaugeUnreadable {
+                index,
+                entity,
+                gauge: gauge.clone(),
+                phase: "before execution",
+            })?;
         let after = registry
             .state()
             .read_rank(gauge, world, entity)?
@@ -433,6 +429,8 @@ fn categorical_condition(effect: &Effect) -> Condition {
         Effect::Create { .. }
         | Effect::SetLocus { .. }
         | Effect::ClearLocus { .. }
+        | Effect::SetGauge { .. }
+        | Effect::ClearGauge { .. }
         | Effect::ShiftGauge { .. } => {
             unreachable!("special effects are verified separately")
         }
@@ -444,9 +442,7 @@ mod tests {
     use musce_core::EntityBuilder;
 
     use super::*;
-    use crate::schema::{
-        AffordanceSchema, Parameter, ParameterId, ParameterMode, Resolution, Value, ValueSort,
-    };
+    use crate::schema::{AffordanceSchema, Parameter, ParameterId, Resolution, Value, ValueSort};
     use crate::state::StateRegistry;
     use crate::{AffordanceRegistryBuilder, Gate, HandlerOutcome};
 
@@ -464,19 +460,10 @@ mod tests {
         let existing = world.spawn(EntityBuilder::new()).unwrap();
         let result = ParameterId::new("product").unwrap();
         let affordance = AffordanceId::new("make").unwrap();
-        let schema = AffordanceSchema::new(
+        let schema = AffordanceSchema::guaranteed(
             affordance.clone(),
             "make",
-            vec![
-                Parameter::new(
-                    result.clone(),
-                    "product",
-                    ValueSort::Entity,
-                    ParameterMode::Result,
-                    0,
-                )
-                .unwrap(),
-            ],
+            vec![Parameter::new(result.clone(), "product", ValueSort::Entity, None).unwrap()],
             Vec::new(),
             vec![Effect::Create { result }],
             Gate::Open,
@@ -502,7 +489,9 @@ mod tests {
                 product
             }
         };
-        let outcome = ActionResults::new(vec![Value::Entity(product)]);
+        let outcome = ActionResults::new(
+            [(ParameterId::new("product").unwrap(), Value::Entity(product))].into(),
+        );
 
         oracle.verify(&registry, &world, &outcome)
     }
@@ -563,22 +552,15 @@ mod tests {
                 .collect();
             let parameters = results
                 .iter()
-                .enumerate()
-                .map(|(slot, result)| {
-                    Parameter::new(
-                        result.clone(),
-                        result.as_str(),
-                        ValueSort::Entity,
-                        ParameterMode::Result,
-                        slot as u16,
-                    )
-                    .unwrap()
+                .map(|result| {
+                    Parameter::new(result.clone(), result.as_str(), ValueSort::Entity, None)
+                        .unwrap()
                 })
                 .collect::<Vec<_>>();
             let mut builder = AffordanceRegistryBuilder::new(StateRegistry::new());
             builder
                 .register(
-                    AffordanceSchema::new(
+                    AffordanceSchema::guaranteed(
                         affordance.clone(),
                         "make pair",
                         parameters,
@@ -599,7 +581,13 @@ mod tests {
             } else {
                 world.spawn(EntityBuilder::new()).unwrap()
             };
-            let outcome = ActionResults::new(vec![Value::Entity(first), Value::Entity(second)]);
+            let outcome = ActionResults::new(
+                [
+                    (ParameterId::new("second").unwrap(), Value::Entity(second)),
+                    (ParameterId::new("first").unwrap(), Value::Entity(first)),
+                ]
+                .into(),
+            );
             let expected = if alias {
                 Err(EffectContractError::EffectNotSatisfied {
                     index: 1,

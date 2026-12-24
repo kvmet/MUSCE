@@ -93,7 +93,7 @@ affordance! {
                 item.relation_is(Containment, room);
             } => "You don't see that here.";
         }
-        effects { item.set_relation(Containment, Actor); }
+        guarantees { item.set_relation(Containment, Actor); }
         gate Open;
         resolution Contested;
         observe ItemObservations via observe_item;
@@ -111,7 +111,7 @@ affordance! {
             same_locus(Actor, target) => "You don't see that here.";
             target.gauge_at_least("health", "critical") => "That is already down.";
         }
-        effects { target.shift_gauge("health", Down); }
+        guarantees { target.shift_gauge("health", Down); }
         gate Open;
         resolution Deterministic;
         observe AttackObservations via observe_attack;
@@ -127,7 +127,7 @@ affordance! {
             item.relation_is(Containment, Actor) => "You aren't carrying that.";
             Actor.at_locus(destination) => "There is nowhere to drop it.";
         }
-        effects { item.set_relation(Containment, destination); }
+        guarantees { item.set_relation(Containment, destination); }
         gate Open;
         resolution Deterministic;
         observe ItemObservations via observe_drop;
@@ -154,7 +154,7 @@ affordance! {
                 item.has_no_component(Creature);
             } => "You can't take that.";
         }
-        effects { item.set_relation(Containment, Actor); }
+        guarantees { item.set_relation(Containment, Actor); }
         gate Open;
         resolution Contested;
         observe ContainerObservations via observe_take_from;
@@ -177,7 +177,7 @@ affordance! {
             distinct(item, container) => "You can't put that there.";
             same_locus(Actor, container) => "You don't see that here.";
         }
-        effects { item.set_relation(Containment, container); }
+        guarantees { item.set_relation(Containment, container); }
         gate Open;
         resolution Contested;
         observe ContainerObservations via observe_put;
@@ -195,7 +195,7 @@ affordance! {
                 food.has_component(Edible);
             } => "You have nothing edible to eat.";
         }
-        effects {
+        guarantees {
             food.remove_component(Edible);
             Actor.set_component(Fed);
         }
@@ -219,7 +219,7 @@ affordance! {
                 recipient.relation_is(Containment, room);
             } => "You don't see them here.";
         }
-        effects { item.set_relation(Containment, recipient); }
+        guarantees { item.set_relation(Containment, recipient); }
         gate Open;
         resolution Contested;
         observe GiveObservations via observe_give;
@@ -235,7 +235,7 @@ affordance! {
                 Actor.at_locus(room);
             } => "There is no one to hear you.";
         }
-        effects {}
+        guarantees {}
         gate Open;
         resolution Opaque;
         execute execute_say;
@@ -269,7 +269,7 @@ affordance! {
             not(exit.has_component(Locked)) => "It's locked.";
             destination.has_component(Locus) => "You can't go that way.";
         }
-        effects {
+        guarantees {
             Actor.set_relation(Containment, destination);
             Actor.set_locus(destination);
         }

@@ -189,7 +189,6 @@ pub enum EvaluationError {
     MissingParameterValue {
         parameter: ParameterId,
         mode: ParameterMode,
-        slot: u16,
     },
     WrongValueSort {
         parameter: ParameterId,
@@ -227,14 +226,9 @@ impl fmt::Display for EvaluationError {
                 f,
                 "parameter {parameter} has mode {actual:?}, expected {expected:?}"
             ),
-            EvaluationError::MissingParameterValue {
-                parameter,
-                mode,
-                slot,
-            } => write!(
-                f,
-                "missing {mode:?} value for parameter {parameter} at slot {slot}"
-            ),
+            EvaluationError::MissingParameterValue { parameter, mode } => {
+                write!(f, "missing {mode:?} value for parameter {parameter}")
+            }
             EvaluationError::WrongValueSort {
                 parameter,
                 expected,
@@ -778,13 +772,12 @@ impl StateRegistry {
     ) -> Result<Value, EvaluationError> {
         match term {
             Term::Actor => Ok(Value::Entity(action.actor())),
-            Term::Input(id) => parameter_value(id, ParameterMode::Input, schema, action.inputs()),
-            Term::Result(id) => parameter_value(
-                id,
-                ParameterMode::Result,
-                schema,
-                outcome.map(ActionResults::results).unwrap_or(&[]),
-            ),
+            Term::Input(id) => parameter_value(id, ParameterMode::Input, schema, |p| {
+                action.inputs().get(p.input_slot()? as usize)
+            }),
+            Term::Result(id) => parameter_value(id, ParameterMode::Result, schema, |_| {
+                outcome?.bindings().get(id)
+            }),
             Term::Local(id) => locals
                 .get(id)
                 .cloned()
@@ -794,11 +787,11 @@ impl StateRegistry {
     }
 }
 
-fn parameter_value(
+fn parameter_value<'a>(
     id: &ParameterId,
     expected_mode: ParameterMode,
     schema: &AffordanceSchema,
-    values: &[Value],
+    value: impl FnOnce(&crate::schema::Parameter) -> Option<&'a Value>,
 ) -> Result<Value, EvaluationError> {
     let parameter = schema
         .parameter(id)
@@ -810,14 +803,13 @@ fn parameter_value(
             actual: parameter.mode(),
         });
     }
-    let value = values
-        .get(parameter.slot() as usize)
-        .cloned()
-        .ok_or_else(|| EvaluationError::MissingParameterValue {
-            parameter: id.clone(),
-            mode: expected_mode,
-            slot: parameter.slot(),
-        })?;
+    let value =
+        value(parameter)
+            .cloned()
+            .ok_or_else(|| EvaluationError::MissingParameterValue {
+                parameter: id.clone(),
+                mode: expected_mode,
+            })?;
     if value.sort() != *parameter.sort() {
         return Err(EvaluationError::WrongValueSort {
             parameter: id.clone(),

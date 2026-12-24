@@ -167,7 +167,7 @@ impl StateRegistry {
             self.component_kind(component)
                 .map_err(|error| Abort::Error(SuccessorError::Evaluation(error)))
         };
-        for effect in schema.effects() {
+        for effect in schema.contract().prediction().effects() {
             meter.charge()?;
             match effect {
                 Effect::SetRelation {
@@ -222,7 +222,7 @@ impl StateRegistry {
                 }
                 Effect::Destroy { entity: subject } => patch.roots.push(entity(subject)?),
                 Effect::Create { .. } => {}
-                Effect::ShiftGauge { .. } => {
+                Effect::SetGauge { .. } | Effect::ClearGauge { .. } | Effect::ShiftGauge { .. } => {
                     return Err(Abort::Error(SuccessorError::UnmodeledEffect(
                         effect.clone(),
                     )));
@@ -254,7 +254,7 @@ fn creation_order<'s>(
     meter: &mut Meter,
 ) -> Charged<Vec<&'s ParameterId>> {
     let mut order = Vec::new();
-    for effect in schema.effects() {
+    for effect in schema.contract().prediction().effects() {
         meter.charge()?;
         if let Effect::Create { result } = effect {
             order.retain(|&earlier| earlier != result);
@@ -264,28 +264,23 @@ fn creation_order<'s>(
     Ok(order)
 }
 
-/// Every result slot's value: the identity `born[i]` for the Create parameter
-/// at position `i` of `created`. Result slots are dense from zero.
+/// Bind the predicted roles in Create order.
 fn bind_results(
     schema: &AffordanceSchema,
     created: &[&ParameterId],
     born: &[EntityId],
 ) -> Charged<ActionResults> {
-    let mut results: Vec<_> = schema.results().collect();
-    results.sort_by_key(|parameter| parameter.slot());
-    let values = results
-        .into_iter()
-        .map(|parameter| {
-            created
-                .iter()
-                .position(|&id| id == parameter.id())
-                .map(|at| Value::Entity(born[at]))
-                .ok_or_else(|| {
-                    Abort::Error(SuccessorError::UnmodeledResult(parameter.id().clone()))
-                })
-        })
-        .collect::<Charged<Vec<_>>>()?;
-    Ok(ActionResults::new(values))
+    let bindings: BTreeMap<_, _> = created
+        .iter()
+        .zip(born)
+        .map(|(&id, &entity)| (id.clone(), Value::Entity(entity)))
+        .collect();
+    for id in schema.contract().prediction().roles() {
+        if !bindings.contains_key(id) {
+            return Err(Abort::Error(SuccessorError::UnmodeledResult(id.clone())));
+        }
+    }
+    Ok(ActionResults::new(bindings))
 }
 
 fn link_relation(tag: &str) -> RelationId {

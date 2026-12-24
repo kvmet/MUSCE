@@ -9,6 +9,7 @@ use syn::ext::IdentExt;
 use syn::{Expr, ExprCall, ExprMethodCall, ExprPath, Ident, LitStr, Path, Result};
 
 mod discovery;
+mod outcomes;
 mod syntax;
 use syntax::{Definition, FormulaDecl, GateDecl, ParameterDecl, Sort};
 
@@ -42,12 +43,6 @@ impl<'a> Lowering<'a> {
             return Err(syn::Error::new(
                 Span::call_site(),
                 "an affordance cannot declare more than 65536 inputs",
-            ));
-        }
-        if results.len() > usize::from(u16::MAX) + 1 {
-            return Err(syn::Error::new(
-                Span::call_site(),
-                "an affordance cannot declare more than 65536 results",
             ));
         }
         let mut parameters = HashMap::new();
@@ -501,6 +496,20 @@ impl<'a> Lowering<'a> {
                     entity: #entity,
                 }))
             }
+            "set_gauge" | "clear_gauge" => {
+                let set = method == "set_gauge";
+                require_argument_count(call, if set { 2 } else { 1 })?;
+                let gauge = string_literal(args[0], "gauge id")?;
+                let fields = quote!(entity: #entity, gauge: ::musce::action::GaugeId::new(#gauge));
+                if set {
+                    let value = string_literal(args[1], "gauge value")?;
+                    Ok(quote!(::musce::action::schema::Effect::SetGauge {
+                        #fields, value: ::musce::action::schema::GaugeRegionId::new(#value).expect("validated gauge value")
+                    }))
+                } else {
+                    Ok(quote!(::musce::action::schema::Effect::ClearGauge { #fields }))
+                }
+            }
             "shift_gauge" => {
                 require_argument_count(call, 2)?;
                 let gauge = string_literal(args[0], "gauge id")?;
@@ -574,7 +583,8 @@ impl LoweredConditions {
 
 fn expand(definition: Definition) -> Result<TokenStream2> {
     validate_identifier(&definition.name, "affordance")?;
-    let mut lowering = Lowering::new(&definition.inputs, &definition.results)?;
+    let results = outcomes::roles(&definition)?;
+    let mut lowering = Lowering::new(&definition.inputs, &results)?;
 
     let mut guards = Vec::new();
     for guard in &definition.guards {
@@ -644,10 +654,7 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
         )));
     }
 
-    let mut effects = Vec::new();
-    for effect in &definition.effects {
-        effects.push(lowering.lower_effect(effect)?);
-    }
+    let contract = outcomes::contract(&definition, &mut lowering)?;
 
     let resolution = match definition.resolution.to_string().as_str() {
         "Deterministic" => quote!(::musce::action::schema::Resolution::Deterministic),
@@ -677,24 +684,13 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
         let ty = parameter.sort.rust_type();
         quote!(#visibility #name: #ty)
     });
-    let result_fields = definition.results.iter().map(|parameter| {
-        let name = &parameter.name;
-        let ty = parameter.sort.rust_type();
-        quote!(#visibility #name: #ty)
-    });
-
+    let (result_type, encode_results) = outcomes::generate(&definition, &results_name);
     let schema_parameters = definition
         .inputs
         .iter()
         .enumerate()
-        .map(|(slot, parameter)| schema_parameter(parameter, slot, ParameterMode::Input))
-        .chain(
-            definition
-                .results
-                .iter()
-                .enumerate()
-                .map(|(slot, parameter)| schema_parameter(parameter, slot, ParameterMode::Result)),
-        );
+        .map(|(slot, p)| schema_parameter(p, Some(slot as u16)))
+        .chain(results.iter().map(|p| schema_parameter(p, None)));
 
     let input_names: Vec<_> = definition.inputs.iter().map(|p| &p.name).collect();
     let action_arguments = definition.inputs.iter().map(|parameter| {
@@ -707,11 +703,6 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
         let field = &parameter.name;
         encode_value(&parameter.sort, quote!(#field))
     });
-    let result_values = definition.results.iter().map(|parameter| {
-        let field = &parameter.name;
-        encode_value(&parameter.sort, quote!(results.#field))
-    });
-
     // HashMap iteration would make expansion nondeterministic; field order follows dependency order.
     let relation_fields: Vec<_> = (0..lowering.relations.len())
         .map(|index| format_ident!("__relation_{index}"))
@@ -760,9 +751,7 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
         }
 
         #[derive(Clone, Debug, PartialEq, Eq)]
-        #visibility struct #results_name {
-            #(#result_fields,)*
-        }
+        #result_type
 
         #visibility struct #type_name {
             #(#relation_fields: ::musce::action::schema::RelationId,)*
@@ -810,7 +799,7 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
                     #display_name,
                     vec![#(#schema_parameters),*],
                     vec![#(#guards),*],
-                    vec![#(#effects),*],
+                    #contract,
                     #gate,
                     #resolution,
                 )#discovery
@@ -851,8 +840,8 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
             fn encode_results(
                 &self,
                 results: &Self::Results,
-            ) -> ::musce::action::schema::ActionResults {
-                ::musce::action::schema::ActionResults::new(vec![#(#result_values),*])
+            ) -> ::std::result::Result<::musce::action::schema::ActionResults, ::musce::action::AdapterError> {
+                Ok(#encode_results)
             }
 
             fn narrate(
@@ -868,20 +857,18 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
     })
 }
 
-fn schema_parameter(parameter: &ParameterDecl, slot: usize, mode: ParameterMode) -> TokenStream2 {
+fn schema_parameter(parameter: &ParameterDecl, slot: Option<u16>) -> TokenStream2 {
     let name = parameter.name.unraw().to_string();
     let sort = parameter.sort.schema_sort();
-    let mode = match mode {
-        ParameterMode::Input => quote!(::musce::action::schema::ParameterMode::Input),
-        ParameterMode::Result => quote!(::musce::action::schema::ParameterMode::Result),
+    let slot = match slot {
+        Some(n) => quote!(::core::option::Option::Some(#n)),
+        None => quote!(::core::option::Option::None),
     };
-    let slot = slot as u16;
     quote!(::musce::action::schema::Parameter::new(
         ::musce::action::schema::ParameterId::new(#name)
             .expect("macro-validated parameter id"),
         #name,
         #sort,
-        #mode,
         #slot,
     ).expect("macro-validated parameter declaration"))
 }

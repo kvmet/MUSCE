@@ -1,5 +1,5 @@
 error: duplicate parameter "item"
- --> tests/ui/affordance/duplicate_parameter.rs:4:30
+ --> tests/ui/affordance/duplicate_parameter.rs:6:24
   |
-4 |     sample(item: Entity) -> (item: Entity) {
-  |                              ^^^^
+6 |         guarantees -> (item: Entity) {}
+  |                        ^^^^

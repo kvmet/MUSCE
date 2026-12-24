@@ -8,7 +8,7 @@ affordance! {
                 r#Actor.has_component(musce::world::Locus);
             } => "missing locus";
         }
-        effects {}
+        guarantees {}
         gate Open;
         resolution Deterministic;
         execute execute_sample;

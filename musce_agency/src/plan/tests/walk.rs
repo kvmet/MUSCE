@@ -587,14 +587,7 @@ fn walked(query: &Query<'_>, start: Walk<'_>) -> Vec<(EntityId, Vec<Action>)> {
 }
 
 fn input(name: &str, slot: u16) -> Parameter {
-    Parameter::new(
-        param(name),
-        name,
-        ValueSort::Entity,
-        ParameterMode::Input,
-        slot,
-    )
-    .unwrap()
+    Parameter::new(param(name), name, ValueSort::Entity, Some(slot)).unwrap()
 }
 
 /// An open, input-only schema over `to` with `effects`.

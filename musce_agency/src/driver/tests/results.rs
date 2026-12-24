@@ -60,10 +60,12 @@ fn result_registry(
     builder
         .register(make, move |ctx, _| {
             let made = returns.unwrap_or_else(|| ctx.world.spawn(EntityBuilder::new()).unwrap());
-            HandlerOutcome::committed(ActionResults::new(vec![Value::Entity(made)]))
+            HandlerOutcome::committed(ActionResults::new(
+                [(ParameterId::new("made").unwrap(), Value::Entity(made))].into(),
+            ))
         })
         .unwrap();
-    let contested = AffordanceSchema::new(
+    let contested = AffordanceSchema::guaranteed(
         AffordanceId::new("mark").unwrap(),
         "mark",
         vec![entity("target", ParameterMode::Input)],
@@ -147,17 +149,17 @@ fn a_later_step_takes_the_live_created_result() {
         if interloper {
             world.spawn(EntityBuilder::new()).unwrap();
         }
-        let made = turn(
+        let commit = turn(
             &mut driver,
             &registry,
             &mut world,
             &known,
             &by(actor, "make", Vec::new()),
         );
-        let Ok(PerformOutcome::Committed(outcome)) = made else {
+        let Ok(PerformOutcome::Committed(outcome)) = commit else {
             panic!("make commits");
         };
-        let live = outcome.results()[0].as_entity().unwrap();
+        let live = outcome.bindings()[&made()].as_entity().unwrap();
         assert_eq!(live == planned, !interloper);
         let mark = action_by(actor, "mark", live);
         turn(&mut driver, &registry, &mut world, &known, &mark).unwrap();
@@ -191,14 +193,14 @@ fn a_created_result_that_is_not_fresh_is_a_mismatch() {
         &action_by(actor, "mark", old),
     );
     assert!(matches!(refused, Ok(PerformOutcome::Refused(_))));
-    let made = turn(
+    let commit = turn(
         &mut driver,
         &registry,
         &mut world,
         &known,
         &by(actor, "make", Vec::new()),
     );
-    assert!(matches!(made, Ok(PerformOutcome::Committed(_))));
+    assert!(matches!(commit, Ok(PerformOutcome::Committed(_))));
     assert_eq!(
         driver.next(
             &registry,
@@ -258,18 +260,26 @@ fn a_result_that_resolves_to_an_excluded_action_replans() {
 fn a_commit_binds_only_its_modeled_result_tuple() {
     let world = World::new();
     let registry = AffordanceRegistry::empty(&world).unwrap();
-    let modeled = vec![Value::Entity(EntityId(7))];
+    let modeled = ActionResults::new([(made(), EntityId(7).into())].into());
     for (values, supported) in [
         (modeled.clone(), true),
-        (vec![Value::Entity(EntityId(8))], false),
-        (Vec::new(), false),
-        (vec![Value::text("seven")], false),
-        (vec![modeled[0].clone(), modeled[0].clone()], false),
+        (
+            ActionResults::new([(made(), EntityId(8).into())].into()),
+            false,
+        ),
+        (ActionResults::empty(), false),
+        (
+            ActionResults::new([(made(), Value::text("seven"))].into()),
+            false,
+        ),
+        (
+            ActionResults::new([(ParameterId::new("other").unwrap(), EntityId(7).into())].into()),
+            false,
+        ),
     ] {
         let mut pursuit = Driver::new(EntityId(1), marked(), 0, u64::MAX);
         let mut turn = pending(&world, by(EntityId(1), "make", Vec::new()), modeled.clone());
         turn.step = StepId(2);
-        turn.results = vec![(made(), 0)];
         pursuit.pending = Some(turn);
         pursuit
             .remaining
@@ -277,9 +287,7 @@ fn a_commit_binds_only_its_modeled_result_tuple() {
         pursuit.record(
             &registry,
             &world,
-            &Ok(PerformOutcome::Committed(ActionResults::new(
-                values.clone(),
-            ))),
+            &Ok(PerformOutcome::Committed(values.clone())),
         );
 
         let bound = pursuit.bindings.get(StepId(2), &made());
@@ -361,24 +369,17 @@ fn a_replan_starts_with_an_empty_store() {
 }
 
 #[test]
-fn a_reference_reads_its_own_step_and_result_slot() {
+fn a_reference_reads_its_own_step_and_result_role() {
     let mut world = World::new();
     let actor = world.spawn(EntityBuilder::new()).unwrap();
     let first = ParameterId::new("first").unwrap();
     let second = ParameterId::new("second").unwrap();
-    let result = |id: &ParameterId, slot| {
-        Parameter::new(
-            id.clone(),
-            id.as_str(),
-            ValueSort::Entity,
-            ParameterMode::Result,
-            slot,
-        )
-        .unwrap()
+    let result = |id: &ParameterId| {
+        Parameter::new(id.clone(), id.as_str(), ValueSort::Entity, None).unwrap()
     };
     let pair = schema(
         "pair",
-        vec![result(&first, 0), result(&second, 1)],
+        vec![result(&first), result(&second)],
         Vec::new(),
         vec![
             Effect::Create {
@@ -403,7 +404,7 @@ fn a_reference_reads_its_own_step_and_result_slot() {
             2,
             PlanArgument::ResultRef {
                 step: StepId(1),
-                result: second,
+                result: second.clone(),
             },
         ),
     ];
@@ -423,10 +424,9 @@ fn a_reference_reads_its_own_step_and_result_slot() {
     driver.record(
         &registry,
         &world,
-        &Ok(PerformOutcome::Committed(ActionResults::new(vec![
-            Value::Entity(a),
-            Value::Entity(b),
-        ]))),
+        &Ok(PerformOutcome::Committed(ActionResults::new(
+            [(second, b.into()), (first, a.into())].into(),
+        ))),
     );
     assert_eq!(
         driver.next(

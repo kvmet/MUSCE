@@ -5,9 +5,9 @@ use musce::affordance;
 use musce::world::{Containment, EntityId, Locus};
 
 affordance! {
-    speak(text: Text) -> (echo: Text) {
+    speak(text: Text) {
         requires {}
-        effects {}
+        guarantees -> (echo: Text) {}
         gate Cap(speak_cap);
         resolution Deterministic;
         execute execute_speak;
@@ -25,8 +25,6 @@ fn execute_speak(
 
 affordance! {
     ping() {
-        requires {}
-        effects {}
         gate Open;
         resolution Opaque;
         execute execute_ping;
@@ -36,7 +34,7 @@ affordance! {
 affordance! {
     delegate(actor: Entity) {
         requires {}
-        effects {}
+        guarantees {}
         gate Open;
         resolution Deterministic;
         execute execute_delegate;
@@ -62,7 +60,7 @@ affordance! {
         item: Entity,
         target: Entity,
         missing: Entity,
-    ) -> (created: Entity) {
+    ) {
         requires {
             item.relation_is(Containment, Actor) => "relation";
             item.relation_is_not(Containment, target) => "relation inequality";
@@ -86,7 +84,7 @@ affordance! {
                 target.at_locus(locus);
             } => "far";
         }
-        effects {
+        guarantees -> (created: Entity) {
             item.set_relation(Containment, target);
             item.clear_relation(Containment);
             item.set_component(Locus);
@@ -158,7 +156,7 @@ fn raw_parameter_id_drops_the_raw_prefix() {
             requires {
                 distinct(Actor, r#actor) => "same actor";
             }
-            effects {}
+            guarantees {}
             gate Open;
             resolution Deterministic;
             execute execute_raw_input;
@@ -198,7 +196,7 @@ fn every_closed_condition_and_effect_form_emits_canonical_rust() {
     let definition = ClosedVocabulary::register(&mut StateRegistry::new()).unwrap();
     let schema = definition.schema();
     assert_eq!(schema.guards().len(), 15);
-    assert_eq!(schema.effects().len(), 9);
+    assert_eq!(schema.contract().guarantees.effects.len(), 9);
 }
 
 #[test]
@@ -213,7 +211,7 @@ fn discovery_keeps_typed_choices_and_only_derives_forward_reads() {
         label(target: Entity, text: Text, style: Symbol("style")) {
             discover "label {target} {text} {style}";
             requires {}
-            effects {}
+            guarantees {}
             gate Open;
             resolution Deterministic;
             execute label;
@@ -227,7 +225,7 @@ fn discovery_keeps_typed_choices_and_only_derives_forward_reads() {
         hide(target: Entity, item: Entity) {
             discover "hide {target}";
             requires { item.relation_is(Containment, Actor) => "Not held."; }
-            effects {}
+            guarantees {}
             gate Open;
             resolution Deterministic;
             execute hide;

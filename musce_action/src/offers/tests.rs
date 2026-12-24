@@ -3,8 +3,8 @@ use musce_core::{Containment, EntityId, Locus, World};
 
 use crate::schema::{
     AffordanceId, AffordanceSchema, ComponentId, Condition, Formula, Guard, OptionalEntity,
-    Parameter, ParameterBinding, ParameterId, ParameterMode, PartialAction, RelationId, Resolution,
-    Term, Value, ValueSort,
+    Parameter, ParameterBinding, ParameterId, PartialAction, RelationId, Resolution, Term, Value,
+    ValueSort,
 };
 use crate::state::StateRegistry;
 use crate::{
@@ -40,7 +40,7 @@ fn fixture(
     let recipient_component: ComponentId = state.register_component::<Locus>().unwrap();
     let item_id = id("item");
     let recipient_id = id("recipient");
-    let schema = AffordanceSchema::new(
+    let schema = AffordanceSchema::guaranteed(
         AffordanceId::new("give").unwrap(),
         "Give",
         vec![
@@ -50,18 +50,10 @@ fn fixture(
                 recipient_id.clone(),
                 "recipient",
                 ValueSort::Entity,
-                ParameterMode::Input,
-                1,
+                Some(1),
             )
             .unwrap(),
-            Parameter::new(
-                item_id.clone(),
-                "item",
-                ValueSort::Entity,
-                ParameterMode::Input,
-                0,
-            )
-            .unwrap(),
+            Parameter::new(item_id.clone(), "item", ValueSort::Entity, Some(0)).unwrap(),
         ],
         vec![
             Guard::new(

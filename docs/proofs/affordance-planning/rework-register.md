@@ -216,11 +216,15 @@ time limit or obligation to keep trying.
 1. Check reader and weight conformance before using
    [canonical allocation](x1-02-planning.md#x1-t24-canonical-allocation-is-conditional).
    Prove any estimator cuts and travel compression against X1 before reuse.
-2. Implement and formalize Sections 2 and 3. Establish production
+2. Continue Section 2 at X1-D2.3 and implement Section 3. Establish production
    correspondence separately. The Rust driver still requires prediction
    support for every commit.
 
 ### Extension 1 proof evidence
+
+[Declarations](lean-coverage.md#x1-declarations) cover selection, roles and joint
+clauses. The [authoring syntax](../../architecture/affordance-authoring.md#result-roles-and-outcomes)
+expands intent inheritance before registration.
 
 The [X1 bounded checks](x1-03-proof.md#evidence-and-limits) exercise
 revalidation, observed achievement and progress under interference.

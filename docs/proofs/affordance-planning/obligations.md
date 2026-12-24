@@ -48,7 +48,8 @@ and live and modeled Rust tests for X1-T1.1 through X1-T1.3, reviewed
 with inventory transfer. Each app still owes reader conformance.
 
 [Transitions](x1-02-transitions.md) and [planning](x1-02-planning.md)
-are reviewed on paper with bounded checks. Lean and Rust remain open.
+have reviewed [declarations](lean-coverage.md#x1-declarations) in Lean and Rust.
+X1 successor construction and search remain open.
 
 - O1 and S2 require stable opaque projections, complete reader dependencies
   and fixed fields. X1-T2.1 and X1-T2.2 cover the frame and core projection.

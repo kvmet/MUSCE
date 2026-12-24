@@ -130,7 +130,9 @@ impl Query<'_> {
                 continue;
             };
             let rows = schema
-                .effects()
+                .contract()
+                .guarantees
+                .effects
                 .iter()
                 .map(|effect| {
                     self.row(

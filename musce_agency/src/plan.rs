@@ -61,14 +61,12 @@ impl Bindings {
         self.0.insert((step, result), entity);
     }
 
-    /// Add every declared result of `step`. An admitted schema declares only
-    /// Entity results, and `successors` binds every one of them.
-    pub fn record(&mut self, step: StepId, schema: &AffordanceSchema, outcome: &ActionResults) {
-        for result in schema.results() {
-            let value = outcome.results()[usize::from(result.slot())]
-                .as_entity()
-                .expect("an admitted schema's results are Entity values");
-            self.0.insert((step, result.id().clone()), value);
+    /// Only Entity roles from the validated tuple can be referenced by later steps.
+    pub fn record(&mut self, step: StepId, outcome: &ActionResults) {
+        for (role, value) in outcome.bindings() {
+            if let Value::Entity(entity) = value {
+                self.bind(step, role.clone(), *entity);
+            }
         }
     }
 }
@@ -184,24 +182,34 @@ fn admitted(state: &StateRegistry, schema: &AffordanceSchema, policy: Resolution
         Resolution::Contested => policy.contested,
         Resolution::Opaque => false,
     };
-    mode && schema
-        .parameters()
-        .iter()
-        .all(|parameter| *parameter.sort() == ValueSort::Entity)
-        // Registration requires distinct Create targets, each a declared result.
-        && schema.results().count() == schema.effects().iter().filter(|effect| matches!(effect, Effect::Create { .. })).count()
-        && schema.guards().iter().all(|guard| layer0(guard.formula()))
-        && !schema
-            .effects()
+    let contract = schema.contract();
+    let effects = &contract.guarantees.effects;
+    mode && contract.outcomes.is_empty()
+        && contract.intent.roles.is_empty()
+        && contract.intent.effects.is_empty()
+        && schema
+            .parameters()
             .iter()
-            .any(|effect| matches!(effect, Effect::ShiftGauge { .. }))
+            .all(|p| p.sort() == &ValueSort::Entity)
+        && schema.results().all(|p| {
+            effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::Create {result} if result == p.id()))
+        })
+        && schema.guards().iter().all(|guard| layer0(guard.formula()))
+        && !effects.iter().any(|effect| {
+            matches!(
+                effect,
+                Effect::ShiftGauge { .. } | Effect::SetGauge { .. } | Effect::ClearGauge { .. }
+            )
+        })
         && pinned(state, schema)
 }
 
 /// Whether each relation-presence constraint has a `SetRelation` on the same
 /// source term and relation, compared as written.
 fn pinned(state: &StateRegistry, schema: &AffordanceSchema) -> bool {
-    schema.effects().iter().all(|effect| {
+    schema.contract().guarantees.effects.iter().all(|effect| {
         let Effect::SetComponent { entity, component } = effect else {
             return true;
         };
@@ -211,7 +219,7 @@ fn pinned(state: &StateRegistry, schema: &AffordanceSchema) -> bool {
         let ComponentKind::RelationLink(tag) = kind else {
             return true;
         };
-        schema.effects().iter().any(|other| {
+        schema.contract().guarantees.effects.iter().any(|other| {
             matches!(other, Effect::SetRelation { source, relation, .. }
                 if source == entity && relation.as_str() == tag)
         })
@@ -291,8 +299,8 @@ impl Query<'_> {
         let mut references = Vec::new();
         for occurrence in prefix {
             let schema = self.schema(&occurrence.affordance)?;
-            for result in schema.results() {
-                references.push((occurrence.step, result.id().clone()));
+            for role in schema.contract().prediction().roles() {
+                references.push((occurrence.step, role.clone()));
             }
         }
         let step = StepId(prefix.len());
@@ -303,7 +311,7 @@ impl Query<'_> {
                 continue;
             }
             let mut inputs: Vec<_> = schema.inputs().collect();
-            inputs.sort_by_key(|parameter| parameter.slot());
+            inputs.sort_by_key(|parameter| parameter.input_slot());
             let knowns: Vec<&[EntityId]> = inputs
                 .iter()
                 .map(|parameter| {
@@ -492,7 +500,9 @@ impl Query<'_> {
                 }
                 named.extend(
                     schema
-                        .effects()
+                        .contract()
+                        .guarantees
+                        .effects
                         .iter()
                         .flat_map(Effect::terms)
                         .filter_map(entity_constant),
@@ -587,7 +597,7 @@ impl Query<'_> {
             let next_prefix = [prefix, std::slice::from_ref(&label.planned)].concat();
             for successor in successors {
                 let mut next_bindings = bindings.clone();
-                next_bindings.record(label.planned.step, schema, &successor.results);
+                next_bindings.record(label.planned.step, &successor.results);
                 let next_steps = [
                     steps,
                     &[RouteStep {

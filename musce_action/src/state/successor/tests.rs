@@ -6,7 +6,7 @@ use musce_core::{Cascade, Containment, Controls, Description, EntityBuilder, Foc
 use musce_core::{NamedComponent, RelTarget, Relation, World};
 
 use super::*;
-use crate::schema::{AffordanceId, Parameter, ParameterMode, Resolution, Value, ValueSort};
+use crate::schema::{AffordanceId, Parameter, Resolution, Value, ValueSort};
 use crate::{Abort, Gate, GaugeDirection, GaugeId, Meter};
 
 mod create;
@@ -278,25 +278,15 @@ fn binding(effects: &[TestEffect]) -> Vec<(usize, usize)> {
 }
 
 /// The schema of `effects`, with one result parameter per created parameter,
-/// in slots by parameter index.
+/// ordered by parameter index.
 fn schema_of(fx: &Fixture, effects: &[TestEffect]) -> AffordanceSchema {
     let mut created: Vec<usize> = binding(effects).iter().map(|&(p, _)| p).collect();
     created.sort();
     let results: Vec<Parameter> = created
         .iter()
-        .enumerate()
-        .map(|(slot, &p)| {
-            Parameter::new(
-                made(p),
-                "made",
-                ValueSort::Entity,
-                ParameterMode::Result,
-                slot as u16,
-            )
-            .unwrap()
-        })
+        .map(|&p| Parameter::new(made(p), "made", ValueSort::Entity, None).unwrap())
         .collect();
-    AffordanceSchema::new(
+    AffordanceSchema::guaranteed(
         AffordanceId::new("test").unwrap(),
         "Test",
         results,
@@ -317,9 +307,9 @@ fn sparse(fx: &Fixture, effects: &[TestEffect]) -> Vec<Full> {
     let action = Action::new(schema.id().clone(), fx.ids[0], Vec::new());
     let mut expected = binding(effects);
     expected.sort();
-    let expected: Vec<Value> = expected
+    let expected: BTreeMap<_, _> = expected
         .into_iter()
-        .map(|(_, e)| Value::Entity(fx.ids[e]))
+        .map(|(p, e)| (made(p), Value::Entity(fx.ids[e])))
         .collect();
     let root = Node::new(&fx.world);
     let mut out: Vec<Full> = fx
@@ -329,8 +319,8 @@ fn sparse(fx: &Fixture, effects: &[TestEffect]) -> Vec<Full> {
         .iter()
         .map(|successor| {
             assert_eq!(
-                successor.results.results(),
-                &expected[..],
+                successor.results.bindings(),
+                &expected,
                 "effects {effects:?}"
             );
             read(fx, &successor.node)
@@ -678,7 +668,7 @@ fn unmodeled_effects_are_errors() {
         gauge: GaugeId::new("length"),
         direction: GaugeDirection::Up,
     };
-    let schema = AffordanceSchema::new(
+    let schema = AffordanceSchema::guaranteed(
         AffordanceId::new("test").unwrap(),
         "Test",
         Vec::new(),
@@ -704,7 +694,7 @@ fn unmodeled_effects_are_errors() {
 #[test]
 fn a_budget_too_small_for_the_construction_is_exhausted() {
     let fx = fixture([None, Some(0), Some(1)], [None; 3], false);
-    let schema = AffordanceSchema::new(
+    let schema = AffordanceSchema::guaranteed(
         AffordanceId::new("test").unwrap(),
         "Test",
         Vec::new(),

@@ -286,6 +286,13 @@ impl StateRegistry {
         world.gauge(self, gauge, entity)
     }
 
+    pub(crate) fn gauge_size(&self, gauge: &GaugeId) -> Result<usize, EvaluationError> {
+        self.gauges
+            .get(gauge)
+            .map(|entry| entry.values.len())
+            .ok_or_else(|| EvaluationError::UnknownGauge(gauge.clone()))
+    }
+
     pub(crate) fn read_rank(
         &self,
         gauge: &GaugeId,

@@ -129,23 +129,14 @@ fn drawn_schema(draw: &mut Draw, name: &str) -> AffordanceSchema {
     let mut terms = vec![Term::Actor];
     for (slot, input) in ["x", "y"].into_iter().enumerate().take(draw.below(3)) {
         parameters.push(
-            Parameter::new(
-                param(input),
-                input,
-                ValueSort::Entity,
-                ParameterMode::Input,
-                slot as u16,
-            )
-            .unwrap(),
+            Parameter::new(param(input), input, ValueSort::Entity, Some(slot as u16)).unwrap(),
         );
         terms.push(Term::Input(param(input)));
     }
     let guard_terms = terms.clone();
     let mut effects = Vec::new();
     if draw.one_in(3) {
-        parameters.push(
-            Parameter::new(param("r"), "r", ValueSort::Entity, ParameterMode::Result, 0).unwrap(),
-        );
+        parameters.push(Parameter::new(param("r"), "r", ValueSort::Entity, None).unwrap());
         effects.push(Effect::Create { result: param("r") });
         terms.push(Term::Result(param("r")));
     }
@@ -233,7 +224,7 @@ fn walked_goal(
         }
         let at = draw.below(successors.len());
         let successor = successors.into_iter().nth(at).unwrap();
-        bindings.record(label.planned.step, schema, &successor.results);
+        bindings.record(label.planned.step, &successor.results);
         prefix.push(label.planned);
         earlier.push(std::mem::replace(&mut node, successor.node));
     }
@@ -289,7 +280,7 @@ fn drawn_scenes_agree_with_the_reference_search() {
     let (mut scenes, mut none) = (0, 0);
     let mut lengths = [0; 4];
     let mut relevance = Relevance::default();
-    for _ in 0..1000 {
+    for _ in 0..1200 {
         let Some((scene, horizon, goal_terms, mut goal)) = drawn_scene(&mut draw) else {
             continue;
         };
@@ -468,7 +459,7 @@ fn relevance_agrees(query: &Query<'_>, draw: &mut Draw) -> Relevance {
         }
         let at = draw.below(successors.len());
         let successor = successors.into_iter().nth(at).unwrap();
-        bindings.record(label.planned.step, schema, &successor.results);
+        bindings.record(label.planned.step, &successor.results);
         prefix.push(label.planned);
         node = successor.node;
     }
@@ -478,7 +469,10 @@ fn relevance_agrees(query: &Query<'_>, draw: &mut Draw) -> Relevance {
 /// values than its Known list.
 fn binds_a_first_input(query: &Query<'_>, node: &Node<'_>) -> bool {
     query.registry.schemas().any(|schema| {
-        let Some(first) = schema.inputs().min_by_key(|parameter| parameter.slot()) else {
+        let Some(first) = schema
+            .inputs()
+            .min_by_key(|parameter| parameter.input_slot())
+        else {
             return false;
         };
         let known = query
