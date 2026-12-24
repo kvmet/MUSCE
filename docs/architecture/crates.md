@@ -93,7 +93,7 @@
 - `musce_ref`: the reference app and the worked example of standing an app up on
   the engine. Owns the bare verbs (`look`, `examine`/`x`, `read`, `inscribe`,
   `inventory`/`i`, `go` sequences, bare directions, `stop`, `sethome`,
-  `take`, `drop`, `put`, `eat`, `give`,
+  `take`/`get`, `drop`, `put`, `eat`, `give`,
   `pilot`, `release`, `say`, `tell`, `wave`, `attack`/`kill`, `help`) and the
   admin/builder verbs
   (`@tel`/`@goto`/`@summon`/`@create`/`@dig`/`@set`/`@destroy`/`@purge`/`@possess`/`@unpossess`)
@@ -113,7 +113,7 @@
   the `Readable` book (the first cold-content consumer: a resident entity holds only
   the cold key, `read` fetches its text and `inscribe` overwrites it through the
   engine's async cold-op path, decoded by a UTF-8 `decode_cold`),
-  the takeable rule, the control rule, and the app-owned canonical `take`, `drop`,
+  the takeable rule, the control rule, and the app-owned canonical `take`, `take_from`, `drop`,
   `put`, `eat`, `give`, `go`, and `attack` affordances (including the `Locked`-exit
   guard and per-witness narration shared by commands, agency, wanderers, and sequences), the
   code-seeded starter world (with a controllable drone), the `@play` actor policy,

@@ -78,6 +78,7 @@ pub fn commands() -> CommandTable {
     t.register_cancel("stop", stop);
     t.register("sethome", Gate::Open, crate::home::sethome);
     t.register("take", Gate::Open, take);
+    t.register("get", Gate::Open, take);
     t.register("drop", Gate::Open, drop);
     t.register("put", Gate::Open, put);
     t.register("eat", Gate::Open, eat);
@@ -103,7 +104,7 @@ pub fn help(ctx: &mut Ctx, _args: &str) {
          inscribe <thing> <words>, inventory (or i), \
          go <exit> [exit ...] (quote names like \"garden gate\") or a single direction, \
          stop, sethome, go home, \
-         take <item>, drop <item>, \
+         take <item> [from <container>] (or get), drop <item>, \
          put <item> in <container>, eat <food>, give <item> to <someone>, \
          pilot <thing>, release, say <message>, tell <someone> <message>, \
          wave (or wave at <someone>), attack <thing> (or kill), help.",

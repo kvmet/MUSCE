@@ -97,7 +97,7 @@ These hold across every subsystem:
   sequences, and agency are migrated.)*
 - [affordance-authoring.md](affordance-authoring.md): the Rust `affordance!`
   description language, generated typed handler interface, closed-vocabulary
-  boundary, and path to future non-Rust front ends. *(Built and used by all seven
+  boundary, and path to future non-Rust front ends. *(Built and used by all
   reference gameplay affordances.)*
 - [affordance-contracts.md](affordance-contracts.md): ordered applicability
   guards, deterministic/contested/opaque resolution, unconditional effects, and

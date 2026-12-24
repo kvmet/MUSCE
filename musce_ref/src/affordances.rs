@@ -31,6 +31,7 @@ pub(crate) fn build(
     state.register_component::<Shiny>()?;
     register_health_gauge(&mut state)?;
     let take = Take::register(&mut state)?;
+    let take_from = TakeFrom::register(&mut state)?;
     let drop = Drop::register(&mut state)?;
     let put = Put::register(&mut state)?;
     let eat = Eat::register(&mut state)?;
@@ -39,6 +40,7 @@ pub(crate) fn build(
     let attack = Attack::register(&mut state)?;
     let mut builder = AffordanceRegistryBuilder::new(state);
     builder.register_typed(take)?;
+    builder.register_typed(take_from)?;
     builder.register_typed(drop)?;
     builder.register_typed(put)?;
     builder.register_typed(eat)?;
@@ -83,7 +85,10 @@ affordance! {
                 not(item.has_component(Player));
                 not(item.has_component(Creature));
             } => "You can't take that.";
-            same_locus(Actor, item) => "You don't see that here.";
+            exists(room: Entity) {
+                Actor.at_locus(room);
+                item.relation_is(Containment, room);
+            } => "You don't see that here.";
         }
         effects { item.set_relation(Containment, Actor); }
         gate Open;
@@ -129,6 +134,33 @@ affordance! {
 }
 
 affordance! {
+    pub(crate) take_from(item: Entity, container: Entity) {
+        discover "take {item} from {container}";
+        requires {
+            all {
+                container.has_component(Container);
+                container.has_no_component(Locus);
+                container.has_no_component(Player);
+                container.has_no_component(Creature);
+            } => "You can't take things from that.";
+            same_locus(Actor, container) => "You don't see that here.";
+            item.relation_is(Containment, container) => "You don't see that inside.";
+            all {
+                item.has_no_component(Locus);
+                item.has_no_component(Player);
+                item.has_no_component(Creature);
+            } => "You can't take that.";
+        }
+        effects { item.set_relation(Containment, Actor); }
+        gate Open;
+        resolution Contested;
+        observe ContainerObservations via observe_take_from;
+        execute execute_take_from;
+        narrate narrate_take_from;
+    }
+}
+
+affordance! {
     pub(crate) put(item: Entity, container: Entity) {
         discover "put {item} in {container}";
         requires {
@@ -139,7 +171,7 @@ affordance! {
         effects { item.set_relation(Containment, container); }
         gate Open;
         resolution Contested;
-        observe PutObservations via observe_put;
+        observe ContainerObservations via observe_put;
         execute execute_put;
         narrate narrate_put;
     }
@@ -417,31 +449,89 @@ fn narrate_eat(
     narrate_item(ctx, observations, "eat", Activity::Ate);
 }
 
-pub(crate) struct PutObservations {
+pub(crate) struct ContainerObservations {
     item_for_actor: String,
     container_for_actor: String,
     witnesses: Witnesses<(String, String)>,
 }
 
-fn observe_put(world: &World, actor: EntityId, inputs: &PutInputs) -> PutObservations {
+fn observe_put(world: &World, actor: EntityId, inputs: &PutInputs) -> ContainerObservations {
+    container_observations(world, actor, inputs.item, inputs.container)
+}
+
+fn observe_take_from(
+    world: &World,
+    actor: EntityId,
+    inputs: &TakeFromInputs,
+) -> ContainerObservations {
+    container_observations(world, actor, inputs.item, inputs.container)
+}
+
+fn container_observations(
+    world: &World,
+    actor: EntityId,
+    item: EntityId,
+    container: EntityId,
+) -> ContainerObservations {
     let sight = Sight::new(world, actor);
-    PutObservations {
-        item_for_actor: sight.display_name(inputs.item),
-        container_for_actor: sight.display_name(inputs.container),
+    ContainerObservations {
+        item_for_actor: sight.display_name(item),
+        container_for_actor: sight.display_name(container),
         witnesses: Witnesses::capture(world, actor, &[], |sight| {
-            (
-                sight.display_name(inputs.item),
-                sight.display_name(inputs.container),
-            )
+            (sight.display_name(item), sight.display_name(container))
         }),
     }
+}
+
+pub(crate) fn take_source(world: &World, container: EntityId) -> bool {
+    world.has::<Container>(container)
+        && !world.has::<Locus>(container)
+        && !world.has::<Creature>(container)
+        && !world.has::<Player>(container)
+}
+
+fn execute_take_from(
+    ctx: &mut PerformCtx<'_>,
+    inputs: &TakeFromInputs,
+) -> TypedHandlerOutcome<TakeFromResults> {
+    if !crate::names::in_reach(ctx.world, ctx.actor(), inputs.container) {
+        return TypedHandlerOutcome::refused("You can't reach that.");
+    }
+    execute_move(
+        ctx,
+        inputs.item,
+        ctx.actor(),
+        TakeFromResults {},
+        "You can't take that.",
+    )
+}
+
+fn narrate_take_from(
+    ctx: &mut NarrationCtx<'_>,
+    _inputs: &TakeFromInputs,
+    _results: &TakeFromResults,
+    observations: &ContainerObservations,
+) {
+    ctx.emit_self(
+        EventKind::Feedback,
+        format!(
+            "You take {} from {}.",
+            observations.item_for_actor, observations.container_for_actor
+        ),
+    );
+    observations
+        .witnesses
+        .narrate(ctx, |(item, container)| Activity::TookFrom {
+            item: item.clone(),
+            container: container.clone(),
+        });
 }
 
 fn narrate_put(
     ctx: &mut NarrationCtx<'_>,
     _inputs: &PutInputs,
     _results: &PutResults,
-    observations: &PutObservations,
+    observations: &ContainerObservations,
 ) {
     ctx.emit_self(
         EventKind::Feedback,
@@ -692,6 +782,14 @@ mod tests {
             PerformOutcome::Committed(_)
         ));
 
+        assert!(matches!(
+            perform(
+                &mut fixture.world,
+                &take_from_action(fixture.actor, fixture.item, container)
+            ),
+            PerformOutcome::Committed(_)
+        ));
+
         let mut fixture = self::fixture();
         fixture.world.insert(fixture.item, Edible).unwrap();
         fixture
@@ -793,6 +891,40 @@ mod tests {
             fixture.world.container_of(fixture.item),
             Some(fixture.elsewhere)
         );
+    }
+
+    #[test]
+    fn take_from_rechecks_the_item_and_the_containers_reach() {
+        let mut f = fixture();
+        let other = crate::witness(&mut f.world, f.origin);
+        let chest = spawn(&mut f.world, |b| {
+            b.add(Container);
+        });
+        f.world.move_entity(chest, f.origin).unwrap();
+        let action = take_from_action(f.actor, f.item, chest);
+        assert!(matches!(
+            perform(&mut f.world, &action),
+            PerformOutcome::Refused(_)
+        ));
+        f.world.move_entity(f.item, chest).unwrap();
+        f.world.move_entity(chest, other).unwrap();
+        assert!(matches!(
+            perform(&mut f.world, &action),
+            PerformOutcome::Refused(_)
+        ));
+        assert_eq!(f.world.container_of(f.item), Some(chest));
+    }
+
+    #[test]
+    fn floor_take_cannot_reach_into_another_inventory() {
+        let mut f = fixture();
+        let other = crate::witness(&mut f.world, f.origin);
+        f.world.move_entity(f.item, other).unwrap();
+        assert!(matches!(
+            perform(&mut f.world, &take_action(f.actor, f.item)),
+            PerformOutcome::Refused(_)
+        ));
+        assert_eq!(f.world.container_of(f.item), Some(other));
     }
 
     #[test]

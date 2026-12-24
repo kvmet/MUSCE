@@ -29,6 +29,11 @@ For `go {exit}` the exit's `LeadsTo` relation supplies the destination. For
 guard checks but stays out of parameter declarations, bindings and candidates.
 The registry rejects a client binding for a private input.
 
+For `take_from`, selecting an item inside a reachable container binds the
+source from direct containment. Selecting the container offers a choice of
+its visible, takeable contents. The app hides retrieval when there are no
+eligible choices. The performer rechecks the source before moving the item.
+
 ## Classification
 
 Offer enumeration and `examine` are private reads. Neither changes the world,

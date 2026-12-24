@@ -132,7 +132,8 @@ are one `Move`:
 
 | Verb | Mutation | Destination it computes | Rule |
 |------|----------|------------------------|------|
-| `take <i>` | `Move` | into me | reachable and takeable |
+| `take <i>` | `Move` | into me | takeable and on the room floor |
+| `take <i> from <c>` | `Move` | into me | takeable and directly in a reachable container |
 | `drop <i>` | `Move` | into my container (room) | I hold it |
 | `give <i> <who>` | `Move` | into `who` | recipient accepts |
 | `put <i> <c>` | `Move` | into container `c` | reachable, `c` accepts |
@@ -143,7 +144,7 @@ are one `Move`:
 | `@destroy <t>` | `Destroy` | `despawn(t)` | admin |
 | `@dig <dir> [name]` | `Create` + `Relate` | spawn a room (a `Locus`), then `Create` + `Relate` an exit entity each way | admin |
 
-The reference `take`, `drop`, `put`, `eat`, `give`, and `go` rows are app-defined
+The reference `take`, `take_from`, `drop`, `put`, `eat`, `give`, and `go` rows are app-defined
 canonical affordances. Admin rows intentionally remain direct privileged uses of
 `apply`.
 

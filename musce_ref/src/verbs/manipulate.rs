@@ -5,22 +5,52 @@ use musce::action::Ctx;
 
 use crate::names::{self, Scope};
 
-/// `take <item>`: pick a reachable thing up off the floor into the actor's hands.
-/// The verb owns the parse and the room-scoped name resolution; the resulting
-/// action is performed through the same canonical registry used by
-/// pointing, systems, and agency.
+/// `take <item> [from <container>]` and `get` search one level only.
 pub fn take(ctx: &mut Ctx, args: &str) {
-    if args.trim().is_empty() {
+    let args = args.trim();
+    if args.is_empty() {
         ctx.refuse("Take what?");
         return;
     }
-    let Some(target) = names::resolve(ctx.world, ctx.actor(), Scope::Room, args) else {
-        ctx.refuse("You don't see that here.");
-        return;
+    let actor = ctx.actor();
+    let action = if let Some((item, source)) = split_from(args) {
+        if item.is_empty() || source.is_empty() {
+            ctx.refuse("Take what from where? (take <item> from <container>)");
+            return;
+        }
+        let Some(container) = names::reachable(ctx.world, actor, source) else {
+            ctx.refuse("You don't see that here.");
+            return;
+        };
+        if !crate::affordances::take_source(ctx.world, container) {
+            ctx.refuse("You can't take things from that.");
+            return;
+        }
+        let Some(item) = names::resolve(ctx.world, actor, Scope::Inside(container), item) else {
+            ctx.refuse("You don't see that inside.");
+            return;
+        };
+        crate::affordances::take_from_action(actor, item, container)
+    } else {
+        let Some(item) = names::resolve(ctx.world, actor, Scope::Room, args) else {
+            ctx.refuse("You don't see that here.");
+            return;
+        };
+        crate::affordances::take_action(actor, item)
     };
-
-    let action = crate::affordances::take_action(ctx.actor(), target);
     crate::affordances::perform_command(ctx, &action, "You can't take that.");
+}
+
+fn split_from(args: &str) -> Option<(&str, &str)> {
+    args.to_ascii_lowercase()
+        .match_indices("from")
+        .find_map(|(i, word)| {
+            let item = &args[..i];
+            let source = &args[i + word.len()..];
+            ((item.is_empty() || item.ends_with(char::is_whitespace))
+                && (source.is_empty() || source.starts_with(char::is_whitespace)))
+            .then_some((item.trim(), source.trim()))
+        })
 }
 
 /// `drop <item>`: put a held thing down into the current room. The verb owns the

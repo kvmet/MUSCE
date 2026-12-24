@@ -2,7 +2,6 @@
 //! structural mutations, and narration.
 
 use musce::action::Ctx;
-use musce::world::{EntityId, World};
 
 use crate::names::{self, Scope};
 
@@ -19,7 +18,7 @@ pub fn put(ctx: &mut Ctx, args: &str) {
         ctx.refuse(format!("You aren't carrying \"{item_query}\"."));
         return;
     };
-    let Some(container) = reachable(ctx.world, ctx.actor(), container_query) else {
+    let Some(container) = names::reachable(ctx.world, ctx.actor(), container_query) else {
         ctx.refuse(format!("You don't see \"{container_query}\" here."));
         return;
     };
@@ -57,14 +56,6 @@ fn split<'a>(args: &'a str, sep: &str) -> Option<(&'a str, &'a str)> {
     let (left, right) = args.split_once(sep)?;
     let (left, right) = (left.trim(), right.trim());
     (!left.is_empty() && !right.is_empty()).then_some((left, right))
-}
-
-/// Resolve a thing the actor can reach to put something into: a container held in
-/// hand wins over one on the floor, matching the inventory-first order the rest of
-/// the resolver uses.
-fn reachable(world: &World, actor: EntityId, query: &str) -> Option<EntityId> {
-    names::resolve(world, actor, Scope::Inventory, query)
-        .or_else(|| names::resolve(world, actor, Scope::Room, query))
 }
 
 #[cfg(test)]

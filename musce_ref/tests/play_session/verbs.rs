@@ -114,12 +114,8 @@ async fn attack_wears_a_foe_down_then_kills_it() {
     let _ = handle.await.unwrap();
 }
 
-/// Containers end to end: take the seeded coin off the hall floor, stash it in the
-/// wooden chest with `put`, then `examine` the chest to see the coin listed inside.
-/// This exercises the container-contents view that keeps `put` from being a black
-/// hole, rendered over the wire.
 #[tokio::test]
-async fn put_a_coin_in_the_chest_then_see_it_inside() {
+async fn put_examine_and_get_a_coin_from_the_chest() {
     let addr = free_port().await;
     let store = WorldStore::connect("sqlite::memory:").await.unwrap();
     let shutdown = Arc::new(AtomicBool::new(false));
@@ -165,6 +161,17 @@ async fn put_a_coin_in_the_chest_then_see_it_inside() {
         inside.contains("It contains: a copper coin"),
         "the chest reveals its contents, got: {inside:?}"
     );
+    assert!(inside.contains("take <item> from chest"), "{inside:?}");
+
+    send(&mut writer, "get copper coin from wooden chest").await;
+    let retrieved = read_burst(&mut reader).await;
+    assert!(
+        retrieved.contains("You take a copper coin from a wooden chest."),
+        "{retrieved:?}"
+    );
+    send(&mut writer, "i").await;
+    let inventory = read_burst(&mut reader).await;
+    assert!(inventory.contains("a copper coin"), "{inventory:?}");
 
     shutdown.store(true, Ordering::Relaxed);
     let _ = handle.await.unwrap();

@@ -7,12 +7,15 @@
 //! See `docs/architecture/networking-and-sessions.md` and
 //! `docs/architecture/offers.md`.
 
-use musce::action::schema::{Action, Value, ValueSort};
+use musce::action::schema::{
+    Action, ParameterBinding, ParameterId, PartialAction, Value, ValueSort,
+};
 use musce::action::{ClassifiedOffer, InputCandidates, OfferProposal, OfferStatus};
 use musce::wire::{Entity, SnapshotData, WireId};
 use musce::world::{EntityId, Locus, World};
 use musce::{Disclosure, InteractionCtx, InteractionPolicy};
 
+use crate::affordances::{TAKE, TAKE_FROM, take_source};
 use crate::exits::ExitQueries;
 use crate::kinds::{Container, Creature, Edible, Exit, GiftRecipient, Item, Player};
 use crate::perception::Sight;
@@ -107,8 +110,21 @@ fn in_scope(ctx: &InteractionCtx<'_>, action: &str, role: &str, entity: EntityId
     let parent = ctx.world.container_of(entity);
     let reachable = match role {
         "exit" => ctx.world.exits_of(room).contains(&entity),
-        "container" => parent == Some(actor) || parent == Some(room),
-        "item" if action != crate::affordances::TAKE => parent == Some(actor),
+        "container" => {
+            crate::names::in_reach(ctx.world, actor, entity)
+                && (action != TAKE_FROM || take_source(ctx.world, entity))
+        }
+        "item" if action == TAKE_FROM => parent.is_some_and(|source| {
+            source != actor
+                && source != room
+                && take_source(ctx.world, source)
+                && crate::names::in_reach(ctx.world, actor, source)
+                && can_reference(ctx, source)
+                && !ctx.world.has::<Locus>(entity)
+                && !ctx.world.has::<Player>(entity)
+                && !ctx.world.has::<Creature>(entity)
+        }),
+        "item" if action != TAKE => parent == Some(actor),
         "food" => parent == Some(actor),
         _ => parent == Some(room),
     };
@@ -138,6 +154,9 @@ fn offers(ctx: &InteractionCtx<'_>, clicked: EntityId) -> Vec<OfferProposal> {
                 p.id() != selected && schema.public_input(p.id()) && p.sort() == &ValueSort::Entity
             }) {
                 let role = input.id().as_str();
+                if action == TAKE_FROM {
+                    return retrieval_offer(ctx, clicked, partial, input.id());
+                }
                 let values = ctx
                     .world
                     .contents(ctx.actor())
@@ -159,6 +178,36 @@ fn offers(ctx: &InteractionCtx<'_>, clicked: EntityId) -> Vec<OfferProposal> {
         .collect()
 }
 
+fn retrieval_offer(
+    ctx: &InteractionCtx<'_>,
+    clicked: EntityId,
+    partial: PartialAction,
+    missing: &ParameterId,
+) -> Option<OfferProposal> {
+    if missing.as_str() == "container" {
+        let source = ctx.world.container_of(clicked)?;
+        let binding = ParameterBinding::new(missing.clone(), Value::Entity(source));
+        let bound = PartialAction::new(
+            partial.affordance().clone(),
+            vec![partial.bindings()[0].clone(), binding],
+        );
+        return Some(OfferProposal::new(bound, vec![]));
+    }
+    let items = ctx
+        .world
+        .contents(clicked)
+        .iter()
+        .copied()
+        .filter(|&id| in_scope(ctx, TAKE_FROM, "item", id))
+        .map(Value::Entity)
+        .collect::<Vec<_>>();
+    if items.is_empty() {
+        return None;
+    }
+    let choices = InputCandidates::new(missing.clone(), items);
+    Some(OfferProposal::new(partial, vec![choices]))
+}
+
 fn disclose(ctx: &InteractionCtx<'_>, offer: &ClassifiedOffer) -> Disclosure {
     let proposal = offer.proposal();
     let partial = proposal.partial();
@@ -176,6 +225,7 @@ fn disclose(ctx: &InteractionCtx<'_>, offer: &ClassifiedOffer) -> Disclosure {
     for set in proposal.candidates() {
         if set.values().is_empty() {
             let reason = match set.parameter().as_str() {
+                "item" if partial.affordance().as_str() == TAKE_FROM => return Disclosure::Hide,
                 "item" => "You need an item in hand.",
                 "recipient" => "There is no one to give it to.",
                 "container" => "There is nowhere to put it.",
@@ -215,7 +265,6 @@ fn validate(ctx: &InteractionCtx<'_>, action: &Action) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use musce::action::schema::ParameterId;
     use musce::action::{CapRegistry, Verdict};
     use musce::world::EntityBuilder;
     use musce::world::{Description, Name};
@@ -522,6 +571,43 @@ mod tests {
             classified.status(),
             OfferStatus::Refused { reason } if &**reason == "You can't give things to that."
         ));
+    }
+
+    #[test]
+    fn take_from_offers_direct_contents_and_binds_the_source_on_item_click() {
+        let mut f = fixture();
+        let registry = crate::affordances::build(&f.world, &CapRegistry::new()).unwrap();
+        let verdict = Verdict::guest();
+        f.world.move_entity(f.rock, f.chest).unwrap();
+        let ctx = InteractionCtx::new(&f.world, &registry, f.actor, &verdict);
+        let retrieval = |id| {
+            policy()
+                .classified_offers(&ctx, id)
+                .into_iter()
+                .find(|o| o.proposal().partial().affordance().as_str() == TAKE_FROM)
+                .unwrap()
+        };
+        let chest = retrieval(f.chest);
+        assert_eq!(
+            chest.proposal().candidates()[0].values(),
+            &[Value::Entity(f.rock)]
+        );
+        assert!(matches!(chest.status(), OfferStatus::Needs { .. }));
+        let rock = retrieval(f.rock);
+        assert_eq!(rock.status(), &OfferStatus::Available);
+        let action = registry
+            .complete_action(&f.world, f.actor, rock.proposal().partial())
+            .unwrap();
+        assert_eq!(
+            action.inputs(),
+            &[Value::Entity(f.rock), Value::Entity(f.chest)]
+        );
+        assert!(validate(&ctx, &action).is_ok());
+
+        f.world.move_entity(f.chest, f.recipient).unwrap();
+        let ctx = InteractionCtx::new(&f.world, &registry, f.actor, &verdict);
+        assert!(validate(&ctx, &action).is_err());
+        assert!(policy().classified_offers(&ctx, f.rock).is_empty());
     }
 
     #[test]

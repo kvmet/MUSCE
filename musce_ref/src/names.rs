@@ -26,6 +26,8 @@ pub fn register(world: &mut World) {
 pub enum Scope {
     /// Things the actor is holding (e.g. for `drop`).
     Inventory,
+    /// Direct contents of a container the verb has resolved.
+    Inside(EntityId),
     /// Things on the floor of the actor's room (e.g. for `take`).
     Room,
     /// The exits leading out of the actor's room (e.g. for `go`).
@@ -42,6 +44,7 @@ pub fn resolve(world: &World, actor: EntityId, scope: Scope, query: &str) -> Opt
 
     let candidates = match scope {
         Scope::Inventory => world.contents(actor),
+        Scope::Inside(container) => world.contents(container),
         Scope::Room => world
             .enclosing_locus(actor)
             .map(|r| world.contents(r))
@@ -53,6 +56,17 @@ pub fn resolve(world: &World, actor: EntityId, scope: Scope, query: &str) -> Opt
     };
 
     match_query(world, actor, candidates, &needle)
+}
+
+pub(crate) fn in_reach(world: &World, actor: EntityId, id: EntityId) -> bool {
+    world
+        .container_of(id)
+        .is_some_and(|parent| parent == actor || Some(parent) == world.enclosing_locus(actor))
+}
+
+pub(crate) fn reachable(world: &World, actor: EntityId, query: &str) -> Option<EntityId> {
+    resolve(world, actor, Scope::Inventory, query)
+        .or_else(|| resolve(world, actor, Scope::Room, query))
 }
 
 /// Resolve `query` against everything the actor can refer to right now: itself
@@ -67,9 +81,7 @@ pub fn resolve_nearby(world: &World, actor: EntityId, query: &str) -> Option<Ent
     if matches!(needle.as_str(), "me" | "self" | "myself") {
         return Some(actor);
     }
-    resolve(world, actor, Scope::Inventory, query)
-        .or_else(|| resolve(world, actor, Scope::Room, query))
-        .or_else(|| resolve(world, actor, Scope::Exits, query))
+    reachable(world, actor, query).or_else(|| resolve(world, actor, Scope::Exits, query))
 }
 
 /// A candidate's match tokens, read once and lowercased. The actor is filtered
@@ -152,6 +164,11 @@ pub(crate) fn display_name(world: &World, entity: EntityId) -> String {
 /// leading articles ignored so `key` matches `a brass key`.
 fn name_prefix_match(name: &str, needle: &str) -> bool {
     name.starts_with(needle)
+        || name
+            .split_once(char::is_whitespace)
+            .is_some_and(|(article, rest)| {
+                matches!(article, "a" | "an" | "the") && rest.starts_with(needle)
+            })
         || name
             .split_whitespace()
             .filter(|w| !matches!(*w, "a" | "an" | "the"))
@@ -315,6 +332,7 @@ mod tests {
         // Both words resolve it, and the leading article does not swallow the room.
         assert_eq!(resolve(&w, actor, Scope::Room, "key"), Some(key));
         assert_eq!(resolve(&w, actor, Scope::Room, "brass"), Some(key));
+        assert_eq!(resolve(&w, actor, Scope::Room, "brass key"), Some(key));
         assert_eq!(resolve(&w, actor, Scope::Room, "a brass key"), Some(key));
     }
 

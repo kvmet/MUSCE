@@ -10,7 +10,7 @@
 > perform. After a commit, it requires every `Create`
 > result to be a fresh, live identity distinct from the other created results and
 > verifies every advertised categorical, existence, boundary-aware locus, and
-> directional gauge effect. All seven reference affordances run successful paths
+> directional gauge effect. All reference affordances run successful paths
 > through it.
 
 Logical planning requires more than effects that describe successful outcomes. It

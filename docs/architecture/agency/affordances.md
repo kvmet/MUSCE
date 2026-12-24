@@ -37,7 +37,8 @@ roles:
 
 | Affordance | Parameters | Successful state change |
 |---|---|---|
-| `take` | `item: Entity` | item becomes contained by actor |
+| `take` | `item: Entity` | loose item moves from the room to the actor |
+| `take_from` | `item: Entity`, `container: Entity` | item moves from that container to the actor |
 | `drop` | `item: Entity`, `destination: Entity` | item becomes contained by destination |
 | `give` | `item: Entity`, `recipient: Entity` | item becomes contained by recipient |
 | `put` | `item: Entity`, `container: Entity` | item becomes contained by container |
@@ -48,6 +49,12 @@ roles:
 | `hang` | `item: Entity`, `support: Entity`, `fastener: Entity` | item's mounted relation slot is assigned to support |
 | `say` | `text: Text` | no persistent effect; emits speech |
 | `craft` | input `material: Entity`; result `product: Entity` | product is created and categorized |
+
+The planner can retrieve a known item from a known container, including a
+magpie's nest. The `take_from` guards require direct containment and a shared
+locus. The contested handler checks that the actor carries the container or
+the container sits directly in the room. Moving the container into someone
+else's hands can therefore block a planned retrieval.
 
 Names such as `item`, `recipient`, and `fastener` are local documentation. The
 engine sees typed parameter ids. Alternate grammar can bind the same signature:

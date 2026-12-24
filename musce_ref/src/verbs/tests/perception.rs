@@ -311,6 +311,21 @@ fn a_previous_sighting_does_not_grant_targeting_or_disclose_inventory() {
     let text = &self_feedback(&out)[0];
     assert!(text.starts_with("You see nothing special about chest.\nIt is empty.\nActions:"));
     assert!(!text.contains("brass") && !text.contains("key"));
+    assert!(!text.contains("from chest"));
+    let ctx = InteractionCtx::new(&f.world, &registry, f.actor, &verdict);
+    assert!(
+        app.interactions
+            .classified_offers(&ctx, chest)
+            .iter()
+            .all(|o| o.proposal().partial().affordance().as_str() != "take_from")
+    );
+    for name in ["key", "missing"] {
+        let out = run(&mut f.world, f.actor, |ctx| {
+            crate::verbs::take(ctx, &format!("{name} from chest"))
+        });
+        assert_eq!(self_feedback(&out), ["You don't see that inside."]);
+    }
+    assert_eq!(f.world.container_of(f.key), Some(chest));
 }
 
 #[test]

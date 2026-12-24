@@ -430,3 +430,22 @@ fn only_the_addressed_creature_hears_a_private_tell() {
         Output::new(&mut queue, &mut |_| {}),
     );
 }
+
+#[test]
+fn taking_from_a_hidden_chest_keeps_its_contents_private_after_the_move() {
+    let mut f = fixture();
+    let chest = spawn(&mut f.world, |b| {
+        b.add(crate::kinds::Container);
+        b.add(Name("a silver chest".into()));
+    });
+    f.world.move_entity(chest, f.hall).unwrap();
+    f.world.move_entity(f.key, chest).unwrap();
+    let viewer = witness(&mut f.world, f.hall);
+    views(&mut f.world, viewer, f.actor, chest);
+
+    let out = run(&mut f.world, f.actor, |ctx| {
+        crate::verbs::take(ctx, "key from chest")
+    });
+    assert_eq!(f.world.container_of(f.key), Some(f.actor));
+    assert_eq!(heard(&out, viewer), ["Red takes something from something."]);
+}

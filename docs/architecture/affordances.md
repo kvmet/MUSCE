@@ -12,10 +12,10 @@
 > The host builds the app registry once after world-type registration and injects
 > it into every command and system context. Generic offer classification, app
 > exposure policy, and the typed perform wire run through that registry. The
-> `affordance!` macro authors the reference `take`, `drop`, `put`, `eat`, `give`,
+> `affordance!` macro authors the reference `take`, `take_from`, `drop`, `put`, `eat`, `give`,
 > `go`, and `attack` affordances. Text, pointing, systems, sequences, and agency all
 > converge on the registry performer. `EffectOracle` verifies the advertised
-> post-commit effects of all seven reference affordances.
+> post-commit effects of all reference affordances.
 
 An **affordance** describes an attempt an actor can make: the values that identify
 the attempt, the world conditions under which it is applicable, the state changes
