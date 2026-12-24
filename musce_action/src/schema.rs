@@ -462,6 +462,13 @@ impl Guard {
     }
 }
 
+/// Command usage is split at definition time so player names stay literal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UsagePart {
+    Literal(&'static str),
+    Input(ParameterId),
+}
+
 /// The declarative, implementation-independent shape of one affordance.
 #[derive(Clone, Debug)]
 pub struct AffordanceSchema {
@@ -472,6 +479,7 @@ pub struct AffordanceSchema {
     effects: Box<[Effect]>,
     gate: Gate,
     resolution: Resolution,
+    discovery: Option<Box<[UsagePart]>>,
 }
 
 impl AffordanceSchema {
@@ -492,7 +500,26 @@ impl AffordanceSchema {
             effects: effects.into(),
             gate,
             resolution,
+            discovery: None,
         }
+    }
+
+    pub fn with_discovery(mut self, parts: impl Into<Box<[UsagePart]>>) -> Self {
+        self.discovery = Some(parts.into());
+        self
+    }
+
+    pub fn discovery(&self) -> Option<&[UsagePart]> {
+        self.discovery.as_deref()
+    }
+
+    /// Explicit proposals for schemas without discovery keep the complete signature.
+    pub fn public_input(&self, id: &ParameterId) -> bool {
+        self.discovery().is_none_or(|parts| {
+            parts
+                .iter()
+                .any(|part| matches!(part, UsagePart::Input(input) if input == id))
+        })
     }
 
     pub fn id(&self) -> &AffordanceId {

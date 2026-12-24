@@ -164,6 +164,10 @@ impl<'a> Ctx<'a> {
         self.caller.verdict()
     }
 
+    pub fn affordances(&self) -> &'a AffordanceRegistry {
+        self.affordances
+    }
+
     pub fn settings(&self) -> &'a crate::Settings {
         self.caller.settings
     }

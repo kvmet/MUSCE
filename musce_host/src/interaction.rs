@@ -8,8 +8,8 @@ use musce_action::schema::{
     Value, ValueSort,
 };
 use musce_action::{
-    AffordanceRegistry, ClassifiedOffer, OfferProposal, OfferStatus as ActionOfferStatus, Refusal,
-    Verdict,
+    AffordanceRegistry, BindingError, ClassifiedOffer, OfferProposal,
+    OfferStatus as ActionOfferStatus, Refusal, Verdict,
 };
 use musce_core::{EntityId, World};
 use musce_proto::{
@@ -53,6 +53,13 @@ impl<'a> InteractionCtx<'a> {
     }
 }
 
+/// The app can narrow disclosure after the engine has checked the guards.
+pub enum Disclosure {
+    Show,
+    Hide,
+    Refuse(String),
+}
+
 /// App-owned policy around the generic pointing front end. `offers` chooses which
 /// partial canonical actions and candidates to expose. `validate` may only
 /// narrow a complete client action; registry gates and guards still run
@@ -64,6 +71,7 @@ pub struct InteractionPolicy {
     /// Public result fields are opt-in, including their declarations on offers.
     pub public_result: fn(&InteractionCtx<'_>, &AffordanceId, &ParameterId) -> bool,
     pub offers: for<'a> fn(&InteractionCtx<'a>, EntityId) -> Vec<OfferProposal>,
+    pub disclose: fn(&InteractionCtx<'_>, &ClassifiedOffer) -> Disclosure,
     pub validate: for<'a> fn(&InteractionCtx<'a>, &Action) -> Result<(), String>,
 }
 
@@ -103,11 +111,48 @@ impl InteractionPolicy {
         });
     }
 
+    /// The same live read supplies text hints and pointing offers.
+    pub fn classified_offers(
+        &self,
+        ctx: &InteractionCtx<'_>,
+        target: EntityId,
+    ) -> Vec<ClassifiedOffer> {
+        if !self.visible(ctx, target) {
+            return Vec::new();
+        }
+        (self.offers)(ctx, target)
+            .into_iter()
+            .filter(|p| self.visible_bindings(ctx, p.partial()))
+            .filter_map(|mut proposal| {
+                self.filter_candidates(ctx, &mut proposal);
+                let offer = match ctx.affordances.classify_offer(
+                    ctx.world,
+                    ctx.verdict(),
+                    ctx.actor(),
+                    proposal,
+                ) {
+                    Ok(offer) => offer,
+                    Err(BindingError::Undetermined(_)) => return None,
+                    Err(error) => {
+                        tracing::error!(%error, "app proposed an invalid offer");
+                        return None;
+                    }
+                };
+                match (self.disclose)(ctx, &offer) {
+                    Disclosure::Show => Some(offer),
+                    Disclosure::Hide => None,
+                    Disclosure::Refuse(reason) => Some(offer.refuse(reason)),
+                }
+            })
+            .collect()
+    }
+
     pub fn none() -> Self {
         Self {
             can_reference: |_, _| false,
             public_result: |_, _, _| false,
             offers: |_, _| Vec::new(),
+            disclose: |_, _| Disclosure::Show,
             validate: |_, _| Err("You can't do that.".into()),
         }
     }
@@ -167,9 +212,9 @@ pub(crate) fn classified_to_wire(
     let parameters = schema
         .parameters()
         .iter()
-        .filter(|parameter| {
-            parameter.mode() == ActionParameterMode::Input
-                || (policy.public_result)(ctx, schema.id(), parameter.id())
+        .filter(|parameter| match parameter.mode() {
+            ActionParameterMode::Input => schema.public_input(parameter.id()),
+            ActionParameterMode::Result => (policy.public_result)(ctx, schema.id(), parameter.id()),
         })
         .map(|parameter| ParameterDecl {
             id: parameter.id().to_string(),

@@ -227,3 +227,96 @@ fn queued_perform_rechecks_visibility_when_it_runs() {
     assert_eq!(conn_texts(&out), ["You can't do that."]);
     assert!(d.acted.is_empty());
 }
+
+#[test]
+fn the_host_rederives_private_inputs_and_never_trusts_the_client_to_send_them() {
+    use musce_action::schema::{Condition, Formula, Guard, OptionalEntity, Term, UsagePart};
+    let mut app = test_app();
+    app.affordances = |world, _| {
+        let mut builder = AffordanceRegistryBuilder::new(StateRegistry::new());
+        let id = |name| ParameterId::new(name).unwrap();
+        let input = |name, slot| {
+            Parameter::new(
+                id(name),
+                name,
+                ValueSort::Entity,
+                ParameterMode::Input,
+                slot,
+            )
+            .unwrap()
+        };
+        builder.register(
+            AffordanceSchema::new(
+                AffordanceId::new("inspect").unwrap(),
+                "Inspect",
+                vec![input("target", 0), input("room", 1)],
+                vec![Guard::new(
+                    Formula::all(vec![Condition::LocusOf {
+                        entity: Term::Actor,
+                        locus: OptionalEntity::Is(Term::Input(id("room"))),
+                    }]),
+                    "No room.",
+                )],
+                vec![],
+                Gate::Open,
+                Resolution::Deterministic,
+            )
+            .with_discovery(vec![
+                UsagePart::Literal("inspect "),
+                UsagePart::Input(id("target")),
+            ]),
+            |ctx, action| {
+                ctx.world
+                    .insert_resource(action.inputs()[1].as_entity().unwrap());
+                HandlerOutcome::committed(ActionResults::empty())
+            },
+        )?;
+        builder.build(world)
+    };
+    app.interactions.offers = |ctx, clicked| {
+        ctx.affordances
+            .discover(clicked)
+            .map(|partial| OfferProposal::new(partial, vec![]))
+            .collect()
+    };
+    app.interactions.validate = |_, _| Ok(());
+    let mut world = test_world();
+    (app.seed)(&mut world);
+    let mut dispatch = Dispatch::new(app, &world).unwrap();
+    let id = ConnectionId(1);
+    connect(&mut dispatch, &mut world, id);
+    line(&mut dispatch, &mut world, id, "@play");
+    let actor = dispatch.floor.character_of(id).unwrap();
+    let clicked = WireId(actor.0);
+    let out = lookup(&mut dispatch, &mut world, id, Lookup::Offers { clicked });
+    let Output::Server(ServerMsg::Offers { offers, .. }) = &out[0].output else {
+        panic!()
+    };
+    let [offer] = offers.as_slice() else { panic!() };
+    assert_eq!(offer.parameters.len(), 1);
+    assert_eq!(offer.parameters[0].id, "target");
+    assert_eq!(offer.bindings.len(), 1);
+    assert_eq!(offer.bindings[0].parameter, "target");
+    assert!(offer.candidates.is_empty());
+    assert!(matches!(offer.status, WireOfferStatus::Available));
+
+    let mut forged = inspect(actor);
+    forged.inputs.push(ParameterBinding {
+        parameter: "room".into(),
+        value: AffordanceValue::Entity { id: clicked },
+    });
+    let reply = perform(&mut dispatch, &mut world, id, forged);
+    assert_eq!(conn_texts(&reply), ["You can't do that."]);
+    assert!(world.resource::<EntityId>().is_none());
+
+    let mut room = EntityBuilder::new();
+    room.add(Locus);
+    let room = world.spawn(room).unwrap();
+    world.move_entity(actor, room).unwrap();
+    let reply = perform(&mut dispatch, &mut world, id, inspect(actor));
+    assert!(matches!(
+        reply[0].output,
+        Output::Server(ServerMsg::Performed(_))
+    ));
+    assert_eq!(world.resource::<EntityId>(), Some(&room));
+}

@@ -110,8 +110,8 @@ These hold across every subsystem:
   effects, and the gauge planning design. *(Built through evaluation, strict
   directional effect verification, and the reference health / attack vertical;
   gauge planning waits on Extension 1.)*
-- [offers.md](offers.md): parameter-aware affordance enumeration for pointing
-  clients, partial typed inputs, candidate choices, entity visibility,
+- [offers.md](offers.md): opt-in discovery for examination and pointing,
+  private inputs derived from guards, candidate choices, entity visibility,
   public result fields and the generic perform wire shape. *(Built.)*
 - [agency/](agency/README.md): autonomous behavior on the shared affordance layer:
   drives, goal arbitration, bounded forward planning over declared effects,

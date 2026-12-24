@@ -4,6 +4,7 @@ use syn::parse::{Parse, ParseStream};
 use syn::{Expr, Ident, LitStr, Path, Result, Token, Type, Visibility, braced, parenthesized};
 
 mod kw {
+    syn::custom_keyword!(discover);
     syn::custom_keyword!(requires);
     syn::custom_keyword!(effects);
     syn::custom_keyword!(gate);
@@ -21,6 +22,7 @@ pub(crate) struct Definition {
     pub(crate) name: Ident,
     pub(crate) inputs: Vec<ParameterDecl>,
     pub(crate) results: Vec<ParameterDecl>,
+    pub(crate) discover: Option<LitStr>,
     pub(crate) guards: Vec<GuardDecl>,
     pub(crate) effects: Vec<Expr>,
     pub(crate) gate: GateDecl,
@@ -56,6 +58,15 @@ impl Parse for Definition {
 
         let body;
         braced!(body in input);
+
+        let discover = if body.peek(kw::discover) {
+            body.parse::<kw::discover>()?;
+            let usage = body.parse()?;
+            body.parse::<Token![;]>()?;
+            Some(usage)
+        } else {
+            None
+        };
 
         body.parse::<kw::requires>()?;
         let guard_body;
@@ -112,6 +123,7 @@ impl Parse for Definition {
             name,
             inputs,
             results,
+            discover,
             guards,
             effects,
             gate,

@@ -121,9 +121,8 @@
   reaction, the `death_cry` reaction that narrates a destroyed thing's demise from
   the `Fact` channel, and the sequence
   layer: the `Program`/`Sequences` components, the `sequence_sweep` system, and a
-  seeded patrolling sentry and burning torch); the `offers` affordance-enumeration
-  lookup (the renderer-side "what can I do to this?" read over the refusal model, with a
-  three-way `OfferStatus`; see offers.md); builds the `App`
+  seeded patrolling sentry and burning torch), and the [discovery policy](offers.md)
+  shared by `examine` and pointing. The crate builds the `App`
   and has `main` plus the end-to-end test. A real app forks this crate.
 - `musce_index`: a typed secondary index over one component (`Index<C, K>`: one
   `build` that tracks and scans, exact `get`), maintained incrementally off the

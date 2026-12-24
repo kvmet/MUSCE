@@ -147,6 +147,10 @@ no channel, which is correct until then. When the need lands, add the field and 
   through `go` uses the same view. `look <thing>` and `look at <thing>` show
   appearance. `look in <container>` lists visible contents. Both `look in`
   and `examine` respect the enclosing locus when showing contents.
+- `examine <thing>` (or `x`) privately appends [actions](offers.md) to the
+  detail view. Each usage keeps the player's phrase for the selected role and
+  shows remaining inputs as placeholders. The app can explain a refusal or
+  hide the action. Ordinary `look` output has no action list.
 - Gating (a silence effect blocks speech) is a rule check in the `say` verb,
   as a take's reachability check is a guard on the `take` affordance. Gating is
   not a property of a mutation.

@@ -76,12 +76,7 @@ pub fn app() -> App {
         // The pointing web client's seams: the containment snapshot and the
         // app-owned exposure/validation policy around canonical actions.
         snapshot: pointing::snapshot,
-        interactions: musce::InteractionPolicy {
-            can_reference: pointing::can_reference,
-            offers: pointing::offers,
-            validate: pointing::validate,
-            ..musce::InteractionPolicy::none()
-        },
+        interactions: pointing::policy(),
     }
 }
 

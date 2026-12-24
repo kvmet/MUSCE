@@ -1,7 +1,9 @@
 //! Private observations and the room view shared with movement.
 
 use RenderNode::{Heading, Inline, Lines, List, Mention, Paragraphs, Text};
-use musce::action::{Ctx, Present, RenderNode, SCREENREADER, Settings};
+use musce::InteractionCtx;
+use musce::action::schema::UsagePart;
+use musce::action::{Ctx, OfferStatus, Present, RenderNode, SCREENREADER, Settings};
 use musce::wire::EventKind;
 use musce::world::{EntityId, Locus, World};
 
@@ -46,11 +48,13 @@ pub fn look(ctx: &mut Ctx, args: &str) {
             return;
         };
         Detail {
+            actions: vec![],
             appearance: None,
             contents: Some(items),
         }
     } else {
         Detail {
+            actions: vec![],
             appearance: Some(appearance(ctx.world, ctx.actor(), target)),
             contents: None,
         }
@@ -73,13 +77,45 @@ pub fn examine(ctx: &mut Ctx, args: &str) {
     ctx.present_self(
         EventKind::Narration,
         Detail {
+            actions: commands(ctx, target, query),
             appearance: Some(appearance(ctx.world, ctx.actor(), target)),
             contents: visible_contents(ctx.world, ctx.actor(), target),
         },
     );
 }
 
+fn commands(ctx: &Ctx<'_>, target: EntityId, query: &str) -> Vec<RenderNode> {
+    let interaction = InteractionCtx::new(ctx.world, ctx.affordances(), ctx.actor(), ctx.verdict());
+    crate::pointing::policy()
+        .classified_offers(&interaction, target)
+        .into_iter()
+        .map(|offer| {
+            let partial = offer.proposal().partial();
+            let usage = ctx
+                .affordances()
+                .schema(partial.affordance())
+                .and_then(|s| s.discovery())
+                .expect("reference offers come from discovery");
+            let mut command = Vec::new();
+            for part in usage {
+                command.push(match part {
+                    UsagePart::Literal(text) => Text((*text).into()),
+                    UsagePart::Input(id) if id == partial.bindings()[0].parameter() => {
+                        Mention(query.into())
+                    }
+                    UsagePart::Input(id) => Text(format!("<{id}>")),
+                });
+            }
+            if let OfferStatus::Refused { reason } = offer.status() {
+                command.push(Text(format!(" ({reason})")));
+            }
+            Inline(command)
+        })
+        .collect()
+}
+
 struct Detail {
+    actions: Vec<RenderNode>,
     appearance: Option<String>,
     contents: Option<Vec<String>>,
 }
@@ -101,6 +137,10 @@ impl Present for Detail {
                 };
                 named_list("It contains: ", items, separator, ".")
             });
+        }
+        if !self.actions.is_empty() {
+            lines.push(Heading("Actions:".into()));
+            lines.extend_from_slice(&self.actions);
         }
         Lines(lines)
     }

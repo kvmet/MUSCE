@@ -8,6 +8,7 @@ use quote::{format_ident, quote};
 use syn::ext::IdentExt;
 use syn::{Expr, ExprCall, ExprMethodCall, ExprPath, Ident, LitStr, Path, Result};
 
+mod discovery;
 mod syntax;
 use syntax::{Definition, FormulaDecl, GateDecl, ParameterDecl, Sort};
 
@@ -630,6 +631,7 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
     let const_name = format_ident!("{}", affordance_name.to_uppercase());
     let action_name = format_ident!("{}_action", affordance_name);
     let display_name = pascal_case(&affordance_name);
+    let discovery = discovery::expand(&definition)?;
 
     let input_fields = definition.inputs.iter().map(|parameter| {
         let name = &parameter.name;
@@ -772,7 +774,7 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
                     vec![#(#effects),*],
                     #gate,
                     #resolution,
-                )
+                )#discovery
             }
 
             fn decode_inputs(

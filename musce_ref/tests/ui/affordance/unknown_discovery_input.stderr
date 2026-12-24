@@ -1,0 +1,5 @@
+error: discovery placeholder "unknown" must name an input
+ --> tests/ui/affordance/unknown_discovery_input.rs:5:18
+  |
+5 |         discover "give {item} to {unknown}";
+  |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^

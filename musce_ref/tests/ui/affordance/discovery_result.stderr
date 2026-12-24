@@ -1,0 +1,5 @@
+error: discovery placeholder "outcome" must name an input
+ --> tests/ui/affordance/discovery_result.rs:5:18
+  |
+5 |         discover "give {item} to {outcome}";
+  |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^

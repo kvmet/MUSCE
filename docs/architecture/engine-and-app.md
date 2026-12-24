@@ -143,10 +143,10 @@ below the action layer as a leaf rather than in a line above `musce_core`.
 - **`interactions: InteractionPolicy`** controls what the pointing client can
   learn and attempt. `can_reference` permits entity IDs and `public_result`
   permits result fields. Both deny by default in `InteractionPolicy::none()`.
-  The app proposes partial actions and candidates through `offers` and checks
-  complete client actions through `validate`. The host supplies the live actor,
-  enforces [disclosure rules](offers.md), checks the schema, authority and
-  guards, and invokes the same performer as commands and systems.
+  The app can use registry discovery in `offers` and filter classified actions
+  through `disclose` for both text and pointing. The host checks [visibility](offers.md),
+  derives private inputs and calls `validate` on the complete action before
+  the shared performer checks authority and guards.
 
 ### The component boundary
 

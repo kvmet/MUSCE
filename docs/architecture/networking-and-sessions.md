@@ -44,8 +44,8 @@ affordances never branch on transport.
   crosses as a `WireId`, a decimal string with one codec in `musce_proto`, so a
   malformed id fails when the frame is parsed. The envelope types generate the client's TypeScript via `ts-rs` (see
   the status blockquote). A `Perform` waits in the same command queue as a typed
-  line. Dispatch rechecks each entity input at execution, then applies the app's
-  policy and canonical action checks. After commit, only [public results](offers.md)
+  line. Dispatch checks public inputs, derives private inputs from live state
+  and rechecks policy and guards. After commit, only [public results](offers.md)
   reach the client. The WebSocket also carries typed login and
   password-change messages whose secret fields redact in diagnostics.
 - **SSH** — first-class for terminal clients, preferred over telnet for the control it gives: a real PTY with raw mode, terminal size, resize events, and auth/encryption for free. Enables TUIs, in-app VI, WASD movement. (`russh` for an in-process server.)

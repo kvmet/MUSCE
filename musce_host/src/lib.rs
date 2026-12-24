@@ -9,7 +9,7 @@ mod interaction;
 mod session;
 
 pub use accounts::{AccountView, LoginVeto};
-pub use interaction::{InteractionCtx, InteractionPolicy};
+pub use interaction::{Disclosure, InteractionCtx, InteractionPolicy};
 pub use musce_auth::AccountId;
 
 use std::sync::Arc;

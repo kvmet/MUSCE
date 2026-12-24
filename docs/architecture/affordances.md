@@ -292,5 +292,5 @@ in [affordance-contracts.md](affordance-contracts.md#schema-registration).
 - [mutations.md](mutations.md): the structural mutations a successful action
   ultimately commits.
 - [gauges.md](gauges.md): normalized readings, targets, and directional effects.
-- [offers.md](offers.md): partial actions, candidate filtering before
-  classification and result disclosure after commit.
+- [offers.md](offers.md): opt-in discovery, private inputs derived from guards,
+  candidate filtering and result disclosure after commit.

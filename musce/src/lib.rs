@@ -118,9 +118,9 @@ pub mod agency {
 
 // The composition-root API: what an app's `main` wires up and hands to `run`.
 pub use musce_host::{
-    App, BuildAffordances, ChooseActor, Config, InteractionCtx, InteractionPolicy, LISTEN_ADDR,
-    NetworkConfig, NetworkLimits, Register, RunReport, RuntimeLimits, SAVE_EVERY, Seed,
-    TICK_INTERVAL, TcpListenerConfig, TickCtx, WS_LISTEN_ADDR, WebSocketListenerConfig, run,
+    App, BuildAffordances, ChooseActor, Config, Disclosure, InteractionCtx, InteractionPolicy,
+    LISTEN_ADDR, NetworkConfig, NetworkLimits, Register, RunReport, RuntimeLimits, SAVE_EVERY,
+    Seed, TICK_INTERVAL, TcpListenerConfig, TickCtx, WS_LISTEN_ADDR, WebSocketListenerConfig, run,
 };
 
 /// The high-frequency surface, for `use musce::prelude::*;`. Curated, not a glob

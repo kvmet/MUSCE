@@ -21,6 +21,7 @@ affordance! {
         support: Entity,
         fastener: Entity,
     ) {
+        discover "hang {item} on {support} with {fastener}";
         requires {
             item.has_component(Picture) => "That is not a picture.";
             support.has_component(HangingSurface)
@@ -54,6 +55,13 @@ privileged, supplied by the context that performs the action, and therefore abse
 parameter list. A formula refers to it explicitly as `Actor`. The name `Actor`
 and names beginning with `__musce_`, including raw spellings, cannot name
 parameters or existential locals. Lowercase `actor` is an ordinary input name.
+
+The optional `discover` line comes first. Each placeholder names an input.
+At least one must be an entity. Each entity placeholder gives the selected
+object a possible role in [discovery](offers.md). Include every player choice
+in the template. Omit only entities determined by the guards, as in
+`discover "go {exit}";` where `exit.relation_is(LeadsTo, destination)`
+supplies the destination. A usage must fit on one line with matched braces.
 
 Each `requires` entry is an ordered guard written as
 `condition => refusal_reason`. Together the conditions form the affordance's

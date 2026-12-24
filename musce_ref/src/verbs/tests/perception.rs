@@ -29,8 +29,12 @@ fn a_nested_locus_blocks_inventory_names_and_give_candidates_even_if_it_is_the_a
     let registry = (app.affordances)(&f.world, &app.caps).unwrap();
     let verdict = Verdict::guest();
     let ctx = InteractionCtx::new(&f.world, &registry, f.actor, &verdict);
-    let offers = (app.interactions.offers)(&ctx, recipient);
-    assert!(offers[0].candidates()[0].values().is_empty());
+    let offers = app.interactions.classified_offers(&ctx, recipient);
+    let give = offers
+        .iter()
+        .find(|o| o.proposal().partial().affordance().as_str() == "give")
+        .unwrap();
+    assert!(give.proposal().candidates()[0].values().is_empty());
     let action = crate::affordances::give_action(f.actor, f.key, recipient);
     assert!((app.interactions.validate)(&ctx, &action).is_err());
 }
@@ -132,7 +136,9 @@ fn a_stranger_is_visible_without_exposing_identity_or_descendants() {
     assert_eq!(self_feedback(&anonymous), ["A courier in a grey hood."]);
     assert!(crate::agency::known(&f.world, f.actor).contains(&stranger));
     let visible = run(&mut f.world, witness, |ctx| examine(ctx, "sable"));
-    assert_eq!(self_feedback(&visible), ["An archivist in a crimson robe."]);
+    let text = &self_feedback(&visible)[0];
+    assert!(text.starts_with("An archivist in a crimson robe.\nActions:"));
+    assert!(text.contains("give <item> to sable"));
     let app = crate::app();
     let snapshot = (app.snapshot)(&f.world, f.actor);
     let other = (app.snapshot)(&f.world, witness);
@@ -227,7 +233,10 @@ fn a_viewers_nickname_is_independent_of_visibility_and_id_disclosure() {
     );
     for query in ["red", "runner", "familiar"] {
         let out = run(&mut f.world, f.actor, |ctx| examine(ctx, query));
-        assert_eq!(self_feedback(&out), ["A familiar face."]);
+        let text = &self_feedback(&out)[0];
+        assert!(text.starts_with("A familiar face.\nActions:"));
+        assert!(text.contains(&format!("give <item> to {query}")));
+        assert!(!text.contains("Maribel") && !text.contains("sable"));
     }
     for query in ["Maribel", "sable", "archivist"] {
         let out = run(&mut f.world, f.actor, |ctx| examine(ctx, query));
@@ -272,8 +281,15 @@ fn a_previous_sighting_does_not_grant_targeting_or_disclose_inventory() {
 
     restrict(&mut f.world, f.actor, f.garden, vec![f.key]);
     let ctx = InteractionCtx::new(&f.world, &registry, f.actor, &verdict);
-    let offers = (app.interactions.offers)(&ctx, recipient);
-    assert_eq!(offers[0].candidates()[0].values(), [Value::Entity(coin)]);
+    let offers = app.interactions.classified_offers(&ctx, recipient);
+    let give = offers
+        .iter()
+        .find(|o| o.proposal().partial().affordance().as_str() == "give")
+        .unwrap();
+    assert_eq!(
+        give.proposal().candidates()[0].values(),
+        [Value::Entity(coin)]
+    );
     assert!((app.interactions.validate)(&ctx, &action).is_err());
     let out = run(&mut f.world, f.actor, |ctx| inventory(ctx, ""));
     assert_eq!(self_feedback(&out), ["You are carrying: a coin."]);
@@ -292,10 +308,9 @@ fn a_previous_sighting_does_not_grant_targeting_or_disclose_inventory() {
     let out = run(&mut f.world, f.actor, |ctx| look(ctx, "in chest"));
     assert_eq!(self_feedback(&out), ["It is empty."]);
     let out = run(&mut f.world, f.actor, |ctx| examine(ctx, "chest"));
-    assert_eq!(
-        self_feedback(&out),
-        ["You see nothing special about chest.\nIt is empty."]
-    );
+    let text = &self_feedback(&out)[0];
+    assert!(text.starts_with("You see nothing special about chest.\nIt is empty.\nActions:"));
+    assert!(!text.contains("brass") && !text.contains("key"));
 }
 
 #[test]

@@ -83,7 +83,9 @@ fn look_distinguishes_appearance_from_visible_contents() {
         "You can't look inside that."
     );
     let out = run(&mut f.world, f.actor, |c| examine(c, "chest"));
-    assert_eq!(self_feedback(&out), ["The lid is open."]);
+    let text = &self_feedback(&out)[0];
+    assert!(text.starts_with("The lid is open.\nActions:"));
+    assert!(!text.contains("brass key") && !text.contains("It contains"));
 }
 
 #[test]
@@ -285,4 +287,46 @@ fn seeded_room_has_two_layouts_and_private_targeted_views() {
          Present: a patrol drone and a clockwork sentry.\n\
          Exits: north and down."
     );
+}
+
+#[test]
+fn examine_shows_commands_privately_and_keeps_destinations_server_side() {
+    let mut f = fixture();
+    let out = run(&mut f.world, f.actor, |ctx| examine(ctx, "north"));
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].event.to, Audience::Connection(ConnectionId(1)));
+    let text = &self_feedback(&out)[0];
+    assert!(text.ends_with("Actions:\ngo north"), "{text}");
+    assert!(!text.contains("garden"));
+    assert!(!private_look(&mut f, "north").contains("Actions"));
+    let exit =
+        crate::names::resolve(&f.world, f.actor, crate::names::Scope::Exits, "north").unwrap();
+    f.world.insert(exit, crate::verbs::Locked).unwrap();
+    let out = run(&mut f.world, f.actor, |ctx| examine(ctx, "north"));
+    let text = out[0].event.body.text(&spoken()).unwrap();
+    assert!(text.ends_with("go north (It's locked.)"), "{text}");
+    assert_eq!(f.world.container_of(f.actor), Some(f.hall));
+}
+
+#[test]
+fn examine_uses_both_roles_and_keeps_even_one_choice_open() {
+    let mut f = fixture();
+    let chest = spawn(&mut f.world, |b| {
+        b.add(Container);
+        b.add(Name("a wooden chest".into()));
+    });
+    f.world.move_entity(chest, f.hall).unwrap();
+    f.world.move_entity(f.key, f.actor).unwrap();
+    let out = run(&mut f.world, f.actor, |ctx| examine(ctx, "chest"));
+    let text = &self_feedback(&out)[0];
+    assert!(text.contains("put <item> in chest"), "{text}");
+    assert!(text.contains("take chest"));
+    assert!(!text.contains("give") && !text.contains("eat"));
+    let out = run(&mut f.world, f.actor, |ctx| examine(ctx, "key"));
+    let text = &self_feedback(&out)[0];
+    assert!(
+        text.contains("drop key") && text.contains("put key in <container>"),
+        "{text}"
+    );
+    assert!(!text.contains("take key") && !text.contains("destination"));
 }

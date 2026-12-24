@@ -209,6 +209,7 @@ invoke it or release output.
 Affordance registration rejects malformed schemas:
 
 - duplicate parameter ids or mode-local slots, and non-dense slot layouts;
+- a discovery template with no entity input or a placeholder outside the inputs;
 - a term referring to an undeclared parameter or local;
 - a value sort used in an incompatible condition/effect position;
 - an input or result used in an illegal position;

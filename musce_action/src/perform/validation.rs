@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 
 use crate::GaugeDirection;
 use crate::schema::{
-    AffordanceSchema, Condition, Effect, Formula, OptionalEntity, ParameterMode, Term, Value,
-    ValueSort,
+    AffordanceSchema, Condition, Effect, Formula, OptionalEntity, ParameterMode, Term, UsagePart,
+    Value, ValueSort,
 };
 use crate::state::StateRegistry;
 
@@ -44,6 +44,24 @@ pub(super) fn validate_schema(
     }
     validate_dense_slots(ParameterMode::Input, &input_slots).map_err(&fail)?;
     validate_dense_slots(ParameterMode::Result, &result_slots).map_err(&fail)?;
+
+    if let Some(parts) = schema.discovery() {
+        for part in parts {
+            if let UsagePart::Input(id) = part
+                && !schema.inputs().any(|input| input.id() == id)
+            {
+                return Err(fail(format!(
+                    "discovery placeholder {id} must name an input"
+                )));
+            }
+        }
+        if !schema
+            .inputs()
+            .any(|p| schema.public_input(p.id()) && p.sort() == &ValueSort::Entity)
+        {
+            return Err(fail("discovery usage needs an entity input".into()));
+        }
+    }
 
     for (index, guard) in schema.guards().iter().enumerate() {
         if guard.reason().trim().is_empty() || guard.reason().chars().any(char::is_control) {

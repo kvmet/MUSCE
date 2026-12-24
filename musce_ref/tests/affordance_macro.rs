@@ -200,3 +200,81 @@ fn every_closed_condition_and_effect_form_emits_canonical_rust() {
     assert_eq!(schema.guards().len(), 15);
     assert_eq!(schema.effects().len(), 9);
 }
+
+#[test]
+fn discovery_keeps_typed_choices_and_only_derives_forward_reads() {
+    use musce::action::schema::{ParameterId, SymbolDomainId, SymbolId};
+    use musce::action::{
+        AffordanceRegistryBuilder, BindingError, OfferProposal, OfferStatus, Verdict,
+    };
+    use musce::world::{EntityBuilder, World};
+
+    affordance! {
+        label(target: Entity, text: Text, style: Symbol("style")) {
+            discover "label {target} {text} {style}";
+            requires {}
+            effects {}
+            gate Open;
+            resolution Deterministic;
+            execute label;
+        }
+    }
+    fn label(_: &mut PerformCtx<'_>, _: &LabelInputs) -> TypedHandlerOutcome<LabelResults> {
+        panic!("discovery must not execute a handler")
+    }
+
+    affordance! {
+        hide(target: Entity, item: Entity) {
+            discover "hide {target}";
+            requires { item.relation_is(Containment, Actor) => "Not held."; }
+            effects {}
+            gate Open;
+            resolution Deterministic;
+            execute hide;
+        }
+    }
+    fn hide(_: &mut PerformCtx<'_>, _: &HideInputs) -> TypedHandlerOutcome<HideResults> {
+        panic!("discovery must not execute a handler")
+    }
+
+    let mut world = World::new();
+    let actor = world.spawn(EntityBuilder::new()).unwrap();
+    let item = world.spawn(EntityBuilder::new()).unwrap();
+    world.move_entity(item, actor).unwrap();
+    let mut state = StateRegistry::new();
+    state
+        .register_symbol_domain(
+            SymbolDomainId::new("style").unwrap(),
+            vec![SymbolId::new("plain").unwrap()],
+        )
+        .unwrap();
+    let label = Label::register(&mut state).unwrap();
+    let hide = Hide::register(&mut state).unwrap();
+    let private = Delegate::register(&mut state).unwrap();
+    let mut builder = AffordanceRegistryBuilder::new(state);
+    builder.register_typed(label).unwrap();
+    builder.register_typed(hide).unwrap();
+    builder.register_typed(private).unwrap();
+    let registry = builder.build(&world).unwrap();
+    let actions: Vec<_> = registry.discover(actor).collect();
+    assert_eq!(
+        actions
+            .iter()
+            .map(|a| a.affordance().as_str())
+            .collect::<Vec<_>>(),
+        ["hide", "label"]
+    );
+    let classify = |index: usize| {
+        registry.classify_offer(
+            &world,
+            &Verdict::guest(),
+            actor,
+            OfferProposal::new(actions[index].clone(), vec![]),
+        )
+    };
+    assert!(matches!(classify(0), Err(BindingError::Undetermined(id)) if id.as_str()=="item"));
+    assert!(
+        matches!(classify(1).unwrap().status(), OfferStatus::Needs {parameters}
+        if parameters.iter().map(ParameterId::as_str).eq(["text","style"]))
+    );
+}

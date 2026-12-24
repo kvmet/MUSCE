@@ -85,7 +85,7 @@ pub fn help(ctx: &mut Ctx, _args: &str) {
     ctx.emit_self(
         EventKind::Feedback,
         "You can: look (or l), look [at] <thing>, look in <container>, \
-         examine <thing> (or x), read <thing>, \
+         examine <thing> (or x) for details and actions, read <thing>, \
          inscribe <thing> <words>, inventory (or i), \
          go <direction> (or just a direction), sethome, go home, \
          take <item>, drop <item>, \

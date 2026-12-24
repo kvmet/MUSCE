@@ -282,27 +282,10 @@ impl Dispatch {
                 let verdict = self.floor.verdict_of(id);
                 let ctx = InteractionCtx::new(world, &self.affordances, actor, &verdict);
                 let policy = &self.app.interactions;
-                let proposals = if policy.visible(&ctx, target) {
-                    (policy.offers)(&ctx, target)
-                } else {
-                    Vec::new()
-                };
-                let offers = proposals
+                let offers = policy
+                    .classified_offers(&ctx, target)
                     .into_iter()
-                    .filter(|proposal| policy.visible_bindings(&ctx, proposal.partial()))
-                    .filter_map(|mut proposal| {
-                        policy.filter_candidates(&ctx, &mut proposal);
-                        match self
-                            .affordances
-                            .classify_offer(world, &verdict, actor, proposal)
-                        {
-                            Ok(offer) => Some(classified_to_wire(&ctx, policy, offer)),
-                            Err(error) => {
-                                tracing::error!(error = %error, "app proposed an invalid offer");
-                                None
-                            }
-                        }
-                    })
+                    .map(|offer| classified_to_wire(&ctx, policy, offer))
                     .collect();
                 ServerMsg::Offers { offers, clicked }
             }

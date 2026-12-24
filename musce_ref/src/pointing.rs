@@ -1,7 +1,5 @@
-//! The reference app's generic pointing policy. [`snapshot`] projects the
-//! perceivable world; [`offers`] exposes app-selected partial canonical actions;
-//! [`validate`] narrows complete client actions before they are performed. The
-//! host owns routing and canonical validation but no game vocabulary.
+//! Examination and pointing share discovery and disclosure. Pointing also
+//! requires a snapshot and live validation of each complete action.
 //!
 //! An actor sees its enclosing room up to nested locus boundaries. The room's
 //! relation-backed exits are also projected for pointing clients.
@@ -9,16 +7,14 @@
 //! See `docs/architecture/networking-and-sessions.md` and
 //! `docs/architecture/offers.md`.
 
-use musce::InteractionCtx;
-use musce::action::schema::{
-    Action, AffordanceId, ParameterBinding, ParameterId, PartialAction, Value,
-};
-use musce::action::{InputCandidates, OfferProposal};
+use musce::action::schema::{Action, Value, ValueSort};
+use musce::action::{ClassifiedOffer, InputCandidates, OfferProposal, OfferStatus};
 use musce::wire::{Entity, SnapshotData, WireId};
 use musce::world::{EntityId, Locus, World};
+use musce::{Disclosure, InteractionCtx, InteractionPolicy};
 
 use crate::exits::ExitQueries;
-use crate::kinds::{Container, Creature, Edible, Exit, Item, Player};
+use crate::kinds::{Container, Creature, Edible, Exit, GiftRecipient, Item, Player};
 use crate::perception::Sight;
 use crate::verbs::Locked;
 
@@ -89,65 +85,143 @@ fn kinds_of(world: &World, id: EntityId) -> Vec<String> {
     .collect()
 }
 
-/// Expose the reference app's canonical `give` affordance with the clicked entity
-/// bound as `recipient`. The actor's current inventory supplies presentation
-/// candidates for the missing `item`; the engine classifies the proposal.
-pub fn offers(ctx: &InteractionCtx<'_>, clicked: EntityId) -> Vec<OfferProposal> {
-    if !pointable(ctx.world, ctx.actor(), clicked) {
-        return Vec::new();
+pub(crate) fn policy() -> InteractionPolicy {
+    InteractionPolicy {
+        can_reference,
+        offers,
+        disclose,
+        validate,
+        ..InteractionPolicy::none()
     }
-    let item = ParameterId::new("item").expect("static parameter id");
-    let recipient = ParameterId::new("recipient").expect("static parameter id");
-    let sight = Sight::new(ctx.world, ctx.actor());
-    let candidates = ctx
-        .world
-        .contents(ctx.actor())
-        .iter()
-        .copied()
-        .filter(|&id| sight.can_reference(id))
-        .map(Value::Entity)
-        .collect::<Vec<_>>();
-    vec![OfferProposal::new(
-        PartialAction::new(
-            AffordanceId::new(crate::affordances::GIVE).expect("static affordance id"),
-            vec![ParameterBinding::new(recipient, Value::Entity(clicked))],
-        ),
-        vec![InputCandidates::new(item, candidates)],
-    )]
 }
 
-/// Narrow a complete, untrusted pointing action using reference-app exposure
-/// policy. Canonical liveness, authority, and guards are enforced afterward.
-pub fn validate(ctx: &InteractionCtx<'_>, action: &Action) -> Result<(), String> {
-    if action.affordance().as_str() != crate::affordances::GIVE {
-        return Err("You can't do that.".into());
+/// Match the command parser's reach before asking the guards about applicability.
+fn in_scope(ctx: &InteractionCtx<'_>, action: &str, role: &str, entity: EntityId) -> bool {
+    let actor = ctx.actor();
+    let Some(room) = ctx.world.enclosing_locus(actor) else {
+        return false;
+    };
+    if entity == actor || entity == room {
+        return false;
     }
-    let [Value::Entity(item), Value::Entity(recipient)] = action.inputs() else {
+    let parent = ctx.world.container_of(entity);
+    let reachable = match role {
+        "exit" => ctx.world.exits_of(room).contains(&entity),
+        "container" => parent == Some(actor) || parent == Some(room),
+        "item" if action != crate::affordances::TAKE => parent == Some(actor),
+        "food" => parent == Some(actor),
+        _ => parent == Some(room),
+    };
+    reachable && can_reference(ctx, entity)
+}
+
+fn offers(ctx: &InteractionCtx<'_>, clicked: EntityId) -> Vec<OfferProposal> {
+    let Some(room) = ctx.world.enclosing_locus(ctx.actor()) else {
+        return vec![];
+    };
+    ctx.affordances
+        .discover(clicked)
+        .filter_map(|partial| {
+            let schema = ctx
+                .affordances
+                .schema(partial.affordance())
+                .expect("registered discovery");
+            let selected = partial.bindings()[0].parameter();
+            let action = schema.id().as_str();
+            if !schema.gate().permits(ctx.verdict())
+                || !in_scope(ctx, action, selected.as_str(), clicked)
+            {
+                return None;
+            }
+            let mut candidates = Vec::new();
+            for input in schema.inputs().filter(|p| {
+                p.id() != selected && schema.public_input(p.id()) && p.sort() == &ValueSort::Entity
+            }) {
+                let role = input.id().as_str();
+                let values = ctx
+                    .world
+                    .contents(ctx.actor())
+                    .iter()
+                    .chain(ctx.world.contents(room))
+                    .copied()
+                    .filter(|&entity| entity != clicked && in_scope(ctx, action, role, entity))
+                    .filter(|&entity| match role {
+                        "container" => ctx.world.has::<Container>(entity),
+                        "recipient" => ctx.world.has::<GiftRecipient>(entity),
+                        _ => true,
+                    })
+                    .map(Value::Entity)
+                    .collect::<Vec<_>>();
+                candidates.push(InputCandidates::new(input.id().clone(), values));
+            }
+            Some(OfferProposal::new(partial, candidates))
+        })
+        .collect()
+}
+
+fn disclose(ctx: &InteractionCtx<'_>, offer: &ClassifiedOffer) -> Disclosure {
+    let proposal = offer.proposal();
+    let partial = proposal.partial();
+    if matches!(offer.status(), OfferStatus::Refused { .. }) {
+        if partial.affordance().as_str() == crate::affordances::GO
+            && partial.bindings()[0]
+                .value()
+                .as_entity()
+                .is_some_and(|id| ctx.world.has::<Locked>(id))
+        {
+            return Disclosure::Show;
+        }
+        return Disclosure::Hide;
+    }
+    for set in proposal.candidates() {
+        if set.values().is_empty() {
+            let reason = match set.parameter().as_str() {
+                "item" => "You need an item in hand.",
+                "recipient" => "There is no one to give it to.",
+                "container" => "There is nowhere to put it.",
+                _ => return Disclosure::Hide,
+            };
+            return Disclosure::Refuse(reason.into());
+        }
+    }
+    Disclosure::Show
+}
+
+fn validate(ctx: &InteractionCtx<'_>, action: &Action) -> Result<(), String> {
+    let Some(schema) = ctx.affordances.schema(action.affordance()) else {
         return Err("You can't do that.".into());
     };
-    if !pointable(ctx.world, ctx.actor(), *recipient) {
-        return Err("You don't see that here.".into());
+    if schema.discovery().is_none()
+        || action.actor() != ctx.actor()
+        || action.inputs().len() != schema.inputs().count()
+    {
+        return Err("You can't do that.".into());
     }
-    if !ctx.world.contents(ctx.actor()).contains(item) || !can_reference(ctx, *item) {
-        return Err("You can't reach that.".into());
+    for input in schema.inputs().filter(|p| schema.public_input(p.id())) {
+        if let Value::Entity(entity) = &action.inputs()[input.slot() as usize]
+            && !in_scope(ctx, schema.id().as_str(), input.id().as_str(), *entity)
+        {
+            return Err(if input.id().as_str() == "item" {
+                "You can't reach that."
+            } else {
+                "You don't see that here."
+            }
+            .into());
+        }
     }
     Ok(())
-}
-
-fn pointable(world: &World, actor: EntityId, id: EntityId) -> bool {
-    let sight = Sight::new(world, actor);
-    sight.room().is_some() && id != sight.root() && sight.can_reference(id)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use musce::action::{CapRegistry, OfferStatus, Verdict};
+    use musce::action::schema::ParameterId;
+    use musce::action::{CapRegistry, Verdict};
     use musce::world::EntityBuilder;
     use musce::world::{Description, Name};
 
     use crate::exits::LeadsFrom;
-    use crate::kinds::{Container, GiftRecipient, Item};
+    use crate::kinds::{Container, Item};
 
     struct Fixture {
         world: World,
@@ -260,7 +334,7 @@ mod tests {
                 .contents
                 .contains(&WireId(exit.0))
         );
-        assert!(pointable(&fixture.world, fixture.actor, exit));
+        assert!(Sight::new(&fixture.world, fixture.actor).can_reference(exit));
     }
 
     #[test]
@@ -312,7 +386,7 @@ mod tests {
         }));
         assert!(snapshot.entities.iter().all(|entity| {
             entity.id == snapshot.root
-                || pointable(&fixture.world, fixture.actor, EntityId(entity.id.0))
+                || Sight::new(&fixture.world, fixture.actor).can_reference(EntityId(entity.id.0))
         }));
     }
 
@@ -341,8 +415,8 @@ mod tests {
 
         let snapshot = snapshot(&fixture.world, fixture.actor);
 
-        assert!(pointable(&fixture.world, fixture.actor, exit));
-        assert!(!pointable(&fixture.world, fixture.actor, hidden));
+        assert!(Sight::new(&fixture.world, fixture.actor).can_reference(exit));
+        assert!(!Sight::new(&fixture.world, fixture.actor).can_reference(hidden));
         assert!(
             snapshot
                 .entities
@@ -414,22 +488,33 @@ mod tests {
         let verdict = Verdict::guest();
         let ctx = InteractionCtx::new(&fixture.world, &registry, fixture.actor, &verdict);
 
-        let proposal = offers(&ctx, fixture.recipient).pop().unwrap();
+        let visible = policy().classified_offers(&ctx, fixture.recipient);
+        let [classified] = visible.as_slice() else {
+            panic!("{visible:?}")
+        };
+        let proposal = classified.proposal();
+        assert_eq!(proposal.partial().affordance().as_str(), "give");
         assert_eq!(proposal.candidates().len(), 1);
         assert_eq!(
             proposal.candidates()[0].values(),
             &[Value::Entity(fixture.coin)]
         );
-        let classified = registry
-            .classify_offer(&fixture.world, &verdict, fixture.actor, proposal)
-            .unwrap();
         assert!(matches!(
             classified.status(),
             OfferStatus::Needs { parameters }
                 if parameters.iter().map(ParameterId::as_str).eq(["item"])
         ));
 
-        let chest = offers(&ctx, fixture.chest).pop().unwrap();
+        let chest = offers(&ctx, fixture.chest)
+            .into_iter()
+            .find(|proposal| proposal.partial().affordance().as_str() == "give")
+            .unwrap();
+        assert!(
+            policy()
+                .classified_offers(&ctx, fixture.chest)
+                .iter()
+                .all(|offer| offer.proposal().partial().affordance().as_str() != "give")
+        );
         let classified = registry
             .classify_offer(&fixture.world, &verdict, fixture.actor, chest)
             .unwrap();

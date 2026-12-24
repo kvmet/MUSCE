@@ -1,4 +1,4 @@
-//! Partial actions and offer classification for non-text front ends.
+//! Partial actions and offer classification for examination and pointing.
 //!
 //! The engine validates canonical ids, modes, sorts, liveness, gates, and every
 //! guard whose inputs are bound. The app supplies only exposure policy: which
@@ -12,10 +12,11 @@ use musce_core::{EntityId, World};
 use crate::caps::Verdict;
 use crate::perform::AffordanceRegistry;
 use crate::schema::{
-    Action, AffordanceId, AffordanceSchema, Condition, Formula, ParameterId, ParameterMode,
-    PartialAction, Term, Value, ValueSort,
+    Action, AffordanceId, AffordanceSchema, Condition, Formula, ParameterBinding, ParameterId,
+    ParameterMode, PartialAction, Term, Value, ValueSort,
 };
-use crate::state::EvaluationError;
+use crate::state::{ActorPlace, Binding, EvaluationError, Node, bind_by_guards};
+use crate::{Abort, Meter};
 
 /// App-supplied presentation candidates for one unbound input. These are hints,
 /// not authority: a `Perform` message is independently validated by app policy and
@@ -95,6 +96,13 @@ impl ClassifiedOffer {
         &self.proposal
     }
 
+    pub fn refuse(mut self, reason: impl Into<Box<str>>) -> Self {
+        self.status = OfferStatus::Refused {
+            reason: reason.into(),
+        };
+        self
+    }
+
     pub fn status(&self) -> &OfferStatus {
         &self.status
     }
@@ -108,6 +116,8 @@ pub enum BindingError {
     DeadActor(EntityId),
     UnknownParameter(ParameterId),
     NotInput(ParameterId),
+    PrivateInput(ParameterId),
+    Undetermined(ParameterId),
     DuplicateBinding(ParameterId),
     WrongSort {
         parameter: ParameterId,
@@ -132,6 +142,8 @@ impl fmt::Display for BindingError {
             Self::DeadActor(actor) => write!(f, "offer actor {actor:?} is not live"),
             Self::UnknownParameter(id) => write!(f, "unknown parameter {id}"),
             Self::NotInput(id) => write!(f, "parameter {id} is not an input"),
+            Self::PrivateInput(id) => write!(f, "input {id} is server supplied"),
+            Self::Undetermined(id) => write!(f, "guards do not determine input {id}"),
             Self::DuplicateBinding(id) => write!(f, "input {id} is bound more than once"),
             Self::WrongSort {
                 parameter,
@@ -187,6 +199,26 @@ struct ValidatedBindings<'a> {
 }
 
 impl AffordanceRegistry {
+    /// Bind the selected entity once in each advertised entity role.
+    pub fn discover(&self, selected: EntityId) -> impl Iterator<Item = PartialAction> + '_ {
+        self.schemas()
+            .filter(|s| s.discovery().is_some())
+            .flat_map(move |schema| {
+                schema
+                    .inputs()
+                    .filter(move |p| p.sort() == &ValueSort::Entity && schema.public_input(p.id()))
+                    .map(move |p| {
+                        PartialAction::new(
+                            schema.id().clone(),
+                            vec![ParameterBinding::new(
+                                p.id().clone(),
+                                Value::Entity(selected),
+                            )],
+                        )
+                    })
+            })
+    }
+
     /// Validate and classify an app-selected partial action. The app controls
     /// exposure and candidates; the engine controls canonical interpretation.
     pub fn classify_offer(
@@ -232,9 +264,8 @@ impl AffordanceRegistry {
         Ok(ClassifiedOffer { proposal, status })
     }
 
-    /// Turn a complete named binding set into the canonical dense-slot action.
-    /// This is shared by wire/script front ends; performer validation still runs
-    /// afterward immediately before mutation.
+    /// Bind public inputs and rederive private ones at execution time.
+    /// Performer validation still runs immediately before mutation.
     pub fn complete_action(
         &self,
         world: &World,
@@ -251,6 +282,72 @@ impl AffordanceRegistry {
             return Err(BindingError::MissingInputs(missing.into_boxed_slice()));
         }
         Ok(Action::new(schema.id().clone(), actor, slots))
+    }
+
+    /// Hidden inputs participate in guard evaluation but never enter the public proposal.
+    fn derive_inputs(
+        &self,
+        world: &World,
+        actor: EntityId,
+        schema: &AffordanceSchema,
+        values: &mut [Option<Value>],
+        bound: &mut HashSet<ParameterId>,
+    ) -> Result<(), BindingError> {
+        let node = Node::new(world);
+        let mut meter = Meter::new(u64::MAX);
+        loop {
+            let mut pending = None;
+            let mut changed = false;
+            for input in schema.inputs().filter(|p| !schema.public_input(p.id())) {
+                let slot = input.slot() as usize;
+                if values[slot].is_some() {
+                    continue;
+                }
+                if input.sort() != &ValueSort::Entity {
+                    return Err(BindingError::Undetermined(input.id().clone()));
+                }
+                let chosen: Vec<_> = schema
+                    .inputs()
+                    .filter_map(|p| {
+                        let entity = values[p.slot() as usize].as_ref()?.as_entity()?;
+                        Some((p.id(), Some(entity)))
+                    })
+                    .collect();
+                let binding = bind_by_guards(
+                    self.state(),
+                    &node,
+                    schema,
+                    actor,
+                    &chosen,
+                    input.id(),
+                    ActorPlace::AtNode,
+                    &mut meter,
+                );
+                match binding {
+                    Ok(Binding::Determined(entity)) => {
+                        let value = Value::Entity(entity);
+                        validate_value(self, world, input.id(), input.sort(), &value)?;
+                        values[slot] = Some(value);
+                        bound.insert(input.id().clone());
+                        changed = true;
+                    }
+                    Ok(Binding::Impossible) => {
+                        return Err(BindingError::Undetermined(input.id().clone()));
+                    }
+                    Ok(Binding::Unconstrained | Binding::Candidates(_)) => {
+                        pending = Some(input.id())
+                    }
+                    Err(Abort::Error(error)) => return Err(error.into()),
+                    Err(Abort::Exhausted) => unreachable!("unlimited binding meter"),
+                }
+            }
+            let Some(id) = pending else {
+                return Ok(());
+            };
+            if !changed {
+                return Err(BindingError::Undetermined(id.clone()));
+            }
+        }
     }
 
     fn validate_bindings<'a>(
@@ -276,6 +373,9 @@ impl AffordanceRegistry {
             if parameter.mode() != ParameterMode::Input {
                 return Err(BindingError::NotInput(id.clone()));
             }
+            if !schema.public_input(id) {
+                return Err(BindingError::PrivateInput(id.clone()));
+            }
             if !bound.insert(id.clone()) {
                 return Err(BindingError::DuplicateBinding(id.clone()));
             }
@@ -283,6 +383,9 @@ impl AffordanceRegistry {
             values[parameter.slot() as usize] = Some(binding.value().clone());
         }
 
+        if schema.discovery().is_some() && schema.inputs().any(|p| !schema.public_input(p.id())) {
+            self.derive_inputs(world, actor, schema, &mut values, &mut bound)?;
+        }
         let missing: Vec<_> = schema
             .inputs()
             .filter(|parameter| values[parameter.slot() as usize].is_none())

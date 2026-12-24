@@ -1,0 +1,5 @@
+error: unmatched brace in discovery usage
+ --> tests/ui/affordance/unclosed_discovery_input.rs:5:18
+  |
+5 |         discover "give {item";
+  |                  ^^^^^^^^^^^^

@@ -76,6 +76,7 @@ pub(crate) fn perform_command(ctx: &mut Ctx<'_>, action: &Action, fallback: &'st
 
 affordance! {
     pub(crate) take(item: Entity) {
+        discover "take {item}";
         requires {
             all {
                 not(item.has_component(Locus));
@@ -95,6 +96,7 @@ affordance! {
 
 affordance! {
     pub(crate) attack(target: Entity) {
+        discover "attack {target}";
         requires {
             target.has_component(Health) => "You can't attack that.";
             distinct(Actor, target) => "You can't attack yourself.";
@@ -112,6 +114,7 @@ affordance! {
 
 affordance! {
     pub(crate) drop(item: Entity, destination: Entity) {
+        discover "drop {item}";
         requires {
             item.relation_is(Containment, Actor) => "You aren't carrying that.";
             Actor.at_locus(destination) => "There is nowhere to drop it.";
@@ -127,6 +130,7 @@ affordance! {
 
 affordance! {
     pub(crate) put(item: Entity, container: Entity) {
+        discover "put {item} in {container}";
         requires {
             item.relation_is(Containment, Actor) => "You aren't carrying that.";
             container.has_component(Container) => "You can't put things in that.";
@@ -143,6 +147,7 @@ affordance! {
 
 affordance! {
     pub(crate) eat(food: Entity) {
+        discover "eat {food}";
         requires {
             all {
                 food.relation_is(Containment, Actor);
@@ -163,6 +168,7 @@ affordance! {
 
 affordance! {
     pub(crate) give(item: Entity, recipient: Entity) {
+        discover "give {item} to {recipient}";
         requires {
             item.relation_is(Containment, Actor) => "You aren't carrying that.";
             recipient.has_component(GiftRecipient) => "You can't give things to that.";
@@ -180,6 +186,7 @@ affordance! {
 
 affordance! {
     pub(crate) go(exit: Entity, destination: Entity) {
+        discover "go {exit}";
         requires {
             exit.has_component(Exit) => "You can't go that way.";
             exit.relation_is(LeadsTo, destination) => "You can't go that way.";

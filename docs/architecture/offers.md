@@ -1,61 +1,43 @@
-# Offers: Partial Actions for Pointing Clients
+# Offers for examination and pointing
 
-> Status: **built.** Canonical partial-action validation and classification,
-> app-owned exposure policy, the generic host path, typed wire bindings, and the
-> pointing client are integrated. Offers expose an affordance signature plus a
-> partial typed input substitution; a committed action may return typed results.
+> Status: **built.** The reference game uses opt-in discovery for `examine`
+> and pointing. Both reads use the same app policy and guard checks.
 
-A text parser starts with a verb and maps noun phrases onto affordance parameters.
-A pointing client starts with an entity and asks which affordances can accept it.
-Both are partial-action front ends over the same affordance schema.
+## Discovery
 
-## A pure read
+An affordance opts in with a usage template such as
+`discover "give {item} to {recipient}";`. The macro checks the placeholders
+against the signature. `AffordanceRegistry::discover(selected)` proposes one
+partial action per distinct entity input in the template. Selecting a coin can
+bind `give.item`. Selecting another player can bind `give.recipient`. Text
+and symbol placeholders remain choices. The template does not parse commands.
 
-Offer enumeration is a private lookup. It performs no mutation, emits no
-narration, and triggers no in-world reactions. Active `examine` remains a gameplay
-verb; passively asking what may be done with an entity does not run it.
+The app's `offers` callback can filter these proposals and add candidates.
+The lower-level API also accepts explicit proposals for schemas without a
+template. All inputs on such proposals are public. The reference game skips
+unmarked schemas and rejects pointed attempts to run them.
 
-The same boundary applies to entity details and containment trees. They are
-private projections of world state, distinct from narrated actions that may be
-observed or reacted to.
+For a marked schema, inputs absent from the template are private. During
+classification and again at execution, the registry calls `bind_by_guards`
+with the actor at the current node. Only `Binding::Determined` supplies an
+entity. A single candidate still requires a choice. The registry retries
+pending inputs as new values become known. If any private input remains
+undetermined, the offer is omitted and a perform request fails.
 
-## Parameter-aware offers
-
-An offer carries:
-
-- the affordance id and display name;
-- its typed inputs and the result declarations public to this actor;
-- the partial input substitution already supplied;
-- the inputs still requiring values;
-- the result of evaluating every guard that is bound enough to test.
-
-The selected entity does not implicitly mean `object` or `target`. The app's
-offer rule binds it to a declared parameter:
-
-```text
-selected chest:
-    put.container = chest
-
-selected coin:
-    take.item = coin
-    put.item = coin
-
-selected exit:
-    go.exit = exit
-```
-
-Those parameter names are affordance-local labels carried in-band. A generic client
-does not need app-specific knowledge of argument positions.
+For `go {exit}` the exit's `LeadsTo` relation supplies the destination. For
+`drop {item}` the actor's locus supplies it. The destination participates in
+guard checks but stays out of parameter declarations, bindings and candidates.
+The registry rejects a client binding for a private input.
 
 ## Classification
 
-Offer status is:
+Offer enumeration and `examine` are private reads. Neither changes the world,
+narrates to witnesses, nor triggers reactions.
 
-```text
-Available
-Needs(inputs)
-Refused(reason)
-```
+Each offer carries the affordance ID and display name, public input and result
+declarations, values already supplied, candidate choices and a status. The
+client identifies each role by parameter ID. For example, a held coin binds
+`put.item` and a chest on the floor binds `put.container`.
 
 - `Available` means every input is bound and every declarative guard holds.
 - `Needs` lists the unbound inputs the client must ask the user or solver to
@@ -74,10 +56,8 @@ An unbound input is not a false predicate. A guard is evaluated only when every
 term used by that guard is bound. This prevents "choose an item" from being
 misreported as "you aren't carrying that."
 
-The client fills the named inputs from the app's candidates. A complete input
-substitution becomes the same `Action` used by text commands, scripts, and
-routes; the host revalidates the whole substitution immediately before it
-performs the action.
+The client fills the remaining public inputs. The server completes the
+`Action` from live state and validates it immediately before execution.
 
 ## Types and candidate choices
 
@@ -119,8 +99,14 @@ Before classification the host skips proposals with inaccessible bindings
 and removes inaccessible entity candidates. A stale candidate is logged and
 cannot cause the other choices to disappear.
 
-When a `Perform` reaches the front of the queue, the host checks every entity
-input again. Missing and hidden inputs get the same refusal before binding
+`InteractionPolicy::classified_offers` runs the visibility checks and
+classification, then calls the app's `disclose` callback. The app can show
+the offer, hide it or supply a refusal with safe prose. The reference game
+hides irrelevant actions, explains a locked exit and tells the player when a
+picker has no visible choices.
+
+When a `Perform` reaches the front of the queue, the host checks every supplied
+entity input again. Missing and hidden inputs get the same refusal before binding
 diagnostics or app validation. A previous offer grants no access.
 
 Result fields are private by default. The app opts a field into both offer
@@ -157,7 +143,7 @@ Performed {
 ```
 
 Bindings name parameters by their stable schema id and carry a typed wire value.
-The client supplies only input bindings; results come only from a committed
+The client supplies only public input bindings; results come only from a committed
 perform. The server validates ids, modes, sorts, completeness, liveness,
 authority, and guards. The app independently validates its interaction exposure
 policy on every complete `Perform` message, so candidates are hints rather than authority.
@@ -175,7 +161,7 @@ The engine owns generic schema validation and partial-substitution mechanics. Th
 app owns:
 
 - which affordances are exposed for a selected entity;
-- which parameter receives that entity;
+- which inputs the usage template exposes and which roles are in reach;
 - perception and candidate enumeration;
 - concrete guards, refusal prose, and handlers.
 
