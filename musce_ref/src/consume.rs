@@ -170,7 +170,7 @@ fn step_need(level: u32, satisfied: bool) -> u32 {
 mod tests {
     use super::*;
     use crate::kinds::{Creature, Edible, Item};
-    use musce::action::{Audience, StagedEvent};
+    use musce::action::StagedEvent;
     use musce::world::EntityBuilder;
     use musce::world::{Description, Locus, Name};
     use std::time::SystemTime;
@@ -249,13 +249,6 @@ mod tests {
         w.get::<Hunger>(eater).map(|h| h.pang).unwrap_or(0)
     }
 
-    fn room_narration(out: &[StagedEvent]) -> Vec<String> {
-        out.iter()
-            .filter(|o| matches!(o.event.to, Audience::Locus(_)))
-            .map(crate::event_text)
-            .collect()
-    }
-
     /// The consume drive, live and exercising mid-search binding: an idle mouse grows
     /// hungry over scheduled ticks, then at the threshold the planner binds the
     /// unnamed food by `eat`'s guard against what the mouse knows and runs
@@ -264,6 +257,8 @@ mod tests {
     #[test]
     fn a_hungry_mouse_finds_and_eats_the_bread() {
         let mut f = fixture();
+        let room = f.world.enclosing_locus(f.mouse).unwrap();
+        let witness = crate::witness(&mut f.world, room);
 
         // One sub-threshold tick: the pang rose but the mouse has not eaten yet.
         tick(&mut f.world, CONSUME_EVERY);
@@ -289,11 +284,11 @@ mod tests {
             "pang peaked at the meal"
         );
         assert!(
-            room_narration(&out)
+            crate::heard(&out, witness)
                 .iter()
                 .any(|t| t.contains("a field mouse eats a crust of bread")),
             "eating narration, got: {:?}",
-            room_narration(&out)
+            crate::heard(&out, witness)
         );
 
         // State-based relief: fed, the next scheduled tick cools the pang, and the
@@ -304,7 +299,7 @@ mod tests {
             "the fed mouse's pang cools over ticks"
         );
         assert!(
-            room_narration(&out).is_empty(),
+            crate::heard(&out, witness).is_empty(),
             "an already-fed mouse eats nothing more"
         );
     }
@@ -316,13 +311,15 @@ mod tests {
     #[test]
     fn the_room_hears_each_turn_of_the_meal() {
         let mut f = fixture();
+        let room = f.world.enclosing_locus(f.mouse).unwrap();
+        let witness = crate::witness(&mut f.world, room);
 
         let mut out = Vec::new();
         for n in 1..=THRESHOLD as u64 {
             out = tick(&mut f.world, CONSUME_EVERY * n);
         }
 
-        let lines = room_narration(&out);
+        let lines = crate::heard(&out, witness);
         assert!(
             lines
                 .iter()

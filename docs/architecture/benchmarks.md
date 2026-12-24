@@ -26,8 +26,8 @@ bench in a lower crate can't see the real verbs or systems.
 |-------|-------|---------------------|
 | `world_ops` | `musce_core` | How do containment lookups, the move/relate path, the cascade despawn, and in-memory snapshot serialize/deserialize (`world_load` rebuilds the reverse relation lists) scale with world size? |
 | `snapshot_roundtrip` | `musce_persistence` | How does the DB save/load cost scale with entity count, and how much of it is SQL vs serialization? |
-| `command_latency` | `musce_ref` | What does a full player command cost end-to-end, on the read path (`look`) and the write path (`go`)? |
-| `tick_work` | `musce_ref` | What does one simulation tick cost when no one is typing (the system pipeline running over the seed)? |
+| `command_latency` | `musce_ref` | What does dispatch cost for `look`, `go`, and `say` with 128 connected witnesses? |
+| `tick_work` | `musce_ref` | What do 100 idle ticks cost in the seed world and with 128 additional controlled bodies without connections? |
 | `index_query` | `musce_ref` | When does a maintained secondary index (the spatial `near`) beat a naive full scan, and at what world size do they cross? |
 | `plan_search` | `musce_agency` | Which axis drives the forward planner's cost (Known values, horizon, schemas the goal cannot use, independent subgoals), and how does the commit check grow with the world? |
 | `pursuit` | `musce_ref` | What does one replan with metered goal assignments cost over the reference vocabulary as a room fills, or as three rooms fill when the route crosses them, and what does a whole performed pursuit cost as the world grows? |
@@ -61,6 +61,10 @@ O(1) and allocation-free; the sweep catches regressions in per-occupant traversa
 `snapshot` marks the full world dirty before each timed serialization. Dirty
 marking and snapshot disposal are outside the timer; each iteration checks that
 the payload contains every item plus its room. Throughput counts those rows.
+
+`dispatch/say_128` reuses a prepared audience index and drops deliveries
+before network rendering. `tick_work/crowd_128` runs the real systems with
+an empty connection map to include witness capture without network fan-out.
 
 ### What the set already shows
 

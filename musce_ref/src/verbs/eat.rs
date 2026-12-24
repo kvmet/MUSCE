@@ -146,12 +146,14 @@ mod tests {
     /// The room hears a third-person line when a being eats; the eater reads its own.
     #[test]
     fn the_room_hears_the_eating() {
-        use musce::action::{Audience, Caller, StagedEvent, Verdict};
+        use musce::action::{Caller, StagedEvent, Verdict};
         use musce::wire::ConnectionId;
 
         let mut f = fixture();
         f.world.move_entity(f.crumb, f.mouse).unwrap();
 
+        let room = f.world.enclosing_locus(f.mouse).unwrap();
+        let witness = crate::witness(&mut f.world, room);
         let mut out: Vec<StagedEvent> = Vec::new();
         let verdict = Verdict::guest();
         let affordances =
@@ -164,11 +166,7 @@ mod tests {
         );
         eat(&mut ctx, "bread");
 
-        let room_lines: Vec<String> = out
-            .iter()
-            .filter(|o| matches!(o.event.to, Audience::Locus(_)))
-            .map(crate::event_text)
-            .collect();
+        let room_lines = crate::heard(&out, witness);
         assert!(
             room_lines
                 .iter()

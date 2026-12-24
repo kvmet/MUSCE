@@ -123,17 +123,19 @@ pub fn reap_depleted(ctx: &mut SystemCtx) {
     }
 }
 
-/// React to structural destruction: when a named thing is directly destroyed in a
-/// room, narrate its demise to that room. The reaction half of gate 2, reading the
-/// tick's `Fact` batch rather than being driven by a command. It fires only for a
-/// `Direct` removal that was both named and located, so a cascade removal (an exit
-/// going down with its room), an unnamed entity (an exit has a `Name`, no
-/// `Description`), or a location-less one (a top-level room or box) stays silent.
+/// Destruction facts contain only the ordinary name. Custom perception
+/// needs evidence from before the entity disappeared.
 pub fn death_cry(ctx: &mut SystemCtx) {
-    // `ctx.facts` is a `&[Fact]` whose lifetime outlives `ctx`, so reading it is a
-    // Copy that holds no borrow of `ctx`; the `emit_locus` calls below take
-    // `&mut ctx` freely while we iterate it.
-    for fact in ctx.facts {
+    use crate::perception::{Recognition, Visibility};
+    use musce::action::{Event, StagedEvent};
+
+    if ctx.world.resource::<Visibility>().is_some() || ctx.world.resource::<Recognition>().is_some()
+    {
+        return;
+    }
+    let facts = ctx.facts;
+    let (world, out) = ctx.world_and_out();
+    for fact in facts {
         if let Fact::Destroyed {
             cause: DestroyCause::Direct,
             last_locus: Some(room),
@@ -141,11 +143,13 @@ pub fn death_cry(ctx: &mut SystemCtx) {
             ..
         } = fact
         {
-            ctx.emit_locus(
-                *room,
-                EventKind::Narration,
-                format!("{name} crumbles to dust."),
-            );
+            crate::narration::visit_witnesses(world, *room, |body| {
+                out.push(StagedEvent::new(Event::to_entity(
+                    body,
+                    EventKind::Narration,
+                    format!("{name} crumbles to dust."),
+                )));
+            });
         }
     }
 }
@@ -155,7 +159,7 @@ mod tests {
     use super::*;
     use crate::exits::{LeadsFrom, LeadsTo};
     use crate::kinds::{Creature, Exit, Player};
-    use musce::action::{Audience, StagedEvent};
+    use musce::action::StagedEvent;
     use musce::world::EntityBuilder;
     use musce::world::{Description, DestroyCause, Fact, Locus, Name};
     use std::time::SystemTime;
@@ -241,28 +245,25 @@ mod tests {
         out
     }
 
-    fn room_narration(out: &[StagedEvent]) -> Vec<String> {
-        out.iter()
-            .filter(|o| matches!(o.event.to, Audience::Locus(_)))
-            .map(crate::event_text)
-            .collect()
-    }
-
     #[test]
     fn moves_on_a_scheduled_tick_and_narrates() {
         let mut f = fixture();
+        let before = crate::witness(&mut f.world, f.a);
+        let after = crate::witness(&mut f.world, f.b);
         let out = tick(&mut f.world, WANDER_EVERY);
 
         // It stepped from A into B.
         assert_eq!(f.world.enclosing_locus(f.rat), Some(f.b));
 
-        let lines = room_narration(&out);
+        let lines = crate::heard(&out, before);
         assert!(
             lines.iter().any(|t| t.contains("a sewer rat leaves north")),
             "departure narration, got: {lines:?}"
         );
         assert!(
-            lines.iter().any(|t| t.contains("a sewer rat arrives")),
+            crate::heard(&out, after)
+                .iter()
+                .any(|t| t.contains("a sewer rat arrives")),
             "arrival narration, got: {lines:?}"
         );
     }
@@ -274,7 +275,7 @@ mod tests {
         let out = tick(&mut f.world, WANDER_EVERY + 1);
 
         assert_eq!(f.world.enclosing_locus(f.rat), Some(f.a));
-        assert!(room_narration(&out).is_empty());
+        assert!(out.is_empty());
     }
 
     #[test]
@@ -284,7 +285,7 @@ mod tests {
         let out = tick(&mut f.world, 0);
 
         assert_eq!(f.world.enclosing_locus(f.rat), Some(f.a));
-        assert!(room_narration(&out).is_empty());
+        assert!(out.is_empty());
     }
 
     #[test]
@@ -300,7 +301,7 @@ mod tests {
 
         // Controlled: it stays put and says nothing.
         assert_eq!(f.world.enclosing_locus(f.rat), Some(f.a));
-        assert!(room_narration(&out).is_empty());
+        assert!(out.is_empty());
     }
 
     #[test]
@@ -312,7 +313,7 @@ mod tests {
         let out = tick(&mut f.world, WANDER_EVERY);
 
         assert_eq!(f.world.enclosing_locus(f.rat), Some(f.b));
-        assert!(room_narration(&out).is_empty());
+        assert!(out.is_empty());
     }
 
     /// The other half of the shared-rule guarantee (the player twin is
@@ -330,7 +331,7 @@ mod tests {
         let out = tick(&mut f.world, WANDER_EVERY);
 
         assert_eq!(f.world.enclosing_locus(f.rat), Some(f.a)); // didn't move
-        assert!(room_narration(&out).is_empty());
+        assert!(out.is_empty());
     }
 
     /// A wanderer survives a reboot still wandering: because `Wander` is a
@@ -342,6 +343,7 @@ mod tests {
     #[test]
     fn wander_survives_a_reload() {
         let mut f = fixture();
+        let witness = crate::witness(&mut f.world, f.a);
         let snap = f.world.snapshot();
 
         let mut reloaded = World::new();
@@ -353,17 +355,18 @@ mod tests {
         let out = tick(&mut reloaded, WANDER_EVERY);
         assert_eq!(reloaded.enclosing_locus(f.rat), Some(f.b));
         assert!(
-            room_narration(&out)
+            crate::heard(&out, witness)
                 .iter()
                 .any(|t| t.contains("a sewer rat leaves north")),
             "reloaded rat should still wander, got: {:?}",
-            room_narration(&out)
+            crate::heard(&out, witness)
         );
     }
 
     #[test]
     fn death_cry_narrates_a_direct_named_destruction() {
         let mut f = fixture();
+        let witness = crate::witness(&mut f.world, f.a);
         let fact = Fact::Destroyed {
             entity: f.rat,
             last_locus: Some(f.a),
@@ -372,13 +375,24 @@ mod tests {
         };
         let out = cry(&mut f.world, &[fact]);
 
-        let lines = room_narration(&out);
+        let lines = crate::heard(&out, witness);
         assert!(
             lines
                 .iter()
                 .any(|t| t.contains("a sewer rat crumbles to dust")),
             "death cry, got: {lines:?}"
         );
+    }
+
+    #[test]
+    fn destruction_does_not_broadcast_a_private_name() {
+        let mut f = fixture();
+        crate::witness(&mut f.world, f.a);
+        f.world
+            .insert_resource(crate::perception::Visibility(|_, _, _| false));
+        f.world.despawn(f.rat);
+        let facts = f.world.take_facts();
+        assert!(cry(&mut f.world, &facts).is_empty());
     }
 
     #[test]
@@ -392,10 +406,7 @@ mod tests {
         };
         let out = cry(&mut f.world, &[fact]);
 
-        assert!(
-            room_narration(&out).is_empty(),
-            "a cascade removal is collateral, not a cry"
-        );
+        assert!(out.is_empty(), "a cascade removal is collateral, not a cry");
     }
 
     #[test]
@@ -415,9 +426,6 @@ mod tests {
         };
         let out = cry(&mut f.world, &[unnamed, unlocated]);
 
-        assert!(
-            room_narration(&out).is_empty(),
-            "no name and no room each yield silence"
-        );
+        assert!(out.is_empty(), "no name and no room each yield silence");
     }
 }

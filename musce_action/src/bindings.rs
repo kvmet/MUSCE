@@ -7,6 +7,7 @@
 //! `docs/architecture/networking-and-sessions.md`.
 
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use musce_core::EntityId;
 use musce_proto::ConnectionId;
@@ -18,11 +19,13 @@ use musce_proto::ConnectionId;
 #[derive(Default)]
 pub struct Actors {
     by_conn: HashMap<ConnectionId, EntityId>,
+    by_actor: OnceLock<HashMap<EntityId, Vec<ConnectionId>>>,
 }
 
 impl Actors {
     pub fn bind(&mut self, conn: ConnectionId, actor: EntityId) {
         self.by_conn.insert(conn, actor);
+        self.by_actor.take();
     }
 
     /// Every live `(connection, actor)` binding. Locus audience resolution uses
@@ -32,12 +35,39 @@ impl Actors {
         self.by_conn.iter().map(|(&conn, &actor)| (conn, actor))
     }
 
-    /// Every connection driving `actor`. Linear in the binding count, which is
-    /// fine at this scale; a reverse index can come later if it ever profiles
-    /// hot.
+    /// Build the reverse index once for all witnesses. Connection-only replies skip it.
     pub fn conns_for(&self, actor: EntityId) -> impl Iterator<Item = ConnectionId> + '_ {
-        self.by_conn
-            .iter()
-            .filter_map(move |(&conn, &a)| (a == actor).then_some(conn))
+        let index = self.by_actor.get_or_init(|| {
+            let mut index = HashMap::<_, Vec<_>>::new();
+            for (conn, entity) in self.bindings() {
+                index.entry(entity).or_default().push(conn);
+            }
+            index
+        });
+        index.get(&actor).into_iter().flatten().copied()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rebinding_only_moves_the_changed_connection() {
+        let mut actors = Actors::default();
+        let a = EntityId(1);
+        let b = EntityId(2);
+        let one = ConnectionId(1);
+        let two = ConnectionId(2);
+        actors.bind(one, a);
+        actors.bind(two, a);
+        assert_eq!(actors.conns_for(a).count(), 2);
+        actors.bind(one, b);
+        actors.bind(one, b);
+        assert_eq!(actors.conns_for(a).collect::<Vec<_>>(), [two]);
+        assert_eq!(actors.conns_for(b).collect::<Vec<_>>(), [one]);
+        actors.bind(two, b);
+        assert_eq!(actors.conns_for(a).count(), 0);
+        assert_eq!(actors.conns_for(b).count(), 2);
     }
 }

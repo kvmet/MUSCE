@@ -111,7 +111,7 @@
   engine's async cold-op path, decoded by a UTF-8 `decode_cold`),
   the takeable rule, the control rule, and the app-owned canonical `take`, `drop`,
   `put`, `eat`, `give`, `go`, and `attack` affordances (including the `Locked`-exit
-  guard and fixed narration shared by commands, agency, wanderers, and sequences), the
+  guard and per-witness narration shared by commands, agency, wanderers, and sequences), the
   code-seeded starter world (with a controllable drone), the `@play` actor policy,
   and its own tick-loop systems (a `Wander` marker plus the `wander` system that
   drifts uncontrolled wanderers between rooms, the `reap_depleted` health-threshold

@@ -88,5 +88,25 @@ fn go(c: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, look, go);
+fn say(c: &mut Criterion) {
+    let mut bench = setup();
+    let room = bench.world.enclosing_locus(bench.actor).unwrap();
+    for i in 2..=129 {
+        let witness = bench
+            .world
+            .spawn(musce::world::EntityBuilder::new())
+            .unwrap();
+        bench.world.move_entity(witness, room).unwrap();
+        bench
+            .world
+            .relate::<musce::world::Controls>(witness, bench.actor)
+            .unwrap();
+        bench.actors.bind(ConnectionId(i), witness);
+    }
+    c.bench_function("dispatch/say_128", |b| {
+        b.iter(|| run(&mut bench, "say hello"));
+    });
+}
+
+criterion_group!(benches, look, go, say);
 criterion_main!(benches);

@@ -6,7 +6,8 @@
 use musce::action::Ctx;
 use musce::wire::EventKind;
 
-use crate::names::{self, Scope, display_name};
+use crate::names::{self, Scope};
+use crate::narration::{Activity, announce};
 use crate::perception::Sight;
 
 /// `say <message>`: speak to the room. Mutates nothing; pure output.
@@ -16,24 +17,18 @@ pub fn say(ctx: &mut Ctx, args: &str) {
         ctx.emit_self(EventKind::Feedback, "Say what?");
         return;
     }
-    let Some(room) = ctx.world.enclosing_locus(ctx.actor()) else {
+    if ctx.world.enclosing_locus(ctx.actor()).is_none() {
         ctx.emit_self(EventKind::Feedback, "There is no one to hear you.");
         return;
-    };
+    }
 
     let actor = ctx.actor();
-    let who = display_name(ctx.world, actor);
     ctx.emit_entity(actor, EventKind::Feedback, format!("You say, \"{msg}\""));
-    ctx.emit_locus_except_self(room, EventKind::Narration, format!("{who} says, \"{msg}\""));
+    let words = std::sync::Arc::<str>::from(msg);
+    announce(ctx, actor, &[], |_| Activity::Said(words.clone()));
 }
 
-/// `tell <target> <message>`: speak privately to one person in the room. Only the
-/// sender and the target see it; the room does not overhear, by design. (The room
-/// broadcast that would carry an overhear line, `emit_locus_except`, now exists and
-/// drives `wave at`; `tell` deliberately omits it to stay private.) The first
-/// consumer of `emit_entity`: the message is addressed to the target entity,
-/// resolved to its connection(s) at output time, so an unconnected target hears
-/// nothing.
+/// Private speech reaches the target and the issuing connection.
 pub fn tell(ctx: &mut Ctx, args: &str) {
     let (query, msg) = match args.trim().split_once(char::is_whitespace) {
         Some((q, m)) => (q, m.trim()),
@@ -65,27 +60,22 @@ pub fn tell(ctx: &mut Ctx, args: &str) {
     );
 }
 
-/// `wave`, or `wave at <someone>`: a social gesture. Bare, it waves to the room.
-/// Targeted, it is three-party: the actor, the target, and the rest of the room
-/// each read their own line, so this is the first consumer of the room broadcast
-/// that excludes a *set* (`emit_locus_except`), cutting both the actor and the
-/// target from the bystander view they already saw addressed to them.
+/// A directed wave gives each participant a separate view.
 pub fn wave(ctx: &mut Ctx, args: &str) {
     let rest = args.trim();
     let query = match rest.split_once(char::is_whitespace) {
         Some(("at", who)) => who.trim(),
         _ => rest,
     };
-    let Some(room) = ctx.world.enclosing_locus(ctx.actor()) else {
+    if ctx.world.enclosing_locus(ctx.actor()).is_none() {
         ctx.emit_self(EventKind::Feedback, "There is no one to see you.");
         return;
-    };
+    }
     let actor = ctx.actor();
-    let who = display_name(ctx.world, actor);
 
     if query.is_empty() {
         ctx.emit_entity(actor, EventKind::Feedback, "You wave.");
-        ctx.emit_locus_except_self(room, EventKind::Narration, format!("{who} waves."));
+        announce(ctx, actor, &[], |_| Activity::Waved(None));
         return;
     }
 
@@ -97,18 +87,12 @@ pub fn wave(ctx: &mut Ctx, args: &str) {
         return;
     };
     let them = Sight::new(ctx.world, actor).display_name(target);
-    let sender = Sight::new(ctx.world, target).display_name(actor);
     ctx.emit_entity(actor, EventKind::Feedback, format!("You wave at {them}."));
-    ctx.emit_entity(
-        target,
-        EventKind::Narration,
-        format!("{sender} waves at you."),
-    );
-    let them = display_name(ctx.world, target);
-    ctx.emit_locus_except(
-        room,
-        EventKind::Narration,
-        format!("{who} waves at {them}."),
-        &[actor, target],
-    );
+    if let Some(sender) = Sight::new(ctx.world, target).appearance(actor) {
+        let who = sender.label().unwrap_or_else(|| "someone".into());
+        ctx.emit_entity(target, EventKind::Narration, format!("{who} waves at you."));
+    }
+    announce(ctx, actor, &[target], |sight| {
+        Activity::Waved(Some(sight.person(target)))
+    });
 }

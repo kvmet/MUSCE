@@ -49,10 +49,9 @@ list); the runtime runs them in registration order each tick. Order is a contrac
 system can rely on: the reference app registers its index maintainer first (see
 indexes.md) so a later system in the same tick reads the updated index. A `SystemCtx`
 mirrors a verb's `Ctx` for the simulation half: it carries the world the system
-mutates (through the same `apply`) and an emit buffer addressed to rooms, which
-the runtime resolves to connections through the same audience resolver verbs use,
-so a system's narration reaches players exactly as a verb's does. It has no actor
-or connection, because a system acts for the world, not a player.
+mutates through `apply` and an output buffer addressed to bodies or rooms.
+The reference app captures witnesses during each action. The runtime uses
+the same audience resolver for systems and verbs.
 
 Before the pipeline, `run_systems` drains structural facts once. Every system sees
 that same batch; facts emitted during the pipeline wait for the next tick. Output

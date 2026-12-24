@@ -67,7 +67,10 @@ command-driven mutation (`@destroy`/`@purge`, drained before `run_systems`) is r
 to the **same tick**, while a fact a system emits is seen the **next tick** (buffered
 after the drain), so no system sees another's fact within a pass and system order is
 cosmetic. A reaction is just a `System` iterating `ctx.facts`; the reference app's
-`death_cry` narrates a destroyed thing's demise to its room.
+`death_cry` selects witnesses in the last room at reaction time. It uses the
+stored name only under ordinary visibility and recognition. With either
+custom rule installed the reaction stays silent because the fact lacks
+observer-specific evidence and the entity is gone.
 
 ## Destroyed
 

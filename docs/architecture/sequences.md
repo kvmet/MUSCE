@@ -155,9 +155,8 @@ The torch is the end-to-end exercise of the gate-2 reaction channel. Its termina
 `Destroy` beat emits `Fact::Destroyed`; because facts are drained once at the top
 of the system loop, the `death_cry` reaction narrates "a guttering torch crumbles
 to dust" on the **next** tick. The sequence layer ships zero narration for
-destruction: the existing reaction handles it. A `Move` beat narrates its own
-departure and arrival to the rooms it leaves and enters, the same third-person
-prose `wander` emits.
+destruction. The [reaction](facts.md) handles it. A `Move` beat captures
+departure and arrival witnesses through the same `go` affordance as `wander`.
 
 ## Promoting the sweep skeleton (deferred)
 

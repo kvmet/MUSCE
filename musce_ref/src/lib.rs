@@ -15,6 +15,7 @@ mod home;
 mod kinds;
 mod memory;
 mod names;
+mod narration;
 mod perception;
 mod pointing;
 mod seed;
@@ -105,4 +106,21 @@ pub(crate) fn apply_or_log(world: &mut World, action: Mutation, context: &str) -
 #[cfg(test)]
 fn event_text(staged: &musce::action::StagedEvent) -> String {
     staged.event.body.text(&Default::default()).unwrap()
+}
+
+#[cfg(test)]
+fn witness(world: &mut World, room: musce::world::EntityId) -> musce::world::EntityId {
+    let mut builder = musce::world::EntityBuilder::new();
+    builder.add(kinds::Player);
+    let observer = world.spawn(builder).unwrap();
+    world.move_entity(observer, room).unwrap();
+    observer
+}
+
+#[cfg(test)]
+fn heard(out: &[musce::action::StagedEvent], observer: musce::world::EntityId) -> Vec<String> {
+    out.iter()
+        .filter(|o| o.event.to == musce::action::Audience::Entity(observer))
+        .map(event_text)
+        .collect()
 }

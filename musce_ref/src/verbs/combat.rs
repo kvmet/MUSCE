@@ -260,6 +260,7 @@ mod tests {
     #[test]
     fn a_hit_drains_health_and_narrates_three_ways() {
         let mut f = fixture();
+        let witness = crate::witness(&mut f.world, f.room);
         let out = run(&mut f.world, f.actor, |c| attack(c, "rat"));
 
         // Strength 5 off 8 HP leaves the rat alive at 3.
@@ -277,7 +278,7 @@ mod tests {
                 && crate::event_text(o).contains("hits you for 5")
         }));
         assert!(out.iter().any(|o| {
-            matches!(o.event.to, Audience::Locus(r) if r == f.room)
+            o.event.to == Audience::Entity(witness)
                 && crate::event_text(o).contains("a fighter hits a giant rat")
         }));
     }

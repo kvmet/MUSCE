@@ -279,6 +279,14 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    pub fn present_entity(&mut self, target: EntityId, kind: EventKind, view: impl crate::Present) {
+        self.out.push(StagedEvent::new(Event::present(
+            crate::Audience::Entity(target),
+            kind,
+            view,
+        )));
+    }
+
     /// Directed output to a specific entity, resolved to the connection(s) driving
     /// it at output time. If the entity drives no connection it reaches no one, the
     /// same way narration to a locus of NPCs does; the in-world action still happened.

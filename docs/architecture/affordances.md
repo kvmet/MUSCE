@@ -44,10 +44,10 @@ craft(material: Entity) -> (product: Entity)
 cost, agency, and first-person narration are all actor-relative. Parameters define
 the rest of one action occurrence.
 
-The reference app captures names for direct feedback before applying an action.
-A gift can move an item out of sight. The giver and recipient each get the
-labels they could use at the time of the gift. See [observer
-visibility and recognition](command-dispatch.md#what-the-observer-can-see).
+The reference app captures labels for each participant and witness before
+applying an action. A gift can move an item out of sight. The narrator uses
+the evidence at handoff and publishes only after commit. See [per-witness
+narration](command-dispatch.md#per-witness-narration).
 
 Input and result names are local identifiers, like Rust function parameter names.
 Inputs are bound before perform. Results are produced by a successful commit

@@ -5,7 +5,8 @@
 use musce::action::Ctx;
 use musce::wire::EventKind;
 
-use crate::names::{self, Scope, display_name};
+use crate::names::{self, Scope};
+use crate::narration::{Activity, announce};
 use crate::perception::Sight;
 
 /// `pilot <thing>`: aim the character's control cursor at something it controls,
@@ -24,8 +25,6 @@ pub fn pilot(ctx: &mut Ctx, args: &str) {
     };
 
     let name = Sight::new(ctx.world, ctx.actor()).display_name(target);
-    let who = display_name(ctx.world, character);
-    let room = ctx.world.enclosing_locus(character);
 
     // The control rule lives in `set_focus`: the cursor may only land on something
     // the character controls (transitively, so deep chains pilot too). A refusal is
@@ -36,13 +35,7 @@ pub fn pilot(ctx: &mut Ctx, args: &str) {
     }
 
     ctx.emit_self(EventKind::Feedback, format!("You take control of {name}."));
-    if let Some(room) = room {
-        ctx.emit_locus_except_self(
-            room,
-            EventKind::Narration,
-            format!("{who} goes still, eyes distant."),
-        );
-    }
+    announce(ctx, character, &[ctx.actor()], |_| Activity::WentStill);
 }
 
 /// `release`: drop the character's cursor back to itself, so bare commands drive
@@ -55,8 +48,6 @@ pub fn release(ctx: &mut Ctx, _args: &str) {
     };
 
     let name = Sight::new(ctx.world, ctx.actor()).display_name(piloted);
-    let who = display_name(ctx.world, character);
-    let room = ctx.world.enclosing_locus(character);
 
     ctx.world.clear_focus(character);
 
@@ -64,11 +55,5 @@ pub fn release(ctx: &mut Ctx, _args: &str) {
         EventKind::Feedback,
         format!("You release {name} and return to yourself."),
     );
-    if let Some(room) = room {
-        ctx.emit_locus_except_self(
-            room,
-            EventKind::Narration,
-            format!("{who} stirs and looks around."),
-        );
-    }
+    announce(ctx, character, &[ctx.actor()], |_| Activity::Stirred);
 }

@@ -18,6 +18,7 @@ mod movement;
 mod observe;
 mod perception;
 mod social;
+mod witnesses;
 
 struct Fixture {
     world: World,
@@ -107,13 +108,6 @@ fn self_feedback(out: &[StagedEvent]) -> Vec<String> {
         .collect()
 }
 
-fn room_narration(out: &[StagedEvent]) -> Vec<String> {
-    out.iter()
-        .filter(|o| matches!(o.event.to, Audience::Locus(_)))
-        .map(crate::event_text)
-        .collect()
-}
-
 #[test]
 fn help_lists_in_world_verbs() {
     let mut f = fixture();
@@ -122,5 +116,5 @@ fn help_lists_in_world_verbs() {
     let text = &self_feedback(&out)[0];
     assert!(text.contains("look"));
     assert!(text.contains("say"));
-    assert!(room_narration(&out).is_empty()); // pure feedback, no broadcast
+    assert_eq!(out.len(), 1);
 }

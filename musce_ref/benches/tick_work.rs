@@ -6,10 +6,8 @@
 //! ticks over a fresh seed and reports per-tick throughput, so the number is a
 //! representative sim-second rather than the anomalously light first tick.
 //!
-//! This measures the seed world's fixed population. Watching per-tick cost scale
-//! with entity count needs a way to seed N creatures, which the reference game
-//! does not expose; add that hook (and a size sweep here) if the flat number ever
-//! looks like it matters.
+//! The crowded case adds 128 controlled bodies without connections to isolate
+//! the cost of gathering witnesses and staging observations.
 
 use std::hint::black_box;
 use std::time::SystemTime;
@@ -25,13 +23,23 @@ use musce::{Register, Seed};
 const TICKS: u64 = 100;
 
 /// A freshly registered and seeded reference world, plus the game's systems.
-fn setup() -> (World, AffordanceRegistry, Vec<System>) {
+fn setup(crowd: usize) -> (World, AffordanceRegistry, Vec<System>) {
     let app = musce_ref::app();
     let register: Register = app.register;
     let seed: Seed = app.seed;
     let mut world = World::new();
     register(&mut world);
     seed(&mut world);
+    let actor = (app.choose_actor)(&world, None).unwrap();
+    let room = world.enclosing_locus(actor).unwrap();
+    for _ in 0..crowd {
+        let witness = world.spawn(musce::world::EntityBuilder::new()).unwrap();
+        world.move_entity(witness, room).unwrap();
+        world
+            .relate::<musce::world::Controls>(witness, actor)
+            .unwrap();
+    }
+    world.take_facts();
     let affordances = (app.affordances)(&world, &app.caps).unwrap();
     (world, affordances, app.systems)
 }
@@ -41,28 +49,30 @@ fn tick_work(c: &mut Criterion) {
     // isolating the systems' world work from delivery.
     let mut group = c.benchmark_group("tick_work");
     group.throughput(Throughput::Elements(TICKS));
-    group.bench_function("seed_world", |b| {
-        b.iter_batched_ref(
-            setup,
-            |(world, affordances, systems)| {
-                for t in 1..=TICKS {
-                    run_systems(
-                        world,
-                        affordances,
-                        systems,
-                        |_| Actors::default(),
-                        &NoSessions,
-                        t,
-                        SystemTime::UNIX_EPOCH,
-                        &mut |o| {
-                            black_box(o);
-                        },
-                    );
-                }
-            },
-            BatchSize::SmallInput,
-        );
-    });
+    for (label, crowd) in [("seed_world", 0), ("crowd_128", 128)] {
+        group.bench_function(label, |b| {
+            b.iter_batched_ref(
+                || setup(crowd),
+                |(world, affordances, systems)| {
+                    for t in 1..=TICKS {
+                        run_systems(
+                            world,
+                            affordances,
+                            systems,
+                            |_| Actors::default(),
+                            &NoSessions,
+                            t,
+                            SystemTime::UNIX_EPOCH,
+                            &mut |o| {
+                                black_box(o);
+                            },
+                        );
+                    }
+                },
+                BatchSize::SmallInput,
+            );
+        });
+    }
     group.finish();
 }
 

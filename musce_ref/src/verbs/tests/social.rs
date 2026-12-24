@@ -1,32 +1,15 @@
 use super::*;
 use crate::kinds::Creature;
 use crate::verbs::{say, tell, wave};
-use musce::action::{Actors, resolve};
 use musce::wire::ConnectionId;
 
-fn deliveries(world: &World, actors: &Actors, out: &[StagedEvent]) -> Vec<String> {
-    let mut deliveries = Vec::new();
-    for outbound in out.iter().cloned() {
-        resolve(world, actors, outbound, &mut |delivery| {
-            deliveries.push(format!("{delivery:?}"));
-        });
-    }
-    deliveries
-}
-
-fn assert_delivery(deliveries: &[String], conn: ConnectionId, text: &str) {
-    let address = format!("to: ConnectionId({})", conn.0);
-    let matching = deliveries
-        .iter()
-        .filter(|delivery| delivery.contains(&address))
-        .collect::<Vec<_>>();
-    assert_eq!(matching.len(), 1, "connection {}", conn.0);
-    assert!(matching[0].contains(text), "connection {}", conn.0);
-}
+use super::witnesses::delivered;
+use crate::{heard, witness};
 
 #[test]
 fn tell_addresses_the_target_privately() {
     let mut f = fixture();
+    let viewer = witness(&mut f.world, f.hall);
     // A second being standing in the hall with the actor.
     let guard = spawn(&mut f.world, |b| {
         b.add(Creature);
@@ -51,7 +34,7 @@ fn tell_addresses_the_target_privately() {
     assert_eq!(directed.len(), 1);
     assert!(directed[0].contains("tells you, \"hello there\""));
     // No room-overhear: nobody else present sees it.
-    assert!(room_narration(&out).is_empty());
+    assert!(heard(&out, viewer).is_empty());
 }
 
 #[test]
@@ -69,6 +52,7 @@ fn tell_without_a_target_present_rejects() {
 #[test]
 fn wave_at_target_is_three_party() {
     let mut f = fixture();
+    let viewer = witness(&mut f.world, f.hall);
     let guard = spawn(&mut f.world, |b| {
         b.add(Creature);
         b.add(Name("a stone guard".into()));
@@ -91,36 +75,28 @@ fn wave_at_target_is_three_party() {
         .collect();
     assert_eq!(directed.len(), 1);
     assert!(directed[0].contains("waves at you"));
-    // The room gets one bystander line, cutting both parties who already saw one.
-    let room: Vec<&StagedEvent> = out
-        .iter()
-        .filter(|o| matches!(o.event.to, Audience::Locus(_)))
-        .collect();
-    assert_eq!(room.len(), 1);
-    assert!(crate::event_text(room[0]).contains("waves at a stone guard"));
-    assert!(room[0].exclude.contains(&f.actor) && room[0].exclude.contains(&guard));
+    assert_eq!(
+        heard(&out, viewer),
+        ["a brave adventurer waves at a stone guard."]
+    );
+    assert_eq!(heard(&out, f.actor), ["You wave at a stone guard."]);
 }
 
 #[test]
 fn wave_bare_greets_the_room() {
     let mut f = fixture();
+    let viewer = witness(&mut f.world, f.hall);
     let out = run(&mut f.world, f.actor, |c| wave(c, ""));
 
     assert!(self_feedback(&out).iter().any(|t| t == "You wave."));
-    let room = room_narration(&out);
-    assert_eq!(room.len(), 1);
-    assert!(room[0].contains("waves."));
-    let directed = out
-        .iter()
-        .filter(|out| matches!(out.event.to, Audience::Entity(_)))
-        .collect::<Vec<_>>();
-    assert_eq!(directed.len(), 1);
-    assert!(matches!(directed[0].event.to, Audience::Entity(e) if e == f.actor));
+    assert_eq!(heard(&out, viewer), ["a brave adventurer waves."]);
+    assert_eq!(heard(&out, f.actor), ["You wave."]);
 }
 
 #[test]
 fn say_emits_both_views_and_mutates_nothing() {
     let mut f = fixture();
+    let viewer = witness(&mut f.world, f.hall);
     let before = f.world.enclosing_locus(f.actor);
     let out = run(&mut f.world, f.actor, |c| say(c, "hello"));
 
@@ -131,7 +107,7 @@ fn say_emits_both_views_and_mutates_nothing() {
             .any(|t| t.contains("You say, \"hello\""))
     );
     assert!(
-        room_narration(&out)
+        heard(&out, viewer)
             .iter()
             .any(|t| t.contains("says, \"hello\""))
     );
@@ -150,11 +126,7 @@ fn social_success_reaches_shared_avatar_connections_and_bystanders() {
         b.add(Name("a quiet witness".into()));
     });
     f.world.move_entity(bystander, f.hall).unwrap();
-    let mut actors = Actors::default();
-    actors.bind(ConnectionId(1), f.actor);
-    actors.bind(ConnectionId(2), f.actor);
-    actors.bind(ConnectionId(3), target);
-    actors.bind(ConnectionId(4), bystander);
+    let bodies = [f.actor, f.actor, target, bystander];
 
     for (args, expected) in [("hello", "You say"), ("", "You wave.")] {
         let out = if args.is_empty() {
@@ -164,12 +136,13 @@ fn social_success_reaches_shared_avatar_connections_and_bystanders() {
         };
         assert!(matches!(out[0].event.to, Audience::Entity(e) if e == f.actor));
         assert!(crate::event_text(&out[0]).contains(expected));
-        let deliveries = deliveries(&f.world, &actors, &out);
-        assert_delivery(&deliveries, ConnectionId(1), expected);
-        assert_delivery(&deliveries, ConnectionId(2), expected);
+        let lines = delivered(&f.world, &out, &bodies);
+        assert!(lines.iter().all(|body| body.len() == 1));
+        assert!(lines[0][0].contains(expected));
+        assert_eq!(lines[0], lines[1]);
         let bystander_text = if args.is_empty() { "waves." } else { "says" };
-        assert_delivery(&deliveries, ConnectionId(3), bystander_text);
-        assert_delivery(&deliveries, ConnectionId(4), bystander_text);
+        assert!(lines[2][0].contains(bystander_text));
+        assert_eq!(lines[2], lines[3]);
     }
 
     let out = run(&mut f.world, f.actor, |ctx| wave(ctx, "at guard"));
@@ -178,16 +151,11 @@ fn social_success_reaches_shared_avatar_connections_and_bystanders() {
         out.iter()
             .any(|out| matches!(out.event.to, Audience::Entity(e) if e == target))
     );
-    assert!(out.iter().any(|out| {
-        matches!(out.event.to, Audience::Locus(locus) if locus == f.hall)
-            && out.exclude.contains(&f.actor)
-            && out.exclude.contains(&target)
-    }));
-    let deliveries = deliveries(&f.world, &actors, &out);
-    assert_delivery(&deliveries, ConnectionId(1), "You wave at a stone guard.");
-    assert_delivery(&deliveries, ConnectionId(2), "You wave at a stone guard.");
-    assert_delivery(&deliveries, ConnectionId(3), "waves at you.");
-    assert_delivery(&deliveries, ConnectionId(4), "waves at a stone guard.");
+    let lines = delivered(&f.world, &out, &bodies);
+    assert_eq!(lines[0], ["You wave at a stone guard."]);
+    assert_eq!(lines[1], lines[0]);
+    assert_eq!(lines[2], ["a brave adventurer waves at you."]);
+    assert_eq!(lines[3], ["a brave adventurer waves at a stone guard."]);
 }
 
 #[test]

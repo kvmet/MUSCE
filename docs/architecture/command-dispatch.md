@@ -184,9 +184,33 @@ Custom appearances default to withholding it. Snapshots and [pointing
 interactions](offers.md) require permission for the entity and each container
 on the path. The actor and snapshot root always have public IDs.
 
-Direct feedback uses each participant's own labels. Shared room narration
-still uses ordinary names. Games with private identities need to filter room
-narration for each witness before enabling those identities.
+## Per-witness narration
+
+In `musce_ref` the app walks the room's containment tree once per occurrence.
+Players, creatures and controlled bodies can witness an event. The walk enters
+ordinary containers and stops at nested loci. A body with several roles occurs
+once in the tree. Direct participants receive their own lines and are excluded
+from bystander narration.
+
+Each witness has its own `Sight`. A witness who cannot see the subject gets
+no bystander message, including for speech. Seeing the action can reveal that
+someone received something without revealing the person or object. A witness
+who cannot see the exit sees the departure without a direction. These are
+reference game rules. A game with independent hearing can choose its own
+speech policy.
+
+The app captures the witness bodies and their permitted labels before an
+affordance changes the world. The narrator stages their views only on success.
+Movement captures departures before the move and arrivals afterward. The
+mover receives feedback followed by the room view. [Destruction](facts.md)
+has its own reaction at the time the fact is read.
+
+`Ctx::present_entity` and `NarrationCtx::present_entity` stage one owned
+observation per body. Each observation contains only approved labels and
+event details. Delivery follows the body even if it changes rooms before
+the buffer flushes. Later arrivals get no earlier events. Despawned bodies
+receive nothing. A body without connections produces no rendered output.
+NPC reaction queues remain deferred.
 
 ## Per-connection presentation
 

@@ -63,6 +63,9 @@ pub fn resolve(world: &World, actors: &Actors, out: StagedEvent, emit: &mut impl
     match event.to {
         Audience::Connection(conn) => deliver(conn),
         Audience::Entity(entity) => {
+            if !world.contains(entity) {
+                return;
+            }
             for conn in actors.conns_for(entity) {
                 deliver(conn);
             }

@@ -166,6 +166,7 @@ fn a_personal_name_can_target_a_gift_without_becoming_public() {
     });
     f.world.move_entity(stranger, f.hall).unwrap();
     f.world.move_entity(f.key, f.actor).unwrap();
+    let witness = crate::witness(&mut f.world, f.hall);
     restrict(&mut f.world, f.actor, stranger, vec![]);
     let out = run(&mut f.world, f.actor, |ctx| {
         crate::verbs::give(ctx, "key to courier")
@@ -175,7 +176,7 @@ fn a_personal_name_can_target_a_gift_without_becoming_public() {
         self_feedback(&out)[0],
         "You give a brass key to a hooded courier."
     );
-    assert!(!room_narration(&out)[0].contains("courier"));
+    assert!(!crate::heard(&out, witness)[0].contains("courier"));
 }
 
 #[test]

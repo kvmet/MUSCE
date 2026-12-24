@@ -124,7 +124,8 @@ fn examine_reveals_a_things_description() {
         "examine shows the target's description, got: {:?}",
         self_feedback(&out)
     );
-    assert!(room_narration(&out).is_empty()); // examine is private
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].event.to, Audience::Connection(ConnectionId(1)));
 }
 
 #[test]

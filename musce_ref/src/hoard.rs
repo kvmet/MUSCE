@@ -410,7 +410,7 @@ mod tests {
     use crate::exits::{LeadsFrom, LeadsTo};
     use crate::kinds::{Container, Creature, Exit, Item, Shiny};
     use crate::memory::Sighting;
-    use musce::action::{Audience, StagedEvent};
+    use musce::action::StagedEvent;
     use musce::world::EntityBuilder;
     use musce::world::{Description, Locus, Name};
     use std::time::SystemTime;
@@ -509,13 +509,6 @@ mod tests {
         w.get::<Hoarder>(bird).map(|h| h.urge).unwrap_or(0)
     }
 
-    fn room_narration(out: &[StagedEvent]) -> Vec<String> {
-        out.iter()
-            .filter(|o| matches!(o.event.to, Audience::Locus(_)))
-            .map(crate::event_text)
-            .collect()
-    }
-
     /// The hoard drive, live: an idle magpie grows restless over scheduled ticks, then
     /// at the threshold plans and runs take-then-put through the real `perform` to stow
     /// the bead in its nest, and the urge is relieved as the hoard rests there. Nothing
@@ -524,6 +517,7 @@ mod tests {
     #[test]
     fn an_idle_magpie_grows_restless_then_stows_a_shiny() {
         let mut f = fixture();
+        let witness = crate::witness(&mut f.world, f.room);
 
         // One sub-threshold tick: the urge rose but the bird has not acted yet.
         tick(&mut f.world, HOARD_EVERY);
@@ -547,11 +541,11 @@ mod tests {
             "urge peaked at the stow"
         );
         assert!(
-            room_narration(&out)
+            crate::heard(&out, witness)
                 .iter()
                 .any(|t| t.contains("a magpie puts a glass bead in a twiggy nest")),
             "stow narration, got: {:?}",
-            room_narration(&out)
+            crate::heard(&out, witness)
         );
 
         // State-based relief: with the bead resting in the nest, the next scheduled
@@ -585,6 +579,7 @@ mod tests {
         f.world.relate::<LeadsFrom>(up, f.room).unwrap();
         f.world.relate::<LeadsTo>(up, roost).unwrap();
         f.world.move_entity(f.nest, roost).unwrap();
+        let witness = crate::witness(&mut f.world, roost);
         f.world.move_entity(f.bead, f.magpie).unwrap();
         f.world
             .insert(f.magpie, Hoarder { urge: THRESHOLD })
@@ -594,11 +589,11 @@ mod tests {
         assert_eq!(f.world.enclosing_locus(f.magpie), Some(roost));
         assert_eq!(f.world.container_of(f.bead), Some(f.nest));
         assert!(
-            room_narration(&out)
+            crate::heard(&out, witness)
                 .iter()
                 .any(|t| t.contains("a magpie puts a glass bead in a twiggy nest")),
             "stow narration, got: {:?}",
-            room_narration(&out)
+            crate::heard(&out, witness)
         );
     }
 

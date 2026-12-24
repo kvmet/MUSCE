@@ -62,7 +62,7 @@ These hold across every subsystem:
   and the reference spatial consumer (`Xyz` on rooms, `@nearby`). *(Built.)*
 - [command-dispatch.md](command-dispatch.md): the command/action boundary, the
   `CommandTable` dispatch registry with prefix lookup, and the `Event` output
-  channel with audience resolution and per-connection render nodes. *(Built.)*
+  channel with per-witness narration and per-connection render nodes. *(Built.)*
 - [admin-verbs.md](admin-verbs.md): the admin/builder `@`-verbs and the
   type-erased reflection primitives they ride (the full `Mutation` set,
   `SetComponent` granularity, the generic mutators and guards). *(Built.)*

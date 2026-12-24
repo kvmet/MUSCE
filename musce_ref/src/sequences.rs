@@ -290,7 +290,7 @@ mod tests {
     use super::*;
     use crate::exits::{LeadsFrom, LeadsTo};
     use crate::kinds::{Creature, Exit, Item};
-    use musce::action::{Audience, StagedEvent};
+    use musce::action::StagedEvent;
     use musce::world::EntityBuilder;
     use musce::world::{Description, Locus, Name};
     use std::time::SystemTime;
@@ -397,13 +397,6 @@ mod tests {
             .and_then(|s| s.0.first().cloned())
     }
 
-    fn room_narration(out: &[StagedEvent]) -> Vec<String> {
-        out.iter()
-            .filter(|o| matches!(o.event.to, Audience::Locus(_)))
-            .map(crate::event_text)
-            .collect()
-    }
-
     #[test]
     fn attach_rejects_a_zero_delay_repeat() {
         let mut f = fixture();
@@ -447,13 +440,15 @@ mod tests {
     #[test]
     fn fires_a_due_beat_and_advances_the_cursor() {
         let mut f = fixture();
+        let before = crate::witness(&mut f.world, f.a);
+        let after = crate::witness(&mut f.world, f.b);
         let prog = patrol_program(&mut f.world);
         attach(&mut f.world, f.carrier, prog, true).unwrap();
 
         // Not due before BEAT: the carrier stays put.
         let out = sweep(&mut f.world, BEAT as u64 - 1);
         assert_eq!(f.world.enclosing_locus(f.carrier), Some(f.a));
-        assert!(room_narration(&out).is_empty());
+        assert!(out.is_empty());
 
         // At BEAT the first beat fires: the carrier moves north and the cursor and
         // schedule advance to the second beat.
@@ -462,9 +457,16 @@ mod tests {
         let inst = instance(&f.world, f.carrier).unwrap();
         assert_eq!(inst.cursor, 1);
         assert_eq!(inst.next_at, (BEAT * 2) as u64);
-        let lines = room_narration(&out);
-        assert!(lines.iter().any(|t| t.contains("leaves north")));
-        assert!(lines.iter().any(|t| t.contains("arrives")));
+        assert!(
+            crate::heard(&out, before)
+                .iter()
+                .any(|t| t.contains("leaves north"))
+        );
+        assert!(
+            crate::heard(&out, after)
+                .iter()
+                .any(|t| t.contains("arrives"))
+        );
     }
 
     #[test]

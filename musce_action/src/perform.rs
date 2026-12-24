@@ -665,8 +665,12 @@ impl<'a> NarrationCtx<'a> {
     }
 
     pub fn present_self(&mut self, kind: EventKind, view: impl crate::Present) {
+        self.present_entity(self.actor, kind, view);
+    }
+
+    pub fn present_entity(&mut self, target: EntityId, kind: EventKind, view: impl crate::Present) {
         self.out.push(StagedEvent::new(Event::present(
-            crate::Audience::Entity(self.actor),
+            crate::Audience::Entity(target),
             kind,
             view,
         )));

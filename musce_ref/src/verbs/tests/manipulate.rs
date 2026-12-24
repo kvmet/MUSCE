@@ -5,6 +5,7 @@ use crate::verbs::{drop, take};
 fn take_moves_item_and_narrates() {
     let mut f = fixture();
     f.world.move_entity(f.actor, f.garden).unwrap(); // be where the key is
+    let witness = crate::witness(&mut f.world, f.garden);
     let out = run(&mut f.world, f.actor, |c| take(c, "key"));
 
     // Structural effect: the key is now in the actor's inventory.
@@ -17,7 +18,7 @@ fn take_moves_item_and_narrates() {
             .any(|t| t.contains("You take a brass key"))
     );
     assert!(
-        room_narration(&out)
+        crate::heard(&out, witness)
             .iter()
             .any(|t| t.contains("takes a brass key"))
     );
@@ -35,7 +36,7 @@ fn take_out_of_reach_rejects() {
             .iter()
             .any(|t| t.contains("don't see that here"))
     );
-    assert!(room_narration(&out).is_empty());
+    assert_eq!(out.len(), 1);
 }
 
 #[test]
@@ -43,6 +44,7 @@ fn drop_puts_item_in_room() {
     let mut f = fixture();
     // Give the actor the key first.
     f.world.move_entity(f.key, f.actor).unwrap();
+    let witness = crate::witness(&mut f.world, f.hall);
     let out = run(&mut f.world, f.actor, |c| drop(c, "key"));
 
     assert_eq!(f.world.container_of(f.key), Some(f.hall));
@@ -52,7 +54,7 @@ fn drop_puts_item_in_room() {
             .any(|t| t.contains("You drop a brass key"))
     );
     assert!(
-        room_narration(&out)
+        crate::heard(&out, witness)
             .iter()
             .any(|t| t.contains("drops a brass key"))
     );

@@ -128,6 +128,10 @@ impl<'a> Sight<'a> {
         self.appearance(id)?.label()
     }
 
+    pub fn person(&self, id: EntityId) -> String {
+        self.label(id).unwrap_or_else(|| "someone".into())
+    }
+
     pub fn display_name(&self, id: EntityId) -> String {
         self.label(id).unwrap_or_else(|| "something".into())
     }

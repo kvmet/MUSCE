@@ -219,9 +219,9 @@ moving files.
   and the Rust observer, handler, and narrator that implement the affordance. It generates
   typed values, adapters, and registration metadata, then lowers to the canonical AST; see
   [affordance-authoring.md](affordance-authoring.md).
-- **The audience resolver, `StagedEvent`, and `Actors`.** Engine mechanism the app
-  does not touch directly. `dispatch_bare` already takes the command table as a
-  parameter, so it drives the app's table unchanged.
+- **The audience resolver, `StagedEvent`, and `Actors`.** The app chooses the
+  witness bodies and the information each may receive. The engine resolves
+  live bodies to connections and renders each view with account settings.
 
 Name resolution leaves the engine entirely. Matching a typed noun against
 descriptions is opinionated, English-leaning policy, so it lives in `musce_ref`

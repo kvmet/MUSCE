@@ -277,11 +277,11 @@ Connect needs an identity-provider integration. None is a mandatory next step.
   Resolving `Entity`/`Locus` to the connections that should see an event is
   **sim-side** (it needs world state and the connection-to-entity map), done by the
   action layer's audience resolver. The host renders each `Delivery` as an
-  `Outgoing` event, so net receives a resolved audience. A locus audience
-  selects bindings whose driven actor has that
-  `enclosing_locus`, so containment beneath ordinary containers stays visible and
-  a nested locus remains a perception boundary. The conn->actor map the resolver
-  consumes is derived from the floor's session attachments, which own it.
+  `Outgoing` event. A locus audience selects bindings by current `enclosing_locus`.
+  Witness views instead address live bodies selected at the event. `Actors`
+  builds a reverse index on first use so each witness lookup visits only its
+  connections. Rebinding invalidates the index. Session attachments on the
+  floor remain the source of truth.
 - A single sim-side dispatcher (`musce_host`, `dispatch.rs`) is the one entry
   point the tick loop calls as it drains the inbox; it owns the input-stack
   routing above and takes `&mut World`. The `@`-namespace and connection lifecycle

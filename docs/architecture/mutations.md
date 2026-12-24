@@ -72,7 +72,7 @@ only parsing and name resolution; a planner or system supplies the same typed
 action through `SystemCtx::perform`. First-person is **entity-addressed** (`to_entity(actor)`, not
 `to_connection`), so it follows embodiment: it reaches a self-acting player, a
 piloting player through the body they drive, and no one for a connless NPC, while
-the room line reaches bystanders in every case. Callers cannot suppress or replace
+each witness receives its own view. Callers cannot suppress or replace
 an affordance's narration. Different behavior is a different app-defined
 affordance, optionally distinguished by an actor-kind guard. `NarrationCtx` carries the
 pre-commit observations captured by the performer plus post-commit world access,
@@ -269,18 +269,12 @@ minimal:
   takeable key; a player avatar), built with `World::spawn` when the DB loads empty,
   as ground truth for tests and play.
 
-Output is addressed semantically and resolved sim-side: verbs and narrators emit first-person
-feedback (to the acting connection, or `to_entity(actor)` when the action's narration
-must serve a connless performer too), a directed line to a specific entity, and
-third-person narration to the actor's locus excluding a set of parties (the actor
-alone, or the actor and a target both, so a directed verb like `wave at` never shows
-either party the bystander view they already received). The audience resolver
-expands `Entity` through the actor bindings and expands `Locus` to every connected
-actor whose `enclosing_locus` is that locus. This keeps nested non-locus containers
-inside the perception scope while a nested locus forms a new boundary. It drops
-the excluded entities' connections and produces connection-bound `Delivery`s
-before anything reaches net. Net is left a pure pipe that can never receive an
-unresolved audience.
+Verbs can send feedback to the issuing connection or address a body.
+The reference app stages a separate [view for each witness](command-dispatch.md#per-witness-narration),
+excluding participants who already have a direct view. The audience resolver
+expands each live body to all its connections. A plain `Locus` broadcast
+selects current occupants when the buffer flushes. Both paths produce
+connection-bound `Delivery` values before anything reaches the network.
 
 The full mutation set (`Create`/`Destroy`/`SetComponent`/
 `RemoveComponent`), the type-erased reflection primitives it rides

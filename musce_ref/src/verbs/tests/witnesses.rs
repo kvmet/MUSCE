@@ -1,0 +1,233 @@
+use super::*;
+use crate::kinds::GiftRecipient;
+use crate::perception::{Appearance, Recognition, Visibility};
+use crate::verbs::{give, go, say, wave};
+use crate::{heard, witness};
+use musce::action::{Actors, resolve};
+use musce::world::Controls;
+
+pub(super) fn delivered(
+    world: &World,
+    out: &[StagedEvent],
+    bodies: &[EntityId],
+) -> Vec<Vec<String>> {
+    let mut actors = Actors::default();
+    let mut lines = vec![vec![]; bodies.len()];
+    for (index, body) in bodies.iter().enumerate() {
+        actors.bind(ConnectionId(index as u64), *body);
+    }
+    for event in out {
+        resolve(world, &actors, event.clone(), &mut |delivery| {
+            lines[delivery.to.0 as usize].push(delivery.body.text(&Default::default()).unwrap());
+        });
+    }
+    lines
+}
+
+struct Views {
+    viewer: EntityId,
+    subject: EntityId,
+    hidden: EntityId,
+}
+
+fn views(world: &mut World, viewer: EntityId, subject: EntityId, hidden: EntityId) {
+    world.insert_resource(Views {
+        viewer,
+        subject,
+        hidden,
+    });
+    world.insert_resource(Recognition(|world, viewer, id| {
+        let rule = world.resource::<Views>().unwrap();
+        if viewer == rule.viewer && id == rule.subject {
+            Appearance {
+                name: Some("Red".into()),
+                ..Appearance::default()
+            }
+        } else {
+            Appearance::ordinary(world, id)
+        }
+    }));
+    world.insert_resource(Visibility(|world, viewer, id| {
+        let rule = world.resource::<Views>().unwrap();
+        viewer != rule.viewer || id != rule.hidden
+    }));
+}
+
+#[test]
+fn speech_freezes_each_witness_once_across_containers_and_shared_sessions() {
+    let mut f = fixture();
+    let cart = spawn(&mut f.world, |_| {});
+    f.world.move_entity(cart, f.hall).unwrap();
+    let friend = witness(&mut f.world, cart);
+    let puppet = spawn(&mut f.world, |_| {});
+    f.world.relate::<Controls>(puppet, friend).unwrap();
+    f.world.move_entity(puppet, f.hall).unwrap();
+    let cabin = spawn(&mut f.world, |b| {
+        b.add(Locus);
+    });
+    f.world.move_entity(cabin, f.hall).unwrap();
+    let inside = witness(&mut f.world, cabin);
+    let late = witness(&mut f.world, f.garden);
+    views(&mut f.world, friend, f.actor, f.key);
+    let out = run(&mut f.world, f.actor, |ctx| say(ctx, "hi"));
+    f.world.move_entity(friend, f.garden).unwrap();
+    f.world.move_entity(late, f.hall).unwrap();
+    f.world.insert(f.actor, Name("changed".into())).unwrap();
+    let lines = delivered(
+        &f.world,
+        &out,
+        &[friend, friend, puppet, inside, late, f.actor],
+    );
+    assert_eq!(lines[0], ["Red says, \"hi\""]);
+    assert_eq!(lines[1], lines[0]);
+    assert_eq!(lines[2], ["a brave adventurer says, \"hi\""]);
+    assert!(lines[3].is_empty() && lines[4].is_empty());
+    assert_eq!(lines[5], ["You say, \"hi\""]);
+    f.world.despawn(friend);
+    assert!(delivered(&f.world, &out, &[friend])[0].is_empty());
+}
+
+#[test]
+fn hidden_speaker_and_gesture_are_silent_to_that_witness() {
+    let mut f = fixture();
+    let viewer = witness(&mut f.world, f.hall);
+    views(&mut f.world, viewer, f.actor, f.actor);
+    for out in [
+        run(&mut f.world, f.actor, |ctx| say(ctx, "secret")),
+        run(&mut f.world, f.actor, |ctx| wave(ctx, "")),
+    ] {
+        assert!(delivered(&f.world, &out, &[viewer])[0].is_empty());
+    }
+}
+
+#[test]
+fn gifts_use_pre_move_evidence_and_keep_private_labels_out_of_other_views() {
+    let mut f = fixture();
+    let viewer = witness(&mut f.world, f.hall);
+    let other = witness(&mut f.world, f.hall);
+    let recipient = witness(&mut f.world, f.hall);
+    f.world.insert(recipient, GiftRecipient).unwrap();
+    f.world.insert(recipient, Name("Mara".into())).unwrap();
+    f.world.move_entity(f.key, f.actor).unwrap();
+    views(&mut f.world, viewer, recipient, f.key);
+    // The viewer can identify the item only once it reaches the recipient.
+    f.world.insert_resource(Visibility(|world, viewer, item| {
+        let rule = world.resource::<Views>().unwrap();
+        viewer != rule.viewer
+            || item != rule.hidden
+            || world.container_of(item) == Some(rule.subject)
+    }));
+    let out = run(&mut f.world, f.actor, |ctx| give(ctx, "key to Mara"));
+    assert_eq!(
+        crate::perception::Sight::new(&f.world, viewer)
+            .label(f.key)
+            .as_deref(),
+        Some("a brass key")
+    );
+    let view = out
+        .iter()
+        .find(|event| event.event.to == Audience::Entity(viewer))
+        .unwrap();
+    let musce::action::Body::View(view) = &view.event.body else {
+        panic!("expected a witness view");
+    };
+    let nodes = format!("{:?}", view.render(&Default::default()));
+    assert!(
+        !nodes.contains("brass") && !nodes.contains("Mara"),
+        "{nodes}"
+    );
+    let lines = delivered(&f.world, &out, &[viewer, other, recipient, f.actor]);
+    assert_eq!(lines[0], ["a brave adventurer gives something to Red."]);
+    assert_eq!(lines[1], ["a brave adventurer gives a brass key to Mara."]);
+    assert_eq!(lines[2], ["a brave adventurer gives you a brass key."]);
+    assert_eq!(lines[3], ["You give a brass key to Mara."]);
+}
+
+#[test]
+fn departure_and_arrival_have_separate_witnesses() {
+    use crate::exits::ExitQueries;
+    let mut f = fixture();
+    let before = witness(&mut f.world, f.hall);
+    let after = witness(&mut f.world, f.garden);
+    let exit = f.world.exits_of(f.hall)[0];
+    views(&mut f.world, before, f.actor, exit);
+    let out = run(&mut f.world, f.actor, |ctx| go(ctx, "north"));
+    assert_eq!(heard(&out, before), ["Red leaves."]);
+    assert_eq!(heard(&out, after), ["a brave adventurer arrives."]);
+    let own = heard(&out, f.actor);
+    assert_eq!(own.len(), 2);
+    assert_eq!(own[0], "You go north.");
+    assert!(own[1].contains("a quiet garden"));
+}
+
+#[test]
+fn a_system_uses_the_witness_at_action_time_and_focus_at_delivery() {
+    use musce::action::{NoSessions, PerformOutcome, SystemCtx, run_systems};
+    use std::time::SystemTime;
+
+    #[derive(Clone, Copy)]
+    struct Scene {
+        actor: EntityId,
+        item: EntityId,
+        controller: EntityId,
+        puppet: EntityId,
+        room: EntityId,
+        elsewhere: EntityId,
+    }
+    fn take_then_switch(ctx: &mut SystemCtx) {
+        let scene = *ctx.world.resource::<Scene>().unwrap();
+        let action = crate::affordances::take_action(scene.actor, scene.item);
+        assert!(matches!(
+            ctx.perform(&Verdict::guest(), &action),
+            Ok(PerformOutcome::Committed(_))
+        ));
+        ctx.world
+            .move_entity(scene.puppet, scene.elsewhere)
+            .unwrap();
+        ctx.world.move_entity(scene.controller, scene.room).unwrap();
+        ctx.world.set_focus(scene.controller, scene.puppet).unwrap();
+    }
+
+    let mut f = fixture();
+    let controller = witness(&mut f.world, f.garden);
+    let puppet = spawn(&mut f.world, |_| {});
+    f.world.relate::<Controls>(puppet, controller).unwrap();
+    f.world.move_entity(puppet, f.hall).unwrap();
+    f.world.move_entity(f.key, f.hall).unwrap();
+    views(&mut f.world, puppet, f.actor, f.garden);
+    f.world.insert_resource(Scene {
+        actor: f.actor,
+        item: f.key,
+        controller,
+        puppet,
+        room: f.hall,
+        elsewhere: f.garden,
+    });
+    let app = crate::app();
+    let registry = (app.affordances)(&f.world, &app.caps).unwrap();
+    let mut delivered = Vec::new();
+    run_systems(
+        &mut f.world,
+        &registry,
+        &[take_then_switch],
+        |world| {
+            let mut actors = Actors::default();
+            actors.bind(ConnectionId(1), world.focus_of(controller).unwrap());
+            actors.bind(ConnectionId(2), controller);
+            actors
+        },
+        &NoSessions,
+        1,
+        SystemTime::UNIX_EPOCH,
+        &mut |delivery| {
+            delivered.push((
+                delivery.to,
+                delivery.body.text(&Default::default()).unwrap(),
+            ));
+        },
+    );
+    assert_eq!(
+        delivered,
+        [(ConnectionId(1), "Red takes a brass key.".into())]
+    );
+}

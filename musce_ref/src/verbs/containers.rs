@@ -1,5 +1,5 @@
 //! Container command parsing. The `put` and `give` affordances own their rules,
-//! structural mutations, and fixed narration.
+//! structural mutations, and narration.
 
 use musce::action::Ctx;
 use musce::world::{EntityId, World};
@@ -189,6 +189,7 @@ mod tests {
     #[test]
     fn put_moves_a_held_item_into_the_container() {
         let mut f = fixture();
+        let witness = crate::witness(&mut f.world, f.room);
         let out = run(&mut f.world, f.actor, |c| put(c, "coin in chest"));
 
         assert_eq!(f.world.container_of(f.coin), Some(f.chest));
@@ -198,7 +199,7 @@ mod tests {
                 .any(|t| t == "You put a copper coin in a wooden chest.")
         );
         assert!(out.iter().any(|o| {
-            matches!(o.event.to, Audience::Locus(r) if r == f.room)
+            o.event.to == Audience::Entity(witness)
                 && crate::event_text(o).contains("a fighter puts a copper coin in a wooden chest")
         }));
     }
@@ -216,6 +217,7 @@ mod tests {
         f.world.move_entity(bag, f.actor).unwrap();
 
         let out = run(&mut f.world, f.actor, |c| put(c, "bag in bag"));
+        assert!(crate::heard(&out, f.rat).is_empty());
         // The bag is unmoved and the player hears the structural refusal.
         assert_eq!(f.world.container_of(bag), Some(f.actor));
         assert!(
@@ -249,6 +251,7 @@ mod tests {
     #[test]
     fn give_hands_an_item_to_a_being_and_narrates_three_ways() {
         let mut f = fixture();
+        let witness = crate::witness(&mut f.world, f.room);
         let out = run(&mut f.world, f.actor, |c| give(c, "coin to rat"));
 
         assert_eq!(f.world.container_of(f.coin), Some(f.rat));
@@ -262,7 +265,7 @@ mod tests {
                 && crate::event_text(o).contains("a fighter gives you a copper coin")
         }));
         assert!(out.iter().any(|o| {
-            matches!(o.event.to, Audience::Locus(r) if r == f.room)
+            o.event.to == Audience::Entity(witness)
                 && crate::event_text(o).contains("a fighter gives a copper coin to a giant rat")
         }));
     }
