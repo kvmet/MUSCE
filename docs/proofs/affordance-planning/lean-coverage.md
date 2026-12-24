@@ -51,9 +51,9 @@ Rust checks [static conflicts](../../../musce_action/src/perform/validation/effe
 and [committed promises](../../../musce_action/src/contract.rs) with
 [crafting and healing tests](../../../musce_ref/tests/outcomes.rs).
 The Lean model assumes coherent readings. The Rust oracle checks freshness
-and distinctness of created identities. The X1 proofs for allocation, template
-repairs and successor enumeration remain open. The model does not certify
-the Rust registration algorithm.
+and distinctness of created identities. [Native construction](#x1-native-construction)
+covers repairs for supplied bindings. Full successor enumeration remains
+open. The model does not certify the Rust registration algorithm.
 
 ## X1 templates
 
@@ -65,8 +65,8 @@ the Rust registration algorithm.
 `fixed_available` relates a field to component presence. `independent`
 separates installs at distinct identities. `detach` checks a cleared link
 against presence and target promises. `inventory` checks a book's mass,
-live target, replacement and clear. These lemmas leave the native repair
-algorithm and complete X1 successor relation to X1-T2.1.
+live target, replacement and clear. [Native construction](#x1-native-construction)
+connects template slots to the Layer 0 repair algorithm.
 
 ## X1 modeled state
 
@@ -95,8 +95,37 @@ app domains in the full identity space. `resolved` supplies a binding for
 each result term in scope. `predict_exact` uses X1-T1.2 for both formulas
 on the same predecessor. The proof assumes registered vocabulary, scoped
 formulas, a valid role partition and supplied finite domains. It covers
-tuple membership. Allocation, native repairs, joint gauge enumeration and
-metered traversal still need the full transition proof.
+tuple membership. The native construction takes the resulting tuple as input.
+
+## X1 native construction
+
+> Status: The native construction and transition definitions are reviewed.
+> Full X1-T2.1 and X1-T2.2 remain open.
+
+[Native.lean](../../../proofs/Planning/Native.lean) works at supplied
+bindings and frontier values. `Patch.certified` checks allocation against
+the predecessor. `seed_domain` and `installed` describe the initial patch.
+`enumerate_iff` proves that enumerating the relation and component slots
+over complete vocabularies yields exactly the observations in `projects`.
+The generator restricts template targets before applying the Layer 0
+repairs. `final_clauses` checks the explicit effects after repair.
+`coherent` and `live` establish the native invariants, survival of births
+and the next frontier. `empty_iff` recovers `NominalCertified` when no
+templates are assigned.
+
+[Transition.lean](../../../proofs/Planning/Transition.lean) defines
+`predicts` for an applicable label, scoped joint prediction, registered
+templates and conforming readers. `pinned` is a separate search admission
+rule. `template_owner` selects the Create role even when ordinary roles
+alias the birth. `clauses` proves that every explicit native and gauge
+clause holds on the same transition. `equivalent` proves that replacing
+either endpoint with an observably equal state preserves the relation.
+
+[NativeTests.lean](../../../proofs/Planning/NativeTests.lean) checks the
+pin rule, defaults, overrides, conflicts and all three destruction policies.
+The next proof must compose frontier and result enumeration with native
+construction, fixed inputs and the joint gauge choices. Trace preservation,
+metering and Rust correspondence remain separate obligations.
 
 ## Section 1
 

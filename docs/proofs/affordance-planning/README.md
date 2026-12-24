@@ -1,12 +1,12 @@
 # Affordance planning specification and proof
 
-> Status: Layer 0 reviewed through T6.1, including guided search, travel,
-> rebased execution and the travel corollary. [Lean coverage](lean-coverage.md)
-> separates machine proofs from the paper results T4.7 to T4.10.
+> Status: Layer 0 reviewed through T6.1, including rebased execution and travel.
+> [Lean coverage](lean-coverage.md) identifies the paper proofs T4.7 to T4.10.
 > [Production correspondence](implementation-correspondence.md) records
 > the narrower Rust contracts. [Extension 1](#extension-1) is reviewed
 > on paper through X1-T3.3. Rust and Lean are reviewed through X1-D2.3
 > and [ordinary result binding](lean-coverage.md#x1-ordinary-results) in X1-D2.4.
+> [Native construction](lean-coverage.md#x1-native-construction) is reviewed in Lean.
 
 This package defines the intended predicate, planning, and execution contract for
 `musce_action` and `musce_agency`. It is the implementation target. Architecture
@@ -101,7 +101,7 @@ agreed design.
 | --- | --- | --- |
 | 1. [State vocabulary and evaluation](x1-01-state-and-evaluation.md) | Reviewed in Rust and Lean | Check reader conformance before using X1-T2.4. |
 | 2A. [Action goals](x1-02-planning.md#x1-d25-queries-edges-and-goals) and [selection](x1-02-transitions.md#x1-d21-two-uses-of-a-declaration) | Selection reviewed in Rust and Lean | [Action goals](#action-goals) remain on paper. |
-| 2B. [Transitions](x1-02-transitions.md) | Direct successors bind ordinary roles, preserve fixed inputs and check gauges. Full enumeration proofs remain open. | [X1-D3.3](x1-03-execution.md#x1-d33-resolution-and-publication) checks fixed inputs and active roles. |
+| 2B. [Transitions](x1-02-transitions.md) | Rust binds ordinary roles and checks fixed inputs and gauges. Lean proves [native enumeration](lean-coverage.md#x1-native-construction) for supplied bindings. Full transition proofs remain open. | [X1-D3.3](x1-03-execution.md#x1-d33-resolution-and-publication) checks fixed inputs and active roles. |
 | 2C. [Search and cost](x1-02-planning.md) | Reviewed on paper | C1 preserves the predicted trace cost. |
 | 3A. [Action completion](x1-03-execution.md#x1-d34-achievement-and-continuation) | Reviewed on paper | A matching valid commit completes one request before cleanup. |
 | 3B. [Conditional exclusions and revalidation](x1-02-continuation.md) | Reviewed on paper | Replay uses actual bindings. A cutoff discards the tail. |

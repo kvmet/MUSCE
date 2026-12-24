@@ -6,6 +6,7 @@
 > Section 2 declarations and [templates](lean-coverage.md#x1-templates) are reviewed.
 > [Modeled state](lean-coverage.md#x1-modeled-state) is reviewed.
 > [Ordinary result binding](lean-coverage.md#x1-ordinary-results) is reviewed.
+> [Native construction](lean-coverage.md#x1-native-construction) is reviewed in Lean.
 
 The package is being rewritten to the Entity-only core proposed in
 [layered-language-opinion.md](layered-language-opinion.md). The opinion doc's
@@ -225,9 +226,10 @@ time limit or obligation to keep trying.
    Prove any estimator cuts and travel compression against X1 before reuse.
 2. Check [app domains and filters](x1-02-transitions.md#x1-d24-predicted-successor-enumeration)
    under renaming before admitting ordinary roles to search.
-3. Prove X1-T2.1 and X1-T2.2, then complete search and Section 3. Establish
-   production correspondence separately. The Rust driver still requires
-   prediction support for every commit.
+3. Prove exact enumeration and preservation of core transitions with
+   sufficient work (X1-T2.1 and X1-T2.2). Check metering and exhaustion
+   separately, then complete search, Section 3 and Rust correspondence.
+   The Rust driver still requires prediction support for every commit.
 
 ### Extension 1 proof evidence
 

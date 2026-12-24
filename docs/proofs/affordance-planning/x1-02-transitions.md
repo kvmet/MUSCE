@@ -4,6 +4,7 @@
 > selection and joint clauses. [Template defaults](lean-coverage.md#x1-templates)
 > are reviewed. [Modeled state](lean-coverage.md#x1-modeled-state) is reviewed.
 > [Ordinary result binding](lean-coverage.md#x1-ordinary-results) is reviewed.
+> [Native construction](lean-coverage.md#x1-native-construction) is reviewed in Lean.
 > Full X1-T2.1 and X1-T2.2 proofs remain open.
 
 Use [X1 observations](x1-01-state-and-evaluation.md), the
@@ -113,12 +114,18 @@ intent cannot override a guarantee. A template can predict Common
 quality and a resolution can yield Exceptional unless a promise forbids it.
 Derived values are computed, never initialized by the template.
 
-Use the expanded assignments to build C-D2.6's patch. A template link
-can pin a relation target. Require the Layer 0 pin on every predicted
-relation-presence constraint. Apply all native repairs. Defaults seed the
-patch only. Recheck every explicit clause on the repaired state. For
-example, Detach clears a newborn's default link if its target dies. An
-explicit promise of that link would instead rule out this successor.
+For search admission, each forward-component presence constraint needs
+a target. Accept either a `SetRelation` on the same source term and
+relation, or a concrete link from the template of that very Create role.
+A possible alias after binding cannot supply the pin. Direct enumeration
+can still examine unpinned schemas, as in Layer 0.
+
+Check freshness against the original predecessor. Seed the C-D2.6 patch
+with template values at the certified births. Apply explicit assignments
+and native repairs. Recheck only explicit clauses on the repaired state.
+If a chest dies, Reparent can move a newborn sword from the chest into
+the room and satisfy a presence clause. Detach clears the link and fails
+that clause. Neither repair satisfies an explicit target of the chest.
 
 For each opaque slot choose as follows.
 
@@ -183,6 +190,11 @@ for each F' from F through M and each joint predicted role binding:
             require all predicted final clauses
             emit the node with F', extended store and appended label
 ```
+
+Compare successors by their native observation, tracked fixed inputs,
+opaque readings, frontier and sequence of planned labels with their
+result tuples. Reader inputs come from this observation, so cache layout
+and the representation of sparse edits cannot distinguish successors.
 
 A failed requirement skips a choice. Validation and read errors propagate.
 Meter every loop, including rejected choices, as in X1-D2.7.

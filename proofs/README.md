@@ -60,6 +60,9 @@ lists the theorems and the CPU limited check.
 [Planning/Templates.lean](Planning/Templates.lean) covers creation defaults.
 [Planning/Modeled.lean](Planning/Modeled.lean) covers fixed inputs and gauge choices.
 [Planning/Results.lean](Planning/Results.lean) covers ordinary binding and both filters.
+[Planning/Native.lean](Planning/Native.lean) enumerates native repairs with templates.
+[Planning/Transition.lean](Planning/Transition.lean) defines observable successors.
+[Planning/NativeTests.lean](Planning/NativeTests.lean) checks template pins and repairs.
 With L0 built, run the checks in order from `proofs/`.
 
 ```sh
@@ -67,8 +70,11 @@ mkdir -p .lake/build/lib/lean/Planning
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Evaluation.olean Planning/Evaluation.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Contracts.olean Planning/Contracts.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Templates.olean Planning/Templates.lean
-LEAN_NUM_THREADS=2 lake env lean -j2 Planning/Modeled.lean
-LEAN_NUM_THREADS=2 lake env lean -j2 Planning/Results.lean
+LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Modeled.olean Planning/Modeled.lean
+LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Results.olean Planning/Results.lean
+LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Native.olean Planning/Native.lean
+LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Transition.olean Planning/Transition.lean
+LEAN_NUM_THREADS=2 lake env lean -j2 Planning/NativeTests.lean
 ```
 
 ## L0: the affordance-planning formalization
