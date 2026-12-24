@@ -69,19 +69,22 @@ pub(crate) fn reachable(world: &World, actor: EntityId, query: &str) -> Option<E
         .or_else(|| resolve(world, actor, Scope::Room, query))
 }
 
+pub(crate) fn resolve_self(actor: EntityId, query: &str) -> Option<EntityId> {
+    matches!(
+        query.trim().to_ascii_lowercase().as_str(),
+        "me" | "self" | "myself"
+    )
+    .then_some(actor)
+}
+
 /// Resolve `query` against everything the actor can refer to right now: itself
 /// (typed as `me`/`self`), the things it holds, the things in its room, and the
 /// exits out of it, in that order so a held thing wins a tie. Used by `examine`,
 /// where the target may be any nearby thing rather than one fixed scope.
 pub fn resolve_nearby(world: &World, actor: EntityId, query: &str) -> Option<EntityId> {
-    let needle = query.trim().to_lowercase();
-    if needle.is_empty() {
-        return None;
-    }
-    if matches!(needle.as_str(), "me" | "self" | "myself") {
-        return Some(actor);
-    }
-    reachable(world, actor, query).or_else(|| resolve(world, actor, Scope::Exits, query))
+    resolve_self(actor, query)
+        .or_else(|| reachable(world, actor, query))
+        .or_else(|| resolve(world, actor, Scope::Exits, query))
 }
 
 /// A candidate's match tokens, read once and lowercased. The actor is filtered

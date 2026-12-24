@@ -58,6 +58,11 @@ handlers check that the actor carries the container or the container sits on
 the room floor. Before moving the item, `put` also checks that the actor can
 still see both participants. A container changing hands can block either plan.
 
+For `give`, the actor must hold the item directly. The recipient must be
+someone else with `GiftRecipient` directly in the actor's room. The handler
+checks that the actor can still see the item and recipient before moving
+the item. The marker allows immediate transfer without a separate acceptance.
+
 Names such as `item`, `recipient`, and `fastener` are local documentation. The
 engine sees typed parameter ids. Alternate grammar can bind the same signature:
 

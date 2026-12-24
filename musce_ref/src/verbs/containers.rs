@@ -27,12 +27,11 @@ pub fn put(ctx: &mut Ctx, args: &str) {
     crate::affordances::perform_command(ctx, &action, "You can't put that there.");
 }
 
-/// `give <item> to <someone>`: hand a held thing to a being in the room.
-/// Three-party like `wave at`: the actor, the recipient, and the rest of the room
-/// each read their own line. The canonical guards decide whether the selected
-/// recipient accepts gifts; to stash a thing in an object, use `put`.
+/// `give <item> to <someone>` transfers a held item immediately.
 pub fn give(ctx: &mut Ctx, args: &str) {
-    let Some((item_query, who_query)) = split(args, " to ") else {
+    let Some((item_query, who_query)) = super::split_preposition(args, "to")
+        .filter(|(item, who)| !item.is_empty() && !who.is_empty())
+    else {
         ctx.refuse("Give what to whom? (give <item> to <someone>)");
         return;
     };
@@ -41,21 +40,14 @@ pub fn give(ctx: &mut Ctx, args: &str) {
         ctx.refuse(format!("You aren't carrying \"{item_query}\"."));
         return;
     };
-    let Some(recipient) = names::resolve(ctx.world, ctx.actor(), Scope::Room, who_query) else {
+    let Some(recipient) = names::resolve_self(ctx.actor(), who_query)
+        .or_else(|| names::resolve(ctx.world, ctx.actor(), Scope::Room, who_query))
+    else {
         ctx.refuse(format!("You don't see \"{who_query}\" here."));
         return;
     };
     let action = crate::affordances::give_action(ctx.actor(), item, recipient);
     crate::affordances::perform_command(ctx, &action, "You can't give that away.");
-}
-
-/// Split `args` on the first occurrence of `sep` into two trimmed, non-empty
-/// halves. `None` if the separator is absent or either half is blank, which the
-/// callers turn into a usage prompt.
-fn split<'a>(args: &'a str, sep: &str) -> Option<(&'a str, &'a str)> {
-    let (left, right) = args.split_once(sep)?;
-    let (left, right) = (left.trim(), right.trim());
-    (!left.is_empty() && !right.is_empty()).then_some((left, right))
 }
 
 #[cfg(test)]
@@ -331,6 +323,34 @@ mod tests {
     }
 
     #[test]
+    fn give_transfers_a_loaded_container_intact() {
+        let mut f = fixture();
+        f.world.move_entity(f.coin, f.chest).unwrap();
+        f.world.move_entity(f.chest, f.actor).unwrap();
+        let out = run(&mut f.world, f.actor, |c| {
+            give(c, "wooden chest\tTO  giant rat")
+        });
+
+        assert_eq!(
+            crate::heard(&out, f.actor),
+            ["You give a wooden chest to a giant rat."]
+        );
+        assert_eq!(f.world.container_of(f.chest), Some(f.rat));
+        assert_eq!(f.world.container_of(f.coin), Some(f.chest));
+    }
+
+    #[test]
+    fn give_resolves_self_before_matching_room_names() {
+        let mut f = fixture();
+        f.world.insert(f.rat, Name("a merchant".into())).unwrap();
+        for query in ["coin to me", "coin to Self", "coin to myself"] {
+            let out = run(&mut f.world, f.actor, |c| give(c, query));
+            assert_eq!(feedback(&out), ["You already have it."]);
+            assert_eq!(f.world.container_of(f.coin), Some(f.actor));
+        }
+    }
+
+    #[test]
     fn give_refuses_an_entity_without_the_recipient_capability() {
         let mut f = fixture();
         // The chest is a container, not someone who can be handed a thing.
@@ -366,7 +386,7 @@ mod tests {
     }
 
     #[test]
-    fn canonical_give_guards_held_recipient_kind_and_shared_locus() {
+    fn canonical_give_checks_possession_recipient_kind_and_room() {
         let mut f = fixture();
         f.world.move_entity(f.coin, f.room).unwrap();
         let (not_held, _) = perform_give(&mut f.world, f.actor, f.coin, f.rat);
@@ -395,18 +415,38 @@ mod tests {
     }
 
     #[test]
-    fn canonical_give_declares_the_reachable_cycle_as_contested() {
+    fn give_requires_a_recipient_directly_in_the_room() {
         let mut f = fixture();
-        f.world.move_entity(f.rat, f.coin).unwrap();
+        for parent in [f.chest, f.coin] {
+            f.world.move_entity(f.rat, parent).unwrap();
+            let (result, out) = perform_give(&mut f.world, f.actor, f.coin, f.rat);
+            assert!(matches!(
+                result,
+                Ok(PerformOutcome::Refused(Refusal::Guard { index: 3, .. }))
+            ));
+            assert_eq!(f.world.container_of(f.coin), Some(f.actor));
+            assert!(out.is_empty());
+        }
+    }
 
-        let (result, out) = perform_give(&mut f.world, f.actor, f.coin, f.rat);
+    #[test]
+    fn give_rechecks_visibility_before_transferring_or_narrating() {
+        use crate::perception::Visibility;
 
-        assert!(matches!(
-            result,
-            Ok(PerformOutcome::Refused(Refusal::Resolution { .. }))
-        ));
-        assert_eq!(f.world.container_of(f.coin), Some(f.actor));
-        assert!(out.is_empty(), "a refused mutation must not narrate");
+        let mut f = fixture();
+        for rule in [
+            Visibility(|world, _, e| !world.has::<Creature>(e)),
+            Visibility(|world, _, e| !world.has::<Item>(e)),
+        ] {
+            f.world.insert_resource(rule);
+            let (result, out) = perform_give(&mut f.world, f.actor, f.coin, f.rat);
+            assert!(matches!(
+                result,
+                Ok(PerformOutcome::Refused(Refusal::Resolution { .. }))
+            ));
+            assert_eq!(f.world.container_of(f.coin), Some(f.actor));
+            assert!(out.is_empty());
+        }
     }
 
     #[test]
@@ -420,11 +460,13 @@ mod tests {
             );
             assert_eq!(f.world.container_of(f.coin), Some(f.actor));
         }
-        let give_out = run(&mut f.world, f.actor, |c| give(c, "coin"));
-        assert!(
-            feedback(&give_out)
-                .iter()
-                .any(|t| t.contains("Give what to whom?"))
-        );
+        for args in ["coin", "coin to", "to rat", "coin toward rat"] {
+            let out = run(&mut f.world, f.actor, |c| give(c, args));
+            assert_eq!(
+                feedback(&out),
+                ["Give what to whom? (give <item> to <someone>)"]
+            );
+            assert_eq!(f.world.container_of(f.coin), Some(f.actor));
+        }
     }
 }

@@ -211,7 +211,10 @@ affordance! {
             item.relation_is(Containment, Actor) => "You aren't carrying that.";
             recipient.has_component(GiftRecipient) => "You can't give things to that.";
             distinct(Actor, recipient) => "You already have it.";
-            same_locus(Actor, recipient) => "You don't see them here.";
+            exists(room: Entity) {
+                Actor.at_locus(room);
+                recipient.relation_is(Containment, room);
+            } => "You don't see them here.";
         }
         effects { item.set_relation(Containment, recipient); }
         gate Open;
@@ -587,6 +590,10 @@ fn observe_give(world: &World, actor: EntityId, inputs: &GiveInputs) -> GiveObse
 }
 
 fn execute_give(ctx: &mut PerformCtx<'_>, inputs: &GiveInputs) -> TypedHandlerOutcome<GiveResults> {
+    let sight = Sight::new(ctx.world, ctx.actor());
+    if !sight.visible(inputs.item) || !sight.visible(inputs.recipient) {
+        return TypedHandlerOutcome::refused("You can't reach that.");
+    }
     execute_move(
         ctx,
         inputs.item,

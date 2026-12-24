@@ -570,6 +570,26 @@ mod tests {
     }
 
     #[test]
+    fn give_drops_a_recipient_who_moves_inside_a_container() {
+        let mut f = fixture();
+        let registry = crate::affordances::build(&f.world, &CapRegistry::new()).unwrap();
+        let verdict = Verdict::guest();
+        let action = crate::affordances::give_action(f.actor, f.coin, f.recipient);
+        let ctx = InteractionCtx::new(&f.world, &registry, f.actor, &verdict);
+        assert!(validate(&ctx, &action).is_ok());
+
+        f.world.move_entity(f.recipient, f.chest).unwrap();
+        let ctx = InteractionCtx::new(&f.world, &registry, f.actor, &verdict);
+        assert!(validate(&ctx, &action).is_err());
+        let offers = policy().classified_offers(&ctx, f.coin);
+        let give = offers
+            .iter()
+            .find(|o| o.proposal().partial().affordance().as_str() == "give")
+            .unwrap();
+        assert!(give.proposal().candidates()[0].values().is_empty());
+    }
+
+    #[test]
     fn put_offers_only_reachable_storage_and_rechecks_it_at_execution() {
         let mut f = fixture();
         let registry = crate::affordances::build(&f.world, &CapRegistry::new()).unwrap();
