@@ -9,7 +9,7 @@
 > [Allocation and result enumeration](lean-coverage.md#x1-allocation-and-results) and
 > [fixed input construction](#fixed-input-construction) are reviewed in Lean.
 > [Joint gauge enumeration](#joint-gauge-enumeration) is reviewed in Lean.
-> The Lean proof of X1-T2.1 is reviewed. X1-T2.2 remains open.
+> The Lean proofs of X1-T2.1 and X1-T2.2 are reviewed.
 
 Use [X1 observations](x1-01-state-and-evaluation.md), the
 [core transition](02-transitions.md) and [allocation](03-arguments-and-allocation.md).
@@ -278,21 +278,22 @@ two packs sharing a single item cannot both contain its mass.
 
 ## X1-T2.2 Preservation of core predictions
 
-**Claim.** Embed a core schema with its original result tuple and
-effects as the prediction, no extra clauses or filters, empty templates and no added
-fixed fields or gauges. With the same domains, each core edge has exactly
-its old successors under projection, including bindings and frontier.
+**Claim.** For a valid Layer 0 query, embed each schema with its original
+result tuple and effects as the prediction. Add no clauses, filters,
+templates, fixed fields or gauges. With the same domains, the projected
+successors match exactly, including labels, bindings and frontier.
 
-**Proof.** Applicability uses the same gate, exclusions and guards by
-X1-T1.2. C-D3.5 sees identical Create roles. Expansion adds no assignments.
-X1-D2.4 runs the same native construction and the added product has one
-empty tuple. No extra test can fail. Conversely every emitted projection
-passed C-D2.5 with the original certificate. Induction extends this to
-traces. This compares transition relations. X1 registration can reject a
-statically contradictory core declaration. Such a conjunction has no core
-successor either, since every candidate pair must pass each local constraint.
-For example, setting and removing the same ordinary component cannot both
-hold. The claim concerns the embedded vocabulary. Declaring a field fixed
-can rule out a component removal that Layer 0 permits.
+**Proof.** [Core.lean](../../../proofs/Planning/Core.lean) embeds the
+original roles and effects. `store_embed` recovers the prefix store.
+`predicts_iff` recovers the original binding and C-D3.5 certificate via
+`Patch.empty_iff`. The empty frame adds no constraints.
+[Preservation.lean](../../../proofs/Planning/Preservation.lean) uses X1-T1.2
+for masked guards and X1-T2.1 for all identities. For each scoped label,
+`post_iff` proves membership both ways in the unreduced Layer 0 list.
+`x1_t2_2` extends the result to every step of a finite route by induction.
+
+X1 registration can reject a declaration that both sets and removes a
+component. No core successor can meet both constraints. Adding a fixed
+field can rule out a removal permitted in the embedded vocabulary.
 
 See [bounded evidence and remaining obligations](x1-02-planning.md#evidence-and-limits).

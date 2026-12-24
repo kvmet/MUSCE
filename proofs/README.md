@@ -66,6 +66,8 @@ lists the theorems and the CPU limited check.
 [Planning/Gauges.lean](Planning/Gauges.lean) enumerates joint gauge assignments.
 [Planning/Bindings.lean](Planning/Bindings.lean) enumerates frontiers and result tuples.
 [Planning/Successors.lean](Planning/Successors.lean) proves X1-T2.1 for one applicable label.
+[Planning/Core.lean](Planning/Core.lean) embeds Layer 0 states, effects and result bindings.
+[Planning/Preservation.lean](Planning/Preservation.lean) proves X1-T2.2 for successors and routes.
 [Planning/BindingTests.lean](Planning/BindingTests.lean) checks allocation, aliases and filters.
 [Planning/NativeTests.lean](Planning/NativeTests.lean) checks template pins and repairs.
 [Planning/ReaderTests.lean](Planning/ReaderTests.lean) checks Load and query membership.
@@ -87,6 +89,8 @@ LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Fixed.olea
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Gauges.olean Planning/Gauges.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Bindings.olean Planning/Bindings.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Successors.olean Planning/Successors.lean
+LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Core.olean Planning/Core.lean
+LEAN_NUM_THREADS=2 lake env lean -j2 Planning/Preservation.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 Planning/BindingTests.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 Planning/NativeTests.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/ReaderTests.olean Planning/ReaderTests.lean

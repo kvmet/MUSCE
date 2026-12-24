@@ -100,8 +100,7 @@ tuple membership. The native construction takes the resulting tuple as input.
 
 ## X1 native construction
 
-> Status: The native construction and transition definitions are reviewed.
-> [X1-T2.1](x1-02-transitions.md#x1-t21-exact-successors-and-frame) is reviewed. X1-T2.2 remains open.
+> Status: Reviewed through [X1-T2.2](x1-02-transitions.md#x1-t22-preservation-of-core-predictions).
 
 [Native.lean](../../../proofs/Planning/Native.lean) works at supplied
 bindings and frontier values. `Patch.certified` checks allocation against
@@ -127,6 +126,7 @@ pin rule, defaults, overrides, conflicts and all three destruction policies.
 [Successors.lean](../../../proofs/Planning/Successors.lean) proves membership
 and preservation for one applicable label. [SuccessorTests.lean](../../../proofs/Planning/SuccessorTests.lean)
 checks two actions, both filters, stale template links and a fixed field conflict.
+[X1-T2.2](x1-02-transitions.md#x1-t22-preservation-of-core-predictions) covers the prefix store (`store_embed`), applicability (`applicable_iff`), unreduced successors (`post_iff`) and finite routes (`x1_t2_2`).
 
 ## X1 reader dependencies
 

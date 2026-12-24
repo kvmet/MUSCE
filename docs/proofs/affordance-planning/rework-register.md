@@ -11,7 +11,8 @@
 > [Allocation and result enumeration](lean-coverage.md#x1-allocation-and-results) and
 > [fixed input construction](x1-02-transitions.md#fixed-input-construction) are reviewed in Lean.
 > [Joint gauge enumeration](x1-02-transitions.md#joint-gauge-enumeration) is reviewed in Lean.
-> [X1-T2.1](x1-02-transitions.md#x1-t21-exact-successors-and-frame) is reviewed in Lean.
+> [X1-T2.1](x1-02-transitions.md#x1-t21-exact-successors-and-frame) and
+> [X1-T2.2](x1-02-transitions.md#x1-t22-preservation-of-core-predictions) are reviewed in Lean.
 
 The package is being rewritten to the Entity-only core proposed in
 [layered-language-opinion.md](layered-language-opinion.md). The opinion doc's
@@ -231,8 +232,8 @@ time limit or obligation to keep trying.
    Prove any estimator cuts and travel compression against X1 before reuse.
 2. Check [app domains and filters](x1-02-transitions.md#x1-d24-predicted-successor-enumeration)
    under renaming before admitting ordinary roles to search.
-3. Prove preservation of core transitions (X1-T2.2). Check metering and
-   exhaustion separately, then complete search, Section 3 and Rust correspondence.
+3. Check metering and exhaustion separately, then complete search, Section 3
+   and Rust correspondence.
    The Rust driver still requires prediction support for every commit.
 
 ### Extension 1 proof evidence
