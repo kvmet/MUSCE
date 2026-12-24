@@ -492,7 +492,7 @@ fn a_belief_the_app_never_corrects_ends_at_the_replan_cap() {
         here: Vec::new(),
         rungs: vec![crate::plan::Rung {
             known: vec![fixture.item, fixture.bad, fixture.good],
-            beliefs: vec![(
+            beliefs: vec![musce_action::state::Belief::Slot(
                 musce_action::state::Slot::Relation(fixture.item, containment),
                 musce_action::state::Reading::Target(Some(fixture.actor)),
             )],

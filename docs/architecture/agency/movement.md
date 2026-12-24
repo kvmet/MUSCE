@@ -107,13 +107,12 @@ actor never saw enters the route as the result of the step that produces it
 
 ## Memory as belief
 
-The query on a memory rung starts from the actor's belief, not from the truth. A
-rung carries beliefs, each a remembered slot such as "cucumber X is contained
-in room N": a relation target or a stored component. Each replaces the live
-value at that rung's root, in order, so the root is a modeled node over the
-live world, as every later node of the search already is. The planner never
-needs to know whether a memory is still true, because dispatch reads the
-truth: a wrong memory costs a refused action.
+`Rung::beliefs` is a `Vec<Belief>`. Each entry replaces a value at the
+root in order. Use `Belief::Slot` for a relation target or component presence.
+Use `Belief::component(book, Mass(5))` to supply a typed component. Introducing
+a component with [fixed fields](../gauges.md#readers) by presence alone
+returns `BeliefError::MissingValue`. Removal also clears the remembered value.
+Dispatch checks the live world, so a wrong memory can cost a refused action.
 
 The engine has no model of a wrong memory. The app keeps the actor's memory and
 decides what a failed belief teaches. In the reference app, a magpie that

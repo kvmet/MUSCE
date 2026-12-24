@@ -280,3 +280,63 @@ fn a_predicted_component_with_a_fixed_field_requires_a_value_at_birth() {
         Ok(Some(region("red")))
     );
 }
+
+#[test]
+fn a_birth_can_clear_an_opaque_default_but_cannot_shift_from_it() {
+    let mut world = World::new();
+    let actor = spawn(&mut world);
+    let mut state = state();
+    let gauge = crate::GaugeId::new("quality");
+    state
+        .register_gauge(
+            gauge.clone(),
+            GaugeKind::Measure,
+            [region("common"), region("rare")],
+            |_, _| panic!("new identities have no prior reading"),
+        )
+        .unwrap();
+    state
+        .register_template(
+            id(),
+            EntityTemplate::new().opaque(gauge.clone(), region("common")),
+        )
+        .unwrap();
+    let root = Node::observed(&world, &state, &mut Meter::new(100)).unwrap();
+    let make = |extra| {
+        let schema = create(extra);
+        let action = Action::new(schema.id().clone(), actor, vec![]);
+        state
+            .successors(&root, &schema, &action, &mut Meter::new(100))
+            .unwrap()
+    };
+    let quality = |extra| {
+        make(extra)[0]
+            .node
+            .gauge(&state, &gauge, EntityId(world.next_id()))
+            .unwrap()
+    };
+    assert_eq!(quality(vec![]), Some(region("common")));
+    assert_eq!(
+        quality(vec![Effect::ClearGauge {
+            entity: product(),
+            gauge: gauge.clone()
+        }]),
+        None
+    );
+    assert_eq!(
+        quality(vec![Effect::SetGauge {
+            entity: product(),
+            gauge: gauge.clone(),
+            value: region("rare")
+        }]),
+        Some(region("rare"))
+    );
+    assert!(
+        make(vec![Effect::ShiftGauge {
+            entity: product(),
+            gauge,
+            direction: crate::GaugeDirection::Up
+        }])
+        .is_empty()
+    );
+}

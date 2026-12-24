@@ -16,7 +16,10 @@ fn item(map: &Map) -> EntityId {
 
 fn believing(map: &Map, beliefs: Vec<(Slot, Reading)>) -> Knowledge {
     let mut knowledge = map.knowledge(&[1, 2]);
-    knowledge.rungs[0].beliefs = beliefs;
+    knowledge.rungs[0].beliefs = beliefs
+        .into_iter()
+        .map(|(slot, reading)| musce_action::state::Belief::Slot(slot, reading))
+        .collect();
     knowledge
 }
 
@@ -99,4 +102,29 @@ fn a_stale_belief_is_skipped_and_a_malformed_one_is_an_error() {
             live.0, live.1
         ))))
     );
+}
+
+#[test]
+fn typed_beliefs_apply_in_order_and_perception_still_wins() {
+    use musce_action::state::Belief;
+    let mut map = map([0, 0, 0]);
+    let visible = map.world.spawn(EntityBuilder::new()).unwrap();
+    let remembered = map.world.spawn(EntityBuilder::new()).unwrap();
+    map.world.move_entity(visible, map.rooms[0]).unwrap();
+    map.world.move_entity(remembered, map.rooms[1]).unwrap();
+    let mut knowledge = map.knowledge(&[1]);
+    knowledge.rungs[0].beliefs = vec![
+        Belief::component(visible, Marked),
+        Belief::Slot(
+            Slot::Component(remembered, component_id::<Marked>()),
+            Reading::Present(false),
+        ),
+        Belief::component(remembered, Marked),
+    ];
+    let route = map.plan(&Unit, &knowledge).unwrap();
+    assert_eq!(
+        route_actions(&route),
+        [map.go(map.ab, 1), ground("take", map.actor, &[remembered])]
+    );
+    assert!(!map.world.has::<Marked>(remembered));
 }

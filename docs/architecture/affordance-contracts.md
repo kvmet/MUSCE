@@ -90,10 +90,10 @@ Explicit assignments replace defaults. Link presence keeps a default
 target until repair. After repair only explicit clauses must hold.
 Id and relation-link presence derive from liveness and
 the relation target, and locus traverses the node's own containment. Derived gauges
-use these same reads and declared fixed inputs. `Node::observed` captures
-opaque projections. A missing projection yields `GaugeAtModeledState`.
-See [gauges](gauges.md). A node starts at the world and can change
-through `StateRegistry::successors` or `Node::believe`. The latter
+use these same reads and declared fixed inputs. `Node::observed` shares
+[opaque readings](gauges.md#readers) across branches on first use.
+`StateRegistry::successors` predicts changes. At a belief root the app
+uses `Node::believe_component` for typed values or `Node::believe`, which
 sets one relation target or stored component and keeps the node coherent: it
 refuses a dead endpoint, a cycle in an acyclic relation, liveness, the identity
 and link components, and Controls and Focus.
@@ -124,8 +124,8 @@ locus effect writes nothing; it is a final clause. `SetLocus(e, t)` holds when
 `e`'s locus is `t`, which is the Area clause of C-D2.3: every Area member
 reaches `e` through unmarked entities, so each has `e`'s locus. A test compares
 this against a literal whole-graph construction, with Area built by traversal,
-on every small world it enumerates, with and without Create effects. A gauge
-effect returns `SuccessorError::UnmodeledEffect`.
+on every small world it enumerates, with and without Create effects.
+[Gauge clauses](gauges.md#gauge-effects) constrain the repaired candidates.
 
 ## Resolution modes
 

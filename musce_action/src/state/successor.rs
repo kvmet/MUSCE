@@ -1,5 +1,5 @@
 //! Successor construction (C-D2.4 to C-D2.9) for relation, component, locus,
-//! creation, and destruction effects. Create results take canonical identities
+//! creation, destruction and X1 gauge effects. Create results take canonical identities
 //! (D4.8): the frontier and up, in the order of each parameter's last Create
 //! effect. The node is coherent (C-D1.3), so every check
 //! starts from a changed slot instead of scanning the whole graph: deaths are
@@ -18,19 +18,18 @@ use crate::schema::{
     Value,
 };
 
+mod gauges;
 #[cfg(test)]
 mod tests;
 
 /// Why successor construction stopped without an answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SuccessorError {
-    /// An effect term did not resolve to an entity.
+    /// An effect term or gauge could not be evaluated.
     Evaluation(EvaluationError),
     /// The world registers no relation under this tag.
     UnknownRelationKind(RelationId),
     InvalidTemplate(String),
-    /// The construction does not model this effect.
-    UnmodeledEffect(Effect),
     /// The construction binds only Create results, and no Create names this
     /// result.
     UnmodeledResult(ParameterId),
@@ -77,13 +76,14 @@ struct Patch {
     must_live: Vec<EntityId>,
     loci: Vec<(EntityId, Option<EntityId>)>,
     roots: Vec<EntityId>,
+    gauges: gauges::Constraints,
 }
 
 type Charged<T> = Result<T, Abort<SuccessorError>>;
 
 impl StateRegistry {
-    /// Every successor of `node` under one action: one per choice of
-    /// target for each relation slot the effects require set but do not pin.
+    /// Every successor under one action, including joint gauge choices and
+    /// targets for each relation slot the effects require set but do not pin.
     /// An empty list means the effects cannot hold together, or the identity
     /// space cannot hold the Create results.
     pub fn successors<'w>(
@@ -163,16 +163,45 @@ impl StateRegistry {
             for (at, &slot) in open.iter().enumerate() {
                 targets[slot].1 = Some(live[choice[at]]);
             }
-            if let Some(node) = build(&base, &slots, &targets, &components, &patch, meter)? {
-                out.push(Successor {
-                    results: outcome.clone(),
-                    node,
-                });
+            if let Some(child) = build(&base, &slots, &targets, &components, &patch, meter)?
+                && self.fixed_preserved(node, &child, &components, meter)?
+            {
+                patch.gauges.expand(self, node, child, meter, |node| {
+                    out.push(Successor {
+                        results: outcome.clone(),
+                        node,
+                    });
+                })?;
             }
             if !advance(&mut choice, live.len()) {
                 return Ok(out);
             }
         }
+    }
+
+    fn fixed_preserved(
+        &self,
+        before: &Node<'_>,
+        after: &Node<'_>,
+        components: &[((EntityId, ComponentId), bool)],
+        meter: &mut Meter,
+    ) -> Charged<bool> {
+        // A cascade can kill the owner. Only surviving old entities keep fixed inputs.
+        for ((entity, id), present) in components {
+            meter.charge()?;
+            if self.components[id].has_fixed_fields
+                && before.contains(*entity)
+                && after.contains(*entity)
+            {
+                let previous = before
+                    .component_present(self, id, *entity)
+                    .map_err(|e| Abort::Error(SuccessorError::Evaluation(e)))?;
+                if previous != *present {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
     }
 
     fn normalize(
@@ -252,10 +281,28 @@ impl StateRegistry {
                 }
                 Effect::Destroy { entity: subject } => patch.roots.push(entity(subject)?),
                 Effect::Create { .. } => {}
-                Effect::SetGauge { .. } | Effect::ClearGauge { .. } | Effect::ShiftGauge { .. } => {
-                    return Err(Abort::Error(SuccessorError::UnmodeledEffect(
-                        effect.clone(),
-                    )));
+                Effect::SetGauge {
+                    entity: subject,
+                    gauge,
+                    value,
+                } => {
+                    let rank = self.value_index(gauge, value).map_err(gauges::error)?;
+                    patch.gauges.assign(entity(subject)?, gauge, Some(rank));
+                }
+                Effect::ClearGauge {
+                    entity: subject,
+                    gauge,
+                } => {
+                    self.gauge_size(gauge).map_err(gauges::error)?;
+                    patch.gauges.assign(entity(subject)?, gauge, None);
+                }
+                Effect::ShiftGauge {
+                    entity: subject,
+                    gauge,
+                    direction,
+                } => {
+                    self.require_measure(gauge).map_err(gauges::error)?;
+                    patch.gauges.shift(entity(subject)?, gauge, *direction);
                 }
             }
         }

@@ -10,6 +10,7 @@ use crate::schema::{AffordanceId, Parameter, Resolution, Value, ValueSort};
 use crate::{Abort, Gate, GaugeDirection, GaugeId, Meter};
 
 mod create;
+mod gauges;
 mod scenarios;
 
 struct Likes;
@@ -661,7 +662,7 @@ fn a_successor_leaves_its_parent_and_world_unchanged() {
 }
 
 #[test]
-fn unmodeled_effects_are_errors() {
+fn unknown_gauge_effects_are_errors() {
     let fx = fixture([None; 3], [None; 3], false);
     let effect = Effect::ShiftGauge {
         entity: Term::Actor,
@@ -687,7 +688,9 @@ fn unmodeled_effects_are_errors() {
                 &mut Meter::new(u64::MAX)
             )
             .map(|nodes| nodes.len()),
-        Err(Abort::Error(SuccessorError::UnmodeledEffect(effect)))
+        Err(Abort::Error(SuccessorError::Evaluation(
+            EvaluationError::UnknownGauge("length".into())
+        )))
     );
 }
 

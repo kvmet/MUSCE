@@ -77,7 +77,7 @@ pub(crate) fn register(state: &mut StateRegistry) -> Result<(), StateRegistratio
 mod tests {
     use super::*;
     use musce::action::schema::{Comparison, ComponentId, Condition, Formula, GaugeTest, Term};
-    use musce::action::state::{EvaluationError, Node, Reading, Slot, StateReads, WitnessDomain};
+    use musce::action::state::{BeliefError, Node, Reading, Slot, StateReads, WitnessDomain};
     use musce::action::{CapRegistry, EventBatch, Meter, PerformOutcome, SystemCtx, Verdict};
     use musce::world::{EntityBuilder, Locus, World};
     use std::time::SystemTime;
@@ -91,6 +91,7 @@ mod tests {
             intent -> (book: Entity) {
                 book.create("book");
                 book.set_relation(Containment, Actor);
+                Actor.shift_gauge("load", Up);
             }
             outcomes { bound = intent; }
             gate Open;
@@ -158,6 +159,13 @@ mod tests {
         };
         let first = step(&root);
         let second = step(&first.node);
+        // A third book cannot raise the qualitative reading above heavy.
+        assert!(
+            state
+                .successors(&second.node, schema, &action, &mut meter)
+                .unwrap()
+                .is_empty()
+        );
         assert_eq!(root.gauge(state, &load, actor), Ok(Some(region("empty"))));
         assert_eq!(
             first.node.gauge(state, &load, actor),
@@ -253,18 +261,31 @@ mod tests {
             )
             .unwrap();
         check(&edited, "light", "empty");
-        edited
-            .believe(
+        assert!(matches!(
+            edited.believe(
                 state,
                 Slot::Component(coin, mass),
                 Reading::Present(true),
-                &mut meter,
-            )
-            .unwrap();
-        assert!(matches!(
-            edited.gauge(state, &load, actor),
-            Err(EvaluationError::Reader(_))
+                &mut meter
+            ),
+            Err(musce::action::Abort::Error(BeliefError::MissingValue(..)))
         ));
+        check(&edited, "light", "empty");
+        edited
+            .believe_component(state, coin, Mass(5), &mut meter)
+            .unwrap();
+        check(&edited, "heavy", "empty");
+        let mut mistaken = root.clone();
+        mistaken
+            .believe_component(state, book, Mass(5), &mut meter)
+            .unwrap();
+        let moved = state
+            .successors(&mistaken, schema, &action, &mut meter)
+            .unwrap();
+        check(&moved[0].node, "light", "heavy");
+        check(&step.node, "light", "light");
+        assert_eq!(world.get::<Mass>(book).unwrap().0, 2);
+        assert!(world.get::<Mass>(coin).is_none());
         let formula = Formula::all(vec![
             Condition::Gauge {
                 entity: Term::Actor,

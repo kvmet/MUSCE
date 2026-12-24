@@ -107,8 +107,8 @@ These hold across every subsystem:
   post-commit typed narration, plus result-aware gauge and locus verification used
   by every reference affordance.)*
 - [gauges.md](gauges.md) covers measures, attributes, fixed fields and
-  reader dependencies. Live and modeled evaluation, directional checks,
-  reference Health and inventory Load are built. Planning remains deferred.
+  reader dependencies. Direct successors model opaque and derived changes.
+  Reference Health and inventory Load are built. Gauge search remains deferred.
 - [offers.md](offers.md): opt-in discovery for examination and pointing,
   private inputs derived from guards, candidate choices, entity visibility,
   public result fields and the generic perform wire shape. *(Built.)*

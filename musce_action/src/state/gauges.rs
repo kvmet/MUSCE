@@ -2,7 +2,7 @@
 
 use super::*;
 use musce_core::NamedComponent;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GaugeKind {
@@ -24,6 +24,7 @@ enum Reader {
 pub(super) struct GaugeEntry {
     pub(super) kind: GaugeKind,
     pub(super) values: HashMap<GaugeRegionId, usize>,
+    pub(super) regions: Box<[GaugeRegionId]>,
     reader: Reader,
 }
 
@@ -151,6 +152,12 @@ impl GaugeInputs<'_> {
                     "missing fixed input {id} on {entity:?}"
                 )))
             };
+            if let Some(component) = ctx.node.and_then(|n| n.believed.get(&(entity, id.clone()))) {
+                let value = component
+                    .downcast_ref::<F::Component>()
+                    .ok_or_else(missing)?;
+                return Ok(Some(F::project(value)));
+            }
             if let Some(template) = ctx.node.and_then(|n| n.templates.get(&entity)) {
                 let value = template
                     .component::<F::Component>(&id)
@@ -173,34 +180,61 @@ impl GaugeInputs<'_> {
     }
 }
 
-pub(super) type Projections = HashMap<GaugeId, HashMap<EntityId, Option<GaugeRegionId>>>;
+type Capture = Arc<OnceLock<GaugeResult>>;
+
+pub(super) struct Projections<'w> {
+    state: &'w StateRegistry,
+    slots: Mutex<HashMap<(EntityId, GaugeId), Capture>>,
+}
 
 impl<'w> Node<'w> {
-    /// Capture opaque readings before any hypothetical edits.
+    /// Branches share the first read of each original slot, including absence and errors.
     pub fn observed(
         world: &'w World,
-        state: &StateRegistry,
+        state: &'w StateRegistry,
         meter: &mut Meter,
     ) -> Result<Self, Abort<EvaluationError>> {
+        meter.charge()?;
         let mut node = Self::new(world);
-        let mut projections = HashMap::new();
-        meter.charge_n(state.gauges.len() as u64)?;
-        meter.charge_n(world.live_scan_cost())?;
-        let mut live = world.live();
-        live.sort_unstable();
-        let mut gauges: Vec<_> = state.gauges.iter().collect();
-        gauges.sort_by_key(|(id, _)| id.as_str());
-        for (id, entry) in gauges {
-            if let Reader::Opaque(_) = entry.reader {
-                let mut values = HashMap::new();
-                for &entity in &live {
-                    values.insert(entity, world.gauge_metered(state, id, entity, meter)?);
-                }
-                projections.insert(id.clone(), values);
-            }
-        }
-        node.projections = Arc::new(projections);
+        node.projections = Some(Arc::new(Projections {
+            state,
+            slots: Mutex::default(),
+        }));
         Ok(node)
+    }
+
+    fn opaque_value(
+        &self,
+        state: &StateRegistry,
+        gauge: &GaugeId,
+        entity: EntityId,
+        read: &Opaque,
+    ) -> GaugeResult {
+        let key = (entity, gauge.clone());
+        if let Some(value) = self.gauge_edits.get(&key) {
+            return Ok(value.clone());
+        }
+        if self.born.contains(&entity) {
+            return Ok(self
+                .templates
+                .get(&entity)
+                .and_then(|t| t.opaque.get(gauge))
+                .cloned());
+        }
+        let projections = self
+            .projections
+            .as_ref()
+            .filter(|p| std::ptr::eq(p.state, state))
+            .ok_or_else(|| EvaluationError::GaugeAtModeledState(gauge.clone()))?;
+        // Release the table lock before calling app code.
+        let slot = projections
+            .slots
+            .lock()
+            .expect("projection lock poisoned")
+            .entry(key)
+            .or_default()
+            .clone();
+        slot.get_or_init(|| read(self.world(), entity)).clone()
     }
 }
 
@@ -273,7 +307,8 @@ impl StateRegistry {
             reason,
         };
         let mut table = HashMap::new();
-        for (i, value) in values.into_iter().enumerate() {
+        let regions: Box<[_]> = values.into_iter().collect();
+        for (i, value) in regions.iter().enumerate() {
             if table.insert(value.clone(), i).is_some() {
                 return Err(invalid(format!("duplicate value {value}")));
             }
@@ -297,6 +332,7 @@ impl StateRegistry {
             GaugeEntry {
                 kind,
                 values: table,
+                regions,
                 reader,
             },
         );
@@ -349,19 +385,9 @@ impl StateRegistry {
         }
         let value = match &entry.reader {
             Reader::Opaque(read) => match node {
-                Some(node) if node.born.contains(&entity) => node
-                    .templates
-                    .get(&entity)
-                    .and_then(|t| t.opaque.get(gauge))
-                    .cloned(),
                 Some(node) => node
-                    .projections
-                    .get(gauge)
-                    .and_then(|values| values.get(&entity))
-                    .cloned()
-                    .ok_or_else(|| {
-                        Abort::Error(EvaluationError::GaugeAtModeledState(gauge.clone()))
-                    })?,
+                    .opaque_value(self, gauge, entity, read)
+                    .map_err(Abort::Error)?,
                 None => read(world, entity).map_err(Abort::Error)?,
             },
             Reader::Derived(dependencies, read) => {

@@ -5,7 +5,7 @@
 /// The representation is private so callers depend on symbolic identity rather
 /// than allocation strategy; a later registry may intern names without changing
 /// this API.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GaugeId(String);
 
 impl GaugeId {

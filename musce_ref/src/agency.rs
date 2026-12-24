@@ -360,9 +360,25 @@ mod tests {
     fn a_creature_with_a_memory_plans_from_it_alone() {
         let mut scene = scene();
         misremember(&mut scene);
+        let slots = |rung: Rung| {
+            let beliefs = rung
+                .beliefs
+                .into_iter()
+                .map(|belief| match belief {
+                    musce::action::state::Belief::Slot(slot, reading) => (slot, reading),
+                    _ => panic!("expected a remembered slot"),
+                })
+                .collect::<Vec<_>>();
+            (rung.known, beliefs)
+        };
+        let actual: Vec<_> = Perception
+            .rungs(&scene.world, scene.magpie)
+            .into_iter()
+            .map(slots)
+            .collect();
         assert_eq!(
-            Perception.rungs(&scene.world, scene.magpie),
-            [remembered(&scene.world, scene.magpie).unwrap()]
+            actual,
+            [slots(remembered(&scene.world, scene.magpie).unwrap())]
         );
     }
 

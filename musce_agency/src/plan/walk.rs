@@ -9,7 +9,7 @@ use std::ops::ControlFlow;
 use musce_action::schema::{
     Action, AffordanceSchema, Condition, Effect, Formula, RelationId, Term,
 };
-use musce_action::state::{ActorPlace, Node, Reading, Slot, StateReads, WitnessDomain, stations};
+use musce_action::state::{ActorPlace, Belief, Node, StateReads, WitnessDomain, stations};
 use musce_action::{Abort, AffordanceRegistry, Meter, Verdict};
 use musce_core::{Containment, EntityId, Relation, World};
 
@@ -22,7 +22,7 @@ use super::{
 
 /// What an actor knows for one request: what it perceives now, then rungs of
 /// wider knowledge, each tried only when every earlier one finds no route.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct Knowledge {
     /// The goal's witness domain at each turn, and the Known values of the
     /// first query. It must hold every witness of a goal the actor can bring
@@ -73,7 +73,7 @@ impl<F: Fn(&World, EntityId) -> Vec<EntityId>> KnowledgePolicy for F {
 /// actor perceives and to every earlier rung, such as the rooms and exits a
 /// walk may use and what the actor knows to be in them, and the beliefs this
 /// rung's query starts from.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct Rung {
     pub known: Vec<EntityId>,
     /// Remembered slots, applied in order over the live world for this rung
@@ -81,7 +81,7 @@ pub struct Rung {
     /// is one the live world has made impossible ([`BeliefError::stale`]).
     ///
     /// [`BeliefError::stale`]: musce_action::state::BeliefError::stale
-    pub beliefs: Vec<(Slot, Reading)>,
+    pub beliefs: Vec<Belief>,
 }
 
 /// A route prefix of canonical steps and the node it ends at (D4.12).
@@ -403,15 +403,15 @@ impl<'q> Request<'q> {
     fn believed(
         &self,
         perceived: &BTreeSet<EntityId>,
-        beliefs: &[(Slot, Reading)],
+        beliefs: &[Belief],
         meter: &mut Meter,
     ) -> Planned<Node<'q>> {
         let mut node = Node::new(self.world);
-        for (slot, reading) in beliefs {
-            if perceived.contains(&slot.entity()) {
+        for belief in beliefs {
+            if perceived.contains(&belief.entity()) {
                 continue;
             }
-            match node.believe(self.registry.state(), slot.clone(), *reading, meter) {
+            match belief.apply(&mut node, self.registry.state(), meter) {
                 Ok(()) => {}
                 Err(Abort::Error(error)) if error.stale() => {}
                 Err(Abort::Error(error)) => return Err(Abort::Error(PlanError::Belief(error))),

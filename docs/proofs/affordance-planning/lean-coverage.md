@@ -68,6 +68,21 @@ against presence and target promises. `inventory` checks a book's mass,
 live target, replacement and clear. These lemmas leave the native repair
 algorithm and complete X1 successor relation to X1-T2.1.
 
+## X1 modeled state
+
+> Status: [Modeled.lean](../../../proofs/Planning/Modeled.lean) covers the
+> fixed inputs and gauge clauses of X1-D2.3. The lemmas are reviewed.
+
+`inherited` and `overridden` distinguish an untouched projection from a
+clear. `belief` projects a typed replacement or removes the input.
+`survivor` derives value and presence preservation from the fixed frame.
+`choices_exact` characterizes one opaque slot. `nearest_first` proves
+directional order after filtering. `unchanged` covers inheritance and death.
+`frame_clauses` uses `checked` to show every gauge clause holds for the
+same pair of observations. `examples` checks shifts and absence on the Load
+scale. The model assumes coherent inputs and a repaired native candidate.
+Full enumeration and core preservation remain open.
+
 ## Section 1
 
 | Item | Lean | Verdict |

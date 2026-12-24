@@ -125,8 +125,7 @@ from memory or the map remains separate from current sight.
 
 The current truth about a known entity is read when planning and again when
 executing, except at a knowledge rung's root, where the app's beliefs replace
-remembered slots ([movement.md](movement.md)). That changes the knowledge
-source, not the condition/effect algebra.
+remembered slots or supply typed components ([movement.md](movement.md)).
 
 Non-entity parameter domains are explicit. Finite symbols may be enumerable;
 non-enumerable text must be supplied and is never invented by the planner.
@@ -169,8 +168,8 @@ choice. This keeps authority and causal responsibility explicit.
 
 [Gauges](../gauges.md) expose named values from live or modeled observations.
 Measures support ordered comparisons and strict directional effects.
-Attributes support equality and inequality. The planner still excludes
-gauge conditions and effects until it can construct and check X1 successors.
+Attributes support equality and inequality. Direct successors model gauge
+effects. The planner still excludes gauge conditions and effects.
 
 State about a relationship is represented on a reified relationship entity. For
 example, an attitude entity relates an owner to a subject and carries an

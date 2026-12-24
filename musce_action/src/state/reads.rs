@@ -3,6 +3,7 @@
 //! the slots it changes.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use musce_core::{Containment, EntityId, Id, Locus, Relation, RelationError, World};
 
@@ -128,8 +129,10 @@ pub struct Node<'w> {
     world: &'w World,
     /// The next identity this node allocates (C-D3.4).
     pub(super) frontier: u64,
-    pub(super) projections: std::sync::Arc<super::gauges::Projections>,
-    pub(super) templates: HashMap<EntityId, std::sync::Arc<super::RegisteredTemplate>>,
+    pub(super) projections: Option<Arc<super::gauges::Projections<'w>>>,
+    pub(super) gauge_edits: HashMap<(EntityId, GaugeId), Option<GaugeRegionId>>,
+    pub(super) believed: HashMap<(EntityId, ComponentId), Arc<dyn std::any::Any + Send + Sync>>,
+    pub(super) templates: HashMap<EntityId, Arc<super::RegisteredTemplate>>,
     pub(super) born: BTreeSet<EntityId>,
     pub(super) died: HashSet<EntityId>,
     pub(super) relations: HashMap<(EntityId, RelationId), Option<EntityId>>,
@@ -236,7 +239,9 @@ impl<'w> Node<'w> {
         Node {
             world,
             frontier: world.next_id(),
-            projections: Default::default(),
+            projections: None,
+            gauge_edits: HashMap::new(),
+            believed: HashMap::new(),
             templates: HashMap::new(),
             born: BTreeSet::new(),
             died: HashSet::new(),

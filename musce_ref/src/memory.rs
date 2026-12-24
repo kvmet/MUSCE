@@ -8,7 +8,7 @@
 
 use musce::action::SystemCtx;
 use musce::action::schema::RelationId;
-use musce::action::state::{Reading, Slot};
+use musce::action::state::{Belief, Reading, Slot};
 use musce::agency::plan::Rung;
 use musce::world::{Containment, EntityId, Id, NamedComponent, Relation, World};
 use serde::{Deserialize, Serialize};
@@ -153,7 +153,7 @@ pub fn remembered(world: &World, creature: EntityId) -> Option<Rung> {
     let mut beliefs = Vec::new();
     for sighting in &memory.sightings {
         known.extend([sighting.entity, sighting.place]);
-        beliefs.push((
+        beliefs.push(Belief::Slot(
             Slot::Relation(sighting.entity, contained.clone()),
             Reading::Target(Some(sighting.place)),
         ));
@@ -335,16 +335,17 @@ mod tests {
         scene.world.move_entity(scene.bead, roost).unwrap();
         let rung = remembered(&scene.world, scene.magpie).unwrap();
         assert!(rung.known.contains(&scene.bead));
+        let [Belief::Slot(slot, reading)] = rung.beliefs.as_slice() else {
+            panic!("expected one remembered slot");
+        };
         assert_eq!(
-            rung.beliefs,
-            [(
-                Slot::Relation(
-                    scene.bead,
-                    RelationId::new(Containment::TARGET_TAG).unwrap()
-                ),
-                Reading::Target(Some(loft)),
-            )]
+            slot,
+            &Slot::Relation(
+                scene.bead,
+                RelationId::new(Containment::TARGET_TAG).unwrap()
+            )
         );
+        assert_eq!(*reading, Reading::Target(Some(loft)));
     }
 
     #[test]

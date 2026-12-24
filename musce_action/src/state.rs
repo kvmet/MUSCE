@@ -27,7 +27,7 @@ mod reads;
 mod successor;
 mod templates;
 mod validation;
-pub use belief::BeliefError;
+pub use belief::{Belief, BeliefError};
 pub use binding::{ActorPlace, Binding, bind_by_guards, stations};
 use gauges::GaugeEntry;
 pub use gauges::{Dependency, FixedField, GaugeInputs, GaugeKind, GaugeResult};

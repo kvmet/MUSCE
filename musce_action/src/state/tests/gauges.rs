@@ -159,6 +159,14 @@ fn projections_are_captured_once_and_dead_subjects_never_call_readers() {
     assert_eq!(world.gauge(&state, &g, EntityId(100)), Ok(None));
     assert_eq!(count.load(Ordering::SeqCst), 0);
     let mut node = Node::observed(&world, &state, &mut Meter::new(100)).unwrap();
+    assert_eq!(count.load(Ordering::SeqCst), 0);
+    let sibling = node.clone();
+    assert_eq!(
+        sibling.gauge_metered(&state, &g, actor, &mut Meter::new(0)),
+        Err(Abort::Exhausted)
+    );
+    assert_eq!(count.load(Ordering::SeqCst), 0);
+    assert_eq!(sibling.gauge(&state, &g, actor), Ok(Some(id("up"))));
     assert_eq!(node.gauge(&state, &g, actor), Ok(Some(id("up"))));
     node.kill(actor);
     assert_eq!(node.gauge(&state, &g, actor), Ok(None));

@@ -2,7 +2,8 @@
 
 > Status: Rust and [Lean](lean-coverage.md#x1-declarations) cover declaration
 > selection and joint clauses. [Template defaults](lean-coverage.md#x1-templates)
-> are reviewed for X1-D2.3. The full frame, enumeration and proofs remain open.
+> are reviewed. [Modeled state](lean-coverage.md#x1-modeled-state) is reviewed.
+> Full enumeration and the X1-T2.1 and X1-T2.2 proofs remain open.
 
 Use [X1 observations](x1-01-state-and-evaluation.md), the
 [core transition](02-transitions.md) and [allocation](03-arguments-and-allocation.md).
@@ -89,6 +90,12 @@ presence and all region IDs unchanged. Outside edits between turns require
 fresh observation. [X1-D3.3](x1-03-execution.md#x1-d33-resolution-and-publication)
 checks fixed inputs at the commit boundary.
 
+At a belief root, removal clears a component's fixed inputs. Introducing
+a component with fixed inputs requires a typed value. A typed belief may
+also replace an existing component before prediction. Branches share one
+immutable observation. Read each original opaque slot on first use and
+keep predicted changes local to each node.
+
 Each predicted Create role names at most one finite app template.
 Copy its components, native links, fixed fields and opaque readings
 separately for each birth. Omitted slots start absent. Validate types,
@@ -121,7 +128,10 @@ For each opaque slot choose as follows.
   on creation. An opaque reading can change on a survivor only by an
   explicit prediction. Declare dependencies for computed changes.
 
-Recompute derived readings on the whole final node in X1-D1.2 order.
+For a shift visit every compatible value nearest first. Order opaque slots
+by subject and gauge ID with the last slot varying fastest.
+
+Recompute derived readings on demand from the whole final node in X1-D1.2 order.
 Test all clauses on derived readings against that result. A promise about
 a derived reading adds no primitive write. Recompute membership even for
 subjects outside the formula's witness mask.

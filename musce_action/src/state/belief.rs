@@ -1,13 +1,73 @@
 //! Belief over a node: a remembered slot replaces the live one, and the node
 //! stays coherent (C-D1.3), so planning may start from it.
 
+use std::any::Any;
 use std::collections::HashSet;
+use std::sync::Arc;
 
-use musce_core::{Controls, EntityId, Focus, Relation};
+use musce_core::{Controls, EntityId, Focus, NamedComponent, Relation};
 
 use super::{ComponentKind, EvaluationError, Node, Reading, Slot, StateReads, StateRegistry};
 use crate::meter::{Abort, Meter};
-use crate::schema::RelationId;
+use crate::schema::{ComponentId, RelationId};
+
+#[derive(Clone, Debug)]
+pub enum Belief {
+    Slot(Slot, Reading),
+    #[non_exhaustive]
+    Component {
+        entity: EntityId,
+        tag: &'static str,
+        value: Arc<dyn Any + Send + Sync>,
+    },
+}
+
+impl Belief {
+    pub fn component<C: NamedComponent>(entity: EntityId, component: C) -> Self {
+        Self::Component {
+            entity,
+            tag: C::TAG,
+            value: Arc::new(component),
+        }
+    }
+
+    pub fn entity(&self) -> EntityId {
+        match self {
+            Self::Slot(slot, _) => slot.entity(),
+            Self::Component { entity, .. } => *entity,
+        }
+    }
+
+    pub fn apply(
+        &self,
+        node: &mut Node<'_>,
+        state: &StateRegistry,
+        meter: &mut Meter,
+    ) -> Result<(), Abort<BeliefError>> {
+        match self {
+            Self::Slot(slot, reading) => node.believe(state, slot.clone(), *reading, meter),
+            Self::Component { entity, tag, value } => {
+                meter.charge()?;
+                let invalid = || Abort::Error(BeliefError::InvalidComponent(tag));
+                let id = ComponentId::new(*tag).map_err(|_| invalid())?;
+                let Some(entry) = state.components.get(&id) else {
+                    return Err(Abort::Error(BeliefError::Evaluation(
+                        EvaluationError::UnknownComponent(id),
+                    )));
+                };
+                if !matches!(entry.kind, ComponentKind::Stored)
+                    || entry.rust_type != value.as_ref().type_id()
+                {
+                    return Err(invalid());
+                }
+                node.live_or_stale(*entity)?;
+                node.set_component(*entity, id.clone(), true);
+                node.believed.insert((*entity, id), value.clone());
+                Ok(())
+            }
+        }
+    }
+}
 
 /// Why a node refused a belief.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,6 +81,8 @@ pub enum BeliefError {
     /// component, a relation's link component, Controls, Focus, or a reading
     /// of the other kind.
     Unbelievable(Slot, Reading),
+    InvalidComponent(&'static str),
+    MissingValue(EntityId, ComponentId),
     /// The slot names a relation or component the registry does not hold.
     Evaluation(EvaluationError),
 }
@@ -34,6 +96,16 @@ impl BeliefError {
 }
 
 impl Node<'_> {
+    pub fn believe_component<C: NamedComponent>(
+        &mut self,
+        state: &StateRegistry,
+        entity: EntityId,
+        component: C,
+        meter: &mut Meter,
+    ) -> Result<(), Abort<BeliefError>> {
+        Belief::component(entity, component).apply(self, state, meter)
+    }
+
     /// Set `slot` to `reading`, keeping the node coherent. A relation slot
     /// takes a target and a stored component a presence. Charges one unit,
     /// and one per entity the cycle check traverses.
@@ -73,6 +145,20 @@ impl Node<'_> {
                     return Err(Abort::Error(BeliefError::Unbelievable(slot, reading)));
                 }
                 self.live_or_stale(*entity)?;
+                if present
+                    && state.components[component].has_fixed_fields
+                    && !self
+                        .component_present(state, component, *entity)
+                        .map_err(|e| Abort::Error(BeliefError::Evaluation(e)))?
+                {
+                    return Err(Abort::Error(BeliefError::MissingValue(
+                        *entity,
+                        component.clone(),
+                    )));
+                }
+                if !present {
+                    self.believed.remove(&(*entity, component.clone()));
+                }
                 self.set_component(*entity, component.clone(), present);
             }
             _ => return Err(Abort::Error(BeliefError::Unbelievable(slot, reading))),

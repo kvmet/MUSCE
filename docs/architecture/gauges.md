@@ -1,10 +1,8 @@
 # Gauges
 
-> Status: [X1 Section 1](../proofs/affordance-planning/x1-01-state-and-evaluation.md)
-> has live and modeled evaluation in Rust. Strict directional effects are
-> checked by the contract oracle. The planner still excludes gauge goals,
-> guards and effects pending [transitions](../proofs/affordance-planning/x1-02-transitions.md)
-> and [execution](../proofs/affordance-planning/x1-03-execution.md).
+> Status: Rust evaluates gauges and builds [predicted successors](../proofs/affordance-planning/x1-02-transitions.md).
+> The contract oracle checks strict shifts. The planner still excludes gauge
+> goals, guards and effects. [Commit enforcement](../proofs/affordance-planning/x1-03-execution.md) is pending.
 
 ## Registered values
 
@@ -68,9 +66,11 @@ readings, so the macro rejects them.
 Register gauges on the [state registry](../../musce_action/src/state/gauges.rs).
 
 - `register_gauge` supplies an opaque app callback on the live world.
-  `Node::observed` captures opaque readings before hypothetical edits.
-  Clones share the projections. A missing projection at a modeled node
-  raises `GaugeAtModeledState`. A captured absence is a valid projection.
+  `Node::observed` borrows the world and registry for one observation.
+  Branches share the first read of each original slot, including absence
+  and errors. The meter charges once for the observation and once per
+  gauge read, including repeat reads. `Node::new` lacks this snapshot and returns
+  `GaugeAtModeledState` if a read needs an original opaque value.
 - `register_derived` supplies a list of dependencies and a callback on
   `GaugeInputs`. Register dependencies first. A reader can only depend on
   earlier gauges, including gauges used to select query members. This
@@ -83,14 +83,20 @@ Register gauges on the [state registry](../../musce_action/src/state/gauges.rs).
   declared inputs. The app must include all inputs that affect membership.
   The formula's witness domain only restricts local variables.
 
-`FixedField` identifies a projection of one app component. A modeled node
-checks presence at that node and projects the field from the borrowed
-world for existing entities or the [template](affordances.md#creation-templates)
-for new entities. A missing value for a present component causes an error.
+`FixedField` projects a value from a typed component. A modeled node
+checks presence first. A typed belief supplies the component when present.
+Otherwise the node reads the [template](affordances.md#creation-templates)
+for a new entity or the borrowed world for an existing entity. A present
+component without its value is an error.
+
+A belief can remove a component. Adding a component with fixed fields
+requires its value. Use `Node::believe_component` to add or replace one.
+After native repairs, each surviving entity must keep its fixed inputs,
+including absence. This also applies to entities born in earlier steps.
+The meter charges once per component edit checked in each candidate.
 Registration rejects a predicted component assignment on a Create result
 if the component supplies a fixed field and the template lacks its value.
-After binding, successor construction repeats this check for each new
-identity because a constant can name the same entity as a Create result.
+Successors repeat the check because constants can alias Create results.
 Enforcement across committed writes belongs to X1 Section 3.
 
 ## Inventory load
@@ -105,8 +111,6 @@ inside it contribute to that container's own reading.
 Moving a book of mass two from an actor carrying a coin into an empty
 chest leaves both loads Light. The same reader computes both sides from
 containment in a hypothetical node and from the live world after the move.
-The actor can leave the chest outside its witness domain without changing
-the chest's contents.
 
 ## Gauge effects
 
@@ -115,10 +119,18 @@ the chest's contents.
 and measures. A shift requires a measure. All active clauses constrain the
 same pair of readings. Repeated shifts require only one strict change.
 
-`ShiftGauge` requires a measure. A committed `Up` or `Down` shift must
-cross at least one region boundary with both readings defined. A hit
-that leaves the same region fails that contract. A derived reading can
-also change when an action changes membership or another declared input.
+A shift must cross a region boundary in the given direction with both
+readings defined. For example, adding a book to a Heavy inventory cannot
+satisfy `Up` even if the total mass increases.
+
+After native repairs, direct successors group clauses by entity and gauge.
+An explicit opaque assignment or clear overrides a birth default. A shift
+tries every compatible value nearest first. Slots follow entity and gauge
+ID order, with the last slot varying fastest. Only absence survives death.
+
+For each combination, derived clauses test the complete candidate. Readers
+recompute on demand from that node. A failed test discards the combination.
+The meter charges rejected choices too. Reader errors abort construction.
 
 ## Quantities about relationships
 
@@ -131,10 +143,8 @@ RelationTargetIs(attitude, Toward, Bob)
 GaugeAtLeast(attitude, Affinity, Fond)
 ```
 
-The attitude entity may carry the backing component for affinity and may expose
-other gauges such as trust or fear. This follows the relation layer's general
-approach to richer many-to-many state: the relationship becomes an entity with
-ordinary relations and components.
+The attitude entity can carry the backing component and expose other
+gauges such as trust or fear.
 
 An action that praises Bob binds the same `attitude` parameter and advertises:
 
@@ -164,21 +174,13 @@ attacks do not falsely promise that every hit destroys its target.
 
 ## Planner and perform obligations
 
-The planning obligations are Extension 1 design; the perform obligations are
-built.
+The planner must match the same subject and gauge ID. The current
+region and threshold select the direction. The horizon limits route
+length and the meter limits search work. The number of regions gives
+no bound on attempts across replans.
 
-- Matching a shift to a threshold requires the same subject and gauge ID.
-- The current region and threshold select the required direction.
-- A committed directional effect moves to a strictly different qualitative region
-  in that direction.
-- The horizon limits route length in levels. The meter limits search work.
-  The region count gives no bound on attempts across replans.
-- Perform rechecks any gauge guard before the action commits.
-- In contract tests, the oracle checks both readings for the selected entity
-  and verifies strict movement in the advertised direction.
-- Staying in the same region or moving oppositely is metadata drift and fails the
-  oracle.
-
+Perform rechecks gauge guards before commit. In tests the oracle checks
+that a promised shift crosses a boundary in the required direction.
 `EffectOracle` captures potential shifts in guarantees and outcome rows.
 It reads actor, input and constant subjects directly and scans live identities
 for result subjects. The selected row determines which readings to check.
