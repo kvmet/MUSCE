@@ -16,9 +16,9 @@ pub struct Config {
     /// Units one tick spends on planning. A planning run that overruns the rest of a
     /// tick's budget finishes, and the overrun comes out of the next ticks.
     pub budget: u64,
-    /// Units one planning run may spend before it is abandoned.
+    /// Units one planning run may spend before reporting `Exhausted`.
     pub cutoff: u64,
-    /// The most actions one route holds.
+    /// The most levels one route holds.
     pub horizon: usize,
     /// Ticks after a planning run before the actor replans, so new knowledge
     /// can open a better route.
@@ -37,8 +37,10 @@ enum Replan {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PursuitState {
     Running,
-    /// The last planning run found no route. Waits for a replan.
+    /// The last request found no accepted route. Waits for a replan.
     Abandoned,
+    Exhausted,
+    ReplanLimit,
     /// Stopped by an error or a mismatch. Waits for the next `pursue`.
     Stopped,
 }
@@ -155,8 +157,7 @@ impl Manager {
         }
     }
 
-    /// The goal of `actor`'s pursuit when its last planning run found no route, so a
-    /// drive can give that goal up.
+    /// The goal of `actor`'s pursuit when its last request found no accepted route.
     pub fn abandoned(&self, actor: EntityId) -> Option<&Formula> {
         self.pursuits
             .get(&actor)
@@ -263,7 +264,7 @@ impl Manager {
                 let (world, registry) = ctx.planning();
                 pursuit
                     .driver
-                    .turn(registry, &knowledge.here(world, actor), world)
+                    .turn(registry, verdict, &knowledge.here(world, actor), world)
             };
             match next {
                 Some(Next::Action(action)) => {
@@ -277,9 +278,9 @@ impl Manager {
                         pursuit.state = PursuitState::Stopped;
                     }
                 }
-                Some(Next::Complete(Progress::Achieved)) => {}
+                Some(Next::Complete(Progress::Achieved) | Next::Blocked(_)) => {}
                 Some(Next::Complete(_)) => pursuit.state = PursuitState::Stopped,
-                None => {
+                None | Some(Next::Stale(_) | Next::Excluded(_)) => {
                     if pursuit.replan.is_none() {
                         self.enqueue(actor, Replan::Normal);
                     }
@@ -328,6 +329,8 @@ impl Manager {
             pursuit.state = match outcome {
                 None => PursuitState::Running,
                 Some(Progress::Abandoned) => PursuitState::Abandoned,
+                Some(Progress::Exhausted) => PursuitState::Exhausted,
+                Some(Progress::ReplanLimit) => PursuitState::ReplanLimit,
                 Some(_) => PursuitState::Stopped,
             };
             let spent = self.config.cutoff - meter.remaining();

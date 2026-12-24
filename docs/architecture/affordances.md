@@ -239,7 +239,8 @@ Ordered guards pair applicability formulas with refusal prose. Every affordance
 also declares `Deterministic`, `Contested`, or `Opaque` resolution. For a
 deterministic affordance, bound inputs whose entity values are live plus an admitting
 gate plus true guards require a successful commit; contested failure is explicit,
-and opaque affordances do not enter planning. Advertised effects are unconditional
+and opaque affordances do not enter planning. A handler that writes to the world and then refuses raises
+`RefusalAfterWrite`. Advertised effects are unconditional
 promises of every successful commit. A perform ends as a commit, a refusal (a
 pre-handler block or a contested declination), or an error; the outcome table is
 in [affordance-contracts.md](affordance-contracts.md#perform-outcomes).

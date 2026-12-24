@@ -2,7 +2,7 @@
 
 > Status: travel steps, the request, and belief roots are built
 > (`musce_agency::plan::Request`, `Node::believe`) and specified (D4.12, D4.13,
-> T4.9, T4.10, Lemma R), pending review. In the reference app a creature with
+> T4.9, T4.10, Lemma R), reviewed. In the reference app a creature with
 > a memory plans from it and goes to look for what it has lost; a creature
 > without one plans from one flat rung: every room, every exit, and each room's
 > direct contents. The truth rung and near and far rungs are proposed, not
@@ -189,17 +189,17 @@ The driver runs the route, walks included, one turn per tick, with no new
 rules:
 
 - Dispatch rechecks each `go` step at the live world.
-- A refused action requests a replan from the app's current knowledge. A door
-  locked after planning costs one refusal; the replan sees the lock and finds
+- A block or refusal requests a replan from the app's current knowledge. A door
+  locked after planning blocks the step. The replan sees the lock and finds
   another way or unlocks the door, then goes through it.
-- A guard refusal excludes nothing, so an item remembered in the wrong room is
+- A guard block excludes nothing, so an item remembered in the wrong room is
   still taken where it really is, once some rung places it there.
-- A remembered store found out of stock refuses `buy`. If the app's memory
+- An empty store blocks `buy`. If the app's memory
   records the empty store, the replan on memory finds no other route and the
   request climbs a rung. If the memory never changes, the actor repeats the
-  refusal each turn until the driver's replan cap ends the pursuit.
+  block until the driver reports `ReplanLimit`.
 - On arrival the actor perceives the room's truth. If the remembered cucumber is
-  gone, the replan after the refusal takes any cucumber that is there.
+  gone, the replan after the block takes any cucumber that is there.
 - The commit check compares each step's commit with its modeled transition, as
   it does for any step.
 

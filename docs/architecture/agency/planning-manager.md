@@ -33,7 +33,7 @@ changed. Each case below is a request to the manager:
   The same goal changes
   nothing; a new goal, a goal with no pursuit, or a goal whose pursuit stopped
   starts a fresh pursuit.
-- **A failed turn.** The [driver](execution.md) already replans on a refusal, on
+- **A failed turn.** The [driver](execution.md) replans on a block or refusal, on
   a step with no modeled successor at the live world, and on an excluded result.
   A mismatch stops the pursuit and is not a request.
 - **An app trigger.** The app asks for a replan when its own policy says the
@@ -89,8 +89,10 @@ tick, and puts it back:
 The app pursues, replans, and releases through `Manager::scoped`, which puts
 the manager back when its closure returns. `Manager::abandoned` gives the goal
 of an actor whose last request found no route, so a drive can give that goal up
-instead of waiting on the staleness retry. `Manager::state` reports whether a
-pursuit runs, was abandoned, or stopped. `Manager::pursue_as` starts a pursuit
+instead of waiting on the staleness retry. `Exhausted` and `ReplanLimit`
+wait for another request and never count as evidence of an unreachable
+goal. A live block drops the tail for the next turn. A stale or excluded
+step queues a new request immediately. `Manager::pursue_as` starts a pursuit
 under a principal connection: each turn and request reads that connection's
 verdict from the session floor, and `Manager::principals` lists these pursuits
 ([goal commands](goal-commands.md)). The app passes the default verdict, the
@@ -117,21 +119,21 @@ second. If measured load gets near that, planning moves to a worker. The queue,
 the budget, and `Driver::plan` stay the same.
 
 Each turn also costs a commit check outside the planning budget. The check
-reads only the slots the commit wrote ([execution.md](execution.md#checking-a-commit)),
-so its cost follows the commit, not the world. A whole turn, check included,
-costs about 35 us at 10,000 entities ([benchmarks.md](../benchmarks.md)).
+reads the slots touched by the commit or a candidate successor and checks
+new entities ([execution.md](execution.md#checking-a-commit)). See the
+[benchmarks](../benchmarks.md) for turn costs.
 
 ## Why a stale route is safe
 
 A route kept while a replan waits, or planned a tick before it runs, may be
-stale. That costs at most one refused action, never a wrong commit:
+stale. The driver checks each step before continuing.
 
 - Dispatch rechecks each step at the live world: input liveness, the gate, and
   the guards.
 - The commit check compares each commit with the modeled transition from the
   live world at dispatch.
-- A refusal requests a replan from the app's current knowledge, and a handler's
-  refusal also excludes the action.
+- A blocked, stale or excluded step discards the tail. A handler refusal also
+  excludes the action.
 
 ## Deferred
 
@@ -152,7 +154,7 @@ stale. That costs at most one refused action, never a wrong commit:
 ## Follow-on: engine-side relevance
 
 > Status: built (`plan/estimate/relevant.rs`, `plan/estimate/prefix.rs`); the
-> specification and proof are written, pending review
+> specification and proof are reviewed
 > ([D4.10.2](../../proofs/affordance-planning/04-estimators.md),
 > [T4.8](../../proofs/affordance-planning/04-relevance-proof.md)).
 

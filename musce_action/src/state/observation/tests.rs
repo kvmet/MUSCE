@@ -86,6 +86,22 @@ fn an_unchanged_world_supports_an_empty_overlay() {
     assert_eq!(support(&mut fx, |_| {}, |_| {}), Some(0));
 }
 
+#[test]
+fn a_temporary_allocation_exceeds_an_empty_successors_frontier() {
+    let mut fx = fixture();
+    assert_eq!(
+        support(
+            &mut fx,
+            |_| {},
+            |world| {
+                let temp = world.spawn(EntityBuilder::new()).unwrap();
+                world.despawn(temp);
+            }
+        ),
+        None
+    );
+}
+
 type Commit = Box<dyn FnOnce(&mut World)>;
 
 /// A write on a node given the hall and the coin.
@@ -260,7 +276,32 @@ fn a_dead_room_loses_its_marker() {
 }
 
 #[test]
-fn only_registered_primitive_reads_are_compared() {
+fn support_checks_native_relations_even_without_an_authored_reader() {
+    for link in [false, true] {
+        let mut fx = fixture();
+        fx.world.register_relation::<Tether>();
+        if link {
+            fx.state.register_component::<RelTarget<Tether>>().unwrap();
+        }
+        fx.state.validate_world(&fx.world).unwrap();
+        let (source, target) = (fx.coin, fx.hero);
+        let commit = |world: &mut World| world.relate::<Tether>(source, target).unwrap();
+        assert_eq!(support(&mut fx, |_| {}, commit), None);
+        fx.world.unrelate::<Tether>(source);
+        let relation = RelationId::new(Tether::TARGET_TAG).unwrap();
+        assert_eq!(
+            support(
+                &mut fx,
+                |node| node.set_relation(source, relation.clone(), Some(target)),
+                commit
+            ),
+            Some(0)
+        );
+    }
+}
+
+#[test]
+fn modeled_changes_to_native_relations_are_supported() {
     let mut fx = fixture();
     fx.state
         .register_component::<RelTarget<Containment>>()

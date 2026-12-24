@@ -39,11 +39,10 @@ Define four sets of identities.
 - The fresh set `B` holds the Create-bound identities across the trace. Each is
   fixed because a `ResultRef` names it, and C-D2.2 keeps the members of `B`
   distinct.
-- The query-data set `E` holds every Entity value in the query's fixed planning
-  data: every exclusion tuple and every Entity value in the fixed weight
-  context. A formula never names these, but they decide which planned actions
-  are excluded and what weight a step receives, so a reduction that moves one
-  changes the planning contract.
+- The query-data set `E` contains the actor and input identities of every
+  excluded action. A relabeling must preserve exclusion decisions.
+  C-D3.8 fixes the weight function and its snapshot for the whole query.
+  Relabeling a modeled trace never changes the snapshot or the callback.
 - The witness demand `W` is the largest number of locals any single
   participating formula declares. A formula binds at most `W` locals, so no
   formula can require more than `W` mutually distinct domain witnesses; `W` is a

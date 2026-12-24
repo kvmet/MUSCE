@@ -472,6 +472,27 @@ fn a_guard_refused_action_commits_once_its_cause_is_fixed() {
 }
 
 #[test]
+fn dispatch_checks_the_live_gate_and_guard_before_exclusion() {
+    let cap = CapRegistry::new().register("build");
+    let fx = gated_fixture(true, false, Gate::Cap(cap));
+    let mut driver = Driver::new(fx.actor, fx.goal, 1, u64::MAX);
+    driver.excluded.push(action_by(fx.actor, "finish", fx.good));
+    let mut turn = |verdict: &Verdict| {
+        driver
+            .remaining
+            .push(planned("finish", 1, PlanArgument::Known(fx.good)));
+        driver.turn(&fx.registry, verdict, &[], &fx.world)
+    };
+    assert_eq!(turn(&Verdict::guest()), Some(Next::Blocked(Refusal::Gate)));
+    let granted = Verdict::new([cap].into_iter().collect(), false);
+    assert!(matches!(
+        turn(&granted),
+        Some(Next::Blocked(Refusal::Guard { index: 0, .. }))
+    ));
+    assert!(driver.pending.is_none());
+}
+
+#[test]
 fn a_belief_the_app_never_corrects_ends_at_the_replan_cap() {
     let mut fixture = execution_fixture(false, false);
     fixture
@@ -492,25 +513,19 @@ fn a_belief_the_app_never_corrects_ends_at_the_replan_cap() {
     let mut driver = Driver::new(fixture.actor, fixture.goal.clone(), 2, u64::MAX);
     let mut refused = 0;
     let progress = loop {
-        let action = match driver.next(
+        match driver.next(
             &fixture.registry,
             &Verdict::guest(),
             &Unit,
             &knowledge,
             &fixture.world,
         ) {
-            Next::Action(action) => action,
+            Next::Blocked(Refusal::Guard { index: 0, .. }) => refused += 1,
             Next::Complete(progress) => break progress,
-        };
-        let result = perform(&mut fixture.world, &fixture.registry, &action);
-        assert!(matches!(
-            result,
-            Ok(PerformOutcome::Refused(Refusal::Guard { index: 0, .. }))
-        ));
-        refused += 1;
-        driver.record(&fixture.registry, &fixture.world, &result);
+            other => panic!("unexpected {other:?}"),
+        }
     };
-    assert_eq!(progress, Progress::Abandoned);
+    assert_eq!(progress, Progress::ReplanLimit);
     assert_eq!(refused, MAX_REPLANS);
 }
 
@@ -615,7 +630,7 @@ fn action_by(actor: EntityId, name: &str, input: EntityId) -> Action {
 }
 
 #[test]
-fn running_out_of_budget_abandons_the_pursuit() {
+fn running_out_of_budget_reports_exhaustion() {
     let fixture = execution_fixture(true, false);
     let known = [fixture.item, fixture.bad, fixture.good];
     for (budget, planned) in [(1, false), (u64::MAX, true)] {
@@ -629,7 +644,7 @@ fn running_out_of_budget_abandons_the_pursuit() {
         );
         assert_eq!(matches!(next, Next::Action(_)), planned, "budget {budget}");
         if !planned {
-            assert_eq!(next, Next::Complete(Progress::Abandoned));
+            assert_eq!(next, Next::Complete(Progress::Exhausted));
         }
     }
 }

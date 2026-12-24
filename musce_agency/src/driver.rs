@@ -1,7 +1,7 @@
 //! Scheduler-independent canonical pursuit state.
 
 use musce_action::schema::{Action, ActionResults, Formula, ParameterId, Value};
-use musce_action::state::{Baseline, Expected, Node};
+use musce_action::state::{Baseline, Expected, Node, WitnessDomain};
 use musce_action::{
     Abort, AffordanceRegistry, Meter, PerformError, PerformOutcome, Refusal, Verdict,
 };
@@ -13,8 +13,8 @@ use crate::plan::{
 };
 use crate::{GoalError, evaluate_goal};
 
-/// `Abandoned` covers no route within the horizon and a search that ran out
-/// of budget. `Failed` follows a perform error: the pursuit stopped without
+/// `Abandoned` means a completed request found no accepted route.
+/// `Failed` follows a perform error: the pursuit stopped without
 /// excluding the action, because an error says nothing about whether it
 /// applies. `GoalError`, `PlanError`, and `Mismatch` stop the pursuit; a
 /// later turn reports `Failed`.
@@ -22,6 +22,8 @@ use crate::{GoalError, evaluate_goal};
 pub enum Progress {
     Achieved,
     Abandoned,
+    Exhausted,
+    ReplanLimit,
     Failed,
     GoalError(GoalError),
     PlanError(PlanError),
@@ -33,6 +35,11 @@ pub enum Progress {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Next {
     Action(Action),
+    /// A live dispatch check failed before the handler could run.
+    Blocked(Refusal),
+    Excluded(StepId),
+    /// Dispatch checks passed, but the live state admits no successor.
+    Stale(StepId),
     Complete(Progress),
 }
 
@@ -59,7 +66,7 @@ pub struct Driver {
 }
 
 impl Driver {
-    /// Each replan searches routes of at most `horizon` actions and spends at
+    /// Each replan searches routes of at most `horizon` levels and spends at
     /// most `budget` meter units.
     pub fn new(actor: EntityId, goal: Formula, horizon: usize, budget: u64) -> Self {
         Self {
@@ -90,7 +97,7 @@ impl Driver {
         world: &World,
     ) -> Next {
         loop {
-            if let Some(next) = self.turn(registry, &knowledge.here, world) {
+            if let Some(next) = self.turn(registry, verdict, &knowledge.here, world) {
                 return next;
             }
             let mut meter = Meter::new(self.budget);
@@ -102,13 +109,12 @@ impl Driver {
         }
     }
 
-    /// The next turn of the current route, or `None` when the pursuit needs a
-    /// planning run: it has no route, or the route's next step is excluded or has no
-    /// successor at `world`. Never plans. `known` is what the actor perceives:
-    /// the goal's witness domain.
+    /// Only `Action` needs a perform and record. A block, exclusion or stale
+    /// step drops the route. `None` requests a plan.
     pub fn turn(
         &mut self,
         registry: &AffordanceRegistry,
+        verdict: &Verdict,
         known: &[EntityId],
         world: &World,
     ) -> Option<Next> {
@@ -124,30 +130,26 @@ impl Driver {
         if let Some(progress) = self.check_goal(registry, known, world) {
             return Some(Next::Complete(progress));
         }
-        if !self.remaining.is_empty() {
-            let planned = self.remaining.remove(0);
-            match self.dispatch(registry, &planned, world) {
-                Ok(Some(pending)) => {
-                    let action = pending.action.clone();
-                    self.pending = Some(pending);
-                    return Some(Next::Action(action));
-                }
-                Ok(None) => self.remaining.clear(),
-                Err(error) => {
-                    self.remaining.clear();
-                    self.failed = true;
-                    return Some(Next::Complete(Progress::PlanError(error)));
-                }
-            }
+        if self.remaining.is_empty() {
+            return None;
         }
-        None
+        let planned = self.remaining.remove(0);
+        let next = self
+            .dispatch(registry, verdict, &planned, world)
+            .unwrap_or_else(|error| {
+                self.failed = true;
+                Next::Complete(Progress::PlanError(error))
+            });
+        if !matches!(next, Next::Action(_)) {
+            self.remaining.clear();
+        }
+        Some(next)
     }
 
     /// Replace the route with one planned from `world` over `knowledge`
     /// (D4.13), charging `meter`.
     /// `None` when a route is installed or the goal already holds; otherwise
-    /// the progress that ends this attempt: `Abandoned` for no route, an
-    /// exhausted meter, or the replan cap, and an error for the rest.
+    /// the reason the attempt ended.
     pub fn plan(
         &mut self,
         registry: &AffordanceRegistry,
@@ -170,7 +172,7 @@ impl Driver {
             None => {}
         }
         if self.replans >= MAX_REPLANS {
-            return Some(Progress::Abandoned);
+            return Some(Progress::ReplanLimit);
         }
         self.replans += 1;
         let request = Request {
@@ -189,15 +191,16 @@ impl Driver {
         };
         let route = match request.plan(knowledge, meter) {
             Ok(Some(route)) => route,
-            Ok(None) | Err(Abort::Exhausted) => return Some(Progress::Abandoned),
+            Ok(None) => return Some(Progress::Abandoned),
+            Err(Abort::Exhausted) => return Some(Progress::Exhausted),
             Err(Abort::Error(error)) => {
                 self.failed = true;
                 return Some(Progress::PlanError(error));
             }
         };
         if route.steps.is_empty() {
-            tracing::error!("planner returned an empty route for a false live goal");
-            return Some(Progress::Abandoned);
+            self.failed = true;
+            return Some(Progress::PlanError(PlanError::EmptyRoute));
         }
         self.remaining = route.steps.into_iter().map(|step| step.planned).collect();
         self.bindings = Bindings::default();
@@ -246,16 +249,14 @@ impl Driver {
         }
     }
 
-    /// `planned` as an action, each result reference replaced by the
-    /// entity its step committed, with the successors its commit is checked
-    /// against. `None` when the action is excluded or has no successor at
-    /// `world`.
+    /// D5.1 checks the live action before D5.3 tests for a stale step.
     fn dispatch(
-        &self,
+        &mut self,
         registry: &AffordanceRegistry,
+        verdict: &Verdict,
         planned: &PlannedAction,
         world: &World,
-    ) -> Result<Option<Pending>, PlanError> {
+    ) -> Result<Next, PlanError> {
         let schema = registry
             .schema(&planned.affordance)
             .ok_or_else(|| PlanError::UnknownAffordance(planned.affordance.clone()))?;
@@ -275,8 +276,21 @@ impl Driver {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let action = Action::new(planned.affordance.clone(), self.actor, inputs);
+        match registry.blocked(
+            schema,
+            &action,
+            verdict,
+            world,
+            WitnessDomain::Live,
+            &mut Meter::new(u64::MAX),
+        ) {
+            Ok(Some(reason)) => return Ok(Next::Blocked(reason)),
+            Ok(None) => {}
+            Err(Abort::Error(error)) => return Err(PlanError::Evaluation(error)),
+            Err(Abort::Exhausted) => unreachable!("one dispatch cannot charge u64::MAX"),
+        }
         if self.excluded.contains(&action) {
-            return Ok(None);
+            return Ok(Next::Excluded(planned.step));
         }
         let state = registry.state();
         let successors = state
@@ -295,18 +309,19 @@ impl Driver {
             .collect::<Result<Vec<_>, _>>()
             .map_err(PlanError::Evaluation)?;
         if successors.is_empty() {
-            return Ok(None);
+            return Ok(Next::Stale(planned.step));
         }
-        Ok(Some(Pending {
+        self.pending = Some(Pending {
             step: planned.step,
-            action,
+            action: action.clone(),
             results: schema
                 .results()
                 .map(|result| (result.id().clone(), usize::from(result.slot())))
                 .collect(),
             baseline: state.baseline(world),
             successors,
-        }))
+        });
+        Ok(Next::Action(action))
     }
 
     /// Classify the pending turn's perform result against `world`, the world

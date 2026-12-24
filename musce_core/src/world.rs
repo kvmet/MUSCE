@@ -100,6 +100,8 @@ pub struct World {
     /// a persisted component or forward link must mark it, or the change is missing
     /// from the next delta snapshot (see persistence.md).
     dirty: HashSet<EntityId>,
+    // The presence journal misses overwrites and in-place edits.
+    write_revision: u64,
     /// Structural facts emitted since the last drain: a transient per-tick buffer
     /// the runtime drains via `take_facts` before running systems. Not persisted
     /// (a snapshot serializes only registered components); mirrors `despawned`.
@@ -142,6 +144,7 @@ impl World {
             despawned: Vec::new(),
             destroying: HashSet::new(),
             dirty: HashSet::new(),
+            write_revision: 0,
             facts: Vec::new(),
             journal: Journal::default(),
             tracked: HashSet::new(),
@@ -198,6 +201,7 @@ impl World {
     /// Insert or replace the resource of type `T`, returning the previous value if
     /// one was set.
     pub fn insert_resource<T: Any + Send + Sync>(&mut self, value: T) -> Option<T> {
+        self.write_revision += 1;
         self.resources
             .insert(TypeId::of::<T>(), Box::new(value))
             .and_then(|prev| prev.downcast::<T>().ok().map(|b| *b))
@@ -215,9 +219,9 @@ impl World {
     /// `&World` (an index rereads component values as it applies its deltas), then
     /// reinsert it.
     pub fn take_resource<T: Any + Send + Sync>(&mut self) -> Option<T> {
-        self.resources
-            .remove(&TypeId::of::<T>())
-            .and_then(|b| b.downcast::<T>().ok().map(|b| *b))
+        let resource = self.resources.remove(&TypeId::of::<T>())?;
+        self.write_revision += 1;
+        resource.downcast::<T>().ok().map(|b| *b)
     }
 
     pub fn register_relation<R: Relation>(&mut self) {
@@ -336,6 +340,7 @@ impl World {
             .name_of(id)
             .or_else(|| self.get::<Description>(id).map(|d| d.0.clone()));
         // fn pointers are Copy; take a local list so we can call &mut self freely.
+        self.write_revision += 1;
         self.journal.push(Change::Died(id));
         let handlers = self.relations.despawn.clone();
         for h in handlers {
@@ -373,6 +378,7 @@ impl World {
     /// link; a delta snapshot serializes exactly this set. Idempotent (a set), so
     /// marking the same entity twice in a tick costs nothing.
     fn mark_dirty(&mut self, id: EntityId) {
+        self.write_revision += 1;
         self.dirty.insert(id);
     }
 
@@ -413,6 +419,11 @@ impl World {
     /// before running systems; facts not drained leak into the next tick.
     pub fn take_facts(&mut self) -> Vec<Fact> {
         std::mem::take(&mut self.facts)
+    }
+
+    /// Compare across a handler call to detect entity or resource writes, even if reversed.
+    pub fn write_revision(&self) -> u64 {
+        self.write_revision
     }
 
     /// The journal's current position.

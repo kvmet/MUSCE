@@ -1,7 +1,6 @@
 # 4. Estimators
 
-> Status: written, pending review (planning rework register, "Guided search at
-> the entry point" and "Relevant groundings"). Production implements D4.10.2
+> Status: reviewed. Production implements D4.10.2
 > ([correspondence map](implementation-correspondence.md)).
 
 [Guided search](04-guided-search.md) (D4.11) depends on two properties of its
@@ -49,13 +48,14 @@ input bound to `*` are unnamed. Every named identity lies below `initF`
 (C-T3.6 premise 1, which D4.9 decides).
 
 **Atoms.** Ground each condition of the grounding's guards, and of the goal, by
-replacing each named term with its identity:
+replacing each named term with its identity. Substitute fixed goal inputs
+before grounding. Apply the first matching row.
 
 | Condition | Grounded as |
 | --- | --- |
+| `RelationTarget` whose source is the actor's identity and whose relation is containment, or `ComponentPresent` of containment's forward component on the actor | free |
 | `ComponentPresent` of a component other than `Id`, `RelationTarget`, or `Exists(e, false)`, every term named | an atom: it holds at `x` when the grounded condition is true in `x.O` |
 | `Distinct(e, f)`, both named, one identity | an atom that never holds |
-| `RelationTarget` whose source is the actor's identity and whose relation is containment, or `ComponentPresent` of containment's forward component on the actor | free |
 | any other condition | free |
 
 Free conditions are those with an unnamed term, `LocusOf`, `Exists(e, true)`,
@@ -74,7 +74,7 @@ values in first occurrence, and each assignment, with the last local varying
 fastest, is one alternative with each local named by its value. A goal with
 locals has no alternative when `W` is empty. An alternative's atoms are the
 goal's atoms under its assignment, and the goal atoms are the atoms of every
-alternative. Grounding charges one unit per condition of each alternative. A
+alternative. Charge one unit before building each alternative and one per condition in it. A
 witness of the goal at `x` is live and, under `LiveKnown(W)`, lies in `W`, so
 some alternative's atoms all hold at `x` (Lemma A).
 
@@ -90,7 +90,7 @@ over that source and relation of the listed target form.
 | `SetRelation(s, r, t)` | `Rel(s, r, Is(t))`, `Rel(s, r, IsNot(...))`, the forward component of `r` on `s` present |
 | `SetComponent(s, c)`, `c` the forward component of `r` | `Rel(s, r, Is(...))`, `Rel(s, r, IsNot(...))`, `c` on `s` present |
 | `ClearRelation(s, r)`, or `RemoveComponent(s, c)` with `c` the forward component of `r` | `Rel(s, r, IsUnset)`, `Rel(s, r, IsNot(...))`, the forward component absent |
-| `Destroy(s)`, `RemoveComponent(s, Id)` | every atom except `ComponentPresent(..., c, true)` with `c` ordinary |
+| `Destroy(s)`, `RemoveComponent(s, Id)` | every atom except the never atom and `ComponentPresent(..., c, true)` with `c` ordinary |
 | `SetComponent(s, Id)`, `SetLocus`, `ClearLocus`, `Create` | none |
 | A relation or forward-component row above with `r` = Controls | also, for every named `u`: `Rel(u, Focus, IsUnset)`, `Rel(u, Focus, IsNot(...))`, the forward component of Focus on `u` absent |
 

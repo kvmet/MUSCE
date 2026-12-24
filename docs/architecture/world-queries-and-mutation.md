@@ -89,6 +89,12 @@ wiring as absent state.
 
 ## The write journal
 
+`World::write_revision` changes on each entity write, including component
+replacement and in-place modification, and on resource insertion or removal.
+The performer compares revisions across a handler call because a handler that
+restores the original value still wrote to the world. The revision is transient.
+Changes inside an app's resource through interior mutability stay outside this check.
+
 Every mutator also appends a `Change` to the world's write journal, with the
 value its slot held before the write: `Born` and `Died` for liveness, a
 component's prior presence, and a relation's prior forward target. A write that

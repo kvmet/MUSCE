@@ -269,7 +269,7 @@ mod tests {
 
     /// Run the magpie's pursuit of a stowed bead to its end, looking around
     /// before each turn and planning from `rungs`: the progress, the
-    /// refusals, and the rooms it entered.
+    /// blocked takes, and the rooms it entered.
     fn pursue_from(
         scene: &mut Scene,
         rungs: impl Fn(&World, EntityId) -> Vec<Rung>,
@@ -278,7 +278,7 @@ mod tests {
         let registry = (app.affordances)(&scene.world, &app.caps).unwrap();
         let verdict = Verdict::guest();
         let mut driver = Driver::new(scene.magpie, stowed(scene.nest), HORIZON, BUDGET);
-        let (mut entered, mut refused) = (Vec::new(), 0);
+        let (mut entered, mut blocked) = (Vec::new(), 0);
         loop {
             look(&mut scene.world, scene.magpie);
             let knowledge = Knowledge {
@@ -287,7 +287,12 @@ mod tests {
             };
             let action = match driver.next(&registry, &verdict, &Unit, &knowledge, &scene.world) {
                 Next::Action(action) => action,
-                Next::Complete(progress) => return (progress, refused, entered),
+                Next::Complete(progress) => return (progress, blocked, entered),
+                Next::Blocked(_) => {
+                    blocked += 1;
+                    continue;
+                }
+                Next::Stale(_) | Next::Excluded(_) => continue,
             };
             let before = scene.world.enclosing_locus(scene.magpie);
             let mut out = Vec::new();
@@ -300,7 +305,7 @@ mod tests {
                 &mut out,
             )
             .perform(&verdict, &action);
-            refused += usize::from(matches!(result, Ok(PerformOutcome::Refused(_))));
+            assert!(matches!(result, Ok(PerformOutcome::Committed(_))));
             driver.record(&registry, &scene.world, &result);
             let after = scene.world.enclosing_locus(scene.magpie);
             if after != before {
@@ -310,13 +315,13 @@ mod tests {
     }
 
     /// The memory rung plans from the wrong belief: fly to the roost and take
-    /// the bead there. The take is refused, the magpie forgets where the bead
+    /// the bead there. The take is blocked, the magpie forgets where the bead
     /// is, and the replan climbs to the rung that knows every room's contents.
     #[test]
-    fn a_wrong_memory_costs_one_refusal_then_the_plan_climbs() {
+    fn a_wrong_memory_costs_one_blocked_take_then_the_plan_climbs() {
         let mut scene = scene();
         misremember(&mut scene);
-        let (progress, refused, entered) = pursue_from(&mut scene, |world, actor| {
+        let (progress, blocked, entered) = pursue_from(&mut scene, |world, actor| {
             remembered(world, actor)
                 .into_iter()
                 .chain([contents(world)])
@@ -324,7 +329,7 @@ mod tests {
         });
         let [loft, roost, den] = [scene.map[0], scene.map[1], scene.map[2]];
         assert_eq!(progress, Progress::Achieved);
-        assert_eq!(refused, 1);
+        assert_eq!(blocked, 1);
         assert_eq!(entered, [roost, loft, den, loft, roost]);
         assert_eq!(
             scene.world.target_of::<Containment>(scene.bead),
@@ -345,16 +350,16 @@ mod tests {
     }
 
     /// With no wider rung, the forgotten bead cannot be located, so the
-    /// pursuit ends in the roost after one refusal.
+    /// pursuit ends in the roost after one blocked take.
     #[test]
     fn a_forgotten_item_with_no_wider_rung_abandons_the_pursuit() {
         let mut scene = scene();
         misremember(&mut scene);
-        let (progress, refused, entered) = pursue_from(&mut scene, |world, actor| {
+        let (progress, blocked, entered) = pursue_from(&mut scene, |world, actor| {
             remembered(world, actor).into_iter().collect()
         });
         assert_eq!(progress, Progress::Abandoned);
-        assert_eq!(refused, 1);
+        assert_eq!(blocked, 1);
         assert_eq!(entered, [scene.map[1]]);
     }
 }

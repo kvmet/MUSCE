@@ -1,9 +1,7 @@
 # 4. Planning proof
 
-> Status: rewritten over the approved Entity-only core; reviewed and approved,
-> except T4.6, which is written, pending review, and whose D4.9 part moved to
-> T4.7 ([guided search proof](04-guided-search-proof.md)). Production
-> correspondence and execution guarantees remain open.
+> Status: Reviewed through T4.6. [T4.7](04-guided-search-proof.md) covers
+> the guided entry point.
 
 These results use [D4.1 through D4.6](04-bounded-planning.md); T4.6 also uses
 [D4.8](04-reduced-planning.md). The query scope
@@ -144,7 +142,7 @@ minimum or a complete negative result.
 
 ## T4.6 Canonical successor procedure
 
-> Status: written, pending review.
+> Status: reviewed.
 
 **Statement.** Over a valid query that meets C-T3.6's two premises, D4.8 on
 complete traversal returns NoRoute if and only if no successful nominal route

@@ -1,12 +1,7 @@
 # 6. Composition (Layer 0)
 
-> Status: reviewed and approved (register step 7); premise 2's entry case is
-> revised for guided search and travel, and premises 4 and 5 for other commits between
-> steps and the rebased witness, pending review. This is the Layer 0 combined
-> result and the audit anchor, not a production guarantee: the
-> composition premises below are open obligations with named owners, and the
-> [implementation correspondence](implementation-correspondence.md) records
-> where production diverges.
+> Status: Reviewed. T6.1 is conditional on D6.1. C2 is a target for
+> Extension 1. See [production correspondence](implementation-correspondence.md).
 
 Sections 1 through 5 are approved separately: the language and its evaluation,
 nominal transitions, the finite representation, bounded route search, and

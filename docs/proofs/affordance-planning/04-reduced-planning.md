@@ -1,9 +1,7 @@
 # 4. Reduced planning
 
-> Status: D4.7 reviewed and approved, except its update for C-T3.6; that
-> update and D4.8 written, pending review; D4.9 revised for
-> [guided search](04-guided-search.md), pending review. Production implements
-> D4.9 ([map](implementation-correspondence.md)).
+> Status: Reviewed. Rust uses D4.9 with [guided search](04-guided-search.md).
+> The reduced exhaustive traversal supplies a test reference.
 
 These definitions restrict the search of [bounded planning](04-bounded-planning.md)
 (D4.1 through D4.6) and fix the planning entry point. T4.6
@@ -21,7 +19,7 @@ hold over the exact unreduced representation of C-D3.6 and C-T3.5.
    known: renaming a stored result value can make it forever unlive
    (C-T3.4's counterexample). Any prefix-level relabeling owes a
    continuation-preservation proof covering exactly this case.
-   Discharged in one restricted form (C-T3.6, written, pending review): under
+   Discharged in one restricted form (C-T3.6, reviewed): under
    C-T3.6's two premises, every goal route has a route with the same labels
    and cost whose every step is canonical. Restricting each step's frontier
    and Create values to the canonical choice therefore loses no goal route's
@@ -40,7 +38,7 @@ D4.8's successors or rejects the query, and T4.7 licenses D4.11's cut and filter
 
 ## D4.8 Canonical successor procedure
 
-> Status: written, pending review.
+> Status: reviewed.
 
 D4.8 is D4.6 with each call `nominal_successors(Q, x, a, meter)` replaced by
 `canonical_successors(Q, x, a, meter)`. Its validation is D4.1's. D4.11 runs
@@ -76,7 +74,7 @@ is canonical (C-T3.6).
 
 ## D4.9 Planning entry point
 
-> Status: revised, pending review.
+> Status: reviewed.
 
 The specified planning procedure is one entry point. It runs D4.11 with
 D4.10.2's estimator on a query that meets C-T3.6's premise 1 and rejects any
@@ -117,7 +115,10 @@ request runs that search once per rung of knowledge ([walks](04-walks.md)).
 The [planner](../../../musce_agency/src/plan.rs) implements D4.9's entry
 (`Query::plan`): D4.1's validation, the premise-1 frontier check, D4.10.2's
 table, then D4.11 over D4.2's labels and D4.8's canonical successors. Its
-results are `Ok(Some(route))`, `Ok(None)`, and `Abort` for Exhausted and Error,
+schema set includes only actions with a Create for every result. Rust also
+checks every supplied Known value against the frontier, even for schemas
+outside that set. Its fixed weight callback is opaque to the frontier check.
+The results are `Ok(Some(route))`, `Ok(None)`, and `Abort` for Exhausted and Error,
 with no route held at an abort. D4.8's traversal runs only in the test build,
 as the reference the guided search is tested against. `Weights` takes C-D3.8's arguments, and
 costs are `u64` sums with `checked_add`, so an overflow is an error. The shared

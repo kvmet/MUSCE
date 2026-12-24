@@ -1,10 +1,7 @@
 # 1. Language and domains (Layer 0)
 
-> Status: written; review and interim-citation status are in the
-> [rework register](rework-register.md). The interim gauge admission rule
-> and the presence-constraint admission rule in the preamble are written,
-> pending review. Production correspondence and the
-> complete planning theorem remain open.
+> Status: Reviewed Layer 0 language and admission rules. The production
+> subset is defined below.
 
 Layer 0 is the planning logic with one value sort. It plans over entities,
 relations, components, containment, and existence. The theorems range over
@@ -22,6 +19,12 @@ effects are Entity: `say(text)` is the input case and `annotate(item) -> Text`
 the result case; both execute, neither plans. A `Text` result the planner cannot
 bind does not become plan-visible; only an Entity-result projection would, and
 no such projection is defined here.
+
+The Rust planner further restricts this vocabulary to schemas that bind
+every result with `Create`. The performer accepts ordinary typed results.
+C-D3.5 and the reference search retain their full result domains. To apply
+the model to production, supply just the admitted schemas to the query.
+The policy then selects resolution modes within that set.
 
 Until Extension 1 is specified, planning likewise admits an affordance only when
 every guard and effect of its schema uses Layer 0 vocabulary. A schema with a

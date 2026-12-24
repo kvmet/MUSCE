@@ -1,7 +1,6 @@
 # 4. Walks and travel steps
 
-> Status: written, pending review (planning rework register, "Travel steps"
-> and "Belief roots").
+> Status: reviewed.
 > Implemented ([correspondence map](implementation-correspondence.md)).
 
 A request plans one actor's goal across rooms. Its search is D4.11 over a
@@ -18,6 +17,12 @@ rationale: a walk found by planning costs a horizon step per room and branches
 on every exit without guidance, and the walk search expands each reached room once.
 
 ## D4.12 Pure movement and walks
+
+Travel requires containment to be distinct from Controls. Otherwise a
+move can clear a Focus edge supported by the old Controls chain. Substitute
+each fixed goal input with its bound identity before testing for arrivals.
+A fixed input naming the actor then counts as the actor. Rust uses distinct
+native relations and root goals without input parameters.
 
 A *pure movement schema* is a planner-admitted schema with no results whose
 effects are exactly one `SetLocus(Actor, t)` and at most one

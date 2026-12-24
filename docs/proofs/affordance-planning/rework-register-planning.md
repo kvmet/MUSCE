@@ -1,8 +1,7 @@
 # Planning rework register
 
-> Status: each entry is a revision to Section 4 recorded after its approval.
-> An entry's own status line says whether it is reviewed and whether
-> production implements it.
+> Status: reviewed through travel and belief roots. The entries distinguish
+paper proofs, Lean coverage and production tests.
 
 These entries continue the [rework register](rework-register.md). Each names
 what changed, why, what it costs, what stays unchanged, its evidence, and its
@@ -243,8 +242,8 @@ T4.9 and T4.10 hold with the root as the query's initial observation.
 
 - Rationale: an actor plans from what it remembers, as "the cucumber is in the
   store on Elm Street", without the planner knowing whether the memory is
-  still true. Dispatch reads the truth, so a wrong memory costs a refusal.
-- Cost: a wrong belief the app never corrects repeats its refusal at each
+  still true. Dispatch reads the truth, so a wrong memory can block a step.
+- Cost: a wrong belief the app never corrects can block the same step after each
   replan until the driver's replan cap ends the pursuit; only a handler's
   refusal excludes its grounding. A skipped stale belief uses the live world's
   truth that the entity is gone or moved.

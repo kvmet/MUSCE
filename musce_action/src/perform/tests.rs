@@ -463,6 +463,69 @@ fn deterministic_refusal_is_contract_drift_but_contested_refusal_is_normal() {
     ));
 }
 
+#[test]
+fn a_refusal_after_a_write_is_an_error() {
+    for mode in [Resolution::Contested, Resolution::Opaque] {
+        for write in [
+            "spawn",
+            "despawn",
+            "overwrite",
+            "modify",
+            "revert",
+            "resource",
+        ] {
+            let mut world = World::new();
+            let actor = actor(&mut world);
+            world
+                .insert(actor, musce_core::Name("before".into()))
+                .unwrap();
+            let mut builder = AffordanceRegistryBuilder::new(StateRegistry::new());
+            builder
+                .register(
+                    schema("try", vec![], vec![], vec![], Gate::Open, mode),
+                    move |ctx, _| {
+                        match write {
+                            "spawn" => {
+                                ctx.world.spawn(EntityBuilder::new()).unwrap();
+                            }
+                            "despawn" => ctx.world.despawn(actor),
+                            "overwrite" => ctx
+                                .world
+                                .insert(actor, musce_core::Name("after".into()))
+                                .unwrap(),
+                            "modify" => {
+                                ctx.world
+                                    .modify::<musce_core::Name>(actor, |n| n.0.clear())
+                                    .unwrap();
+                            }
+                            "revert" => {
+                                ctx.world.insert(actor, Locus).unwrap();
+                                ctx.world.remove::<Locus>(actor).unwrap();
+                            }
+                            "resource" => {
+                                ctx.world.insert_resource(42u32);
+                            }
+                            _ => unreachable!(),
+                        }
+                        HandlerOutcome::refused("declined")
+                    },
+                )
+                .unwrap();
+            let registry = builder.build(&world).unwrap();
+            let result = registry.perform(
+                &mut world,
+                &mut Vec::new(),
+                &Verdict::guest(),
+                &Action::new(id("try"), actor, Vec::new()),
+            );
+            assert!(
+                matches!(result, Err(PerformError::RefusalAfterWrite { .. })),
+                "{mode:?} {write}: {result:?}"
+            );
+        }
+    }
+}
+
 struct Stuck {
     narrated: Arc<AtomicUsize>,
 }

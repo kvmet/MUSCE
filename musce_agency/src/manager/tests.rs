@@ -152,6 +152,18 @@ fn a_stale_replan_retries_a_refused_action() {
 }
 
 #[test]
+fn a_cutoff_is_not_evidence_that_the_goal_is_unreachable() {
+    let mut fixture = execution_fixture(true, false);
+    let known = [fixture.item, fixture.good];
+    let all = |_: &World, _: EntityId| known.to_vec();
+    let mut manager = Manager::new(Config { cutoff: 1, ..ROOMY });
+    manager.pursue(fixture.actor, fixture.goal.clone());
+    tick(&mut manager, &mut fixture, 1, &all);
+    assert_eq!(manager.abandoned(fixture.actor), None);
+    assert_eq!(manager.state(fixture.actor), Some(PursuitState::Exhausted));
+}
+
+#[test]
 fn the_budget_carries_an_overrun_into_later_ticks() {
     let mut fixture = execution_fixture(true, false);
     let other = fixture.world.spawn(EntityBuilder::new()).unwrap();

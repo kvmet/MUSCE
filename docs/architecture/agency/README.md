@@ -143,11 +143,14 @@ action. It first revalidates that every entity input is live, then rechecks the
 gate and declarative guards before following the declared resolution mode.
 Planning checks guards among known entities. Execution checks guards in the
 live world and the goal among entities the actor currently perceives. A
-stale input is a refusal and triggers replanning. Live inputs, an admitting gate,
+dead input blocks dispatch. A step is stale only if its dispatch checks
+pass but no successor exists. Both trigger replanning. Live inputs, an admitting gate,
 and true guards require a deterministic affordance to commit; refusal after that point is
 a contract violation, reported as an error. A contested failure triggers
 replanning from live state. A perform error stops the pursuit without replanning.
-Opaque affordances do not enter planning.
+Only schemas that create every result enter planning. Opaque affordances
+stay outside planning. A completed search with no route lets a drive give up
+a goal. Exhaustion and the replan limit report separate outcomes.
 
 Planning is single-actor. A step always names the planning `Actor`; it never
 silently schedules another entity's action. Cooperation is modeled as an affordance

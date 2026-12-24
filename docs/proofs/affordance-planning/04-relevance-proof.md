@@ -1,7 +1,6 @@
 # 4. Relevance proof
 
-> Status: written, pending review (planning rework register, "Relevant
-> groundings"). Not machine checked: T4.8 is outside the Lean target
+> Status: reviewed. Not machine checked: T4.8 is outside the Lean target
 > ([gate](README.md#lean-completion-gate), obligation P6).
 
 These lemmas complete T4.8 ([relaxation proof](04-relaxation-proof.md)) for
@@ -12,7 +11,7 @@ through C and E1 hold for it.
 
 **Lemma D (relevance keeps every relevant cost).** Call a set `S` of groundings
 closed when it holds every grounding whose `gives` meets `R_S`, the goal atoms
-and the needs of `S`'s members; the relevant set is the least closed set. Fix
+and the needs of `S`'s members; the relevant set is the least closed set. Fix a closed `S`,
 `x` and `r`, and run the full computation and the computation over `S` and
 `R_S`, each in table order. After each round, every atom of `R_S` has the same
 `max`, `add`, and achievers in both, and the two give the same `dead`, `key`, and

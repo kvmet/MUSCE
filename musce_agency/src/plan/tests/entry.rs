@@ -234,3 +234,44 @@ fn every_schema_walked_costs_budget() {
         .collect();
     assert!(spent(&fixture_with(opaque)) >= spent(&fixture()) + 4);
 }
+
+#[test]
+fn only_schemas_that_create_every_result_supply_labels() {
+    let result = |name, slot| {
+        Parameter::new(
+            param(name),
+            name,
+            ValueSort::Entity,
+            ParameterMode::Result,
+            slot,
+        )
+        .unwrap()
+    };
+    let fx = fixture_with(vec![
+        schema(
+            "find",
+            vec![result("found", 0)],
+            vec![],
+            vec![],
+            Gate::Open,
+            Resolution::Deterministic,
+        ),
+        schema(
+            "mixed",
+            vec![result("made", 0), result("found", 1)],
+            vec![],
+            vec![Effect::Create {
+                result: param("made"),
+            }],
+            Gate::Open,
+            Resolution::Contested,
+        ),
+    ]);
+    let guest = Verdict::guest();
+    let labels = actions(&labels_at(&query(&fx, &guest), &Node::new(&fx.world)));
+    assert!(labels.contains(&ground("make", fx.actor, &[])));
+    for name in ["find", "mixed"] {
+        assert!(fx.registry.schema(&id(name)).is_some());
+        assert!(!labels.contains(&ground(name, fx.actor, &[])));
+    }
+}

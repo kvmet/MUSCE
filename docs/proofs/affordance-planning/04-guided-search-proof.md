@@ -1,7 +1,6 @@
 # 4. Guided search proof
 
-> Status: written, pending review (planning rework register, "Guided search at
-> the entry point"). Not machine checked: T4.7 is outside the Lean target
+> Status: reviewed. Not machine checked: T4.7 is outside the Lean target
 > ([gate](README.md#lean-completion-gate), obligation P6), and T4.7(1) enters C1
 > as `c1_route`'s route premises.
 

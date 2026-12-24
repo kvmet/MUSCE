@@ -98,7 +98,9 @@ over `Containment` alone (see [facts.md](facts.md)).
 Two small registries are populated at world construction: a component registry
 (drives JSON serialization) and a relation registry (type-erased despawn,
 validation, rebuild, and tag-driven relate/unrelate hooks per relation, the last
-backing the `Relate` mutation). The relation registry also answers type-erased
+backing the `Relate` mutation). [Commit checks](agency/execution.md#checking-a-commit) compare all native
+relations because any registered cascade can affect a later step.
+The relation registry also answers type-erased
 reads: `relation_kinds()` lists every registered kind's tag, `ACYCLIC`, and
 cascade in registration order, `target_by_tag` reads a source's target by tag,
 and `sources_by_tag` reads a target's sources by tag from the reverse index.

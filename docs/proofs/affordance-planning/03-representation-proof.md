@@ -1,9 +1,8 @@
 # 3. Argument and representation proof (Layer 0)
 
-> Status: rewritten to the Entity-only core; review status is in the
-> [rework register](rework-register.md). Weighted
-> correspondence depends on the C-D3.8 app-owned weight interface; production
-> correspondence remains open. These proofs are not machine checked.
+> Status: Reviewed through C-T3.6. Weighted correspondence assumes
+> C-D3.8. See the [Lean coverage](lean-coverage.md) and
+> [production correspondence](implementation-correspondence.md).
 
 These results use [C-D3.1 through C-D3.5](03-arguments-and-allocation.md) and
 [C-D3.6 through C-D3.10](03-finite-representation.md). They retain every Entity
@@ -119,11 +118,10 @@ For exclusions, an excluded action is a fixed tuple whose Entity values lie in
 `(a, actor, pi v)`; `pi` is the identity on `E` and injective, so the image
 tuple lies in the exclusion set exactly when the original does. For weights, the
 C-D3.8 callback takes the fixed context, the planned prefix, and the planned
-action. A relabeling acts as the identity on the context (its Entity values lie
-in `E`), on the prefix's known values (in `N`), on Create-bound result identities
-(in `B`), and on future inputs (exposed as identity-free `ResultRef` keys), and
-it leaves the schema and its constants (in `N`) alone. The callback therefore
-receives identical arguments and, being deterministic, returns the same weight.
+action. The query fixes the callback and its context. Relabeling keeps
+the known identities in `N`, the schema and all occurrence and result keys.
+The callback therefore receives the same planned labels, even when resolved
+result identities move, and determinism gives the same weight.
 
 For the floor, take the observation whose only live identities are twins `a` and
 `b` with no read distinguishing them. Over the canonical domain `D = {a, b}`, the
@@ -205,7 +203,7 @@ work-budget semantics using this correspondence.
 
 ## C-T3.6 Allocation canonicalization
 
-> Status: written, pending review.
+> Status: reviewed.
 
 A step is *canonical* when it allocates no temporary and gives its Create
 results the next identities: `F' = F + |B|`, and its Create values, each taken
@@ -233,7 +231,7 @@ states by `σ`, and set its frontiers to the canonical ones. Each moved step is
 certified: the nominal relation is covariant under `σ` with moved effects
 (C-T3.4's components), and the moved state lies below the new frontier. `σ`
 fixes `N`, so labels, guards (C-T1.4), and the goal agree; premise 2 keeps each
-gate verdict; `σ` fixes `E`, so exclusions agree; weights read only labels.
+gate verdict; `σ` fixes `E`, so exclusions agree; the fixed weight function reads unchanged labels.
 Transporting the whole trace moves a stored result value together with each
 later use; a prefix rename cannot do this (C-T3.4's prefix counterexample).
 

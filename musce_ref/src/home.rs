@@ -97,6 +97,8 @@ fn trip_over(ctx: &SystemCtx, actor: EntityId) -> Option<&'static str> {
         .and_then(|manager| manager.state(actor));
     match state {
         Some(PursuitState::Abandoned) => Some("You can't find your way home."),
+        Some(PursuitState::Exhausted) => Some("You run out of time to plan your way home."),
+        Some(PursuitState::ReplanLimit) => Some("You give up trying to get home."),
         Some(PursuitState::Stopped) => Some("Something stops you on your way home."),
         _ => None,
     }
@@ -283,6 +285,25 @@ mod tests {
         assert_eq!(
             command(&mut f.world, f.player, "go home"),
             ["You have no home."]
+        );
+        assert_eq!(trips(&f.world), []);
+    }
+
+    #[test]
+    fn a_cutoff_ends_the_trip_without_claiming_no_route() {
+        let mut f = fixture();
+        f.world
+            .insert_resource(Manager::new(musce::agency::manager::Config {
+                cutoff: 1,
+                ..crate::agency::CONFIG
+            }));
+        command(&mut f.world, f.player, "sethome");
+        f.world.move_entity(f.player, f.hall).unwrap();
+        command(&mut f.world, f.player, "go home");
+        tick(&mut f.world, 1, &IDLE);
+        assert_eq!(
+            tick(&mut f.world, 2, &IDLE),
+            ["You run out of time to plan your way home."]
         );
         assert_eq!(trips(&f.world), []);
     }

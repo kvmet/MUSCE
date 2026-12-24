@@ -119,13 +119,13 @@ impl Node<'_> {
             slots.insert(Slot::Live(entity), Reading::Present(self.contains(entity)));
         }
         for (source, relation) in self.relations.keys() {
-            if state.has_relation(relation) {
-                let target = self.relation_target(state, relation, *source)?;
-                slots.insert(
-                    Slot::Relation(*source, relation.clone()),
-                    Reading::Target(target),
-                );
-            }
+            let target = self
+                .target_by_tag(relation, *source)
+                .map_err(|_| EvaluationError::UnknownRelation(relation.clone()))?;
+            slots.insert(
+                Slot::Relation(*source, relation.clone()),
+                Reading::Target(target),
+            );
         }
         for (holder, component) in self.components.keys() {
             if state.has_component(component)
@@ -180,12 +180,11 @@ impl StateRegistry {
                     }
                     _ => continue,
                 },
-                Change::Relation { source, tag, was } => match RelationId::new(tag) {
-                    Ok(id) if self.has_relation(&id) => {
-                        (Slot::Relation(source, id), Reading::Target(was))
-                    }
-                    _ => continue,
-                },
+                // Any native relation can affect a later cascade.
+                Change::Relation { source, tag, was } => {
+                    let id = RelationId::new(tag).map_err(EvaluationError::InvalidRelationTag)?;
+                    (Slot::Relation(source, id), Reading::Target(was))
+                }
             };
             // A slot of an entity born in the span read absent before it.
             if !matches!(change, Change::Born(_)) && born.contains(&slot.entity()) {
@@ -195,8 +194,9 @@ impl StateRegistry {
         }
         let mut touched: BTreeSet<Slot> = before.keys().cloned().collect();
         for &entity in &born {
-            for relation in self.relation_ids() {
-                touched.insert(Slot::Relation(entity, relation.clone()));
+            for kind in world.relation_kinds() {
+                let id = RelationId::new(kind.tag).map_err(EvaluationError::InvalidRelationTag)?;
+                touched.insert(Slot::Relation(entity, id));
             }
             for component in self.component_ids() {
                 if self.component_kind(component)? == ComponentKind::Stored {
@@ -250,9 +250,11 @@ impl StateRegistry {
         }
         Ok(match slot {
             Slot::Live(_) => Reading::Present(true),
-            Slot::Relation(_, relation) => {
-                Reading::Target(self.read_relation(relation, world, entity)?)
-            }
+            Slot::Relation(_, relation) => Reading::Target(
+                world
+                    .target_by_tag(entity, relation.as_str())
+                    .map_err(|_| EvaluationError::UnknownRelation(relation.clone()))?,
+            ),
             Slot::Component(_, component) => {
                 Reading::Present(self.read_component(component, world, entity)?)
             }
@@ -264,9 +266,14 @@ impl StateRegistry {
     pub(crate) fn observe(&self, world: &World) -> Result<Observation, EvaluationError> {
         let live: BTreeSet<EntityId> = StateReads::live(world).into_iter().collect();
         let mut targets = BTreeMap::new();
-        for relation in self.relation_ids() {
+        for kind in world.relation_kinds() {
+            let relation =
+                RelationId::new(kind.tag).map_err(EvaluationError::InvalidRelationTag)?;
             for &source in &live {
-                if let Some(target) = self.read_relation(relation, world, source)? {
+                if let Some(target) = world
+                    .target_by_tag(source, kind.tag)
+                    .map_err(|_| EvaluationError::UnknownRelation(relation.clone()))?
+                {
                     targets.insert((source, relation.clone()), target);
                 }
             }

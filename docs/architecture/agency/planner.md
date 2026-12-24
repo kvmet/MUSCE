@@ -10,7 +10,8 @@ The planner implements D4.8 through D4.11 of the
 holds its occurrences (`StepId`), planned inputs (`PlanArgument::Known` or
 `ResultRef`), and the result store (`Bindings`, filled from each successor's
 results). `admitted` applies the planning admission rule: a mode in the query's
-`ResolutionPolicy`, Entity parameters only, no gauge condition, gauge effect,
+`ResolutionPolicy`, Entity parameters only, a `Create` for each result,
+no gauge condition, gauge effect,
 non-Entity local, or non-Entity `Distinct` constant, and a `SetRelation` on the
 same source term for each relation-presence constraint, whose target would
 otherwise branch over every live entity. `Query::labels` builds the
@@ -51,8 +52,9 @@ atoms, and each atom names the groundings whose effects can make it true, each
 schema grounded over its Known values and `*`, which stands for any earlier
 result. Those groundings' guard conditions join the atoms. Under a `LiveKnown`
 witness domain, the goal grounds once per assignment of its locals to the
-witness values, so "some known bead in the nest" becomes one alternative per
-bead: a node is a dead end only when every alternative is, and the key and the
+witness values. Each assignment costs one unit plus one per condition, even
+for an empty conjunction. "Some known bead in the nest" gives one alternative
+per bead. A node is a dead end only when every alternative is, and the key and the
 helpful labels follow the bead in best reach. A grounding that
 gives no atom the goal can need is never built, so the table grows with the
 goal's reach, not with Known values to each schema's arity. From the atoms that

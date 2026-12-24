@@ -557,6 +557,7 @@ impl AffordanceRegistry {
                 affordance: action.affordance().clone(),
                 error,
             })?;
+        let before = world.write_revision();
         let outcome = {
             let mut ctx = PerformCtx::new(world, verdict, action.actor());
             invocation
@@ -579,6 +580,12 @@ impl AffordanceRegistry {
                     })?;
                 out.extend(pending_out);
                 Ok(PerformOutcome::Committed(outcome))
+            }
+            HandlerOutcome::Refused(reason) if world.write_revision() != before => {
+                Err(PerformError::RefusalAfterWrite {
+                    affordance: action.affordance().clone(),
+                    reason,
+                })
             }
             HandlerOutcome::Refused(reason)
                 if entry.schema.resolution() == Resolution::Deterministic =>
@@ -738,6 +745,10 @@ pub enum PerformError {
         affordance: AffordanceId,
         error: AdapterError,
     },
+    RefusalAfterWrite {
+        affordance: AffordanceId,
+        reason: Box<str>,
+    },
     DeterministicRefusal {
         affordance: AffordanceId,
         reason: Box<str>,
@@ -792,6 +803,10 @@ impl fmt::Display for PerformError {
                     "affordance {affordance} adapter contract failed: {error}"
                 )
             }
+            PerformError::RefusalAfterWrite { affordance, reason } => write!(
+                f,
+                "affordance {affordance} refused after writing to the world: {reason}"
+            ),
             PerformError::DeterministicRefusal { affordance, reason } => write!(
                 f,
                 "deterministic affordance {affordance} refused after its guards passed: {reason}"

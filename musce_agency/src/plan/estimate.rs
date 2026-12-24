@@ -646,7 +646,7 @@ impl Query<'_> {
     /// The goal's alternatives: under a `LiveKnown` domain, one for each
     /// assignment of the goal's locals to the domain's distinct members, in
     /// domain order, each local named; otherwise one, with each local unnamed.
-    /// Charges one unit per condition grounded.
+    /// Charge for each assignment even when the goal has no conditions.
     fn goal_alternatives(
         &self,
         builder: &mut Builder,
@@ -672,6 +672,7 @@ impl Query<'_> {
         }
         let mut choice = vec![0usize; locals.len()];
         loop {
+            meter.charge()?;
             let name = |term: &Term| match term {
                 Term::Local(id) => locals
                     .iter()

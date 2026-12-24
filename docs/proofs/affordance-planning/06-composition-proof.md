@@ -1,10 +1,7 @@
 # 6. Composition proof (Layer 0)
 
-> Status: reviewed and approved (register step 7), with T6.1's `Route` case
-> written for guided search, and T6.1(2) revised for D5.3's rebased witness,
-> pending review. The travel corollary is pending review. The
-> [Lean coverage map](lean-coverage.md) identifies the machine-checked
-> parts and the search premises. Production correspondence remains open.
+> Status: Reviewed, including the guided route case and travel corollary.
+> [Lean coverage](lean-coverage.md) identifies the search premises.
 
 ## T6.1 Combined correctness of reference plan-and-execute (C1)
 
@@ -20,11 +17,12 @@ reference validator execute that route. If the execution reports
    form a successful rebased route in `Q`'s scope of cost equal to
    `exact_cost`: each step is an edge of the modeled graph from its witness,
    and the goal holds at the terminal read's node (T5.2(3); for an empty route,
-   the root rebased onto the read alone satisfies the goal). When nothing
-   commits between planning and the terminal check, it is a modeled
-   successful route from the root, the re-anchored route of T5.2(3);
+   the root rebased onto the read alone satisfies the goal). When the root matches the live
+   observation and frontier at planning and no outside commit intervenes
+   through the terminal check, the route starts at the original root
+   by T5.2(3).
 3. every committed step passed a support test over `Post_Q`, and no `Refused`,
-   `Blocked`, `Error`, or `Mismatch` step produced a success claim: the
+   `Blocked`, `Stale`, `Error`, or `Mismatch` step produced a success claim: the
    reported outcome kind and its witnesses are exactly D5.6's.
 
 **Limits (part of the claim).** The claim ranges over the read facts of the
@@ -55,12 +53,11 @@ because the rerooted query has `Q`'s scope. The cost uses D4.3's prefix
 weights, which read the fixed query context, the label prefix, and the action;
 rebasing keeps the prefix, so the rebased route and the annotated route have
 equal costs, and T4.4 for `Optimal`, or T4.7(1) for `Route`, makes the
-annotated route's cost the reported `exact_cost`. When nothing commits between
-planning and the terminal check, T5.2(3) makes the rebased route a route from
-the root. That is (2). (3): T5.3 shows the support verdict
-requires all three D5.3 conditions and separates the five outcome kinds at
+annotated route's cost the reported `exact_cost`. With a matching root and no outside
+commit through the terminal check, T5.2(3) gives a route from the root. That is (2). (3): T5.3 shows the support verdict
+requires all three D5.3 conditions and separates the six step outcomes at
 their emit sites, while D5.6 admits `ObservedSuccess` only through the terminal
-rule used above; no refusal, block, error, or mismatch site emits it.
+rule used above; no refusal, block, stale step, error or mismatch emits it.
 
 The limits hold by inspection of what each citation reads: T4.4 and T4.7
 quantify over the query scope's modeled routes; T5.2 and T5.3 read only each
@@ -140,11 +137,9 @@ opposite mutant boundaries; they do not replace T6.1.
 
 ## Production correspondence
 
-C1's premises 2 to 4 are open in production: the planner is not D4.6's
-traversal, no check verifies O1's read coherence end to end, and the driver's
-commit interval discipline is unaudited. Premise 5's support test is the
-driver's: it rebases its witness onto the live world at each dispatch, as D5.3
-does. T6.1 therefore certifies the specification's composition, and
-[implementation correspondence](implementation-correspondence.md) is the audit
-of what production would need to conform. This satisfies completion criterion
-6 of the [README](README.md) as a coverage map, not as a conformance result.
+The [map](implementation-correspondence.md) records the reviewed manager
+interval and the obligations of other callers. The Rust driver checks
+canonical allocations, a stricter condition than unrestricted D5.3 support.
+The unpinned relation in the composition check exercises the abstract
+validator outside Rust planning admission. The result is conditional on
+D6.1, including coherent reads and the app's perception and weight contracts.

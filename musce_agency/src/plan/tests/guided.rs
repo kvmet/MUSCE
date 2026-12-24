@@ -195,6 +195,26 @@ fn routed(query: &Query<'_>) -> Route {
 }
 
 #[test]
+fn each_goal_assignment_costs_budget_even_without_conditions() {
+    let scene = scene(vec![], |_, _| {});
+    let goal = Formula::new(
+        ["a", "b"]
+            .map(|name| Local::new(LocalId::new(name).unwrap(), ValueSort::Entity))
+            .to_vec(),
+        vec![],
+    );
+    let guest = Verdict::guest();
+    let mut query = guided_query(&scene, &goal, 1, &guest);
+    let known = [scene.first, scene.second];
+    query.witness = WitnessDomain::LiveKnown(&known);
+    assert!(matches!(
+        query.table(&mut Meter::new(3)),
+        Err(Abort::Exhausted)
+    ));
+    assert!(query.table(&mut Meter::new(4)).is_ok());
+}
+
+#[test]
 fn destroying_a_created_entity_gives_what_its_cascade_changes() {
     let made = parameter("made", ValueSort::Entity, ParameterMode::Result);
     let scene = scene(

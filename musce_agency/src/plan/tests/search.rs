@@ -171,7 +171,7 @@ fn a_cost_past_u64_is_an_error() {
 }
 
 #[test]
-fn a_successor_error_is_a_search_error() {
+fn an_ordinary_result_does_not_abort_search_for_another_action() {
     let find = schema(
         "find",
         vec![parameter("found", ValueSort::Entity, ParameterMode::Result)],
@@ -186,12 +186,13 @@ fn a_successor_error_is_a_search_error() {
     let mut query = query(&fx, &guest);
     query.goal = &goal;
     query.horizon = 1;
-    assert_eq!(
+    for route in [
         query.search(&mut Meter::new(u64::MAX)),
-        Err(Abort::Error(PlanError::Successor(
-            SuccessorError::UnmodeledResult(param("found"))
-        )))
-    );
+        query.plan(&mut Meter::new(u64::MAX)),
+    ] {
+        let route = route.unwrap().unwrap();
+        assert_eq!(route.steps[0].action.affordance(), &id("take"));
+    }
 }
 
 /// Records the prefix length and action of each weight call.

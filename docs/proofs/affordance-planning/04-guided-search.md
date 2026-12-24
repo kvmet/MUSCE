@@ -1,7 +1,6 @@
 # 4. Guided search
 
-> Status: written, pending review (planning rework register, "Guided search at
-> the entry point" and "Relevant groundings"). Production implements D4.11
+> Status: reviewed. Production implements D4.11
 > ([correspondence map](implementation-correspondence.md)).
 
 D4.6 is the reference procedure: on complete traversal it returns a route of
@@ -108,4 +107,6 @@ The planner's entry runs D4.11
 [differential test](../../../musce_agency/src/plan/tests/guided/differential.rs) requires it to find a route exactly when D4.8's traversal does, over
 drawn registries and worlds, and each route it returns to replay at its cost.
 The [correspondence map](implementation-correspondence.md) records the
-differences that do not change an answer.
+production charge schedule. Rust meters each heap operation as one unit.
+Comparisons internal to the heap consume no separate units. Budget cutoffs
+can differ from a reference traversal.

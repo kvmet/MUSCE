@@ -1,7 +1,6 @@
 # 4. Walks proof
 
-> Status: written, pending review (planning rework register, "Travel steps"
-> and "Belief roots").
+> Status: reviewed.
 > Not machine checked: T4.9 and T4.10 are outside the Lean target
 > ([gate](README.md#lean-completion-gate), obligation P6), as T4.7 is, and a
 > request supplies scoped labels and level bounds to `c1_travel`.
@@ -19,7 +18,7 @@ length at least one alone. A travel edge (D4.13) is one level.
 
 ## Lemma P (a walk moves only the actor's place)
 
-**Statement.** A successful pure movement step can change only the actor's
+**Statement.** A canonical pure movement step can change only the actor's
 containment target, its forward component and the loci of the actor and
 entities it encloses. A walk from `x` to a different room `r` ends with the
 actor directly in `r`.
@@ -30,8 +29,11 @@ containment slot (C-D2.4: a Locus effect grants no containment write). It has
 no Destroy, no `RemoveComponent(Id)`, and no Controls write, so the native
 construction (C-D2.6 through C-D2.9) adds no destruction root, repairs no
 target, and clears no Focus. Loci are derived from containment and markers, so
-only the members of `Area(y', Actor)` change locus (C-D2.3), and each lies
-under the actor. A step without the containment effect has a successor only
+only the actor and its descendants can change locus. Every other entity's
+strict ancestor path misses the actor, including any change to a marker
+derived from the actor's link. Containment is distinct from Controls by
+D4.12, so the move preserves the Controls chain supporting each Focus.
+A step without the containment effect has a successor only
 when its locus clause already holds, and then changes nothing. So the last
 step that changes the node sets the actor's containment to `t` with locus `t`,
 which makes `t` a Locus-marked room. The forward component reads whether
@@ -45,7 +47,7 @@ the actor's containment slot, so a walk changes no atom.
 ## Lemma S (binding and stations after a walk)
 
 **Statement.** Let `a` be a label that is not pure movement and is applicable
-at the end `y` of a walk from `x`. Then each input value of `a` lies in the
+at the end `y` of a nonempty walk from `x` to a different room. Then each input value of `a` lies in the
 set `bind_by_guards` returns at `x` under `ActorPlace::Free`, and when
 `stations` returns a set at `x` for `a`'s chosen inputs, the walk's room is in
 it.
@@ -86,7 +88,7 @@ derives them from the primitive slots (invariant 3). ∎
 
 ## T4.9 Travel search
 
-**Statement.** Fix a valid query `Q` that meets C-T3.6's two premises. On
+**Statement.** Fix a valid D4.12 travel query `Q` that meets C-T3.6's two premises. On
 complete traversal `travel(Q)` terminates, and:
 
 1. **Soundness.** If it returns `Route(trace, c)`, the trace is a leveled route
@@ -138,7 +140,8 @@ Recompute weights on the new prefix. The cost may differ.
 
 An arrival is needed only when the walk changes goal truth. By Lemma P
 the goal must read a locus or the actor's containment, including presence of
-the forward component. A local can name the actor. D4.13 covers all these
+the forward component. A local or a fixed input can name the actor. D4.12 substitutes the latter.
+D4.13 covers all these
 cases, so the selected walk gives a terminal candidate.
 
 *Estimator.* E2 for a travel candidate: `rejects(x, a)` reads `needs(g(a))`
@@ -195,7 +198,7 @@ repository root, and `cargo test -p musce_agency plan::tests::walk`,
 | [guards.rs](../../../musce_action/src/state/tests/guards.rs): Lemma S in production | 6,000 drawn worlds and guards, the actor moved directly into each room | Every value the guard allows there is bound under `Free`, and the room is a station whenever `stations` names any |
 | [belief.rs](../../../musce_action/src/state/tests/belief.rs): Lemma R in production | 2,000 drawn worlds, one entity dead half the time, six drawn beliefs each on containment, a cyclic relation, the locus marker, or a malformed slot; each belief also applied to a copy of the world through its own mutators | The node accepts exactly what the copy accepts, refuses a cycle exactly where the copy does, and then reads as the copy on every slot; 6,922 accepted, 986 cycles, 1,147 dead endpoints |
 | travel.rs: T4.9 from belief roots | The same 1,000 drawn maps, half of them from up to three drawn beliefs on the actor's, an item's, or the box's place, or a mark | The travel search and the search over every label agree from the root, and each route replays from it; 260 routes start from a belief |
-| [walk/belief.rs](../../../musce_agency/src/plan/tests/walk/belief.rs) and [agency.rs](../../../musce_ref/src/agency.rs): D4.13's beliefs | A rung that believes an item elsewhere; a belief that makes the goal hold, then a truth rung; a belief about a perceived entity; stale and malformed beliefs; the reference magpie remembering its one bead where it is not, with and without a wider rung | The route follows the belief, the next rung plans from the live world, perceived and stale beliefs are skipped, a malformed one is an Error, and the magpie is refused once, forgets where the bead is, and stows that bead from the wider rung or abandons the pursuit without one |
+| [walk/belief.rs](../../../musce_agency/src/plan/tests/walk/belief.rs) and [agency.rs](../../../musce_ref/src/agency.rs): D4.13's beliefs | A rung that believes an item elsewhere; a belief that makes the goal hold, then a truth rung; a belief about a perceived entity; stale and malformed beliefs; the reference magpie remembering its one bead where it is not, with and without a wider rung | The route follows the belief, the next rung plans from the live world, perceived and stale beliefs are skipped, a malformed one is an Error, and a live guard blocks the magpie once, forgets where the bead is, and stows that bead from the wider rung or abandons the pursuit without one |
 | [walk.rs](../../../musce_agency/src/plan/tests/walk.rs): arrival | An actor with no container enters a room. An actor in a box cannot chain two arrivals to revisit its starting room. | The forward component becomes present in one step. The return trip fails as in the independent search. |
 | Production broken variants | Travel bound at the node; stations read the actor's place; only the actor's own locus moved; no widening; carried items fix locals; no arrival, or arrival only on the actor's locus, for a local's or the constant actor's containment; no station fallback; applicability untested at the walk's end; the step renumbering kept; pure movement as an edge; no remainder; rungs not cumulative; a rung's empty route accepted; helpful from the first tied alternative; no cycle check, or no liveness check on the source or the target, of a belief; a derived component or Controls believed; the root ignored; beliefs carried to later rungs; a belief about a perceived entity applied; a stale belief an Error; a malformed belief skipped | Each fails a test |
 

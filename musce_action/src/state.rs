@@ -221,6 +221,7 @@ pub enum WitnessDomain<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EvaluationError {
     UnknownRelation(RelationId),
+    InvalidRelationTag(NameError),
     UnknownComponent(ComponentId),
     UnknownGauge(GaugeId),
     UnknownGaugeRegion {
@@ -259,6 +260,7 @@ pub enum EvaluationError {
 impl fmt::Display for EvaluationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            EvaluationError::InvalidRelationTag(error) => error.fmt(f),
             EvaluationError::UnknownRelation(id) => write!(f, "unknown relation id {id}"),
             EvaluationError::UnknownComponent(id) => write!(f, "unknown component id {id}"),
             EvaluationError::UnknownGauge(id) => write!(f, "unknown gauge id {}", id.as_str()),

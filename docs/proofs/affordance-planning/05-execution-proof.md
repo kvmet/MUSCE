@@ -1,12 +1,8 @@
 # 5. Execution proof (Layer 0)
 
-> Status: reviewed and approved (register step 6), under the stated
-> assumptions. See [Lean coverage](lean-coverage.md) for the checked results.
-> O1 (coherent, stable reads
-> during evaluation) and D5.2's single-writer commit interval (no other commit
-> lands between dispatch, the handler, and the post-commit read) are assumptions
-> with named owners. T5.2 and T5.3 are revised for D5.3's rebased witness and
-> `Stale`, pending review.
+> Status: Reviewed, including T5.2 and T5.3 for rebased witnesses and stale
+> steps. The results assume coherent reads and an uninterrupted commit
+> interval. See [Lean coverage](lean-coverage.md).
 
 Fix `Q`, a route, and an execution as in Section 5. For travel, `Q` is the
 [execution query](05-execution.md#travel-execution). T5.1 compares dispatch
@@ -60,10 +56,12 @@ successors `y_0, ..., y_j`, where `y_i` is the chosen successor in
    is true in the terminal read, the label sequence `a0, ..., a(n-1)` with the
    supporting successors is a successful rebased route: each `(r_i, a_i, y_i)`
    is an edge of the modeled graph (D4.2), and the goal holds at the node of
-   the terminal read, `y_(n-1)` rebased onto it. When nothing commits between
-   steps, each `r_{i+1}` is `y_i`, `r_0` is `x0`, and this is a successful route
-   in the sense of D4.3: the re-anchored route, which may differ from the
-   annotated one in its successors.
+   the terminal read. Rebase the last supporting successor onto that read,
+   or rebase the root for an empty route. Assume the planning root matches the live
+   observation and frontier and no outside commit occurs from planning
+   through the terminal read. Then the first read is the root and each
+   later read is the previous commit. The result is a D4.3 route whose
+   successors can differ from the annotated ones.
 
 **Proof.** (1) By induction on `i`. At `i = 0`: `y_0` lies in
 `Post_Q(r_0, a_0)`, and its store extends `r_0`'s store, the empty root store
@@ -89,10 +87,10 @@ has `n <= H` steps because it was returned within the horizon. The terminal
 goal is true in the terminal read, which is the observation of its node. The
 step weights read the fixed context, the prefix, and the action (D4.3), and
 rebasing keeps the prefix, so the rebased route's cost is the label sequence's
-cost, the same as the annotated route's. When nothing commits between steps,
-every read is the last commit's state, which support makes equal to `y_i`'s, so
-rebasing returns `y_i`, and step 0's read is `x0`'s state: the rebased route is
-a route from `x0`. No step of the argument reads anything beyond the reads the
+cost, the same as the annotated route's. With a matching root and no outside
+commit through the terminal read, the initial read equals the root.
+Each later read equals the previous commit. By support, rebasing preserves
+each supporting successor. The route therefore starts at `x0`. No step of the argument reads anything beyond the reads the
 execution actually took, so modeled success here carries no claim about
 unobserved slots. The annotated route is not needed as an object of the claim;
 it was only where the labels and the root came from. ∎

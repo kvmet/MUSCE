@@ -95,8 +95,9 @@ action (C-D2.4 to C-D2.9), each with the result binding that reaches it.
 Create results take canonical identities (D4.8): each Create parameter, in the
 order of its last Create effect, gets the next identity from the frontier, and
 the successor's frontier advances past them. A frontier past `u64::MAX` gives
-no successor. Every Create result must be live at the end. An ordinary result
-is the error `UnmodeledResult`. Effects are normalized by resolved slot:
+no successor. Every Create result must be live at the end. The planner admits a schema only if each
+result has a Create. Direct successor construction reports `UnmodeledResult`
+for any ordinary result. Execution still accepts ordinary typed results. Effects are normalized by resolved slot:
 a relation-link component write is a relation clause and `SetComponent(Id)`
 requires a live entity. Clauses on one slot must agree, and a positive clause
 needs live endpoints. A slot required set but not pinned yields one successor
@@ -152,13 +153,15 @@ non-commit; an error is never reported as one.
 | gate, then guards in order | `Refused(Gate)`, `Refused(Guard)` |
 | guard evaluation failure | `Err(Evaluation)` |
 | handler `Committed` with well-formed results | `Committed` |
+| handler refuses after a world write, any resolution | `Err(RefusalAfterWrite)` |
 | contested or opaque handler `Refused` | `Refused(Resolution)` |
 | deterministic handler `Refused` | `Err(DeterministicRefusal)` |
 | handler `Failed(diagnostic)`, any resolution | `Err(HandlerFailed)` |
 | malformed results or adapter failure | `Err` |
 
 A contested or opaque handler may refuse only before its first write. The
-performer does not detect a later refusal; the handler owns that duty.
+performer compares [world revisions](world-queries-and-mutation.md#the-write-journal)
+across the call. A later refusal stops the pursuit. Writes already made stand.
 
 The structural transition model rejects invalid assignments such as cycles in an
 acyclic relation. The planner must reject the same invalid successor; `apply`

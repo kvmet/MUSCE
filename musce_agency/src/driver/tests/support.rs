@@ -69,14 +69,16 @@ fn a_live_witness_can_replace_the_planned_guard_witness() {
 
     world.remove::<Locus>(known).unwrap();
     world.insert(unseen, Locus).unwrap();
-    let Some(Next::Action(action)) = driver.turn(&registry, &knowledge.here, &world) else {
+    let Some(Next::Action(action)) =
+        driver.turn(&registry, &Verdict::guest(), &knowledge.here, &world)
+    else {
         panic!("expected the planned action");
     };
     let result = perform(&mut world, &registry, &action);
     assert!(matches!(result, Ok(PerformOutcome::Committed(_))));
     driver.record(&registry, &world, &result);
     assert_eq!(
-        driver.turn(&registry, &knowledge.here, &world),
+        driver.turn(&registry, &Verdict::guest(), &knowledge.here, &world),
         Some(Next::Complete(Progress::Achieved))
     );
 }
@@ -89,9 +91,9 @@ fn a_goal_witness_must_be_perceived_on_the_turn_that_finishes() {
     world.insert(room, Locus).unwrap();
     let registry = marking(&world, Handler::Faithful);
     let mut driver = Driver::new(actor, some_locus(), 1, u64::MAX);
-    assert_eq!(driver.turn(&registry, &[], &world), None);
+    assert_eq!(driver.turn(&registry, &Verdict::guest(), &[], &world), None);
     assert_eq!(
-        driver.turn(&registry, &[room], &world),
+        driver.turn(&registry, &Verdict::guest(), &[room], &world),
         Some(Next::Complete(Progress::Achieved))
     );
 }
@@ -226,6 +228,31 @@ fn putting(world: &World) -> AffordanceRegistry {
 }
 
 #[test]
+fn a_dead_input_blocks_a_step_even_when_it_has_no_successor() {
+    let mut world = World::new();
+    let actor = world.spawn(EntityBuilder::new()).unwrap();
+    let item = world.spawn(EntityBuilder::new()).unwrap();
+    let into = world.spawn(EntityBuilder::new()).unwrap();
+    let registry = putting(&world);
+    let mut driver = Driver::new(actor, marked(), 1, u64::MAX);
+    driver.remaining.push(PlannedAction {
+        step: StepId(0),
+        affordance: AffordanceId::new("put").unwrap(),
+        inputs: Box::new([PlanArgument::Known(item), PlanArgument::Known(into)]),
+    });
+    world.despawn(into);
+    assert_eq!(
+        driver.turn(&registry, &Verdict::guest(), &[], &world),
+        Some(Next::Blocked(Refusal::DeadInput {
+            slot: 1,
+            entity: into
+        }))
+    );
+    assert!(driver.pending.is_none());
+    assert!(driver.remaining.is_empty());
+}
+
+#[test]
 fn a_step_with_no_successor_at_dispatch_replans() {
     for drift in [false, true] {
         let mut world = World::new();
@@ -248,7 +275,7 @@ fn a_step_with_no_successor_at_dispatch_replans() {
             vec![Value::Entity(item), Value::Entity(into)],
         );
         let expected = if drift {
-            Next::Complete(Progress::Abandoned)
+            Next::Stale(StepId(0))
         } else {
             Next::Action(put)
         };
@@ -294,6 +321,9 @@ fn a_commit_between_turns_leaves_the_route_supported() {
                 assert!(matches!(result, Ok(PerformOutcome::Committed(_))));
                 driver.record(&fixture.registry, &fixture.world, &result);
                 performed.push(action.affordance().as_str().to_owned());
+            }
+            other @ (Next::Blocked(_) | Next::Stale(_) | Next::Excluded(_)) => {
+                panic!("unexpected {other:?}")
             }
             Next::Complete(progress) => {
                 assert_eq!(progress, Progress::Achieved);

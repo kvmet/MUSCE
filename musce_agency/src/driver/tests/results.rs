@@ -239,6 +239,10 @@ fn a_result_that_resolves_to_an_excluded_action_replans() {
         },
     ));
     assert_eq!(
+        driver.turn(&registry, &Verdict::guest(), &[room, old], &world),
+        Some(Next::Excluded(StepId(1)))
+    );
+    assert_eq!(
         driver.next(
             &registry,
             &Verdict::guest(),
@@ -449,6 +453,10 @@ fn an_excluded_step_discards_the_rest_of_its_route() {
         planned("mark", 0, PlanArgument::Known(old)),
         planned("mark", 1, PlanArgument::Known(other)),
     ];
+    assert_eq!(
+        driver.turn(&registry, &Verdict::guest(), &[], &world),
+        Some(Next::Excluded(StepId(0)))
+    );
     // With no known entities the replan finds no route.
     for _ in 0..2 {
         assert_eq!(

@@ -125,6 +125,8 @@ pub struct Label {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlanError {
+    /// The request returned an empty route for a false live goal.
+    EmptyRoute,
     Evaluation(EvaluationError),
     UnknownAffordance(AffordanceId),
     /// A prefix occurrence has no binding for one of its declared results.
@@ -174,7 +176,7 @@ type Planned<T> = Result<T, Abort<PlanError>>;
 
 /// Whether the registered `schema` takes part in planning under `policy`
 /// (Section 1 preamble): its mode is in the policy, every parameter is an
-/// Entity, its guards and effects use only Layer 0 vocabulary, and a
+/// Entity, each result has a Create, guards and effects use Layer 0 vocabulary, and a
 /// `SetRelation` pins each relation-presence constraint.
 fn admitted(state: &StateRegistry, schema: &AffordanceSchema, policy: ResolutionPolicy) -> bool {
     let mode = match schema.resolution() {
@@ -186,6 +188,8 @@ fn admitted(state: &StateRegistry, schema: &AffordanceSchema, policy: Resolution
         .parameters()
         .iter()
         .all(|parameter| *parameter.sort() == ValueSort::Entity)
+        // Registration requires distinct Create targets, each a declared result.
+        && schema.results().count() == schema.effects().iter().filter(|effect| matches!(effect, Effect::Create { .. })).count()
         && schema.guards().iter().all(|guard| layer0(guard.formula()))
         && !schema
             .effects()

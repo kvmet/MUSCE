@@ -1,18 +1,10 @@
 # Affordance planning specification and proof
 
-> Status: Layer 0 specification and proofs approved through Section 6 (not
-> shipped implementation): Sections 1 through 4 rewritten to the core, Section 5
-> (execution) and Section 6 (composition: the combined theorem, the deferred C2
-> form, and the implementation correspondence map) as approved new construction
-> (register steps 6 and 7). Track
-> progress in the [rework register](rework-register.md). The
-> Layer 0 rework (register steps 1 through 7) is approved. The guided search
-> entry (D4.4's `Route`, D4.9, D4.10, D4.11, T4.7, T4.8) and T6.1's `Route` case
-> are written, pending review, outside the Lean target (P6), with D4.10.2's
-> relevant groundings and T4.8's Lemmas D through F. D5.3's rebased witness,
-> D5.6's `Stale`, D6.1's premises 4 and 5, and T5.2(3) and T6.1(2) over a
-> rebased route are revised, pending review. Production implementation
-> correspondence is mapped, not met.
+> Status: Layer 0 reviewed through T6.1, including guided search, travel,
+> rebased execution and the travel corollary. [Lean coverage](lean-coverage.md)
+> separates machine proofs from the paper results T4.7 to T4.10.
+> [Production correspondence](implementation-correspondence.md) records
+> the narrower Rust contracts. C2 belongs to Extension 1.
 
 This package defines the intended predicate, planning, and execution contract for
 `musce_action` and `musce_agency`. It is the implementation target. Architecture
@@ -115,10 +107,10 @@ specifies algorithms independently of their eventual Rust implementation.
 | --- | --- | --- |
 | 1 | [Language and domains](01-language-and-domains.md), with [evaluation proof](01-evaluation-proof.md) | Entity-only core; approved (register step 1) |
 | 2 | [Transitions](02-transitions.md), [native construction](02-native-closure.md), and [proof](02-transition-proof.md) | Entity-only core; approved (register step 2) |
-| 3 | [Arguments and allocation](03-arguments-and-allocation.md), [finite representation](03-finite-representation.md), and [proof](03-representation-proof.md) | Entity-only core; C-T3.4 relabeling lemma (over completed traces; pins `N union B union E`, exclusions, weights, frontier; prefix canonicalization and merge both open for Section 4), C-T3.5 on the exact unreduced representation, Text/Symbol equality retired; checks passed; four review rounds applied; approved (register step 3) |
-| 4 | [Bounded planning](04-bounded-planning.md), [reduced planning](04-reduced-planning.md), and [proof](04-planning-proof.md): soundness, completeness, costs, termination, and budgets; [guided search](04-guided-search.md), [estimators](04-estimators.md), and proofs ([search](04-guided-search-proof.md), [relaxation](04-relaxation-proof.md), [relevance](04-relevance-proof.md)) at the entry point; [walks](04-walks.md) and [proof](04-walks-proof.md) for a request over rooms | Entity-only core; search over the exact unreduced representation; D4.7 records the open prefix-canonicalization and merge obligations; pre-rewrite review re-anchored; finite checks passed; reviewed and approved (register step 4); guided search and walks written, pending review, outside the Lean target (P6) |
+| 3 | [Arguments and allocation](03-arguments-and-allocation.md), [finite representation](03-finite-representation.md), and [proof](03-representation-proof.md) | Entity-only core; C-T3.4 relabeling lemma (over completed traces; pins `N union B union E`, exclusions, weights, frontier; allocation canonicalization under C-T3.6, merging deferred), C-T3.5 on the exact unreduced representation, Text/Symbol equality retired; checks passed; four review rounds applied; approved (register step 3) |
+| 4 | [Bounded planning](04-bounded-planning.md), [reduced planning](04-reduced-planning.md), and [proof](04-planning-proof.md): soundness, completeness, costs, termination, and budgets; [guided search](04-guided-search.md), [estimators](04-estimators.md), and proofs ([search](04-guided-search-proof.md), [relaxation](04-relaxation-proof.md), [relevance](04-relevance-proof.md)) at the entry point; [walks](04-walks.md) and [proof](04-walks-proof.md) for a request over rooms | Entity-only core; search over the exact unreduced representation; T4.6 covers canonical search. Guided search and travel reviewed on paper (P6) |
 | 5 | [Execution](05-execution.md) and [proof](05-execution-proof.md): dispatch, commit boundary, actual result binding, continuation, observation sufficiency, replanning, and error boundaries | New construction over the core; D5.1 to D5.6, T5.1 to T5.4; O2 spec-level discharge; checks passed; reviewed and approved (register step 6) |
-| 6 | [Composition](06-composition.md), [proof](06-composition-proof.md), and [implementation correspondence](implementation-correspondence.md): named composition premises, the combined theorem, the deferred C2 form, and the coverage map | New construction; D6.1, D6.2 (Extension 1 form), T6.1 (C1), and the criterion-6 map; checks passed; reviewed and approved (register step 7); premise 2's entry case and T6.1's `Route` case pending review |
+| 6 | [Composition](06-composition.md), [proof](06-composition-proof.md), and [implementation correspondence](implementation-correspondence.md): named composition premises, the combined theorem, the deferred C2 form, and the coverage map | New construction; D6.1, D6.2 (Extension 1 form), T6.1 (C1), and the criterion-6 map; checks passed; reviewed and approved (register step 7); guided and travel cases reviewed |
 
 Maintain the [obligation register](obligations.md). An open obligation stays an
 explicit premise. Record the next section here so work can resume across sessions.
@@ -205,47 +197,19 @@ weights required by the documented claim. The
 remaining coverage must be tracked separately from specification approval and
 production conformance.
 
-## Resume point
+## Scope after review
 
-The Layer 0 rework is complete: Sections 1 through 6 are approved. Section 6
-(register step 7) added D6.1's five named premises (Sections 1 through 5
-applied; the search, D4.6 complete traversal or D4.9's entry under T4.7, the
-second pending review; O1; the D5.2 commit interval; the reference validator), D6.2's C2 pursuit form deferred to Extension 1, T6.1 (C1:
-ObservedSuccess implies goal truth in the terminal observation and a
-re-anchored modeled route at the returned cost, with the anti-strengthening
-limits as part of the claim), and the
-[implementation correspondence](implementation-correspondence.md) map with
-per-definition statuses and closure conditions.
-The L0.5 gate was decided at step 6: state is a product of gauge enums, so
-categorical tests are Extension 1 state-attribute gauges with equality atoms, and
-no Symbol or Text state slot exists.
-Sections 1 through 4 are rewritten to the core and approved. The step-4 rewrite resolved the
-`04-*.md` citations to C-numbering and dropped the Text/Symbol residue; old
-D3.7 (Text equality classes) and old T3.4 (Text representation) stay retired,
-with C-D3.7 (identity reduction conditions and the witness floor) and C-T3.4
-(the relabeling lemma) new under those numbers. D4.7 records the prefix-canonicalization continuation proof, discharged in
-C-T3.6's restricted form (written, pending review), and the merge congruence
-criterion, which stays open (register P4); the reference procedure uses neither.
-D4.8 is a reduced procedure that uses C-T3.6 under its premises, with its
-correspondence T4.6 (written, pending review). D4.9 is the planning entry
-point: it rejects a query that fails premise 1 and otherwise runs D4.11, a
-guided search over D4.8's successors with D4.10's estimator, which T4.7 and
-T4.8 prove sound and complete against D4.6 without the minimum (written,
-pending review).
-T6.1 stands on the approved rework for `Optimal`; its `Route` case rests on
-T4.7 and T4.8. Travel adds T4.9 and T4.10. The
-[travel corollary](06-composition-proof.md#t61-travel-corollary) is pending review.
-Section 5's continuation is revised, pending review: each step's witness is
-the last supporting successor rebased onto the world the step reads, so other
-actors may commit between turns, and a step with no successor at its witness
-is `Stale`. T6.1(2) then concludes a rebased route at the returned cost, and a
-route from the root when nothing commits between steps
-([rework register](rework-register.md)).
+C-T3.6 and T4.6 cover canonical allocation on completed routes under the
+frontier and gate assumptions. They grant no permission to merge nodes.
+The entry point uses T4.7 and T4.8 for guided search. T4.9 and T4.10 extend
+that argument to travel and knowledge rungs. None promises the cheapest
+route. C1 uses soundness of the selected labels and their exact cost.
 
-Section 4 proves bounded nominal route completeness and minimum supplied cost
-for the reference search, and soundness and completeness without the minimum
-for the entry point, with explicit exhaustion and errors. Execution must resolve actual Values and justify continuation from
-observed results and state; a modeled route does not guarantee its chosen outcome.
+The driver checks support at each dispatch and evaluates success over
+terminal perception. A quiet run from the original root requires a matching
+initial observation and frontier and no outside commit through the final read. The Rust driver accepts only
+canonical allocations and publishes bindings only after support. See the
+[map](implementation-correspondence.md) for the boundaries of this claim.
 
-Production implementation and further minimization follow review of the complete
-package. No package manager changes are part of this proof work.
+Extension 1 owns gauge planning and C2. A future node merge needs D4.7's
+congruence proof before use.

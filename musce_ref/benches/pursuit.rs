@@ -259,6 +259,7 @@ fn pursuit(c: &mut Criterion) {
                         ) {
                             Next::Action(action) => action,
                             Next::Complete(progress) => break progress,
+                            other => panic!("unexpected {other:?}"),
                         };
                         let mut out: Vec<StagedEvent> = Vec::new();
                         let result = SystemCtx::new(

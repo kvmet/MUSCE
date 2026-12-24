@@ -1,8 +1,6 @@
 # 4. Bounded planning
 
-> Status: rewritten over the approved Entity-only core; reviewed and approved,
-> except D4.4's Route result (revised for [guided search](04-guided-search.md),
-> pending review).
+> Status: Reviewed, including the guided entry point’s Route result.
 
 This section searches the nominal model from Sections 1 through 3 over the exact
 unreduced representation of C-D3.6. Its objective

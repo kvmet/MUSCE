@@ -1,11 +1,7 @@
 # 5. Execution (Layer 0)
 
-> Status: new construction (no pre-rewrite predecessor); reviewed and approved
-> (register step 6). Production correspondence remains open. The L0.5 gate is
-> resolved: state is a product of gauge enums, handled by Extension 1
-> state-attribute gauges and their equality atoms; no Symbol or Text state slot
-> exists, and Text is payload-only. D5.3's rebased witness, D5.6's `Stale`,
-> the reads between steps and travel execution are revised, pending review.
+> Status: Reviewed through D5.6, including travel execution. The
+> [production rules](#source-correspondence) require canonical allocations.
 
 A D4.4 `Optimal` or `Route` result certifies a nominal route, not its
 execution. This
@@ -232,63 +228,42 @@ sequence, and no claim about unobserved intermediate slots or future behavior.
 
 ## Source correspondence
 
-[perform.rs](../../../musce_action/src/perform.rs) `perform` is the single
-dispatch path. `validate_action` rejects a malformed grounding (arity, sort,
-registered symbol domain) as an error; then actor and Entity-input liveness, the
-gate, and guards run per attempt, matching D5.1 items 2 to 4 in order, and the
-symbol-input check admits no planner grounding under the Section 1 preamble.
-`validate_results` checks arity and sort only; the C-D3.5 Create freshness
-certificate is not enforced at commit by `perform`, but the driver's support
-test rejects a non-fresh result, because condition 1 compares it with the
-successor's frontier allocation.
+The [driver](../../../musce_agency/src/driver.rs) checks the live goal
+before each turn. An empty tail with a false goal requests another plan.
+Dispatch resolves the stored results first. A missing key is a planning
+error. The driver calls the shared `blocked` check with the current verdict
+and live witnesses. A failed liveness, gate or guard check returns
+`Next::Blocked(reason)`. An evaluation error stops the pursuit. Next come
+the exclusion check (`Next::Excluded(step)`, D5.1 item 5) and the successor
+check (`Next::Stale(step)` when none exists). All three interruptions
+discard the tail. Only `Next::Action` calls for a perform and record.
 
-The [planner](../../../musce_agency/src/plan.rs) returns routes of `PlannedAction`s
-whose inputs may be `ResultRef`s, bound during search by a modeled result store.
-The [driver](../../../musce_agency/src/driver.rs) keeps the route's
-`PlannedAction`s and an execution store (`Bindings`) that starts empty for each
-route. Before dispatch it resolves every input through the store (item 1); a
-reference with no binding stops the pursuit as
-`Progress::PlanError(MissingBinding)`. It then checks the resolved action against
-the exclusions (item 5): an excluded action is not performed, and the driver
-drops the tail and replans. Because items 2 to 4 run later in `perform`, an
-action failing both item 5 and an earlier item is reported as excluded; either
-way the driver replans. `record` of a commit binds each declared result from the
-actual tuple (D5.2); a tuple whose length or sorts do not fit the schema binds
-nothing and stops the pursuit as `Failed`.
+The [performer](../../../musce_action/src/perform.rs) validates the concrete
+action and checks liveness, gate and guards again. A contested or opaque
+handler can decline before writing. The driver excludes that action.
+A deterministic refusal, a refusal after a world write, a failed handler or
+malformed results are errors. The performer compares world revisions across
+the call, including in-place edits, resource insertion and removal. A failed
+commit can leave earlier writes in place. The pursuit stops without bindings.
 
-[driver.rs](../../../musce_agency/src/driver.rs) checks the goal against
-current perception before taking a step. An empty tail with a false goal
-requests another plan. `record` of a refusal drops the tail and, for a handler's
-refusal (`Refusal::Resolution`) alone, excludes the refused action, and `record` of an error drops the tail and stops the pursuit as
-`Failed` without exclusion, matching D5.5. `record` runs the D5.3 support test
-against successors computed at dispatch (`StateRegistry::successors`,
-`Node::expected`) over the dispatch world, read back through the world's
-write journal from a `Baseline` taken at dispatch
-([state/observation.rs](../../../musce_action/src/state/observation.rs)). The
-journal holds each written slot's prior value, so the test reads only written
-slots; a differential test holds it equal to a full-world scan. An unsupported
-commit stops the pursuit as `Progress::Mismatch`. The witness node is D5.3's:
-the live world at dispatch (`Node::new` in `Driver::dispatch`), with the
-driver's store resolving the step's inputs. A step whose successors at
-dispatch are empty is not performed, and the driver replans: D5.3's `Stale`.
-The driver tests this before `perform` checks D5.1 items 2 to 4, so a step
-that fails one of those and also has no successor is reported as stale, not
-blocked; either way the driver replans. The retry cap (`MAX_REPLANS`) is app
-policy as D5.5 allows.
+The [manager](../../../musce_agency/src/manager.rs) dispatches, performs
+and records on the same turn with no intervening commit. Other users of the
+split driver API must maintain that interval. The driver builds successors
+over the live dispatch read. The [journal check](../../../musce_action/src/state/observation.rs)
+compares actual results, frontier, liveness, every native relation and
+registered stored components with those successors. Links and loci follow
+from those reads. A mismatch stops the pursuit. Bindings become visible to
+the next step only after support succeeds.
 
-The mutate phase is infallible once run
-([mutations.md](../../architecture/mutations.md)), but the handler mutates before
-validation, so refusal and error can follow mutation. A primitive create cannot
-leave a partial entity: `alloc_id` (world.rs) fails on `IdSpaceExhausted` before
-it advances the frontier or spawns. A compound handler can still leave an earlier
-step's mutation behind when a later step fails, which D5.2 permits: stopping and
-withholding bindings, not rollback. The [map](implementation-correspondence.md)
-records these and the handler duty.
-`PerformError`, `Refusal`, and `PerformOutcome` (perform.rs) cover much of D5.6:
-production `Refused(DeadActor)`, `Refused(DeadInput)`, `Refused(Gate)`, and
-`Refused(Guard)` correspond to D5.1 `Blocked`, a non-deterministic handler
-refusal (`Refusal::Resolution`) to D5.2 `Refused`, and a Deterministic handler
-refusal (`PerformError::DeterministicRefusal`) or a handler's reported commit
-failure (`PerformError::HandlerFailed`) to a D5.2 `Error`, not a refusal. The
-driver adds `Progress::Mismatch` for an unsupported commit; `Stale` has no
-`Progress` of its own, because the driver replans.
+Rust accepts a subset of C-D3.5 at execution. A planned handler must allocate
+each Create result in effect order from the live frontier, with no temporary
+allocations. A temporary that dies within the commit still moves the frontier.
+The driver rejects that commit even when unrestricted D5.3 could support it.
+C-T3.6 preserves the existence of a planning route. It does not identify
+different allocation certificates at execution.
+
+A false final goal starts another plan. `Progress::Abandoned` requires a
+complete request with no accepted route. `Exhausted` reports the meter
+cutoff and `ReplanLimit` the retry cap. The driver publishes progress to
+its caller. The reference validator also carries the terminal observation
+and its witness. See the [map](implementation-correspondence.md).

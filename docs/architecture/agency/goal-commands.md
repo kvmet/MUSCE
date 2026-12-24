@@ -44,6 +44,8 @@ its `pursue` system and ends each trip that is over:
   `say`, or one that was refused, leaves it running.
 - **Arrived.** The actor is home: "You are home."
 - **No route.** The pursuit is abandoned: "You can't find your way home."
+- **Budget spent.** "You run out of time to plan your way home."
+- **Replan limit.** "You give up trying to get home."
 - **Stopped.** A handler broke its contract and the manager logged the error:
   "Something stops you on your way home."
 - **The connection closed.** The manager ends the pursuit (below).
@@ -90,7 +92,7 @@ player's pursuit uses the player's capabilities, as a typed command does.
 - A pursuit with no principal runs under the verdict `Manager::run` takes, so
   NPCs keep the app's chosen verdict.
 - `Manager::principals` lists each pursuit with a principal and its connection.
-- `Manager::state` reports whether a pursuit runs, was abandoned, or stopped,
+- `Manager::state` reports the pursuit state and the reason planning ended,
   so a player's trip never stops in silence.
 
 ## Tests

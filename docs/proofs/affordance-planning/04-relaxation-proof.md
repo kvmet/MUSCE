@@ -1,7 +1,6 @@
 # 4. Relaxation proof
 
-> Status: written, pending review (planning rework register, "Guided search at
-> the entry point" and "Relevant groundings"). Not machine checked: T4.8 is
+> Status: reviewed. Not machine checked: T4.8 is
 > outside the Lean target ([gate](README.md#lean-completion-gate), obligation
 > P6).
 

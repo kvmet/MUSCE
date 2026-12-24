@@ -30,7 +30,7 @@ bench in a lower crate can't see the real verbs or systems.
 | `tick_work` | `musce_ref` | What does one simulation tick cost when no one is typing (the system pipeline running over the seed)? |
 | `index_query` | `musce_ref` | When does a maintained secondary index (the spatial `near`) beat a naive full scan, and at what world size do they cross? |
 | `plan_search` | `musce_agency` | Which axis drives the forward planner's cost (Known values, horizon, schemas the goal cannot use, independent subgoals), and how does the commit check grow with the world? |
-| `pursuit` | `musce_ref` | What does one replan cost over the reference vocabulary as a room fills, or as three rooms fill when the route crosses them, and what does a whole performed pursuit cost as the world grows? |
+| `pursuit` | `musce_ref` | What does one replan with metered goal assignments cost over the reference vocabulary as a room fills, or as three rooms fill when the route crosses them, and what does a whole performed pursuit cost as the world grows? |
 
 ## Running them
 

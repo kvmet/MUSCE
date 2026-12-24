@@ -29,7 +29,9 @@ refused. The horizon bounds levels per query. All queries share one budget.
 | Request result | Driver |
 |---|---|
 | a route | its steps' `PlannedAction`s become the route tail, with an empty result store |
-| no route, or the budget runs out | `Progress::Abandoned` |
+| no accepted route after complete search | `Progress::Abandoned` |
+| search budget spent | `Progress::Exhausted` |
+| request limit reached | `Progress::ReplanLimit` |
 | `PlanError` | `Progress::PlanError`; the next `next` returns `Progress::Failed` |
 
 The planner admits no gauge vocabulary, so a gauge goal is
@@ -55,14 +57,14 @@ modeled. The resolved `Action` is what the turn performs:
 
 | Resolution | Driver |
 |---|---|
-| every input resolves, action not excluded | yields `Next::Action` |
-| a reference has no binding | `Progress::PlanError(MissingBinding)`; the next `next` returns `Progress::Failed` |
-| the resolved action is excluded | not performed; drops the tail and replans |
-| the action has no modeled successor at the live world | not performed; drops the tail and replans |
+| missing reference | `Progress::PlanError(MissingBinding)` |
+| dead actor or input, denied gate or false guard | `Next::Blocked(reason)` |
+| resolved action excluded | `Next::Excluded(step)` |
+| no successor at the live world | `Next::Stale(step)` |
+| checks pass | `Next::Action(action)` |
 
-`perform` then validates the inputs against the signature, and a missing or
-destroyed entity blocks the action before gate or guard evaluation; execution
-performs no grammar interpretation or entity name resolution.
+The first failing check wins. Only `Action` creates a pending step.
+The performer validates the action and checks liveness, gate and guards again.
 
 The caller passes the perform result to `Driver::record` unchanged, with the
 world right after the commit, so the classification lives in one place:
@@ -101,13 +103,13 @@ plus each successor's results and `Expected` writes. `record` then requires the
 committed world to agree with one successor:
 
 1. the actual results equal the successor's modeled results;
-2. every registered relation target, stored component, and liveness read equals
-   the dispatch-time world with the successor's writes applied;
+2. every native relation, registered stored component and liveness read
+   agrees, including relations only a cascade uses;
 3. the frontier equals the successor's frontier.
 
 Locus and the identity and relation-link components are functions of those
-reads, so they agree whenever the primitive reads do. A step with several
-successors (an unpinned relation target) is supported by any one of them.
+reads, so they agree whenever the primitive reads do. Handlers must create results in effect order
+without temporary allocations. The driver checks the canonical frontier.
 
 The witness node of each step is the live world at its dispatch: D5.3's
 witness, the previous step's supported successor rebased onto the world the
@@ -135,18 +137,7 @@ step's dispatch and `record` run in the same tick.
 
 ## Replan on a refusal
 
-The planner is a proposer. A symbolic route may be invalidated by:
-
-- another actor changing the world;
-- an entity input being destroyed before its turn;
-- a stochastic or contested outcome;
-- stale or incomplete beliefs.
-
-The planner and the mutation path share relation invariants such as acyclicity.
-An opaque execution-only rule is permitted only on an `Opaque` affordance, which
-never plans.
-
-On a refusal, the driver:
+A block, exclusion, stale step or refusal drops the tail. On a refusal, the driver:
 
 1. records the step's exact action in an exclusion set, if a handler refused it;
 2. reads the current live world and the app's current knowledge;
@@ -164,8 +155,8 @@ action of the same affordance remains available.
 
 The engine has no model of a wrong belief. The app's knowledge policy decides
 what the actor believes after a refusal; the manager asks it again at each
-replan. A belief the app never corrects repeats the refusal until the replan
-cap ends the pursuit.
+replan. An uncorrected belief can keep blocking the same action until the
+driver reports `ReplanLimit`.
 
 Committed earlier steps are not rolled back. Their effects are already part of
 world truth, so the replacement route begins from the partial result.
@@ -174,23 +165,24 @@ world truth, so the replacement route begins from the partial result.
 
 Each handler refusal adds a distinct action to the exclusion set. Known values
 are finite and knowledge-scoped, and each replan is bounded by its horizon and
-budget. `MAX_REPLANS` (64) bounds the rest: a refusal that excludes nothing,
-and a step with no successor at the live world. `Driver::refresh` clears the
+budget. `MAX_REPLANS` (64) also bounds retries after a block, exclusion or
+stale step. `Driver::refresh` clears the
 exclusions and the replan count; the planning manager calls it only for a
 staleness replan, so each refresh starts a new bounded run.
 
 The driver therefore reports:
 
 ```text
-Progress = Achieved | Abandoned | Failed | GoalError(GoalError)
+Progress = Achieved | Abandoned | Exhausted | ReplanLimit | Failed | GoalError(GoalError)
          | PlanError(PlanError) | Mismatch(StepId)
 ```
 
 Before each turn the driver checks the goal with `evaluate_goal`: it validates the
 whole goal with the check registration runs on guards, then evaluates it with its
 Entity locals ranging over the live known entities. An already-satisfied goal
-produces an empty route and `Achieved`. Exhausting every route produces
-`Abandoned`. A perform error produces `Failed`. A goal that fails validation or a
+produces `Achieved`. A completed request with no accepted route produces
+`Abandoned`. A meter cutoff produces `Exhausted`. A perform error produces
+`Failed`. A goal that fails validation or a
 read produces `GoalError`, never a false goal. A failed pursuit stays failed: every
 later turn returns `Failed`.
 
@@ -248,13 +240,14 @@ loop {
             let result = perform_through_context(action);
             pursuit.record(registry, world, &result);
         }
+        Next::Blocked(_) | Next::Excluded(_) | Next::Stale(_) => continue,
         Next::Complete(progress) => break progress,
     }
 }
 ```
 
-A scheduler splits each `next` into `turn`, which returns `None` when the
-pursuit needs a route, and `plan`, which charges the meter the scheduler passes.
+The scheduler passes the current verdict to `turn` and the meter to `plan`.
+A turn returns `None` when the pursuit needs a route.
 
 The caller owns scheduling and execution authority. The generic pursuit sees the
 canonical registry and world only while proposing a turn; it never receives an
