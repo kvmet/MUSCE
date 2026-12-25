@@ -70,6 +70,15 @@ impl Domain<'_> {
 }
 
 impl StateRegistry {
+    /// Validate a request filter even when search will never reach this schema.
+    pub fn validate_result_constraint(
+        &self,
+        formula: &Formula,
+        schema: &AffordanceSchema,
+    ) -> Result<(), String> {
+        crate::perform::validate_result_constraint(formula, schema, self)
+    }
+
     /// Visit predictions for an applicable action. Break stops all nested choices immediately.
     pub fn visit_successors<'w>(
         &self,
@@ -207,7 +216,9 @@ impl Prediction<'_, '_> {
         for formula in constraints.into_iter().flatten() {
             meter.charge_n(formula.locals().len() as u64)?;
             meter.charge_n(formula.conditions().len() as u64)?;
-            crate::perform::validate_result_constraint(formula, schema, state).map_err(invalid)?;
+            state
+                .validate_result_constraint(formula, schema)
+                .map_err(invalid)?;
         }
         Ok(())
     }

@@ -80,8 +80,8 @@ never matches prose names or invokes an opaque predicate implementation.
 the root and all of its post-transition containment descendants.
 
 For measures, a directional effect promises strict progress in the required
-orientation, not a magnitude or exact landing. The planner admits no gauge
-condition or effect.
+orientation, not a magnitude or exact landing. The [X1 query](planner.md#layer-1-query) accepts gauge
+conditions and effects.
 
 ## Identity through repeated terms
 

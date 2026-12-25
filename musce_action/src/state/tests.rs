@@ -557,21 +557,24 @@ fn metered_evaluation_charges_each_local_candidate() {
             exists: false,
         }],
     );
-    // No live entity satisfies the condition, so all 3 candidates are tried:
-    // 3 candidate bindings + 3 condition reads = 6 units.
-    let run = |budget| {
+    let run = |domain, budget| {
         state.evaluate_metered(
             &formula,
             &schema,
             &action,
             None,
             &world,
-            WitnessDomain::Live,
+            domain,
             &mut Meter::new(budget),
         )
     };
-    assert_eq!(run(6), Ok(false));
-    assert_eq!(run(5), Err(Abort::Exhausted));
+    // All three identities are scanned, bound and tested.
+    assert_eq!(run(WitnessDomain::Live, 9), Ok(false));
+    assert_eq!(run(WitnessDomain::Live, 8), Err(Abort::Exhausted));
+    let absent = [EntityId(world.next_id())];
+    let known = WitnessDomain::LiveKnown(&absent);
+    assert_eq!(run(known, 1), Ok(false));
+    assert_eq!(run(known, 0), Err(Abort::Exhausted));
 }
 
 #[test]

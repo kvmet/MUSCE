@@ -10,8 +10,8 @@
 > planning manager holds each actor's pursuit across ticks,
 > one turn per tick, and plans queued replans within a per-tick budget. A
 > request plans over what the actor perceives, then over each wider rung of
-> knowledge, and any step may walk to the room where it applies. Gauge
-> vocabulary does not plan.
+> knowledge, and any step may walk to the room where it applies. The separate
+> [X1 query](planner.md#layer-1-query) plans with gauges and action goals.
 
 Agency lets an entity pursue a world-state goal through the same affordances a
 player uses. It adds selection and planning, not a second mutation or rule path.
@@ -72,8 +72,8 @@ Exists            ↔ Create / Destroy
 Relation kinds, component ids, gauge ids, and qualitative-region ids are open app
 vocabulary. Arbitrary semantic predicate callbacks are excluded because no
 declared effect says how an action changes their answer. Relation and locus slots
-are functional, so assignment and interference are explicit. The planner admits
-no gauge row (Extension 1).
+are functional, so assignment and interference are explicit. The X1 query admits
+gauge tests and effects.
 
 Creation writes a fresh result parameter. The planner models `Create` by
 allocating at the world's frontier, and a later step may take that result as an
@@ -132,7 +132,7 @@ non-enumerable text must be supplied and is never invented by the planner.
 
 ## Planning and execution
 
-The planner searches forward from the world. At each modeled node it forms every
+The Layer 0 planner searches forward from the world. At each modeled node it forms every
 applicable label: each admitted affordance with each tuple of Known values and
 earlier results, checked by the same liveness, gate, and guard function the
 performer runs. Each label's canonical successors apply its declared effects to
@@ -154,9 +154,9 @@ and true guards require a deterministic affordance to commit; refusal after that
 a contract violation, reported as an error. A contested failure triggers
 replanning from live state. A perform error stops the pursuit without replanning.
 [Direct predictions](../affordance-contracts.md#modeled-state) can bind
-ordinary results from app candidates. Search admits guarantees alone and
-requires Create for every result.
-Opaque affordances and schemas with creation templates stay outside planning.
+ordinary results from app candidates. Layer 0 admits guarantees alone and requires Create for every result.
+X1 also searches over intent, ordinary results and templates. Both planners
+exclude opaque affordances.
 A completed search with no route lets a drive give up a goal. Exhaustion
 and the replan limit report separate outcomes.
 
@@ -171,7 +171,7 @@ choice. This keeps authority and causal responsibility explicit.
 [Gauges](../gauges.md) expose named values from live or modeled observations.
 Measures support ordered comparisons and strict directional effects.
 Attributes support equality and inequality. Direct successors model gauge
-effects. The planner still excludes gauge conditions and effects.
+effects. The X1 query uses these successors.
 
 State about a relationship is represented on a reified relationship entity. For
 example, an attitude entity relates an owner to a subject and carries an
@@ -257,7 +257,7 @@ renderer projects them.
 
 ## Deferred
 
-- Gauge planning (Extension 1).
+- X1 pursuit and execution.
 - Unbound finite-symbol input enumeration with the first planned affordance that
   requires it.
 - The truth rung, a memory cap, and remembered components; see

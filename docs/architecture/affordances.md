@@ -73,7 +73,8 @@ The outcome ID stays inside the engine and app.
 
 An ordinary role has no predicted Create. A schema can attach a
 `with_result_constraint` formula to filter candidate tuples on the
-predecessor. Only [prediction](affordance-contracts.md#modeled-state)
+predecessor. Both declaration and request filters require at least one ordinary
+Entity result, including when the formula is empty. Only [prediction](affordance-contracts.md#modeled-state)
 uses this filter. The handler chooses the actual result.
 
 ## Rust-embedded affordance description language
@@ -236,7 +237,7 @@ Activation and spawn check targets. A fresh controller has no controlled
 descendants, so a template cannot initialize Focus. Only opaque gauges accept
 `.opaque(gauge, region)` defaults. The live reader uses actual world data.
 [Direct successors](affordance-contracts.md) use defaults for prediction.
-The planner still excludes schemas with templates. The proposed
+The Layer 0 planner excludes schemas with templates. The
 [X1 admission rule](../proofs/affordance-planning/x1-02-transitions.md#x1-d23-prediction-frame)
 accepts a template link as the target for a presence clause on its Create role.
 

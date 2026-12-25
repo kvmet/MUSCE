@@ -268,6 +268,11 @@ impl<'w> Node<'w> {
 }
 
 impl<'w> Node<'w> {
+    /// The first unallocated identity in this modeled state.
+    pub fn frontier(&self) -> u64 {
+        self.frontier
+    }
+
     /// The node that reads exactly as `world`.
     pub fn new(world: &'w World) -> Self {
         Node {

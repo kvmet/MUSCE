@@ -157,22 +157,19 @@ the Create bindings. An ordinary role has no Create. Two ordinary roles
 may return the same ID or alias a Create, an input or an earlier result.
 Keep nonlive IDs. Only an explicit condition or effect can require liveness.
 
-**Production domains.** For an applicable action the app supplies one
-finite deterministic stream per ordinary role. The provider sees the
-role, action with resolved inputs, modeled predecessor and registered
-readers, known IDs and the Create bindings. The app decides which hidden
-items the actor might find. Predicting a result makes a `ResultRef`
-available for subsequent steps without extending Known. A missing provider
-or an empty domain rules out this action. Search completeness with these
-restrictions is relative to the supplied domains.
+**Production domains.** The app supplies one finite deterministic stream
+per ordinary role. Providers see the role, resolved action, predecessor,
+registered readers, known IDs and Create bindings. Missing providers and
+empty domains rule out the action. Completeness is relative to these domains.
+Later steps can use a predicted `ResultRef` without extending Known.
 
-**Joint filters.** Check the declaration and request formulas in that order
-on the predecessor with the whole tuple bound. Apply X1-D1.4 with Entity
-terms and locals, extending formula scope to active predicted roles only.
-Validate both filters before requesting candidates. A Create ID can be
-compared but has no predecessor reading. The witness mask limits locals
-independently of candidate knowledge. Each formula has its own locals.
-Neither filter is a dispatch guard or a promise about the handler.
+**Joint filters.** Production requires an ordinary Entity result for either
+filter, even an empty formula. Omitted filters pass. Validate both before
+requesting candidates. Check declaration then request on the predecessor
+with the whole tuple bound. Use X1-D1.4 with Entity terms and separate locals
+per formula. Only active predicted roles are in scope. The witness mask limits
+locals independently of candidate knowledge. A Create ID can be compared but
+has no predecessor reading. Neither filter guards dispatch or promises an outcome.
 
 **Order and work.** Rust allocates canonical Create IDs. Visit ordinary
 roles in guarantee order followed by the remaining intent roles. Preserve

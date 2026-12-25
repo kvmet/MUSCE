@@ -1,0 +1,128 @@
+//! X1-D2.5 through D2.7. Search over canonical predictions, one occurrence per edge.
+
+use std::collections::BTreeMap;
+use std::num::NonZeroUsize;
+
+use musce_action::schema::{
+    Action, ActionResults, AffordanceId, Formula, ParameterId, PartialAction, Value,
+};
+use musce_action::state::{Node, ResultRequest, WitnessDomain};
+use musce_action::{AffordanceRegistry, Verdict};
+use musce_core::EntityId;
+
+use super::{Bindings, PlannedAction, ResolutionPolicy};
+
+mod edges;
+mod search;
+mod validate;
+
+pub enum Goal<'q> {
+    State(&'q Formula),
+    Perform {
+        action: &'q PartialAction,
+        constraint: &'q Formula,
+        witnesses: WitnessDomain<'q>,
+    },
+}
+
+/// Entity arguments and fixed payloads each follow input slot order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Label {
+    pub planned: PlannedAction,
+    pub payload: Box<[Value]>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+    pub label: Label,
+    pub action: Action,
+    pub results: ActionResults,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Route {
+    pub steps: Vec<Step>,
+    pub cost: u64,
+}
+
+#[derive(Clone)]
+pub struct Point<'w> {
+    pub node: Node<'w>,
+    pub bindings: Bindings,
+}
+
+/// Prices must be invariant under X1-T2.4 relocation. Estimates only affect order.
+pub trait Costs {
+    fn weight(
+        &self,
+        snapshot: &Node<'_>,
+        prefix: &[Step],
+        label: &Label,
+        before: &Point<'_>,
+        after: &Point<'_>,
+    ) -> Result<u64, String>;
+
+    fn steps_remaining(&self, _prefix: &[Step], _point: &Point<'_>) -> Result<u64, String> {
+        Ok(0)
+    }
+}
+
+impl Costs for super::Unit {
+    fn weight(
+        &self,
+        _: &Node<'_>,
+        _: &[Step],
+        _: &Label,
+        _: &Point<'_>,
+        _: &Point<'_>,
+    ) -> Result<u64, String> {
+        Ok(1)
+    }
+}
+
+pub struct Query<'q> {
+    pub registry: &'q AffordanceRegistry,
+    pub snapshot: &'q Node<'q>,
+    pub goal: Goal<'q>,
+    pub horizon: usize,
+    pub costs: &'q dyn Costs,
+    pub actor: EntityId,
+    pub verdict: &'q Verdict,
+    pub policy: ResolutionPolicy,
+    pub known: BTreeMap<(AffordanceId, ParameterId), Vec<EntityId>>,
+    pub witness: WitnessDomain<'q>,
+    pub excluded: Vec<Action>,
+    pub results: BTreeMap<AffordanceId, ResultRequest<'q>>,
+    pub default_step_cost: u64,
+    pub max_plans: Option<NonZeroUsize>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    pub search: u64,
+    pub improvement: u64,
+    pub engine: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stop {
+    Empty,
+    Bound,
+    Cap,
+    Engine,
+    Search,
+    Improvement,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Answer {
+    Found(Route, Stop),
+    NoRoute,
+    Exhausted(Stop),
+}
+
+struct Entry<'w> {
+    point: Point<'w>,
+    route: Route,
+    incoming: bool,
+}

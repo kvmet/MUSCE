@@ -99,9 +99,9 @@ agreed design.
 | Part | Status | Scope and limits |
 | --- | --- | --- |
 | 1. [State vocabulary and evaluation](x1-01-state-and-evaluation.md) | Reviewed in Rust and Lean | Check reader conformance before using X1-T2.4. |
-| 2A. [Action goals](x1-02-planning.md#x1-d25-queries-edges-and-goals) and [selection](x1-02-transitions.md#x1-d21-two-uses-of-a-declaration) | Both reviewed in Lean. Selection reviewed in Rust. | Rust accepts state goals only. |
+| 2A. [Action goals](x1-02-planning.md#x1-d25-queries-edges-and-goals) and [selection](x1-02-transitions.md#x1-d21-two-uses-of-a-declaration) | Reviewed in Lean and Rust | The Rust X1 query supports state and Perform goals. |
 | 2B. [Transitions](x1-02-transitions.md) | Rust binds ordinary roles and checks fixed inputs and gauges. Lean proves [allocation and result enumeration](lean-coverage.md#x1-allocation-and-results), [native enumeration](lean-coverage.md#x1-native-construction) for supplied bindings, [fixed input construction](x1-02-transitions.md#fixed-input-construction), [joint gauge enumeration](x1-02-transitions.md#joint-gauge-enumeration) and [reader preservation](lean-coverage.md#x1-reader-dependencies) for equal inputs. [X1-T2.1](x1-02-transitions.md#x1-t21-exact-successors-and-frame) and [X1-T2.2](x1-02-transitions.md#x1-t22-preservation-of-core-predictions) are reviewed in Lean. | [X1-D3.3](x1-03-execution.md#x1-d33-resolution-and-publication) checks fixed inputs and active roles. |
-| 2C. [Search and cost](x1-02-planning.md) | X1-T2.3 reviewed in Lean | [Canonical allocation](x1-02-planning.md#x1-t24-canonical-allocation-is-conditional) is next in Lean. Rust correspondence remains open. |
+| 2C. [Search and cost](x1-02-planning.md) | Reviewed through X1-T2.4 in Lean and Rust | [Canonical allocation](x1-02-planning.md#x1-t24-canonical-allocation-is-conditional) requires app conformance. |
 | 3A. [Action completion](x1-03-execution.md#x1-d34-achievement-and-continuation) | Reviewed on paper | A matching valid commit completes one request before cleanup. |
 | 3B. [Conditional exclusions and revalidation](x1-02-continuation.md) | Reviewed on paper | Replay uses actual bindings. A cutoff discards the tail. |
 | 3C. [Execution](x1-03-execution.md) and [proofs](x1-03-proof.md) | Reviewed on paper | O2, C1 and the C2 progress bound under interference. |
@@ -110,7 +110,7 @@ See the [remaining obligations](obligations.md#extension-1).
 
 ### Action goals
 
-> Status: [X1-D2.5](x1-02-planning.md) is reviewed in Lean. Rust accepts state goals only.
+> Status: [X1-D2.5](x1-02-planning.md) is reviewed in Lean and Rust.
 
 Support `Perform(action)` alongside state goals. The planner can find the
 prerequisites, but satisfying the guards alone leaves the action undone.
@@ -128,7 +128,7 @@ Guards apply to every use. A constraint such as `Distinct(item, favourite)`
 applies to this request.
 
 The [tell verb](../../../musce_ref/src/verbs/social.rs) has no action schema.
-The [Rust planner](../../../musce_agency/src/plan.rs) excludes Text inputs.
+The [X1 query](../../../musce_agency/src/plan/x1.rs) accepts supplied Text and Symbol inputs on the requested final edge.
 
 A matching action completes one `Perform` request on any valid committed
 resolution, including a gameplay failure or an unlisted outcome allowed

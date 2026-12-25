@@ -535,7 +535,7 @@ impl StateRegistry {
     }
 
     /// `evaluate` under a work budget and over a chosen Entity witness domain:
-    /// Charge each condition and candidate. Gauge formulas also pay for
+    /// Charge each Entity scan, condition and candidate. Gauge formulas also pay for
     /// validation, reader dependencies and query membership.
     #[allow(clippy::too_many_arguments)]
     pub fn evaluate_metered<S: StateReads + ?Sized>(
@@ -598,7 +598,7 @@ impl StateRegistry {
                 )? {
                     Some(values) => values,
                     None => {
-                        if outcome.is_some() || formula.reads_gauge() {
+                        if local.sort() == &ValueSort::Entity {
                             meter.charge_n(match domain {
                                 WitnessDomain::Live => reads.live_scan_cost(),
                                 WitnessDomain::LiveKnown(known) => known.len() as u64,

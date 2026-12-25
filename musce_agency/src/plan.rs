@@ -24,6 +24,7 @@ mod guided;
 #[cfg(test)]
 mod tests;
 mod walk;
+pub mod x1;
 
 pub use walk::{Knowledge, KnowledgePolicy, Request, Rung};
 
@@ -135,8 +136,10 @@ pub enum PlanError {
     Successor(SuccessorError),
     /// A route's cost does not fit in `u64`.
     CostOverflow,
-    /// The goal fails the guard vocabulary check or reads outside Layer 0.
+    /// A goal or prediction filter is invalid for this query.
     InvalidGoal(String),
+    RankOverflow,
+    Callback(String),
     /// A Known set's key names no Entity input of a registered affordance.
     InvalidKnown {
         affordance: AffordanceId,

@@ -109,7 +109,7 @@ These hold across every subsystem:
   by every reference affordance.)*
 - [gauges.md](gauges.md) covers measures, attributes, fixed fields and
   reader dependencies. Direct successors model opaque and derived changes.
-  Reference Health and inventory Load are built. Gauge search remains deferred.
+  Reference Health and inventory Load are built. The X1 query supports gauge search.
 - [offers.md](offers.md): opt-in discovery for examination and pointing,
   private inputs derived from guards, candidate choices, entity visibility,
   public result fields and the generic perform wire shape. *(Built.)*
@@ -118,7 +118,8 @@ These hold across every subsystem:
   knowledge-scoped input binding, and performing routes with replanning.
   *(Categorical planner, arbiter, pursuit driver, planning manager, travel
   across rooms, belief roots, routes through created results, and the
-  reference app's memory and search built; gauge planning deferred; the command queue and `go home` built.)*
+  reference app's memory and search built. The X1 query supports gauge planning.
+  The command queue and `go home` are built.)*
 - [networking-and-sessions.md](networking-and-sessions.md): transports behind one
   `Connection`, input modes, and the session/control model (embodiment vs modal
   overlay, the account floor, staff multi-puppet). *(Built: bounded raw TCP and

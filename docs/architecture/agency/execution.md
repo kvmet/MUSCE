@@ -37,7 +37,7 @@ refused. The horizon bounds levels per query. All queries share one budget.
 | request limit reached | `Progress::ReplanLimit` |
 | `PlanError` | `Progress::PlanError`; the next `next` returns `Progress::Failed` |
 
-The planner admits no gauge vocabulary, so a gauge goal is
+The driver's Layer 0 planner admits no gauge vocabulary, so a gauge goal is
 `PlanError::InvalidGoal`.
 
 ## Resolving a step
@@ -208,7 +208,7 @@ action inputs and guards against the live world.
 
 ## Gauge steps
 
-The planner excludes gauge effects. The [effect oracle](../affordance-contracts.md#behavioral-oracles)
+The driver's Layer 0 planner excludes gauge effects. The [effect oracle](../affordance-contracts.md#behavioral-oracles)
 checks promised shifts in tests. A shift requires defined readings before
 and after the commit and strict movement in the promised direction.
 

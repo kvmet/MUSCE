@@ -62,8 +62,7 @@ impl StateRegistry {
                 Err(Abort::Error(_)) => return Ok(None),
                 Err(Abort::Exhausted) => return Err(Abort::Exhausted),
             };
-            if (outcome.is_some() || formula.reads_gauge())
-                && value.is_some()
+            if value.is_some()
                 && let WitnessDomain::LiveKnown(known) = domain
             {
                 meter.charge_n(known.len() as u64)?;

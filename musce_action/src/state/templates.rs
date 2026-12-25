@@ -61,6 +61,12 @@ pub struct RegisteredTemplate {
 }
 
 impl RegisteredTemplate {
+    pub fn link_targets(&self) -> impl Iterator<Item = (&RelationId, EntityId)> {
+        self.links
+            .iter()
+            .map(|(relation, link)| (relation, link.target))
+    }
+
     pub(super) fn components(&self) -> impl Iterator<Item = &ComponentId> {
         self.components.keys()
     }

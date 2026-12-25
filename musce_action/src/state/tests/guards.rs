@@ -347,20 +347,24 @@ fn a_fixed_local_charges_its_read_and_one_candidate() {
         }],
     );
     let action = Action::new(AffordanceId::new("test").unwrap(), actor, Vec::new());
-    let run = |budget| {
+    let run = |domain, budget| {
         registered.state.evaluate_metered(
             &formula,
             &schema(Vec::new()),
             &action,
             None,
             &world,
-            WitnessDomain::Live,
+            domain,
             &mut Meter::new(budget),
         )
     };
     // The shortcut and the condition each visit the room once.
-    assert_eq!(run(5), Ok(true));
-    assert_eq!(run(4), Err(Abort::Exhausted));
+    assert_eq!(run(WitnessDomain::Live, 5), Ok(true));
+    assert_eq!(run(WitnessDomain::Live, 4), Err(Abort::Exhausted));
+    let ids = [actor, room];
+    let known = WitnessDomain::LiveKnown(&ids);
+    assert_eq!(run(known, 7), Ok(true));
+    assert_eq!(run(known, 6), Err(Abort::Exhausted));
 }
 
 /// A drawn world, the changes a node makes to it, and a one-guard schema

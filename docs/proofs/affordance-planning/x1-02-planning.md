@@ -1,7 +1,7 @@
 # X1 Section 2. Action goals and bounded planning
 
-> Status: Reviewed on paper. X1-T2.3 is reviewed in Lean.
-> The Lean proof of X1-T2.4 and Rust correspondence remain open.
+> Status: Reviewed on paper, in Lean and in Rust through X1-T2.4.
+> Canonical allocation depends on the app's callback laws.
 
 Use the [predictions](x1-02-transitions.md) over [X1 state](x1-01-state-and-evaluation.md).
 The reference objective remains a cheapest modeled route within the horizon.
@@ -241,6 +241,23 @@ checks actor exclusions, invalid filters, validation work, repeated gauge
 clauses, payloads, goal forms, ties, duplicate keys, publication cutoffs,
 simultaneous exhaustion and errors during improvement.
 
+[Transport](../../../proofs/Planning/Transport.lean) proves that the
+template seed, native repairs, fixed fields, opaque choices and derived
+readings move together. `Laws` states the fixed-name and callback premises
+for each permitted permutation. The reader premise compares one reader
+given corresponding dependency answers. `reads` derives equality at all
+ranks. `allow`, `request` and `filters` transport the actual formulas.
+The app supplies the action on typed fixed fields and the behavior of
+callbacks, including ordinary candidate membership.
+
+[Canonical](../../../proofs/Planning/Canonical.lean) uses the X1 edge
+relation and the same observable points as X1-T2.3. `collect` gathers
+distinct births over the entire route. `compact_edge` uses the chosen
+permutation and a compacted frontier. `Stable` compares individual edge
+prices. `x1_t2_4` proves equivalence of successful traces at each fixed
+label sequence and cost. The theorem concerns the semantic graph.
+It does not compare ranks, work or cutoff answers.
+
 ## Evidence and limits
 
 Run `python3 docs/proofs/affordance-planning/checks/x1_transitions.py` and
@@ -260,7 +277,9 @@ checks passed on these domains.
   Fixtures exercise payloads, provenance, cutoffs on a coarse test meter,
   duplicate keys, improvement errors and 79 cases of transported bindings.
 
-The [Rust planner](../../../musce_agency/src/plan.rs) still uses Layer 0
-admission and [prices before expansion](../../../musce_agency/src/plan/guided.rs).
-These checks cover neither app callbacks nor Rust. The Layer 0 estimator
-cuts and travel compression need separate X1 proofs before reuse.
+The [Rust X1 query](../../../musce_agency/src/plan/x1.rs) uses canonical
+allocation. [Planner tests](../../../musce_agency/src/plan/tests/x1.rs)
+exercise both goals, payloads, templates, ordinary references, per-successor
+costs, cutoff boundaries and errors. App callbacks still owe the transport
+premises. Layer 0 estimator cuts and travel compression need separate X1
+proofs before reuse.

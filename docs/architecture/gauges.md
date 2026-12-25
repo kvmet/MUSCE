@@ -1,7 +1,7 @@
 # Gauges
 
 > Status: Rust evaluates gauges and builds [predicted successors](../proofs/affordance-planning/x1-02-transitions.md).
-> The contract oracle checks strict shifts. The planner still excludes gauge
+> The contract oracle checks strict shifts. The X1 query accepts gauge
 > goals, guards and effects. [Commit enforcement](../proofs/affordance-planning/x1-03-execution.md) is pending.
 
 ## Registered values
@@ -193,7 +193,6 @@ A birth has no before reading, so registration rejects a shift on that role.
   typed term representation.
 - [agency/preconditions.md](agency/preconditions.md): the condition algebra and
   input binding.
-- [agency/planner.md](agency/planner.md): the planner, which admits no gauge
-  vocabulary.
+- [agency/planner.md](agency/planner.md): gauge goals and pricing in the X1 query.
 - [ecs-and-relations.md](ecs-and-relations.md): stored truth and reified
   relationships.

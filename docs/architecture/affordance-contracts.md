@@ -62,10 +62,11 @@ ancestor visited. If `LocusOf` or `RelationTarget` fixes a local, the
 evaluator charges the lookup and tries only the resulting value. The
 shortcut stops at an earlier gauge condition to preserve reader errors.
 
-Gauge formulas and prediction filters also pay for validation and domain
-scans. A scan of known identities includes those that are no longer live.
-Each gauge read and declared input read costs one unit. `WitnessDomain`
-selects all live entities or the live members of a supplied set.
+Every Entity witness scan pays for the identities it examines. `Live`
+charges for the world and modeled births. `LiveKnown` charges for the
+supplied list, including dead identities, even when checking a fixed
+candidate. Gauge formulas and prediction filters also pay for validation.
+Each gauge read and declared input read costs one unit.
 Dispatch, offers and the effect oracle use `evaluate` with an unlimited budget.
 
 `AffordanceRegistry::blocked` is the performer's pre-handler check: actor and
@@ -92,13 +93,12 @@ sets one relation target or stored component and keeps the node coherent: it
 refuses a dead endpoint, a cycle in an acyclic relation, liveness, the identity
 and link components, and Controls and Focus.
 
-`StateRegistry::visit_successors` visits one prediction at a time.
-Pass a [ResultRequest](../../musce_action/src/state/successor/results.rs)
-with an app provider for ordinary Entity roles. Without one, an action
-requiring such a role has no predictions. `successors` collects with no
-provider. The planner still requires Create for every result.
-[Binding rules](../proofs/affordance-planning/x1-02-transitions.md#x1-d24-predicted-successor-enumeration)
-cover the two filters, candidate order and stopping.
+`StateRegistry::visit_successors` streams predictions. [X1 search](agency/planner.md#layer-1-query)
+takes one [ResultRequest](../../musce_action/src/state/successor/results.rs) per schema.
+Ordinary Entity roles need a provider. Without one, including when calling
+`successors`, such actions yield no predictions. Layer 0 requires Create for
+every result. See [binding rules](../proofs/affordance-planning/x1-02-transitions.md#x1-d24-predicted-successor-enumeration)
+for the two filters, candidate order and stopping.
 
 Rust assigns fresh IDs from the frontier in order of each role's last Create.
 The [Lean reference](../proofs/affordance-planning/lean-coverage.md#x1-allocation-and-results)

@@ -13,6 +13,7 @@ mod entry;
 mod guided;
 mod search;
 mod walk;
+mod x1;
 
 const BOTH: ResolutionPolicy = ResolutionPolicy {
     deterministic: true,

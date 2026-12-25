@@ -1,12 +1,53 @@
 # The Planner
 
 > Status: **built** through the D4.9 entry point (`Query::plan`), which runs
-> the guided search (D4.11). The [driver](execution.md) plans every replan
-> through `Request::plan`, which runs one query per knowledge rung. Gauge
-> vocabulary does not plan (Extension 1), and no node merging runs (D4.7).
-> The reviewed [X1-T2.3 Lean proof](../../proofs/affordance-planning/x1-02-planning.md#lean-coverage)
-> covers action goals, pricing per successor and bounded improvement.
-> Rust still stops at the first route and prices each label once.
+> the guided search (D4.11). The [driver](execution.md) uses Layer 0 through
+> `Request::plan`. The X1 query supports state and action goals, gauges,
+> ordinary results, creation templates and bounded improvement.
+> X1 execution, travel and estimator cuts remain open.
+
+## Layer 1 query
+
+[`plan::x1::Query::plan`](../../../musce_agency/src/plan/x1.rs) takes a fixed
+snapshot and exact exclusions. Use `Node::observed` with the registry for
+opaque readings. Apply beliefs before starting search. The query validates
+the goal, Known inputs, request filters, exclusions and named identities
+before testing the root. State goals use the actor, constants and locals.
+A `Perform` goal supplies a partial action, a guard formula and its own
+witness domain. A matching step must pass the formula on the predecessor
+and emit a successor. Supplying an Entity never adds it to Known.
+Text and Symbol inputs must be supplied and appear only on a matching
+final step. A planned label keeps Entity arguments and payloads in two
+sequences, each in slot order. The concrete action interleaves them.
+
+[Admission](../../../musce_agency/src/plan/x1/validate.rs) checks the joint
+prediction from guarantees and intent. A concrete template link can pin a
+relation on its Create role. For each applicable label the [edge loop](../../../musce_agency/src/plan/x1/edges.rs)
+streams predictions with that schema's `ResultRequest`. A missing ordinary
+provider gives no predictions. Each emitted successor gets its own price
+using the fixed snapshot, prefix, planned label, predecessor and successor.
+Both endpoints expose their modeled state, frontier and result bindings.
+
+[Search](../../../musce_agency/src/plan/x1/search.rs) ranks entries by
+accumulated cost plus estimated remaining steps times the default step
+cost. Filing order breaks ties. Only accumulated costs justify a bound.
+An optional positive `max_plans` counts distinct sequences of planned
+labels. A second witness for the same sequence can improve the price.
+The first witness wins a tie. Work to publish a key and price must finish
+before either takes effect. The first publication starts a fresh improvement
+budget. Both phases spend one shared engine allowance. Schema lookup and
+exclusion validation each cost work. Cost addition and rank calculation
+each need a fresh charge after the callback. A cutoff reports the last
+published route or exhaustion. Errors propagate in either phase.
+
+[Canonical allocation](../../proofs/affordance-planning/x1-02-planning.md#x1-t24-canonical-allocation-is-conditional)
+requires the app to keep identities in fixed data and callback context
+below the initial frontier. Readers and providers must respect renaming,
+and prices must also ignore changes to unused allocation space. Rust checks
+the names visible in descriptors. Each app must check its own callbacks.
+An estimate may change search order and work to cutoff.
+
+## Layer 0 query
 
 The planner implements D4.8 through D4.11 of the
 [planning proofs](../../proofs/affordance-planning/README.md). `musce_agency::plan`
