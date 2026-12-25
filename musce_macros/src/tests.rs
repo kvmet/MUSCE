@@ -1,7 +1,37 @@
 use super::*;
 
+mod adapters;
+mod prediction;
+mod syntax;
+
 fn expands(source: &str) -> Result<TokenStream2> {
     expand(syn::parse_str(source)?)
+}
+
+#[test]
+fn discovery_requires_every_text_and_symbol_choice() {
+    let declaration = |usage: &str| {
+        expands(&format!(
+            r#"label(target: Entity, r#type: Text, style: Symbol("style")) {{
+                {usage}
+                gate Open;
+                resolution Opaque;
+                execute label;
+            }}"#
+        ))
+    };
+    for (usage, missing) in [
+        (r#"discover "label {target} {style}";"#, "type"),
+        (r#"discover "label {target} {type}";"#, "style"),
+    ] {
+        let error = declaration(usage).unwrap_err().to_string();
+        assert!(
+            error.contains(&format!("missing input {missing:?}")),
+            "{error}"
+        );
+    }
+    declaration(r#"discover "label {target} {type} {style}";"#).unwrap();
+    declaration("").unwrap();
 }
 
 #[test]
@@ -290,6 +320,7 @@ fn only_active_roles_can_be_used_and_shared_roles_have_one_sort() {
             "create expects 0",
         ),
         ("outcomes { bad = intent; }", "declare intent"),
+        ("outcomes { bad = intent {} }", "declare intent"),
         ("exhaustive outcomes {}", "needs an outcome"),
         ("outcomes { other {} }", "duplicate outcome"),
         ("outcomes { yes {} yes {} }", "duplicate outcome"),

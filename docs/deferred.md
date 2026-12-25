@@ -115,3 +115,13 @@ Revisit if a client needs reads suspended during an identity change.
 [Pending credentials](architecture/authorization.md#the-runtime-flow)
 leave lookups with the current session. Test snapshots and offers during
 both successful and refused account switches before changing this rule.
+
+## Affordance authoring
+
+### Comparing text and symbols
+
+Extend [`distinct`](architecture/affordance-authoring.md#closed-logical-vocabulary)
+when a game guard needs to compare two Text values or two Symbols in the
+same domain. The evaluator supports these comparisons in ordinary guards.
+The macro accepts only Entity operands. Test mismatched sorts and domains.
+Keep the Entity restriction in prediction filters and formulas that read gauges.

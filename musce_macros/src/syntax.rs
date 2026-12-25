@@ -1,4 +1,4 @@
-use proc_macro2::TokenStream;
+use proc_macro2::{Span, TokenStream};
 use quote::quote;
 use syn::parse::{Parse, ParseStream};
 use syn::{Expr, Ident, LitStr, Path, Result, Token, Type, Visibility, braced, parenthesized};
@@ -28,7 +28,7 @@ pub(crate) struct Definition {
     pub(crate) guarantees: Part,
     pub(crate) templates: Vec<(Ident, LitStr)>,
     pub(crate) intent: Part,
-    pub(crate) result_constraint: Option<FormulaDecl>,
+    pub(crate) result_constraint: Option<(Span, FormulaDecl)>,
     pub(crate) outcomes: Vec<(Ident, Part)>,
     pub(crate) exhaustive: bool,
     pub(crate) discover: Option<LitStr>,
@@ -91,10 +91,10 @@ impl Parse for Definition {
             crate::outcomes::take_templates(part, &mut templates)?;
         }
         let result_constraint = if body.peek(kw::predict_when) {
-            body.parse::<kw::predict_when>()?;
+            let keyword = body.parse::<kw::predict_when>()?;
             let formula = body.parse()?;
             body.parse::<Token![;]>()?;
-            Some(formula)
+            Some((keyword.span, formula))
         } else {
             None
         };
@@ -108,10 +108,10 @@ impl Parse for Definition {
                 let id = rows.parse()?;
                 let part = if rows.peek(Token![=]) {
                     rows.parse::<Token![=]>()?;
-                    rows.parse::<kw::intent>()?;
-                    let mut part = intent
-                        .clone()
-                        .ok_or_else(|| rows.error("declare intent before inheriting it"))?;
+                    let keyword = rows.parse::<kw::intent>()?;
+                    let mut part = intent.clone().ok_or_else(|| {
+                        syn::Error::new(keyword.span, "declare intent before inheriting it")
+                    })?;
                     if rows.peek(Token![;]) {
                         rows.parse::<Token![;]>()?;
                     } else {
@@ -300,7 +300,7 @@ pub(crate) struct GuardDecl {
 
 impl Parse for FormulaDecl {
     fn parse(input: ParseStream<'_>) -> Result<Self> {
-        let formula = if input.peek(kw::exists) {
+        let formula = if input.peek(kw::exists) && input.peek2(syn::token::Paren) {
             input.parse::<kw::exists>()?;
             let binder;
             parenthesized!(binder in input);
@@ -314,7 +314,7 @@ impl Parse for FormulaDecl {
                 local: Some(local),
                 conditions: parse_expressions(&conditions)?,
             }
-        } else if input.peek(kw::all) {
+        } else if input.peek(kw::all) && input.peek2(syn::token::Brace) {
             input.parse::<kw::all>()?;
             let conditions;
             braced!(conditions in input);
@@ -323,7 +323,7 @@ impl Parse for FormulaDecl {
                 conditions: parse_expressions(&conditions)?,
             }
         } else {
-            FormulaDecl::One(input.parse()?)
+            FormulaDecl::One(parse_expression(input)?)
         };
         Ok(formula)
     }
@@ -333,7 +333,14 @@ impl Parse for GuardDecl {
     fn parse(input: ParseStream<'_>) -> Result<Self> {
         let formula = input.parse()?;
         input.parse::<Token![=>]>()?;
-        let reason = input.parse()?;
+        let reason: LitStr = input.parse()?;
+        let text = reason.value();
+        if text.trim().is_empty() || text.chars().any(char::is_control) {
+            return Err(syn::Error::new(
+                reason.span(),
+                "guard reason must contain visible text and no control characters",
+            ));
+        }
         input.parse::<Token![;]>()?;
         Ok(Self { formula, reason })
     }
@@ -341,9 +348,51 @@ impl Parse for GuardDecl {
 
 fn parse_expressions(input: ParseStream<'_>) -> Result<Vec<Expr>> {
     Ok(input
-        .parse_terminated(Expr::parse, Token![;])?
+        .parse_terminated(parse_expression, Token![;])?
         .into_iter()
         .collect())
+}
+
+fn parse_expression(input: ParseStream<'_>) -> Result<Expr> {
+    let expression = input.parse()?;
+    validate_expression(&expression)?;
+    Ok(expression)
+}
+
+// Check syntax that template extraction and lowering would otherwise discard.
+fn validate_expression(expression: &Expr) -> Result<()> {
+    let attrs = match expression {
+        Expr::Paren(paren) => {
+            validate_expression(&paren.expr)?;
+            &paren.attrs
+        }
+        Expr::Call(call) => {
+            validate_expression(&call.func)?;
+            call.args.iter().try_for_each(validate_expression)?;
+            &call.attrs
+        }
+        Expr::MethodCall(call) => {
+            if let Some(args) = &call.turbofish {
+                return Err(syn::Error::new_spanned(
+                    args,
+                    "affordance methods do not accept generic arguments",
+                ));
+            }
+            validate_expression(&call.receiver)?;
+            call.args.iter().try_for_each(validate_expression)?;
+            &call.attrs
+        }
+        Expr::Path(path) => &path.attrs,
+        Expr::Lit(literal) => &literal.attrs,
+        _ => return Ok(()),
+    };
+    if let Some(attr) = attrs.first() {
+        return Err(syn::Error::new_spanned(
+            attr,
+            "affordance expressions do not support attributes",
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) enum GateDecl {

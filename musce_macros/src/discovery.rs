@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use proc_macro2::TokenStream;
 use quote::quote;
 use syn::Result;
@@ -19,6 +21,7 @@ pub(super) fn expand(definition: &Definition) -> Result<TokenStream> {
     let mut rest = text.as_str();
     let mut parts = Vec::new();
     let mut has_target = false;
+    let mut placeholders = HashSet::new();
     while !rest.is_empty() {
         let end = rest.find(['{', '}']).unwrap_or(rest.len());
         if end > 0 {
@@ -40,6 +43,7 @@ pub(super) fn expand(definition: &Definition) -> Result<TokenStream> {
             ));
         };
         has_target |= matches!(input.sort, Sort::Entity);
+        placeholders.insert(input.name.unraw());
         parts.push(quote!(::musce::action::schema::UsagePart::Input(
             ::musce::action::schema::ParameterId::new(#name).expect("macro-validated input id")
         )));
@@ -50,6 +54,16 @@ pub(super) fn expand(definition: &Definition) -> Result<TokenStream> {
             usage.span(),
             "discovery usage needs an entity input",
         ));
+    }
+    // Guards can derive only entity inputs.
+    for input in &definition.inputs {
+        if !matches!(input.sort, Sort::Entity) && !placeholders.contains(&input.name.unraw()) {
+            let name = input.name.unraw().to_string();
+            return Err(syn::Error::new(
+                usage.span(),
+                format!("discovery usage is missing input {name:?}"),
+            ));
+        }
     }
     Ok(quote!(.with_discovery(vec![#(#parts),*])))
 }

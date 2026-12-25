@@ -46,21 +46,22 @@ affordance! {
 }
 ```
 
-The signature declares affordance-local parameters and their sorts. `Actor` is
-privileged, supplied by the context that performs the action, and therefore absent from the
-parameter list. A formula refers to it explicitly as `Actor`. The name `Actor`
-and names beginning with `__musce_`, including raw spellings, cannot name
-parameters or existential locals. Lowercase `actor` is an ordinary input name.
+The signature declares parameters and their sorts. The execution context
+supplies `Actor`. Parameters and locals reserve `Actor` and the `__musce_`
+prefix, including raw spellings. Lowercase `actor` is an ordinary input name.
+The macro strips the raw prefix from IDs. For example, `r#move` gives the ID
+`move`, type `Move` and constructor `move_action`. Generated names must be valid Rust identifiers.
 
-The optional `discover` line comes first. Each placeholder names an input.
-At least one must be an entity. Each entity placeholder gives the selected
-object a possible role in [discovery](offers.md). Include every player choice
-in the template. Omit only entities determined by the guards, as in
-`discover "go {exit}";` where `exit.relation_is(LeadsTo, destination)`
-supplies the destination. A usage must fit on one line with matched braces.
+The optional `discover` line comes first. Use one line with matched braces.
+Each placeholder names an input. Include every `Text` and `Symbol` input and
+at least one entity. Each entity placeholder gives the selected object a
+possible role in [discovery](offers.md). Omit only entities determined by
+guards. In `discover "go {exit}";`, the guard
+`exit.relation_is(LeadsTo, destination)` supplies the destination.
 
-Write guards as `condition => refusal_reason` under `requires`. All must
-hold. Perform reports the first failed guard in declaration order.
+Write guards as `condition => refusal_reason` under `requires`. Each reason
+must contain visible text and no control characters. Perform reports the
+first failed guard in declaration order.
 
 Only `gate`, `resolution` and `execute` are required. Omitted guards, guarantees,
 intent and outcomes are empty. Guarantees apply to every commit. Planner-eligible
@@ -72,8 +73,8 @@ identify the immediate container. `gate` is either `Open` or `Cap(name)`. The la
 still interned by the app, never string-resolved by a handler. `resolution`
 declares whether true guards guarantee a commit, permit a contested failure, or
 leave the affordance opaque and non-plannable. `execute` names the ordinary Rust function
-that runs the action and returns its results. `narrate` optionally names the
-shared typed narrator invoked after a commit.
+that runs the action and returns its results. The optional `narrate` callback
+runs synchronously after a commit and must return `()`.
 
 `observe ObservationType via function` optionally names a typed pre-commit
 capture. The generated adapter calls
@@ -151,11 +152,11 @@ from a gauge's symbolic id.
 
 Declare each role where it applies. The macro assigns one `ParameterId` to
 each name and checks that repeated declarations agree on the sort.
-For an ordinary Entity result, put `predict_when` after guarantees and
-intent, before outcomes. For example, `guarantees -> (found: Entity) {}`
-can use `predict_when found.relation_is(Containment, chest);`. Use the
-guard formula syntax with access to all predicted roles. This filter
-only affects [prediction](affordance-contracts.md#modeled-state).
+Put `predict_when` after guarantees and intent, before outcomes. The filter
+requires at least one Entity result declared in guarantees or intent that
+neither part creates. For example, `guarantees -> (found: Entity) {}` can use
+`predict_when found.relation_is(Containment, chest);`. The filter can read
+all predicted roles and only affects [prediction](affordance-contracts.md#modeled-state).
 
 ```rust
 affordance! {
@@ -227,10 +228,10 @@ persistent effect never moves the planner toward a world-state goal.
 
 ## Closed logical vocabulary
 
-The macro accepts only constructs that lower into the canonical condition and
-effect algebra. It cannot declare an arbitrary predicate callback. Relation,
-component, and gauge names select registered app vocabulary; they do not add new
-logical operators.
+Conditions and effects use a closed vocabulary. Relation, component and gauge
+names select registered app vocabulary. The macro rejects expression attributes
+and generic arguments on methods. Prediction filters and formulas that read
+gauges require Entity locals. Other guards also allow Symbol locals.
 
 [Gauge conditions](gauges.md#authoring) test a named value, presence,
 a one-sided bound or the same gauge on another subject. Register the

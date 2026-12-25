@@ -1,5 +1,4 @@
 use super::*;
-use std::collections::HashSet;
 use syntax::Part;
 
 pub(super) fn roles(def: &Definition) -> Result<Vec<ParameterDecl>> {
@@ -91,13 +90,13 @@ pub(super) fn contract(def: &Definition, lowering: &mut Lowering<'_>) -> Result<
             ::musce::action::schema::TemplateId::new(#id).expect("validated template id")
         ))
     });
-    let mut part = |part: &Part| -> Result<TokenStream2> {
+    let mut part = |part: &Part, created: &mut HashSet<Ident>| -> Result<TokenStream2> {
         let all = lowering.parameters.clone();
         lowering.select_roles(def, part);
         let effects = part
             .effects
             .iter()
-            .map(|e| lowering.lower_effect(e))
+            .map(|e| lowering.lower_effect(e, created))
             .collect::<Result<Vec<_>>>()?;
         lowering.parameters = all;
         let roles = part.roles.iter().map(role_id);
@@ -106,8 +105,22 @@ pub(super) fn contract(def: &Definition, lowering: &mut Lowering<'_>) -> Result<
             effects: vec![#(#effects),*]
         }))
     };
-    let guarantees = part(&def.guarantees)?;
-    let intent = part(&def.intent)?;
+    let mut created = HashSet::new();
+    let guarantees = part(&def.guarantees, &mut created)?;
+    let intent = part(&def.intent, &mut created)?;
+    if let Some((span, _)) = &def.result_constraint
+        && !def
+            .guarantees
+            .roles
+            .iter()
+            .chain(&def.intent.roles)
+            .any(|role| matches!(role.sort, Sort::Entity) && !created.contains(&role.name.unraw()))
+    {
+        return Err(syn::Error::new(
+            *span,
+            "predict_when requires an ordinary Entity result",
+        ));
+    }
     let exhaustive = def.exhaustive;
     let mut variants = HashSet::new();
     if !exhaustive {
@@ -135,7 +148,7 @@ pub(super) fn contract(def: &Definition, lowering: &mut Lowering<'_>) -> Result<
                 "invalid or duplicate outcome variant",
             ));
         }
-        let clauses = part(row)?;
+        let clauses = part(row, &mut HashSet::new())?;
         rows.push(quote!((::musce::action::schema::OutcomeId::new(#name).expect("validated outcome"),#clauses)));
     }
     Ok(quote!(::musce::action::schema::Contract {

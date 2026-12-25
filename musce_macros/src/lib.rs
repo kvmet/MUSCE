@@ -1,6 +1,6 @@
 //! Procedural authoring front ends for MUSCE's canonical runtime types.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use proc_macro::TokenStream;
 use proc_macro2::{Span, TokenStream as TokenStream2};
@@ -35,6 +35,18 @@ struct Lowering<'a> {
 enum ParameterMode {
     Input,
     Result,
+}
+
+fn require_entity_locals(locals: &HashMap<String, &ParameterDecl>) -> Result<()> {
+    for local in locals.values() {
+        if !matches!(local.sort, Sort::Entity) {
+            return Err(syn::Error::new(
+                local.name.span(),
+                format!("formula local {} requires Entity", local.name.unraw()),
+            ));
+        }
+    }
+    Ok(())
 }
 
 impl<'a> Lowering<'a> {
@@ -110,7 +122,7 @@ impl<'a> Lowering<'a> {
     fn term(
         &self,
         expression: &Expr,
-        locals: &HashMap<String, Sort>,
+        locals: &HashMap<String, &ParameterDecl>,
         allow_results: bool,
     ) -> Result<TokenStream2> {
         let path = expression_path(expression, "expected Actor or a declared value name")?;
@@ -148,8 +160,8 @@ impl<'a> Lowering<'a> {
                 )),
             };
         }
-        if let Some(sort) = locals.get(&name) {
-            if !matches!(sort, Sort::Entity) {
+        if let Some(local) = locals.get(&name) {
+            if !matches!(local.sort, Sort::Entity) {
                 return Err(syn::Error::new(
                     ident.span(),
                     format!("local {name:?} is not entity-valued"),
@@ -198,7 +210,7 @@ impl<'a> Lowering<'a> {
                             "a formula local cannot shadow a parameter",
                         ));
                     }
-                    locals.insert(name, local.sort.clone());
+                    locals.insert(name, local);
                 }
                 conditions.iter().collect()
             }
@@ -223,6 +235,9 @@ impl<'a> Lowering<'a> {
             formula_locals.extend(lowered.locals);
             conditions.extend(lowered.conditions);
         }
+        if allow_results {
+            require_entity_locals(&locals)?;
+        }
         Ok(quote!(::musce::action::schema::Formula::new(
             vec![#(#formula_locals),*],
             vec![#(#conditions),*],
@@ -232,7 +247,7 @@ impl<'a> Lowering<'a> {
     fn lower_condition(
         &mut self,
         expression: &Expr,
-        locals: &HashMap<String, Sort>,
+        locals: &HashMap<String, &ParameterDecl>,
         negated: bool,
         allow_results: bool,
     ) -> Result<LoweredConditions> {
@@ -323,7 +338,7 @@ impl<'a> Lowering<'a> {
     fn lower_method_condition(
         &mut self,
         call: &ExprMethodCall,
-        locals: &HashMap<String, Sort>,
+        locals: &HashMap<String, &ParameterDecl>,
         negated: bool,
         allow_results: bool,
     ) -> Result<LoweredConditions> {
@@ -460,6 +475,7 @@ impl<'a> Lowering<'a> {
                             .expect("macro-validated gauge region id")))
                     }
                 };
+                require_entity_locals(locals)?;
                 quote!(::musce::action::schema::Condition::Gauge {
                     entity: #entity,
                     gauge: ::musce::action::GaugeId::new(#gauge),
@@ -501,7 +517,11 @@ impl<'a> Lowering<'a> {
             .is_some_and(|(_, mode)| *mode == ParameterMode::Input)
     }
 
-    fn lower_effect(&mut self, expression: &Expr) -> Result<TokenStream2> {
+    fn lower_effect(
+        &mut self,
+        expression: &Expr,
+        created: &mut HashSet<Ident>,
+    ) -> Result<TokenStream2> {
         let Expr::MethodCall(call) = unparen(expression) else {
             return Err(syn::Error::new_spanned(
                 expression,
@@ -613,6 +633,7 @@ impl<'a> Lowering<'a> {
                         ));
                     }
                 }
+                created.insert(result.unraw());
                 Ok(quote!(::musce::action::schema::Effect::Create {
                     result: ::musce::action::schema::ParameterId::new(#name)
                         .expect("macro-validated result id"),
@@ -659,7 +680,7 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
     }
 
     let contract = outcomes::contract(&definition, &mut lowering)?;
-    let result_constraint = if let Some(formula) = &definition.result_constraint {
+    let result_constraint = if let Some((_, formula)) = &definition.result_constraint {
         lowering.select_roles(&definition, &definition.intent);
         let formula = lowering.formula(formula, true)?;
         Some(quote!(.with_result_constraint(#formula)))
@@ -681,13 +702,21 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
 
     let visibility = &definition.visibility;
     let name = &definition.name;
-    let affordance_name = name.to_string();
-    let type_name = format_ident!("{}", pascal_case(&affordance_name));
+    let affordance_name = name.unraw().to_string();
+    let display_name = pascal_case(&affordance_name);
+    let generated_ident = |value: &str, kind: &str| {
+        syn::parse_str::<Ident>(value).map_err(|_| {
+            syn::Error::new(
+                name.span(),
+                format!("invalid affordance {kind} name {value:?}"),
+            )
+        })
+    };
+    let type_name = generated_ident(&display_name, "type")?;
     let inputs_name = format_ident!("{}Inputs", type_name);
     let results_name = format_ident!("{}Results", type_name);
-    let const_name = format_ident!("{}", affordance_name.to_uppercase());
+    let const_name = generated_ident(&affordance_name.to_uppercase(), "constant")?;
     let action_name = format_ident!("{}_action", affordance_name);
-    let display_name = pascal_case(&affordance_name);
     let discovery = discovery::expand(&definition)?;
 
     let input_fields = definition.inputs.iter().map(|parameter| {
@@ -724,6 +753,16 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
     let relation_types = &lowering.relations;
     let component_types = &lowering.components;
 
+    // Keep generated arguments distinct from authored capability names and callback paths.
+    let binding = |name| Ident::new(name, Span::mixed_site());
+    let state = binding("state");
+    let world = binding("world");
+    let actor = binding("actor");
+    let inputs = binding("inputs");
+    let ctx = binding("ctx");
+    let results = binding("results");
+    let observations = binding("observations");
+
     let (cap_field, cap_argument, gate) = match &definition.gate {
         GateDecl::Open => (quote!(), quote!(), quote!(::musce::action::Gate::Open)),
         GateDecl::Cap(cap) => (
@@ -741,15 +780,15 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
         Some(observation) => {
             let ty = &observation.ty;
             let function = &observation.function;
-            (quote!(#ty), quote!(#function(world, actor, inputs)))
+            (quote!(#ty), quote!(#function(#world, #actor, #inputs)))
         }
         None => (quote!(()), quote!({})),
     };
     let execute = &definition.execute;
     let narrate = match &definition.narrate {
-        Some(function) => quote!(#function(ctx, inputs, results, observations);),
+        Some(function) => quote!(#function(#ctx, #inputs, #results, #observations)),
         None => quote! {
-            let _ = (ctx, inputs, results, observations);
+            let _ = (#ctx, #inputs, #results, #observations);
         },
     };
 
@@ -772,15 +811,15 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
 
         impl #type_name {
             #visibility fn register(
-                state: &mut ::musce::action::state::StateRegistry
+                #state: &mut ::musce::action::state::StateRegistry
                 #cap_argument
             ) -> ::std::result::Result<
                 Self,
                 ::musce::action::state::StateRegistrationError,
             > {
                 Ok(Self {
-                    #(#relation_fields: state.register_relation::<#relation_types>()?,)*
-                    #(#component_fields: state.register_component::<#component_types>()?,)*
+                    #(#relation_fields: #state.register_relation::<#relation_types>()?,)*
+                    #(#component_fields: #state.register_component::<#component_types>()?,)*
                     #cap_init
                 })
             }
@@ -833,19 +872,19 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
 
             fn observe(
                 &self,
-                world: &::musce::world::World,
-                actor: ::musce::world::EntityId,
-                inputs: &Self::Inputs,
+                #world: &::musce::world::World,
+                #actor: ::musce::world::EntityId,
+                #inputs: &Self::Inputs,
             ) -> Self::Observations {
                 #observe
             }
 
             fn execute(
                 &self,
-                ctx: &mut ::musce::action::PerformCtx<'_>,
-                inputs: &Self::Inputs,
+                #ctx: &mut ::musce::action::PerformCtx<'_>,
+                #inputs: &Self::Inputs,
             ) -> ::musce::action::TypedHandlerOutcome<Self::Results> {
-                #execute(ctx, inputs)
+                #execute(#ctx, #inputs)
             }
 
             fn encode_results(
@@ -857,10 +896,10 @@ fn expand(definition: Definition) -> Result<TokenStream2> {
 
             fn narrate(
                 &self,
-                ctx: &mut ::musce::action::NarrationCtx<'_>,
-                inputs: &Self::Inputs,
-                results: &Self::Results,
-                observations: &Self::Observations,
+                #ctx: &mut ::musce::action::NarrationCtx<'_>,
+                #inputs: &Self::Inputs,
+                #results: &Self::Results,
+                #observations: &Self::Observations,
             ) {
                 #narrate
             }

@@ -6,8 +6,9 @@
 ## Discovery
 
 An affordance opts in with a usage template such as
-`discover "give {item} to {recipient}";`. The macro checks the placeholders
-against the signature. `AffordanceRegistry::discover(selected)` proposes one
+`discover "give {item} to {recipient}";`. The macro requires placeholders
+for every text and symbol input and at least one entity input.
+`AffordanceRegistry::discover(selected)` proposes one
 partial action per distinct entity input in the template. Selecting a coin can
 bind `give.item`. Selecting another player can bind `give.recipient`. Text
 and symbol placeholders remain choices. The template does not parse commands.
