@@ -10,7 +10,8 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use musce_action::{
     AffordanceRegistry, Caller, ColdOp, CommandTable, Dispatched, PerformOutcome, QueueInput,
-    RegistryError, SessionView, Verdict, dispatch_command, dispatch_perform, run_systems,
+    RegistryError, SessionView, Verdict, dispatch_command_with_audience,
+    dispatch_perform_with_audience, run_systems,
 };
 use musce_core::{EntityId, World};
 use musce_proto::{
@@ -262,11 +263,7 @@ impl Dispatch {
         }
     }
 
-    /// Run the app's systems for one tick, in registration order. Each system
-    /// mutates the world and emits semantic output into its own buffer; that
-    /// output is then audience-resolved to connections through `emit`, exactly as
-    /// `dispatch_command` does for a verb. Each nonempty buffer uses the sessions'
-    /// current embodiment after that system returns.
+    /// Publish each system's output with its final focus before the next system runs.
     pub fn run_systems(
         &mut self,
         world: &mut World,
@@ -439,11 +436,11 @@ impl Dispatch {
         };
         let mut run_line = |table: &CommandTable, line: &str| {
             let verdict = self.floor.verdict_of(id);
-            dispatch_command(
+            dispatch_command_with_audience(
                 table,
                 world,
                 &self.affordances,
-                &self.floor.audience_index(world),
+                |world| self.floor.audience_index(world),
                 Caller::new(actor, id, &verdict).with_settings(self.floor.settings(id)),
                 line,
                 musce_action::Output::new(&mut self.observations, &mut deliver(&self.floor, emit)),
@@ -513,11 +510,10 @@ impl Dispatch {
             emit(Outgoing::event(id, EventKind::Feedback, reason));
             return refused;
         }
-        let actors = self.floor.audience_index(world);
-        let performed = dispatch_perform(
+        let performed = dispatch_perform_with_audience(
             world,
             &self.affordances,
-            &actors,
+            |world| self.floor.audience_index(world),
             Caller::new(actor, id, &verdict).with_settings(self.floor.settings(id)),
             &action,
             musce_action::Output::new(&mut self.observations, &mut deliver(&self.floor, emit)),

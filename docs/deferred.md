@@ -84,17 +84,6 @@ prevent them from committing after restart. Test with a blocked write to
 an entity that the replacement host saves. Releasing the old write must
 leave the newer value intact.
 
-### Command audiences after a focus change
-
-Address this in the separate `musce_action` review. Commands and pointed
-actions pass an audience index into dispatch before the handler runs.
-If the handler changes focus, even narration emitted after the change
-can reach the old body's connections. By delivery time, the host has lost
-the original target and exclusions. Resolve the audience at publication
-and decide how to treat earlier events in the same batch. Test both
-paths with two drivers, direct replies, exclusions and observation counts.
-See [command output](architecture/command-dispatch.md).
-
 ### Waiting commands across character changes
 
 Revisit when a game supports multiple selectable characters or needs

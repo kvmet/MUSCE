@@ -76,9 +76,8 @@
   gauge evaluation (`state::StateRegistry`), plus immutable canonical
   registration and the shared performer (`AffordanceRegistryBuilder`/`AffordanceRegistry`,
   `Ctx::perform`, `SystemCtx::perform`) and the reusable post-commit
-  `EffectOracle`,
-  and `dispatch_command` (run by both the embodiment and
-  admin frames), `Ctx` and its public emit API (the surface an app's verbs
+  `EffectOracle`, dispatch for commands and pointed actions with fixed or
+  live audience bindings, `Ctx` and its public emit API (the surface an app's verbs
   program against), `SystemCtx` and the `System` type (the tick-loop analogue of
   `Ctx`/`VerbFn`: a system mutates through `apply` and emits room-addressed
   output, with both clocks and no actor), `SessionView` (the session floor a

@@ -210,9 +210,9 @@ moving files.
 
 - **`CommandTable` registration.** A public way to register a verb: a name, a
   permission `Gate` (`Open` for in-app verbs, `Cap` for capability-gated verbs), the
-  verb's function. The lookup (exact name, then first registered prefix), the gate check,
-  and `dispatch_command` (which both the embodiment and admin frames run through)
-  stay engine mechanism; the verbs and their parsing are the app's. Registration
+  verb's function. The engine owns lookup (exact name, then first registered
+  prefix), gate checks and dispatch for both bare and admin commands.
+  The app owns verbs and parsing. Registration
   asserts that each startup declaration is a nonempty lowercase parser word and is
   not an exact duplicate. Apps can register a sequence parser for one verb
   and an immediate cancellation callback through the same table. The host owns
@@ -240,8 +240,10 @@ moving files.
   [affordance-authoring.md](affordance-authoring.md).
 - **The audience resolver, `StagedEvent`, and `Actors`.** The app chooses the
   witness bodies, what each can perceive and which views to queue for systems.
-  The engine publishes each selected view once per listener, resolves live
-  bodies to connections and renders each view with account settings.
+  The engine publishes each selected view once per listener. The host resolves
+  drivers using final focus for the whole batch and renders each view with
+  account settings. Apps calling `dispatch_command` or `dispatch_perform`
+  directly supply a fixed `Actors` map for the batch.
 
 Name resolution leaves the engine entirely. Matching a typed noun against
 descriptions is opinionated, English-leaning policy, so it lives in `musce_ref`

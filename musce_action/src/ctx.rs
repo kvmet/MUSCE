@@ -501,9 +501,7 @@ pub fn run_systems(
             sctx.observations = &output.observations.readable;
             system(&mut sctx);
         }
-        if !out.is_empty() || out.overflowed() {
-            output.publish(world, &audience_index(world), out);
-        }
+        output.publish_with(world, &mut audience_index, out);
     }
 }
 

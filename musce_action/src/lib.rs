@@ -44,7 +44,10 @@ pub use bindings::Actors;
 pub use caps::{CapId, CapSet, Verdict};
 pub use contract::{EffectContractError, EffectOracle};
 pub use ctx::{Caller, ColdOp, Ctx, Dispatched, System, SystemCtx, run_systems};
-pub use dispatch::{CommandTable, Gate, QueueInput, VerbFn, dispatch_command, dispatch_perform};
+pub use dispatch::{
+    CommandTable, Gate, QueueInput, VerbFn, dispatch_command, dispatch_command_with_audience,
+    dispatch_perform, dispatch_perform_with_audience,
+};
 pub use event::{Audience, Body, Delivery, Event};
 pub use gauge::{GaugeDirection, GaugeId};
 pub use meter::{Abort, Exhausted, Meter};

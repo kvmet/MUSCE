@@ -277,9 +277,11 @@ Verbs can send feedback to the issuing connection or address a body.
 The reference app stages a separate [view for each witness](command-dispatch.md#per-witness-narration),
 excluding participants who already have a direct view. Publication queues
 selected views once per live listener for the next tick. The audience resolver
-expands each live body to all its connections. A plain `Locus` broadcast
-selects current occupants when the buffer flushes. Both paths produce
-connection-bound `Delivery` values before anything reaches the network.
+uses the final focus of each character for the whole batch. Each live witness
+keeps its captured view and all connections driving that body receive it.
+A plain `Locus` broadcast selects current occupants when the buffer flushes.
+Both paths produce connection-bound `Delivery` values before anything reaches
+the network.
 
 The full mutation set (`Create`/`Destroy`/`SetComponent`/
 `RemoveComponent`), the type-erased reflection primitives it rides

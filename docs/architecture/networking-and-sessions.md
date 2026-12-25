@@ -166,7 +166,9 @@ connection  →  session  →  character  →  Focus  →  actor
 `World::control_root(actor)` follows `Controls` to the topmost ancestor, or returns the actor itself if uncontrolled.
 Only a character at the root can be recovered this way. Use the session attachment to identify a nested character.
 
-The audience resolver derives actor-to-connection bindings from session attachments and live `Focus`. Each nonempty system output buffer refreshes this mapping once; events and exclusions use that system's final embodiment before the next system runs.
+The host derives bindings from session attachments and live `Focus` when a
+command, pointed action or system publishes output. The [whole batch](command-dispatch.md#output-is-the-event-channel-not-a-mutation)
+uses those bindings for events and exclusions.
 
 **When the puppet dies**, the `Detach` cascade clears `Focus` and control returns to the live character. An app can narrate the loss from a [destruction fact](facts.md). Load rejects dangling focus targets. If resolution finds one at runtime, the host logs the invariant violation and falls back to the character.
 
@@ -223,8 +225,8 @@ Connect needs an identity-provider integration. None is a mandatory next step.
 2. **WebSocket built; SSH proposed.** Both behind the same `Connection`
    abstraction. WebSocket also carries the structured JSON envelope, the
    snapshot/offers read pair, and canonical `Perform` messages with typed named
-   bindings. Complete actions reach `dispatch_perform`, then route through the
-   shared narrating performer.
+   bindings. `dispatch_perform_with_audience` runs the shared performer
+   and publishes its narration.
 3. **Account/session floor and local password authentication built.** Account
    creation, typed browser login and self-service password changes, raw TCP
    compatibility commands, the seeded operator password, capability

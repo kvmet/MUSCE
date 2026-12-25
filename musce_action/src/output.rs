@@ -1,5 +1,6 @@
 //! Observations are published once per body, independently of human fan-out.
 use std::any::Any;
+use std::borrow::Borrow;
 use std::sync::Arc;
 
 use musce_core::{EntityId, World};
@@ -64,6 +65,17 @@ impl<'a> Output<'a> {
         Self {
             observations,
             deliver,
+        }
+    }
+
+    pub(crate) fn publish_with<A: Borrow<Actors>>(
+        &mut self,
+        world: &World,
+        audience_index: impl FnOnce(&World) -> A,
+        batch: EventBatch,
+    ) {
+        if !batch.is_empty() || batch.overflowed() {
+            self.publish(world, audience_index(world).borrow(), batch);
         }
     }
 

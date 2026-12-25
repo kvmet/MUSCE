@@ -182,13 +182,12 @@ Events from verbs and affordance narrators; the sim resolves their audiences to
 connections on the way out. The same path carries a `System`'s output and a
 reaction's narration (see [mutations.md](mutations.md)).
 
-Commands and pointed actions capture audience bindings before execution.
-Each system's nonempty output buffer calls a host-supplied `&World -> Actors`
-provider once after the system returns. The host derives these resolved bindings
-from live sessions and `Focus`; the action layer owns no session storage. Every
-event and exclusion in that buffer uses the same mapping and current world,
-including output queued before a focus change. Delivery preserves event order
-and finishes before the next system runs. Empty buffers build no audience index.
+At publication the action layer calls the host's `&World -> Actors` callback
+once per nonempty command, pointed action or system batch. Final `Focus`
+determines the audience and exclusions for every event. Even lines staged
+before a switch reach the final drivers of the addressed body. Direct replies
+stay with the issuing connection. Delivery preserves event order and finishes
+before the next command or system runs.
 
 ## What the observer can see
 

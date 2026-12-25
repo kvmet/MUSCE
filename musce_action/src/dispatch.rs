@@ -6,6 +6,8 @@
 //! mechanism; the verbs themselves are app content. See
 //! `docs/architecture/mutations.md`.
 
+use std::borrow::Borrow;
+
 use crate::{EventBatch, Output};
 use musce_core::World;
 
@@ -220,6 +222,19 @@ pub fn dispatch_command(
     actors: &Actors,
     caller: Caller,
     line: &str,
+    output: Output<'_>,
+) -> Dispatched {
+    dispatch_command_with_audience(table, world, affordances, |_| actors, caller, line, output)
+}
+
+/// Resolve the whole command batch against the world after the verb returns.
+pub fn dispatch_command_with_audience<A: Borrow<Actors>>(
+    table: &CommandTable,
+    world: &mut World,
+    affordances: &AffordanceRegistry,
+    audience_index: impl FnOnce(&World) -> A,
+    caller: Caller,
+    line: &str,
     mut output: Output<'_>,
 ) -> Dispatched {
     let (word, rest) = table.split_command(line);
@@ -251,7 +266,7 @@ pub fn dispatch_command(
         ctx.finish()
     };
 
-    output.publish(world, actors, out);
+    output.publish_with(world, audience_index, out);
 
     dispatched
 }
@@ -265,6 +280,18 @@ pub fn dispatch_perform(
     actors: &Actors,
     caller: Caller,
     action: &Action,
+    output: Output<'_>,
+) -> Result<PerformOutcome, PerformError> {
+    dispatch_perform_with_audience(world, affordances, |_| actors, caller, action, output)
+}
+
+/// Resolve narration against the world after the action commits.
+pub fn dispatch_perform_with_audience<A: Borrow<Actors>>(
+    world: &mut World,
+    affordances: &AffordanceRegistry,
+    audience_index: impl FnOnce(&World) -> A,
+    caller: Caller,
+    action: &Action,
     mut output: Output<'_>,
 ) -> Result<PerformOutcome, PerformError> {
     let mut out = EventBatch::default();
@@ -273,7 +300,7 @@ pub fn dispatch_perform(
         ctx.perform(action)
     };
 
-    output.publish(world, actors, out);
+    output.publish_with(world, audience_index, out);
     outcome
 }
 
