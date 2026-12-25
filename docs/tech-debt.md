@@ -29,3 +29,12 @@ A known candidate: `run_systems` takes the audience index and the
 
 Done when each site either takes a struct for a group its callers share, or
 keeps the allow with a one-line reason.
+
+## App terminology
+
+Check engine code, tests, messages and docs for `game` where the engine
+means `app`. Only `musce_ref` is a game in this repository.
+
+This can wait for a wording pass. Review each match in context. Use `app`
+for any application the engine hosts, including in test names such as
+`fresh_boot_seeds_operator_and_game`. Keep `game` for the reference game.
