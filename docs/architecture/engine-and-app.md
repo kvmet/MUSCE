@@ -57,19 +57,17 @@ shutdown flag and await `run` to drain writes and release listeners before
 reusing the store. Dropping the future can leave writes in flight.
 
 An external app depends on the `musce` facade, builds its own `App` and calls
-`run`. Bind the store before the first save to protect the app's data.
+`run`. Supply the app ID and saved data version when opening the store.
 
 ```rust
-let store = musce::store::WorldStore::connect(&db_url).await?
-    .for_app("my_app", 1)?;
+let store = musce::store::WorldStore::connect(&db_url, "my_app", 1).await?;
 let report = musce::run(store, config, shutdown, app).await?;
 ```
 
-Keep `app_id` stable. Use a positive `app_version` for the meaning and shape of
-saved components. A release that keeps the same format keeps the same version.
-Two apps can decode the same tag and number as different things. The
-[store checks](persistence.md#app-identity-and-version) catch that mismatch
-only when the apps declare different identities or versions.
+Choose a distinct, stable `app_id` for each app. The reference app uses
+`"musce_ref"` and version `1`. Keep the same positive `app_version` while the
+meaning and shape of saved components stay compatible. A version change
+[blocks loading or saving](persistence.md#app-identity-and-version) an older world.
 
 The dependency arrows stay acyclic and the runtime never depends on the app. An
 app binds only to the facade, which re-exports the engine layers below it (see

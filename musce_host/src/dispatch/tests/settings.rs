@@ -87,7 +87,9 @@ async fn save(store: &WorldStore, op: AccountOp) -> AccountOutcome {
 
 #[tokio::test]
 async fn saves_refresh_all_sessions_even_after_a_switch_or_disconnect() {
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = WorldStore::connect("sqlite::memory:", "test", 1)
+        .await
+        .unwrap();
     store.accounts_init().await.unwrap();
     let account = musce_auth::Account::new("alice".parse().unwrap());
     store.account_upsert(&account).await.unwrap();
@@ -122,7 +124,9 @@ async fn rejected_and_failed_saves_leave_active_preferences_intact() {
     let id = ConnectionId(1);
     connect(&mut d, &mut world, id);
     login(&mut d, id, AccountId::generate(), &[("screenreader", "on")]);
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = WorldStore::connect("sqlite::memory:", "test", 1)
+        .await
+        .unwrap();
     let (cold, _) = tokio::sync::mpsc::channel(1);
     let (tx, _rx) = tokio::sync::mpsc::channel(1);
     tx.try_send(edit(&mut d, &mut world, id, "@settings screenreader on"))

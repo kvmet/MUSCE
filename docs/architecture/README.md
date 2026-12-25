@@ -43,8 +43,8 @@ These hold across every subsystem:
   read boundary, typed mutator contracts, and allocation-free relation traversal.
   *(Built; a sanctioned bulk mutator remains consumer-shaped and deferred.)*
 - [persistence.md](persistence.md): World-as-truth, the delta snapshot model, the
-  blob schema, and the save/confirm contract. Optional app identity and saved
-  data version checks are built on both stores.
+  blob schema, and the save/confirm contract. Both stores require an app ID
+  and a saved data version.
 - [cold-storage.md](cold-storage.md): the cold content store (`KvStore`), its async
   off-thread cold-op path, and why dedup and content-addressing are app concerns.
   *(Built: `KvStore` and the wired book `read`/`inscribe` path.)*

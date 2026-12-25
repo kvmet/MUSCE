@@ -11,7 +11,7 @@ use super::*;
 #[tokio::test]
 async fn a_wandering_creature_moves_with_no_input() {
     let addr = free_port().await;
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(100));
@@ -60,7 +60,7 @@ async fn a_wandering_creature_moves_with_no_input() {
 #[tokio::test]
 async fn a_hungry_creature_finds_and_eats_food_with_no_input() {
     let addr = free_port().await;
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
@@ -114,7 +114,7 @@ async fn a_hungry_creature_finds_and_eats_food_with_no_input() {
 #[tokio::test]
 async fn destroying_a_thing_cries_out_in_the_room() {
     let addr = free_port().await;
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
@@ -163,7 +163,7 @@ async fn destroying_a_thing_cries_out_in_the_room() {
 #[tokio::test]
 async fn a_patrolling_sentry_moves_with_no_input() {
     let addr = free_port().await;
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
@@ -207,7 +207,7 @@ async fn a_patrolling_sentry_moves_with_no_input() {
 #[tokio::test]
 async fn a_torch_burns_out_and_cries_in_the_room() {
     let addr = free_port().await;
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));

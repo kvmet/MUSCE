@@ -8,7 +8,7 @@ async fn connect_play_look_go_take() {
 
     // Empty in-memory DB: the sim seeds the starter world on first boot. `run`
     // initializes the schema itself.
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
@@ -70,7 +70,7 @@ async fn connect_play_look_go_take() {
 #[tokio::test]
 async fn a_speedwalk_resolves_each_step_where_the_last_one_ended() {
     let addr = free_port().await;
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
@@ -135,7 +135,7 @@ async fn a_speedwalk_resolves_each_step_where_the_last_one_ended() {
 #[tokio::test]
 async fn pilot_redirects_bare_commands_then_release_returns() {
     let addr = free_port().await;
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
@@ -202,7 +202,7 @@ async fn pilot_redirects_bare_commands_then_release_returns() {
 #[tokio::test]
 async fn possess_then_pilot_drives_a_created_thing() {
     let addr = free_port().await;
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
@@ -258,7 +258,7 @@ async fn possess_then_pilot_drives_a_created_thing() {
 #[tokio::test]
 async fn go_home_walks_home_and_a_typed_step_stops_it() {
     let addr = free_port().await;
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));

@@ -212,7 +212,7 @@ async fn a_dead_cold_task_stops_the_run_with_an_error() {
 #[tokio::test]
 async fn boot_refuses_a_superuser_with_no_password() {
     static SEEDED: AtomicBool = AtomicBool::new(false);
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
     store.accounts_init().await.unwrap();
     let mut stranded = musce_auth::Account::new(operator_username());
     stranded.su = true;

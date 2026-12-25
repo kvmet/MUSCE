@@ -16,7 +16,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // The URL scheme picks the backend: `sqlite://…` (the default) or
     // `postgres://…`. The game code is identical either way.
     let db_url = std::env::var("MUSCE_DB").unwrap_or_else(|_| "sqlite://musce.db".into());
-    let store = WorldStore::connect(&db_url).await?;
+    let store = WorldStore::connect(&db_url, "musce_ref", 1).await?;
     tracing::info!(%db_url, "connected");
 
     let shutdown = Arc::new(AtomicBool::new(false));

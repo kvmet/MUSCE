@@ -44,7 +44,9 @@ async fn account_id_cannot_be_null() {
 
 #[tokio::test]
 async fn sqlite_bootstrap_rejects_null_ids_in_existing_tables() {
-    let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+    let store = SqliteStore::connect("sqlite::memory:", "test", 1)
+        .await
+        .unwrap();
     let ddl =
         accounts_table_ddl("INTEGER").replace("TEXT NOT NULL PRIMARY KEY", "TEXT PRIMARY KEY");
     sqlx::query(sqlx::AssertSqlSafe(ddl))

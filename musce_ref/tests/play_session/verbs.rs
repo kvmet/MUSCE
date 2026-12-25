@@ -10,7 +10,7 @@ use super::*;
 #[tokio::test]
 async fn inscribe_then_read_a_book_round_trips_cold_storage() {
     let addr = free_port().await;
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
@@ -66,7 +66,7 @@ async fn inscribe_then_read_a_book_round_trips_cold_storage() {
 #[tokio::test]
 async fn attack_wears_a_foe_down_then_kills_it() {
     let addr = free_port().await;
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
     let _log = BootLog::capture();
@@ -119,7 +119,7 @@ async fn attack_wears_a_foe_down_then_kills_it() {
 #[tokio::test]
 async fn put_examine_and_get_a_coin_from_the_chest() {
     let addr = free_port().await;
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
     let _log = BootLog::capture();
@@ -186,7 +186,7 @@ async fn put_examine_and_get_a_coin_from_the_chest() {
 #[tokio::test]
 async fn give_a_coin_to_the_drone() {
     let addr = free_port().await;
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
     let _log = BootLog::capture();

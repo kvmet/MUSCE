@@ -4,10 +4,10 @@ use musce_auth::Account;
 use musce_proto::ConnectionId;
 use std::path::{Path, PathBuf};
 
-async fn file_store(name: &str) -> (WorldStore, PathBuf) {
+async fn file_store(name: &str, version: u32) -> (WorldStore, PathBuf) {
     let path =
         std::env::temp_dir().join(format!("musce-host-{name}-{}.sqlite", std::process::id()));
-    let store = WorldStore::connect(&format!("sqlite://{}", path.display()))
+    let store = WorldStore::connect(&format!("sqlite://{}", path.display()), "example", version)
         .await
         .unwrap();
     store.init().await.unwrap();
@@ -32,7 +32,7 @@ fn execute_sql(path: &Path, sql: &str) {
 #[tokio::test]
 #[ignore = "requires sqlite3 CLI to inject malformed rows"]
 async fn account_lookup_failure_refuses_and_worker_serves_next_op() {
-    let (store, path) = file_store("malformed-account").await;
+    let (store, path) = file_store("malformed-account", 1).await;
     for username in ["malformed", "plaintext", "valid"] {
         let mut account = Account::new(username.parse().unwrap());
         account.credential = Some(musce_auth::Credential::hash("hunter2").unwrap());
@@ -91,7 +91,7 @@ async fn account_lookup_failure_refuses_and_worker_serves_next_op() {
 #[tokio::test]
 #[ignore = "requires sqlite3 CLI to inject malformed rows"]
 async fn cold_read_failure_reports_feedback_and_worker_serves_next_op() {
-    let (store, path) = file_store("malformed-cold").await;
+    let (store, path) = file_store("malformed-cold", 1).await;
     execute_sql(
         &path,
         "INSERT INTO kv (key, value) VALUES ('malformed', 42)",
@@ -147,33 +147,27 @@ async fn cold_read_failure_reports_feedback_and_worker_serves_next_op() {
 
 #[tokio::test]
 async fn app_mismatch_refuses_boot_before_registration_or_operator_creation() {
-    let (store, path) = file_store("app-version").await;
+    let (store, path) = file_store("app-version", 1).await;
     let mut world = World::new();
     let id = world.spawn(EntityBuilder::new()).unwrap();
-    let original = store.for_app("example", 1).unwrap();
-    original.save(&world.snapshot()).await.unwrap();
-    drop(original);
+    store.save(&world.snapshot()).await.unwrap();
+    drop(store);
 
     let _log = enable_operator_log();
-    let (store, _) = file_store("app-version").await;
+    let (store, _) = file_store("app-version", 2).await;
     let shutdown = Arc::new(AtomicBool::new(true));
     let mut app = test_app();
     app.register = |_| panic!("an incompatible app must not start");
-    let error = run(
-        store.clone().for_app("example", 2).unwrap(),
-        Config::headless(),
-        shutdown.clone(),
-        app,
-    )
-    .await
-    .unwrap_err();
+    let error = run(store.clone(), Config::headless(), shutdown.clone(), app)
+        .await
+        .unwrap_err();
     assert!(matches!(
         error.downcast_ref::<musce_persistence::Error>(),
         Some(musce_persistence::Error::InvalidSnapshot(message)) if message.contains("example")
     ));
     assert!(!store.any_superuser().await.unwrap());
 
-    let matching = store.for_app("example", 1).unwrap();
+    let (matching, _) = file_store("app-version", 1).await;
     run(matching.clone(), Config::headless(), shutdown, test_app())
         .await
         .unwrap();
@@ -184,7 +178,7 @@ async fn app_mismatch_refuses_boot_before_registration_or_operator_creation() {
 #[tokio::test]
 #[ignore = "requires sqlite3 CLI to inject malformed rows"]
 async fn future_world_version_refuses_boot_before_operator_creation() {
-    let (store, path) = file_store("future-version").await;
+    let (store, path) = file_store("future-version", 1).await;
     let mut world = World::new();
     world.spawn(EntityBuilder::new()).unwrap();
     store.save(&world.snapshot()).await.unwrap();
@@ -213,7 +207,7 @@ async fn future_world_version_refuses_boot_before_operator_creation() {
 #[tokio::test]
 #[ignore = "requires sqlite3 CLI to inject malformed rows"]
 async fn bootstrap_refuses_invalid_authority_alongside_valid_superuser() {
-    let (store, path) = file_store("malformed-authority").await;
+    let (store, path) = file_store("malformed-authority", 1).await;
     let mut valid = Account::new("valid".parse().unwrap());
     valid.su = true;
     store.account_upsert(&valid).await.unwrap();

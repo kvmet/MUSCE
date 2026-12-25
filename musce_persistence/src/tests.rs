@@ -21,11 +21,16 @@ where
     F: Future<Output = ()> + Send + 'static,
 {
     let Some(base) = std::env::var_os("MUSCE_TEST_DB") else {
-        test(WorldStore::connect("sqlite::memory:").await.unwrap()).await;
+        test(
+            WorldStore::connect("sqlite::memory:", "test", 2)
+                .await
+                .unwrap(),
+        )
+        .await;
         return;
     };
     let base = base.into_string().expect("MUSCE_TEST_DB must be UTF-8");
-    let admin = PostgresStore::connect(&base).await.unwrap();
+    let admin = PostgresStore::connect(&base, "test", 2).await.unwrap();
     let schema: String =
         sqlx::query_scalar("SELECT 'musce_test_' || replace(gen_random_uuid()::text, '-', '')")
             .fetch_one(&admin.pool)
@@ -33,7 +38,7 @@ where
             .unwrap();
     let sep = if base.contains('?') { '&' } else { '?' };
     let url = format!("{base}{sep}options=-c%20search_path%3D{schema}");
-    let store = PostgresStore::connect(&url).await.unwrap();
+    let store = PostgresStore::connect(&url, "test", 2).await.unwrap();
     sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
         .execute(&admin.pool)
         .await
@@ -516,7 +521,9 @@ async fn unversioned_nonempty_world_is_rejected() {
     b.add(Description("a thing".into()));
     w.spawn(b).unwrap();
 
-    let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+    let store = SqliteStore::connect("sqlite::memory:", "test", 1)
+        .await
+        .unwrap();
     store.init().await.unwrap();
     store.save(&w.snapshot()).await.unwrap();
     // Simulate the pre-versioning world: drop the marker.
@@ -534,7 +541,7 @@ async fn unversioned_nonempty_world_is_rejected() {
 
 #[tokio::test]
 async fn next_id_never_reissues_a_live_id() {
-    // Entities present but the marker missing (a restored dump without meta):
+    // Entities present but the counter missing:
     // next_id must land above the live max, never reset to 1 and reissue.
     let mut w = World::new();
     for _ in 0..3 {
@@ -543,7 +550,9 @@ async fn next_id_never_reissues_a_live_id() {
         w.spawn(b).unwrap();
     }
 
-    let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+    let store = SqliteStore::connect("sqlite::memory:", "test", 1)
+        .await
+        .unwrap();
     store.init().await.unwrap();
     let snap = w.snapshot();
     let expected = snap.next_id;
@@ -567,8 +576,11 @@ async fn next_id_never_reissues_a_live_id() {
 #[tokio::test]
 async fn idless_entity_is_rejected() {
     // A roster row with no component rows reassembles to an Id-less entity.
-    let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+    let store = SqliteStore::connect("sqlite::memory:", "test", 1)
+        .await
+        .unwrap();
     store.init().await.unwrap();
+    store.save(&World::new().snapshot()).await.unwrap();
     sqlx::query("INSERT INTO entities (entity_id, zone) VALUES (1, NULL)")
         .execute(&store.pool)
         .await
@@ -582,8 +594,11 @@ async fn orphan_component_rows_are_rejected() {
     // A component row whose entity has no roster row. The FK would reject this
     // insert, so disable it for this connection to seed the corrupt state a
     // pragma-off writer could leave; load must surface it, not drop it.
-    let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+    let store = SqliteStore::connect("sqlite::memory:", "test", 1)
+        .await
+        .unwrap();
     store.init().await.unwrap();
+    store.save(&World::new().snapshot()).await.unwrap();
     sqlx::query("PRAGMA foreign_keys = OFF")
         .execute(&store.pool)
         .await

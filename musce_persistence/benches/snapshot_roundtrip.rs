@@ -37,7 +37,9 @@ fn snapshot_of(n: usize) -> Snapshot {
 /// A fresh in-memory store with the world tables created.
 fn fresh_store(rt: &Runtime) -> SqliteStore {
     rt.block_on(async {
-        let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+        let store = SqliteStore::connect("sqlite::memory:", "snapshot_roundtrip", 1)
+            .await
+            .unwrap();
         store.init().await.unwrap();
         store
     })

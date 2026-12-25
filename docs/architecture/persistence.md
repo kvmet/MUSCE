@@ -186,8 +186,8 @@ ranges, when a concrete sharded deployment is designed.
 
 Both persistence assembly and the public `World::load` boundary clamp `next_id` to
 `max(stored marker, max live id + 1)`, so a direct snapshot load cannot fall to or
-below a live id and reissue it. A missing or stale-low marker (a restored dump with
-no `meta`) is corrected and warned by persistence; `World::load` independently
+below a live id and reissue it. Persistence corrects a missing or stale-low
+`next_id` in an otherwise valid save and logs a warning. `World::load` independently
 enforces the floor. A live `u64::MAX` identity is rejected because no successor can
 be represented. The floor is computed in unsigned order after decoding SQL IDs;
 negative SQL integers preserve the high-bit `u64` identities. A counter of
@@ -246,20 +246,18 @@ negative SQL integers preserve the high-bit `u64` identities. A counter of
 
 ## App identity and version
 
-[`WorldStore::for_app`](engine-and-app.md#topology-the-runtime-is-a-library-the-app-is-the-binary)
-binds a handle and its clones to a nonempty `app_id` without NUL and a positive
-`app_version` (`u32`). The pair describes saved app data independently of the
-engine's `schema_version`. Accounts and cold content have separate lifecycles.
+[`WorldStore::connect`](engine-and-app.md#topology-the-runtime-is-a-library-the-app-is-the-binary)
+and both backend constructors require a nonempty `app_id` without NUL and a
+positive `app_version` (`u32`). Each handle and its clones keep this pair.
+The engine's `schema_version` describes the storage format separately.
+Accounts and cold content have separate lifecycles.
 
-The first bound save writes both keys in `meta` with the world rows and
+The first save writes both keys in `meta` with the world rows and
 `next_id` in one transaction. Only a store with no entities, components or
 metadata is fresh. A saved empty world retains its identity and counter.
 Each load and save checks the pair inside its transaction, even for an empty
-delta. A partial, malformed or mismatched pair stops the operation.
-
-Unbound handles can use only unmarked worlds. Bound handles refuse existing
-unmarked worlds. Keep binaries that predate these checks away from marked
-worlds. See [app migrations](../tech-debt.md#app-migrations).
+delta. Existing saves with missing, malformed or mismatched app metadata
+fail both operations. See [app migrations](../tech-debt.md#app-migrations).
 
 ## Backends
 

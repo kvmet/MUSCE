@@ -90,7 +90,7 @@ async fn capture_failure_preserves_the_last_save_and_pending_delta() {
         const TAG: &'static str = "price";
     }
 
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
     store.init().await.unwrap();
     let mut world = World::new();
     world.register_component::<Price>();
@@ -131,7 +131,7 @@ async fn capture_failure_preserves_the_last_save_and_pending_delta() {
 
 #[tokio::test]
 async fn failed_parent_stops_queued_dependent_saves() {
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
     store.init().await.unwrap();
     let mut world = World::new();
     let existing = world.spawn(EntityBuilder::new()).unwrap();
@@ -179,7 +179,7 @@ async fn failed_parent_stops_queued_dependent_saves() {
 #[tokio::test]
 async fn writer_retains_save_cause_after_snapshot_channel_closes() {
     for close_ack in [false, true] {
-        let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+        let store = test_store().await;
         store.init().await.unwrap();
         let mut world = World::new();
         let id = world.spawn(EntityBuilder::new()).unwrap();
@@ -214,7 +214,7 @@ async fn writer_retains_save_cause_after_snapshot_channel_closes() {
 
 #[tokio::test]
 async fn writer_drains_accepted_saves_when_ack_receiver_closes() {
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
     store.init().await.unwrap();
     let mut world = World::new();
     let (snap_tx, snap_rx) = tokio::sync::mpsc::unbounded_channel();
@@ -284,7 +284,7 @@ async fn tick_loop_stops_on_failed_or_disconnected_ack() {
 
 #[tokio::test]
 async fn shutdown_settles_successes_then_saves_final_delta() {
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
     store.init().await.unwrap();
     let mut world = World::new();
     let removed = world.spawn(EntityBuilder::new()).unwrap();
@@ -341,7 +341,7 @@ async fn shutdown_settles_successes_then_saves_final_delta() {
 
 #[tokio::test]
 async fn cold_task_drains_writes_after_events_close() {
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
     store.kv_init().await.unwrap();
     let (cold_tx, cold_rx) = mpsc::channel(3);
     let (event_tx, event_rx) = tokio::sync::mpsc::channel(8);
@@ -445,7 +445,7 @@ async fn decoder_panic_closes_admission_and_drains_accepted_writes_in_order() {
     use musce_proto::{Output, ServerMsg};
 
     static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
     store.kv_init().await.unwrap();
     store.kv_put("page", b"initial").await.unwrap();
     let (cold_tx, cold_rx) = mpsc::channel(4);

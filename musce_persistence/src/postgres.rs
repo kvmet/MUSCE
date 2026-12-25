@@ -17,7 +17,7 @@ const MAX_VARS: usize = 65535;
 #[derive(Clone)]
 pub struct PostgresStore {
     pub(crate) pool: PgPool,
-    pub(super) app: Option<crate::AppIdentity>,
+    app: crate::AppIdentity,
 }
 
 impl PostgresStore {
@@ -25,9 +25,10 @@ impl PostgresStore {
     /// create-if-missing: the database must already exist (the deployment or CI
     /// provisions it); `init` only creates tables within it. A single connection
     /// keeps the writer serialized, mirroring the SQLite store.
-    pub async fn connect(url: &str) -> Result<Self> {
+    pub async fn connect(url: &str, app_id: &str, app_version: u32) -> Result<Self> {
+        let app = crate::AppIdentity::new(app_id.to_owned(), app_version)?;
         let pool = PgPoolOptions::new().max_connections(1).connect(url).await?;
-        Ok(Self { pool, app: None })
+        Ok(Self { pool, app })
     }
 
     async fn metadata(&self, connection: &mut sqlx::PgConnection) -> Result<crate::Metadata> {
@@ -38,7 +39,7 @@ impl PostgresStore {
             .bind(crate::APP_VERSION_KEY)
             .fetch_one(connection)
             .await?;
-        crate::Metadata::read(row, self.app.as_ref())
+        crate::Metadata::read(row, &self.app)
     }
 }
 
@@ -125,14 +126,12 @@ impl Persistence for PostgresStore {
         .bind(SCHEMA_VERSION.to_string())
         .execute(&mut *tx)
         .await?;
-        if metadata.fresh
-            && let Some(app) = &self.app
-        {
+        if metadata.fresh {
             sqlx::query(crate::INSERT_APP)
                 .bind(crate::APP_ID_KEY)
-                .bind(&app.id)
+                .bind(&self.app.id)
                 .bind(crate::APP_VERSION_KEY)
-                .bind(app.version.to_string())
+                .bind(self.app.version.to_string())
                 .execute(&mut *tx)
                 .await?;
         }

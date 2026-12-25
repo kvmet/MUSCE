@@ -51,7 +51,7 @@ pub enum Error {
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// Engine format for stored component tags and values. Apps version their
-/// own data through [`WorldStore::for_app`].
+/// own data through [`WorldStore::connect`].
 pub const SCHEMA_VERSION: u32 = 1;
 
 /// What `load` returns: the persisted entities, the id high-water mark, and the
@@ -362,10 +362,7 @@ fn assemble(
         return Err(Error::OrphanComponents(orphans));
     }
 
-    // next_id can never fall to or below a live id, or the next save would
-    // reissue it over a stored entity. Enforce max(marker, live_max + 1); a
-    // missing or stale-low marker (a restored dump without meta) is corrected
-    // and warned, not silently trusted.
+    // A missing or stale counter must never let a spawn reuse a live ID.
     let floor = roster
         .iter()
         .map(|(id, _)| *id as u64)
@@ -412,28 +409,19 @@ pub enum WorldStore {
 }
 
 impl WorldStore {
-    /// Connect to whichever backend the URL scheme names: `postgres://` or
-    /// `postgresql://` to Postgres, anything else (`sqlite://…`, `sqlite::memory:`)
-    /// to SQLite.
-    pub async fn connect(url: &str) -> Result<Self> {
-        if url.starts_with("postgres://") || url.starts_with("postgresql://") {
-            Ok(WorldStore::Postgres(PostgresStore::connect(url).await?))
-        } else {
-            Ok(WorldStore::Sqlite(SqliteStore::connect(url).await?))
-        }
-    }
-
-    /// Require this app ID and saved data version on every world load and save.
+    /// Connect to SQLite or PostgreSQL for one app and saved data version.
     /// The ID must be nonempty and exclude NUL. The version must be positive.
-    /// The first save to a fresh store records both. Existing unmarked worlds
-    /// require an unbound store. Accounts and cold content are independent.
-    pub fn for_app(mut self, app_id: &str, app_version: u32) -> Result<Self> {
-        let app = AppIdentity::new(app_id.to_owned(), app_version)?;
-        match &mut self {
-            Self::Sqlite(store) => store.app = Some(app),
-            Self::Postgres(store) => store.app = Some(app),
+    /// The first save records both values. Every world load and save checks them.
+    pub async fn connect(url: &str, app_id: &str, app_version: u32) -> Result<Self> {
+        if url.starts_with("postgres://") || url.starts_with("postgresql://") {
+            Ok(Self::Postgres(
+                PostgresStore::connect(url, app_id, app_version).await?,
+            ))
+        } else {
+            Ok(Self::Sqlite(
+                SqliteStore::connect(url, app_id, app_version).await?,
+            ))
         }
-        Ok(self)
     }
 }
 
@@ -628,11 +616,26 @@ struct Metadata {
 impl Metadata {
     fn read(
         (marker, schema, id, version, populated, has_meta): MetadataRow,
-        expected: Option<&AppIdentity>,
+        expected: &AppIdentity,
     ) -> Result<Self> {
-        let stored = match (id, parse_meta(APP_VERSION_KEY, version)?) {
-            (Some(id), Some(version)) => Some(AppIdentity::new(id, version)?),
-            (None, None) => None,
+        // An empty world can still own a saved ID counter.
+        let fresh = !populated && !has_meta;
+        match (id, parse_meta(APP_VERSION_KEY, version)?) {
+            (Some(id), Some(version)) => {
+                let saved = AppIdentity::new(id, version)?;
+                if *expected != saved {
+                    return Err(Error::InvalidSnapshot(format!(
+                        "expected app {:?} version {}, found {:?} version {}",
+                        expected.id, expected.version, saved.id, saved.version
+                    )));
+                }
+            }
+            (None, None) if fresh => {}
+            (None, None) => {
+                return Err(Error::InvalidSnapshot(
+                    "existing world has no app metadata".into(),
+                ));
+            }
             (id, _) => {
                 let missing = if id.is_none() {
                     APP_ID_KEY
@@ -644,28 +647,6 @@ impl Metadata {
                     cause: "missing from app metadata".into(),
                 });
             }
-        };
-        // A save can outlive its last entity and still own the ID counter.
-        let fresh = !populated && !has_meta;
-        match (expected, stored) {
-            (Some(app), Some(saved)) if *app != saved => {
-                return Err(Error::InvalidSnapshot(format!(
-                    "expected app {:?} version {}, found {:?} version {}",
-                    app.id, app.version, saved.id, saved.version
-                )));
-            }
-            (Some(_), None) if !fresh => {
-                return Err(Error::InvalidSnapshot(
-                    "existing world has no app metadata".into(),
-                ));
-            }
-            (None, Some(saved)) => {
-                return Err(Error::InvalidSnapshot(format!(
-                    "world requires app {:?} version {}",
-                    saved.id, saved.version
-                )));
-            }
-            _ => {}
         }
         Ok(Self {
             next_id: parse_meta(NEXT_ID_KEY, marker)?,

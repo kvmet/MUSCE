@@ -9,7 +9,7 @@ use super::*;
 #[tokio::test]
 async fn admin_verbs_build_the_world() {
     let addr = free_port().await;
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
@@ -80,7 +80,7 @@ async fn admin_verbs_build_the_world() {
 #[tokio::test]
 async fn a_granted_builder_creates_until_quelled() {
     let addr = free_port().await;
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
     let log = BootLog::capture();
@@ -166,7 +166,7 @@ async fn a_granted_builder_creates_until_quelled() {
 async fn accounts_survive_a_restart() {
     // Accounts live in the world store, so one shared store spans both sims; the
     // shared pool keeps the in-memory database alive between them.
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
     let config = |addr| test_config(addr, Duration::from_millis(10));
 
     // Sim 1: mint the builder and grant it build.
@@ -234,7 +234,7 @@ async fn accounts_survive_a_restart() {
 #[tokio::test]
 async fn login_rejects_a_wrong_password() {
     let addr = free_port().await;
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
     let log = BootLog::capture();
@@ -284,7 +284,7 @@ async fn login_rejects_a_wrong_password() {
 #[tokio::test]
 async fn password_change_takes_effect_for_the_next_login() {
     let addr = free_port().await;
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
     let shutdown = Arc::new(AtomicBool::new(false));
     let config = test_config(addr, Duration::from_millis(10));
     let log = BootLog::capture();
@@ -336,7 +336,7 @@ async fn password_change_takes_effect_for_the_next_login() {
 
 #[tokio::test]
 async fn shared_avatar_receives_individual_layouts_and_login_restores_them() {
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
     let log = BootLog::capture();
     for first_boot in [true, false] {
         let addr = free_port().await;

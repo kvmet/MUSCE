@@ -593,7 +593,9 @@ mod tests {
     }
 
     async fn store() -> WorldStore {
-        let s = WorldStore::connect("sqlite::memory:").await.unwrap();
+        let s = WorldStore::connect("sqlite::memory:", "test", 1)
+            .await
+            .unwrap();
         s.accounts_init().await.unwrap();
         s
     }
@@ -1175,13 +1177,14 @@ mod tests {
     async fn create_reports_a_failed_write_as_not_accepted() {
         let path =
             std::env::temp_dir().join(format!("musce-host-create-{}.sqlite", std::process::id()));
-        let writable = WorldStore::connect(&format!("sqlite://{}", path.display()))
+        let writable = WorldStore::connect(&format!("sqlite://{}", path.display()), "test", 1)
             .await
             .unwrap();
         writable.accounts_init().await.unwrap();
-        let readonly = WorldStore::connect(&format!("sqlite://{}?mode=ro", path.display()))
-            .await
-            .unwrap();
+        let readonly =
+            WorldStore::connect(&format!("sqlite://{}?mode=ro", path.display()), "test", 1)
+                .await
+                .unwrap();
         let out = create(&readonly, ConnectionId(1), name("alice"), "hunter2".into()).await;
         std::fs::remove_file(&path).unwrap();
         assert!(!out.accepted, "{}", out.line);

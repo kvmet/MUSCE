@@ -63,7 +63,9 @@ async fn invalid_snapshot_preserves_saved_state() {
 
 #[tokio::test]
 async fn load_and_save_share_a_consistent_transaction_boundary() {
-    let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+    let store = SqliteStore::connect("sqlite::memory:", "test", 1)
+        .await
+        .unwrap();
     store.init().await.unwrap();
     let mut world = World::new();
     let old = seed(&mut world);
@@ -174,9 +176,10 @@ async fn present_malformed_metadata_is_not_missing() {
             (SCHEMA_VERSION_KEY, "broken"),
             (SCHEMA_VERSION_KEY, "4294967296"),
         ] {
+            store.save(&World::new().snapshot()).await.unwrap();
             match &store {
                 WorldStore::Sqlite(s) => {
-                    sqlx::query("INSERT INTO meta (key, value) VALUES (?, ?)")
+                    sqlx::query("UPDATE meta SET value = ?2 WHERE key = ?1")
                         .bind(key)
                         .bind(value)
                         .execute(&s.pool)
@@ -184,7 +187,7 @@ async fn present_malformed_metadata_is_not_missing() {
                         .unwrap();
                 }
                 WorldStore::Postgres(s) => {
-                    sqlx::query("INSERT INTO meta (key, value) VALUES ($1, $2)")
+                    sqlx::query("UPDATE meta SET value = $2 WHERE key = $1")
                         .bind(key)
                         .bind(value)
                         .execute(&s.pool)
@@ -204,7 +207,9 @@ async fn present_malformed_metadata_is_not_missing() {
 #[tokio::test]
 async fn sqlite_rejects_malformed_authority_even_with_an_operator() {
     use sqlx::Row;
-    let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+    let store = SqliteStore::connect("sqlite::memory:", "test", 1)
+        .await
+        .unwrap();
     store.accounts_init().await.unwrap();
     let mut op = Account::new("operator".parse().unwrap());
     op.su = true;
@@ -245,7 +250,9 @@ async fn sqlite_rejects_malformed_authority_even_with_an_operator() {
 
 #[tokio::test]
 async fn sqlite_decode_errors_leave_the_store_usable() {
-    let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+    let store = SqliteStore::connect("sqlite::memory:", "test", 1)
+        .await
+        .unwrap();
     store.init().await.unwrap();
     store.accounts_init().await.unwrap();
     store.kv_init().await.unwrap();
@@ -365,7 +372,7 @@ async fn postgres_load_keeps_its_snapshot_across_an_external_commit() {
             .fetch_one(&store.pool)
             .await
             .unwrap();
-        let external = PostgresStore::connect(&std::env::var("MUSCE_TEST_DB").unwrap())
+        let external = PostgresStore::connect(&std::env::var("MUSCE_TEST_DB").unwrap(), "test", 2)
             .await
             .unwrap();
         let mut tx = external.pool.begin().await.unwrap();

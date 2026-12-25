@@ -66,6 +66,9 @@ grows across samples.
 marking and snapshot disposal are outside the timer; each iteration checks that
 the payload contains every item plus its room. Throughput counts those rows.
 
+`snapshot_roundtrip` opens an in-memory SQLite store for app
+`snapshot_roundtrip`, version `1`. Timed saves and loads include app metadata checks.
+
 `dispatch/say_128` reuses a prepared audience index and drops deliveries
 before network rendering. `dispatch/say_npc_128` queues views for 128 extra
 creatures without connections. Both rotate the queue once per command.

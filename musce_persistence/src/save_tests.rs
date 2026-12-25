@@ -2,17 +2,18 @@ use super::*;
 use musce_core::{EntityBuilder, World};
 
 #[tokio::test]
-async fn app_binding_requires_a_portable_id_and_positive_version() {
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+async fn connect_validates_app_identity_before_opening_either_backend() {
     for (id, version, field) in [
         ("", 1, "app_id"),
         ("a\0b", 1, "app_id"),
         ("a", 0, "app_version"),
     ] {
-        assert!(matches!(
-            store.clone().for_app(id, version),
-            Err(Error::MalformedMetadata { key, .. }) if key == field
-        ));
+        for url in ["sqlite://invalid?unknown_option=true", "postgres://["] {
+            assert!(matches!(
+                WorldStore::connect(url, id, version).await,
+                Err(Error::MalformedMetadata { key, .. }) if key == field
+            ));
+        }
     }
 }
 
@@ -29,68 +30,85 @@ async fn assert_incompatible(store: &WorldStore, delta: &Snapshot) {
 #[tokio::test]
 async fn app_identity_and_version_protect_even_an_emptied_world() {
     tests::with_store(async |store| {
-        let app = store.clone().for_app("coins", 2).unwrap();
-        app.init().await.unwrap();
-        assert!(app.load().await.unwrap().entities.is_empty());
+        store.init().await.unwrap();
+        assert!(store.load().await.unwrap().entities.is_empty());
         let mut world = World::new();
         let id = world.spawn(EntityBuilder::new()).unwrap();
         let mut delta = world.snapshot();
         delta.entities[0].data["count"] = 42.into();
-        app.clone().save(&delta).await.unwrap();
+        store.clone().save(&delta).await.unwrap();
 
         delta.entities[0].data["count"] = 43.into();
-        for other in [
-            store.clone(),
-            store.clone().for_app("lives", 2).unwrap(),
-            store.clone().for_app("coins", 1).unwrap(),
-            store.clone().for_app("coins", 3).unwrap(),
+        store
+            .execute("UPDATE meta SET value = 'other' WHERE key = 'app_id'")
+            .await
+            .unwrap();
+        assert_incompatible(&store, &delta).await;
+        store
+            .execute("UPDATE meta SET value = 'test' WHERE key = 'app_id'")
+            .await
+            .unwrap();
+        for version in [
+            "UPDATE meta SET value = '1' WHERE key = 'app_version'",
+            "UPDATE meta SET value = '3' WHERE key = 'app_version'",
         ] {
-            assert_incompatible(&other, &delta).await;
+            store.execute(version).await.unwrap();
+            assert_incompatible(&store, &delta).await;
         }
-        let reopened = store.clone().for_app("coins", 2).unwrap();
-        let loaded = reopened.load().await.unwrap();
+        store
+            .execute("UPDATE meta SET value = '2' WHERE key = 'app_version'")
+            .await
+            .unwrap();
+        let loaded = store.load().await.unwrap();
         assert_eq!(loaded.entities[0].data["count"], 42);
         assert_eq!(loaded.schema_version, SCHEMA_VERSION);
 
         world.despawn(id);
         let deletion = world.snapshot();
-        reopened.save(&deletion).await.unwrap();
+        store.save(&deletion).await.unwrap();
         world.confirm_saved(&deletion.deletes);
-        assert_incompatible(&store, &world.snapshot()).await;
-        let loaded = app.load().await.unwrap();
+        let loaded = store.load().await.unwrap();
         assert!(loaded.entities.is_empty());
         assert_eq!(loaded.next_id, world.next_id());
+        store
+            .execute("UPDATE meta SET value = 'other' WHERE key = 'app_id'")
+            .await
+            .unwrap();
+        assert_incompatible(&store, &world.snapshot()).await;
     })
     .await;
 }
 
 #[tokio::test]
-async fn app_binding_cannot_claim_an_unmarked_save() {
+async fn only_a_fresh_store_can_acquire_app_metadata() {
     tests::with_store(async |store| {
         store.init().await.unwrap();
-        let app = store.clone().for_app("coins", 1).unwrap();
         let mut world = World::new();
         let empty = world.snapshot();
-        store.save(&empty).await.unwrap();
-        assert_incompatible(&app, &empty).await;
         for marker in [
             "INSERT INTO meta VALUES ('next_id', '1')",
             "INSERT INTO meta VALUES ('schema_version', '1')",
             "INSERT INTO meta VALUES ('other', 'value')",
         ] {
-            store.execute("DELETE FROM meta").await.unwrap();
             store.execute(marker).await.unwrap();
-            assert_incompatible(&app, &empty).await;
+            assert_incompatible(&store, &empty).await;
+            store.execute("DELETE FROM meta").await.unwrap();
         }
 
-        store.execute("DELETE FROM meta").await.unwrap();
-        let id = world.spawn(EntityBuilder::new()).unwrap();
-        store.save(&world.snapshot()).await.unwrap();
-        let delta = world.snapshot();
-        assert_incompatible(&app, &delta).await;
-        assert_eq!(store.load().await.unwrap().entities[0].id, id);
-        store.execute("DELETE FROM meta").await.unwrap();
-        assert_incompatible(&app, &delta).await;
+        for populated in [false, true] {
+            if populated {
+                world.spawn(EntityBuilder::new()).unwrap();
+            }
+            let delta = world.snapshot();
+            store.save(&delta).await.unwrap();
+            store
+                .execute("DELETE FROM meta WHERE key IN ('app_id', 'app_version')")
+                .await
+                .unwrap();
+            assert_incompatible(&store, &delta).await;
+            store.execute("DELETE FROM meta").await.unwrap();
+        }
+        assert_incompatible(&store, &world.snapshot()).await;
     })
     .await;
 }
@@ -99,7 +117,6 @@ async fn app_binding_cannot_claim_an_unmarked_save() {
 async fn malformed_or_partial_app_markers_block_all_world_access() {
     tests::with_store(async |store| {
         store.init().await.unwrap();
-        let app = store.clone().for_app("coins", 1).unwrap();
         let empty = World::new().snapshot();
         for markers in [
             "INSERT INTO meta VALUES ('app_id', 'coins')",
@@ -110,19 +127,17 @@ async fn malformed_or_partial_app_markers_block_all_world_access() {
             "INSERT INTO meta VALUES ('app_id', 'coins'), ('app_version', '4294967296')",
         ] {
             store.execute(markers).await.unwrap();
-            for reader in [&app, &store] {
-                assert!(
-                    matches!(reader.load().await, Err(Error::MalformedMetadata { .. })),
-                    "{markers}"
-                );
-                assert!(
-                    matches!(
-                        reader.save(&empty).await,
-                        Err(Error::MalformedMetadata { .. })
-                    ),
-                    "{markers}"
-                );
-            }
+            assert!(
+                matches!(store.load().await, Err(Error::MalformedMetadata { .. })),
+                "{markers}"
+            );
+            assert!(
+                matches!(
+                    store.save(&empty).await,
+                    Err(Error::MalformedMetadata { .. })
+                ),
+                "{markers}"
+            );
             store.execute("DELETE FROM meta").await.unwrap();
         }
     })
@@ -132,20 +147,15 @@ async fn malformed_or_partial_app_markers_block_all_world_access() {
 #[tokio::test]
 async fn empty_delta_rechecks_app_version_after_load() {
     tests::with_store(async |store| {
-        let app = store.clone().for_app("coins", 1).unwrap();
-        app.init().await.unwrap();
+        store.init().await.unwrap();
         let empty = World::new().snapshot();
-        app.save(&empty).await.unwrap();
-        app.load().await.unwrap();
+        store.save(&empty).await.unwrap();
+        store.load().await.unwrap();
         store
-            .execute("UPDATE meta SET value = '2' WHERE key = 'app_version'")
+            .execute("UPDATE meta SET value = '3' WHERE key = 'app_version'")
             .await
             .unwrap();
-        assert!(matches!(
-            app.save(&empty).await,
-            Err(Error::InvalidSnapshot(message)) if message.contains("app")
-        ));
-        store.for_app("coins", 2).unwrap().load().await.unwrap();
+        assert_incompatible(&store, &empty).await;
     })
     .await;
 }
@@ -166,19 +176,18 @@ async fn failed_app_marker_insert_rolls_back_the_first_save() {
             ),
         };
         store.execute(reject).await.unwrap();
-        let app = store.clone().for_app("coins", 2).unwrap();
         let mut world = World::new();
         let id = world.spawn(EntityBuilder::new()).unwrap();
         let delta = world.snapshot();
-        let error = app.save(&delta).await.unwrap_err();
+        let error = store.save(&delta).await.unwrap_err();
         assert!(error.to_string().contains("reject_version"), "{error}");
         let fresh = store.load().await.unwrap();
         assert!(fresh.entities.is_empty());
         assert_eq!(fresh.next_id, 1);
 
         store.execute(restore).await.unwrap();
-        app.save(&delta).await.unwrap();
-        let loaded = store.for_app("coins", 2).unwrap().load().await.unwrap();
+        store.save(&delta).await.unwrap();
+        let loaded = store.load().await.unwrap();
         assert_eq!(loaded.entities[0].id, id);
         assert_eq!(loaded.next_id, delta.next_id);
     })

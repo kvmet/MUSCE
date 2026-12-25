@@ -57,8 +57,14 @@ async fn insert_operator(store: &WorldStore) {
     store.account_upsert(&operator).await.unwrap();
 }
 
+async fn test_store() -> WorldStore {
+    WorldStore::connect("sqlite::memory:", "test", 1)
+        .await
+        .unwrap()
+}
+
 async fn store_with_operator() -> WorldStore {
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
     store.accounts_init().await.unwrap();
     insert_operator(&store).await;
     store
@@ -405,7 +411,7 @@ async fn runtime_save_failure(shutdown_requested: bool) {
         "musce-host-shutdown-{}-{shutdown_requested}.sqlite",
         std::process::id()
     ));
-    let store = WorldStore::connect(&format!("sqlite://{}", path.display()))
+    let store = WorldStore::connect(&format!("sqlite://{}", path.display()), "test", 1)
         .await
         .unwrap();
     store.init().await.unwrap();
@@ -413,7 +419,7 @@ async fn runtime_save_failure(shutdown_requested: bool) {
     store.accounts_init().await.unwrap();
     store.save(&World::new().snapshot()).await.unwrap();
     insert_operator(&store).await;
-    let readonly = WorldStore::connect(&format!("sqlite://{}?mode=ro", path.display()))
+    let readonly = WorldStore::connect(&format!("sqlite://{}?mode=ro", path.display()), "test", 1)
         .await
         .unwrap();
     assert!(
@@ -509,7 +515,7 @@ fn cancellation_while_settling_a_save_skips_the_final_delta() {
 
 #[tokio::test]
 async fn shutdown_stops_on_pending_failure() {
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
     store.init().await.unwrap();
     let mut world = World::new();
     let mut builder = EntityBuilder::new();
@@ -597,7 +603,7 @@ async fn fresh_boot_refuses_to_store_a_password_without_the_host_info_event() {
         } else {
             tracing::subscriber::set_default(tracing::subscriber::NoSubscriber::new())
         };
-        let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+        let store = test_store().await;
         let error = run(
             store.clone(),
             Config::headless(),
@@ -622,7 +628,7 @@ async fn fresh_boot_seeds_operator_and_game() {
         host_info: true,
         passwords: passwords.clone(),
     });
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
     let mut app = test_app();
     app.seed = |world| {
         world.spawn(EntityBuilder::new()).unwrap();
@@ -691,7 +697,7 @@ async fn boot_tick_save_shutdown_lifecycle() {
 async fn refuses_to_boot_on_an_unreadable_world() {
     use musce_core::{EntityBlob, EntityId, Json, Map};
 
-    let store = WorldStore::connect("sqlite::memory:").await.unwrap();
+    let store = test_store().await;
     store.init().await.unwrap();
 
     // Persist an otherwise-valid entity carrying a component tag no app

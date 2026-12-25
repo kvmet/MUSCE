@@ -18,6 +18,12 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 
+async fn test_store() -> WorldStore {
+    WorldStore::connect("sqlite::memory:", "musce_ref", 1)
+        .await
+        .unwrap()
+}
+
 /// Grab a currently-free loopback port by binding and immediately dropping a
 /// listener. `run` does not surface its bound address, so the test picks the port
 /// and hands it in. The brief gap before the sim rebinds is the standard

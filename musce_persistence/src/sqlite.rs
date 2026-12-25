@@ -21,7 +21,7 @@ const MAX_VARS: usize = 999;
 #[derive(Clone)]
 pub struct SqliteStore {
     pub(crate) pool: SqlitePool,
-    pub(super) app: Option<crate::AppIdentity>,
+    app: crate::AppIdentity,
 }
 
 impl SqliteStore {
@@ -30,7 +30,8 @@ impl SqliteStore {
     /// keeps in-memory databases consistent across queries. `foreign_keys` is
     /// enabled here (SQLite defaults it off per connection) so the component ->
     /// entity reference is enforced on every pooled connection.
-    pub async fn connect(url: &str) -> Result<Self> {
+    pub async fn connect(url: &str, app_id: &str, app_version: u32) -> Result<Self> {
+        let app = crate::AppIdentity::new(app_id.to_owned(), app_version)?;
         let opts = SqliteConnectOptions::from_str(url)?
             .create_if_missing(true)
             .foreign_keys(true);
@@ -38,7 +39,7 @@ impl SqliteStore {
             .max_connections(1)
             .connect_with(opts)
             .await?;
-        Ok(Self { pool, app: None })
+        Ok(Self { pool, app })
     }
 
     async fn metadata(&self, connection: &mut sqlx::SqliteConnection) -> Result<crate::Metadata> {
@@ -49,7 +50,7 @@ impl SqliteStore {
             .bind(crate::APP_VERSION_KEY)
             .fetch_one(connection)
             .await?;
-        crate::Metadata::read(row, self.app.as_ref())
+        crate::Metadata::read(row, &self.app)
     }
 }
 
@@ -142,14 +143,12 @@ impl Persistence for SqliteStore {
         .bind(SCHEMA_VERSION.to_string())
         .execute(&mut *tx)
         .await?;
-        if metadata.fresh
-            && let Some(app) = &self.app
-        {
+        if metadata.fresh {
             sqlx::query(crate::INSERT_APP)
                 .bind(crate::APP_ID_KEY)
-                .bind(&app.id)
+                .bind(&self.app.id)
                 .bind(crate::APP_VERSION_KEY)
-                .bind(app.version.to_string())
+                .bind(self.app.version.to_string())
                 .execute(&mut *tx)
                 .await?;
         }
@@ -350,7 +349,9 @@ mod tests {
 
     #[tokio::test]
     async fn authority_null_is_rejected() {
-        let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+        let store = SqliteStore::connect("sqlite::memory:", "test", 1)
+            .await
+            .unwrap();
         let row = sqlx::query("SELECT NULL AS su")
             .fetch_one(&store.pool)
             .await
