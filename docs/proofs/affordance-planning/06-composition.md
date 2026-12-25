@@ -1,7 +1,7 @@
 # 6. Composition (Layer 0)
 
-> Status: Layer 0 reviewed. T6.1 is conditional on D6.1. The X1 paper
-> proof of C2 is reviewed. See [production correspondence](implementation-correspondence.md).
+> Status: Layer 0 reviewed. T6.1 is conditional on D6.1. The X1 paper proof,
+> [Lean proof and Rust tests](implementation-correspondence.md) for C2 are reviewed.
 
 Sections 1 through 5 are approved separately: the language and its evaluation,
 nominal transitions, the finite representation, bounded route search, and
@@ -56,7 +56,7 @@ success claim (T5.3): the support test replaces that trust.
 
 Layer 0 has no gauge atoms or directional effects.
 [X1-T3.3](x1-03-proof.md#x1-t33-progress-with-interference-c2) supplies
-the paper argument for either endpoint and for interior one-sided
+the bound for either endpoint and for interior one-sided
 thresholds. It bounds progress commits under continued readability and
 bounded reversals. Applicability, successful dispatch and the occurrence
 of enough progress commits require separate evidence for the pursuit.

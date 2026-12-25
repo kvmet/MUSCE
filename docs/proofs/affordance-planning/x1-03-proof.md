@@ -1,6 +1,6 @@
 # X1 Section 3. Execution and progress proofs
 
-> Status: Reviewed on paper. [X1-T3.1](../../../proofs/Planning/Observation.lean) and [X1-T3.2](../../../proofs/Planning/Execution.lean) are reviewed in Lean and Rust. X1-T3.3 remains on paper.
+> Status: Reviewed on paper. [X1-T3.1](../../../proofs/Planning/Observation.lean), [X1-T3.2](../../../proofs/Planning/Execution.lean) and [X1-T3.3](../../../proofs/Planning/Progress.lean) are reviewed in Lean and Rust.
 
 Use [X1-D3.1 through X1-D3.5](x1-03-execution.md). All claims concern
 the reference validator. A claim about production needs independent
@@ -166,6 +166,13 @@ but each heal adds one reversal. Neither attempts nor time are bounded.
 Destruction or loss of a reading ends the premise. Absence is never an
 endpoint. A later cleanup cannot erase an earlier observed achievement.
 
+The [Lean proof](../../../proofs/Planning/Progress.lean) proves the inequality
+for every recorded prefix. Apply it through the first successful threshold
+check or an earlier cutoff. `Threshold.zero` relates distance to the
+existing inclusive tests. `Threshold.absent` rules out success on a missing
+reading. The [execution model](x1-03-execution.md#lean-coverage) supplies
+the accepted commits.
+
 ## Evidence and limits
 
 From the repository root run
@@ -194,6 +201,13 @@ cutoffs, repeated requests and cleanup. For the four Health regions, both
 threshold directions and every target, 131,072 seven-reading cases agreed
 with an independent count of crossed boundaries. Separate examples cover
 repeated healing and misses.
+
+The [Rust pursuit tests](../../../musce_agency/src/manager/tests/x1/progress.rs)
+exercise both directions, jumps past interior thresholds, initial success,
+outside help, lost readings and cleanup. With three boundaries remaining,
+a miss, one external reversal and one backlash, five progress commits
+reach the endpoint. A handler that reaches the goal while breaking a
+selected promise fails validation.
 
 These finite models do not establish arbitrary reader or handler behavior,
 journal completeness, full allocation search, scheduling or Rust and Lean

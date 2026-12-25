@@ -5,7 +5,7 @@
 > [Production correspondence](implementation-correspondence.md) covers Rust limits.
 > [Extension 1](#extension-1) is reviewed on paper through X1-T3.3.
 > Rust and Lean are reviewed through X1-D2.3 and ordinary result binding in X1-D2.4.
-> Lean and Rust are reviewed through [X1-T3.2](x1-03-execution.md).
+> Lean and Rust are reviewed through [X1-T3.3](x1-03-execution.md).
 
 This package defines the intended predicate, planning, and execution contract for
 `musce_action` and `musce_agency`. It is the implementation target. Architecture
@@ -104,7 +104,7 @@ agreed design.
 | 2C. [Search and cost](x1-02-planning.md) | Reviewed through X1-T2.4 in Lean and Rust | [Canonical allocation](x1-02-planning.md#x1-t24-canonical-allocation-is-conditional) requires app conformance. |
 | 3A. [Action completion](x1-03-execution.md#x1-d34-achievement-and-continuation) | Reviewed in Lean and Rust | A matching valid commit completes one request before cleanup. |
 | 3B. [Conditional exclusions and revalidation](x1-02-continuation.md) | X1-T2.5 and X1-T2.6 reviewed in Lean and Rust. | Replay uses actual bindings. A cutoff discards the tail. |
-| 3C. [Execution](x1-03-execution.md) and [proofs](x1-03-proof.md) | Reviewed through X1-T3.2 in Lean and Rust | The C2 progress bound remains on paper. |
+| 3C. [Execution](x1-03-execution.md) and [proofs](x1-03-proof.md) | Reviewed through X1-T3.3 in Lean and Rust | [C2](x1-03-proof.md#x1-t33-progress-with-interference-c2) bounds progress commits under interference. Misses can repeat indefinitely. |
 
 See the [remaining obligations](obligations.md#extension-1).
 

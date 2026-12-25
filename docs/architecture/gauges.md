@@ -191,6 +191,13 @@ region and threshold select the direction. The horizon limits route
 length and the meter limits search work. The number of regions gives
 no bound on attempts across replans.
 
+For a live subject with a defined reading, count the boundaries left to
+one inclusive measure threshold. Each progress commit removes at least one.
+Add back every boundary lost to adverse outcomes or changes between turns.
+The [C2 bound](../proofs/affordance-planning/x1-03-proof.md#x1-t33-progress-with-interference-c2)
+uses these counts only in the proof and [tests](../../musce_agency/src/manager/tests/x1/progress.rs).
+A miss can repeat indefinitely. Loss of the reading ends the bound.
+
 Perform rechecks gauge guards before commit. In tests and X1 pursuit the oracle checks
 that a promised shift crosses a boundary in the required direction.
 `EffectOracle` captures potential shifts in guarantees and outcome rows.

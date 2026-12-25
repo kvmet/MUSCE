@@ -29,7 +29,7 @@
 | E1 | Each executed step has resolved valid arguments and current authority and guards | Section 5 | D5.1 and T5.1 cover current dispatch. The driver resolves the occurrence and slot, checks live conditions with the current verdict, then checks exclusions. The performer validates the concrete tuple. |
 | E2 | Mismatches invalidate unsupported continuations; errors remain distinguishable | Section 5 | T5.2 and T5.3 cover rebasing and suffix discard. Rust distinguishes blocked, excluded and stale steps. A refusal after a tracked write is an error. A mismatch stops the pursuit. The allocation restriction is recorded under D5.3. |
 | C1 | Section theorems compose without strengthening modeled success into actual success | Section 6 | T6.1 reviewed under D6.1. Lean checks composition for supplied routes, including expanded travel labels in `c1_travel`. Search and execution in Rust remain subject to the [production premises](implementation-correspondence.md). |
-| C2 | Bound progress toward a one-sided threshold under interference | X1 Section 3 | [X1-T3.3](x1-03-proof.md#x1-t33-progress-with-interference-c2) reviewed on paper. Continued applicability and sufficient progress depend on the pursuit. |
+| C2 | Bound progress toward a one-sided threshold under interference | X1 Section 3 | [X1-T3.3](x1-03-proof.md#x1-t33-progress-with-interference-c2) reviewed on paper, in Lean and in Rust. Continued applicability and sufficient progress depend on the pursuit. |
 
 O2 is required by E2 and C1. Section 5 specifies the coherent actual result and
 state observations at the committed boundary (D5.2, D5.3), including the
@@ -64,7 +64,8 @@ Each app still owes callback conformance.
   Rust retains observations for comparison. Both are reviewed.
 - [X1-T3.2](x1-03-execution.md#production-boundary) covers C1 in Lean and Rust.
   Both are reviewed. Faithful reports and coherent observations remain premises.
-- X1-T3.3 covers C2 on paper.
+- [X1-T3.3](x1-03-execution.md#lean-coverage) covers C2 in Lean.
+  The proof and Rust pursuit tests are reviewed.
 
 ## Restrictions requiring justification
 

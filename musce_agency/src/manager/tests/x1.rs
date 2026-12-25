@@ -9,6 +9,7 @@ use musce_action::state::{
 };
 use musce_action::{AffordanceRegistryBuilder, HandlerOutcome};
 
+mod progress;
 mod witnesses;
 
 fn id(s: &str) -> AffordanceId {

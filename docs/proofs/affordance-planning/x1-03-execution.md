@@ -1,6 +1,6 @@
 # X1 Section 3. Execution and replanning
 
-> Status: Reviewed on paper. X1-T3.1 and X1-T3.2 are reviewed in Lean and Rust. X1-T3.3 remains on paper.
+> Status: Reviewed on paper, in Lean and in Rust through X1-T3.3.
 
 Use [X1 predictions and contracts](x1-02-transitions.md),
 [action goals](x1-02-planning.md) and [revalidation](x1-02-continuation.md).
@@ -195,6 +195,18 @@ transfer the returned witness, including the first achievement, or the
 proof of no support. Both algorithms use the same
 validation, fault and limit checks. Their enumeration order and cutoff
 results may differ. The remaining steps have no claim to their original prices.
+
+[Progress.lean](../../../proofs/Planning/Progress.lean) proves
+[`x1_t3_3`](x1-03-proof.md#x1-t33-progress-with-interference-c2).
+`Prefix` follows the execution log for a fixed subject, measure and threshold.
+The caller supplies the initial reading and intervening changes.
+`interval` takes the pre- and post-readings from each dispatch and credits
+only an accepted commit that reduces the distance. Installing a plan adds
+no live reading. `recordable` shows that each log with defined readings
+admits a prefix using the net change between observations.
+`promised_progress` uses C1 and the active resolution to prove that a
+matching shift counts while the threshold is false. `bounded_reversals`
+and `no_setbacks` give the conditional bounds.
 
 ## Production boundary
 
