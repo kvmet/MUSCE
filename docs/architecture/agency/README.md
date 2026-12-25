@@ -11,7 +11,8 @@
 > one turn per tick, and plans queued replans within a per-tick budget. A
 > request plans over what the actor perceives, then over each wider rung of
 > knowledge, and any step may walk to the room where it applies. The separate
-> [X1 query](planner.md#layer-1-query) supports gauges, action goals and conditional exclusions.
+> [X1 driver](execution.md#x1-pursuit) supports gauges, action goals,
+> conditional exclusions and bounded replay under the same manager.
 
 Agency lets an entity pursue a world-state goal through the same affordances a
 player uses. It adds selection and planning, not a second mutation or rule path.
@@ -257,7 +258,6 @@ renderer projects them.
 
 ## Deferred
 
-- X1 pursuit and execution.
 - Unbound finite-symbol input enumeration with the first planned affordance that
   requires it.
 - The truth rung, a memory cap, and remembered components; see

@@ -138,11 +138,13 @@ theorem validation_iff :
 def validationCost := (validationChecks q decl root info ls).1
 
 def check (reg : Registered q) (root : Point q) (info : List (Option N × Entity))
-    (ls : List (Label A P)) (engine allowance : Nat) (fault : Option Nat) :
+    (ls : List (Label A P)) (engine allowance : Nat) (fault : Option Nat)
+    (trial : validate q → Trial (Trace (Point q) (Label A P)) :=
+      fun ok => visit (traversal q reg ok) ls root) :
     Answer (Trace (Point q) (Label A P)) :=
   let cost := validationCost q decl root info ls
   if valid : Valid q decl root info ls then
-    let out := visit (traversal q reg valid.query) ls root
+    let out := trial valid.query
     run engine allowance fault ⟨cost + out.work, out.result⟩
   else
     match run engine allowance fault (⟨cost, none⟩ : Trial Unit) with
@@ -151,8 +153,10 @@ def check (reg : Registered q) (root : Point q) (info : List (Option N × Entity
     | _ => .error
 
 theorem invalid (reg : Registered q) (bad : ¬ Valid q decl root info ls)
-    (engine allowance : Nat) (fault : Option Nat) :
-    let out := check q decl reg root info ls engine allowance fault
+    (engine allowance : Nat) (fault : Option Nat)
+    (trial : validate q → Trial (Trace (Point q) (Label A P)) :=
+      fun ok => visit (traversal q reg ok) ls root) :
+    let out := check q decl reg root info ls engine allowance fault trial
     out = .engine ∨ out = .allowance ∨ out = .error := by
   simp only [check, dite_eq_right bad]
   split <;> simp

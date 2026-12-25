@@ -12,7 +12,7 @@ fn invalid(reason: String) -> Abort<PlanError> {
     Abort::Error(PlanError::InvalidGoal(reason))
 }
 
-fn entity_terms(f: &Formula, schema: &AffordanceSchema) -> bool {
+pub(super) fn entity_terms(f: &Formula, schema: &AffordanceSchema) -> bool {
     let entity = |t: &Term| match t {
         Term::Constant(v) => matches!(v, Value::Entity(_)),
         Term::Input(id) => schema

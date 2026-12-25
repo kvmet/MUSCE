@@ -65,7 +65,9 @@ charges for the world and modeled births. `LiveKnown` charges for the
 supplied list, including dead identities, even when checking a fixed
 candidate. Gauge formulas and prediction filters also pay for validation.
 Each gauge read and declared input read costs one unit.
-Dispatch, offers and the effect oracle use `evaluate` with an unlimited budget.
+[X1 dispatch](agency/planning-manager.md#x1-limits-and-reports) and the
+performer's second guard check share the turn limit. Ordinary dispatch,
+offers and the effect oracle use `evaluate` with an unlimited budget.
 
 `AffordanceRegistry::blocked` checks actor and Entity input liveness, the
 gate and ordered guards. Each guard costs one unit before its formula
@@ -184,8 +186,7 @@ validates the selected roles, sorts and symbol domains before narration.
 The typed adapter returns an `AdapterError` from `encode_results` if
 `Other` names a listed outcome.
 The [effect oracle](../../musce_action/src/contract.rs) checks the actual
-state changes in tests. Runtime enforcement of all promises belongs to X1
-Section 3.
+state changes in tests and on the X1 pursuit path before narration.
 
 `SetLocus` and `ClearLocus` promise the root's enclosing locus and the same locus
 for descendants reached through ordinary containers. A nested locus's shell is
@@ -251,9 +252,9 @@ depend on the assembled app vocabulary, such as unknown ids or duplicate
 registrations.
 The built performer treats a deterministic handler refusal and malformed result
 bindings as contract errors, and a handler's `Failed` as a commit error. `EffectOracle` checks guarantees and outcome
-promises that registration cannot infer from arbitrary Rust handler code. It is a
-test utility rather than a performer phase: discovering drift after mutation
-cannot retroactively roll the mutation back.
+promises that registration cannot infer from arbitrary Rust handler code. Only `SystemCtx::perform_x1`
+runs these checks in production. A violation prevents narration and
+publication. Writes already made remain in the world.
 
 ## Behavioral oracles
 

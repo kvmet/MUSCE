@@ -5,7 +5,7 @@
 > [Production correspondence](implementation-correspondence.md) covers Rust limits.
 > [Extension 1](#extension-1) is reviewed on paper through X1-T3.3.
 > Rust and Lean are reviewed through X1-D2.3 and ordinary result binding in X1-D2.4.
-> Lean and Rust are reviewed through [X1-T2.6](x1-02-continuation.md).
+> Lean and Rust are reviewed through [X1-T3.2](x1-03-execution.md).
 
 This package defines the intended predicate, planning, and execution contract for
 `musce_action` and `musce_agency`. It is the implementation target. Architecture
@@ -102,9 +102,9 @@ agreed design.
 | 2A. [Action goals](x1-02-planning.md#x1-d25-queries-edges-and-goals) and [selection](x1-02-transitions.md#x1-d21-two-uses-of-a-declaration) | Reviewed in Lean and Rust | The Rust X1 query supports state and Perform goals. |
 | 2B. [Transitions](x1-02-transitions.md) | Rust binds ordinary roles and checks fixed inputs and gauges. Lean proves [allocation and result enumeration](lean-coverage.md#x1-allocation-and-results), [native enumeration](lean-coverage.md#x1-native-construction) for supplied bindings, [fixed input construction](x1-02-transitions.md#fixed-input-construction), [joint gauge enumeration](x1-02-transitions.md#joint-gauge-enumeration) and [reader preservation](lean-coverage.md#x1-reader-dependencies) for equal inputs. [X1-T2.1](x1-02-transitions.md#x1-t21-exact-successors-and-frame) and [X1-T2.2](x1-02-transitions.md#x1-t22-preservation-of-core-predictions) are reviewed in Lean. | [X1-D3.3](x1-03-execution.md#x1-d33-resolution-and-publication) checks fixed inputs and active roles. |
 | 2C. [Search and cost](x1-02-planning.md) | Reviewed through X1-T2.4 in Lean and Rust | [Canonical allocation](x1-02-planning.md#x1-t24-canonical-allocation-is-conditional) requires app conformance. |
-| 3A. [Action completion](x1-03-execution.md#x1-d34-achievement-and-continuation) | Reviewed on paper | A matching valid commit completes one request before cleanup. |
+| 3A. [Action completion](x1-03-execution.md#x1-d34-achievement-and-continuation) | Reviewed in Lean and Rust | A matching valid commit completes one request before cleanup. |
 | 3B. [Conditional exclusions and revalidation](x1-02-continuation.md) | X1-T2.5 and X1-T2.6 reviewed in Lean and Rust. | Replay uses actual bindings. A cutoff discards the tail. |
-| 3C. [Execution](x1-03-execution.md) and [proofs](x1-03-proof.md) | X1-T3.1 is reviewed in Lean and Rust | O2 covers the validator. C1 and the C2 progress bound remain on paper. |
+| 3C. [Execution](x1-03-execution.md) and [proofs](x1-03-proof.md) | Reviewed through X1-T3.2 in Lean and Rust | The C2 progress bound remains on paper. |
 
 See the [remaining obligations](obligations.md#extension-1).
 
@@ -143,7 +143,7 @@ The app can offer separate affordances for different uses of one action.
 
 ### Continuation and replanning
 
-> Status: [Execution proofs](x1-03-proof.md) are reviewed on paper.
+> Status: [X1-T3.2](x1-03-proof.md#x1-t32-execution-correctness-c1) and Rust pursuit are reviewed.
 
 After a valid but unexpected commit, check achievement first. If the goal
 remains open, simulate the remaining planned actions from the observed

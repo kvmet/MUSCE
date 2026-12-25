@@ -62,9 +62,9 @@ Each app still owes callback conformance.
   exclusions. [X1-T2.6 revalidation](x1-02-continuation.md#x1-d29-revalidate-a-fixed-sequence) checks fixed labels against actual bindings.
 - [X1-T3.1](x1-03-proof.md#x1-t31-observation-sufficiency-o2) covers O2 in Lean.
   Rust retains observations for comparison. Both are reviewed.
-  X1-T3.2 and X1-T3.3 cover C1 and C2 on paper.
-  Production must integrate the enlarged observation, faithful resolution
-  reports and the timing of checks before reactions.
+- [X1-T3.2](x1-03-execution.md#production-boundary) covers C1 in Lean and Rust.
+  Both are reviewed. Faithful reports and coherent observations remain premises.
+- X1-T3.3 covers C2 on paper.
 
 ## Restrictions requiring justification
 

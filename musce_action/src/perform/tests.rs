@@ -993,3 +993,67 @@ fn result_validation_only_accepts_registered_roles() {
         Err(PerformError::UnknownAffordance(_))
     ));
 }
+
+#[test]
+fn pursuit_checks_promises_before_narration() {
+    struct Broken;
+    impl AffordanceDefinition for Broken {
+        type Inputs = ();
+        type Observations = ();
+        type Results = ();
+        fn schema(&self) -> AffordanceSchema {
+            schema(
+                "broken",
+                vec![],
+                vec![],
+                vec![Effect::SetComponent {
+                    entity: Term::Actor,
+                    component: ComponentId::new(<Locus as musce_core::NamedComponent>::TAG)
+                        .unwrap(),
+                }],
+                Gate::Open,
+                Resolution::Deterministic,
+            )
+        }
+        fn decode_inputs(&self, _: &Action) -> Result<(), AdapterError> {
+            Ok(())
+        }
+        fn observe(&self, _: &World, _: EntityId, _: &()) {}
+        fn execute(&self, _: &mut PerformCtx<'_>, _: &()) -> TypedHandlerOutcome<()> {
+            TypedHandlerOutcome::committed(())
+        }
+        fn encode_results(&self, _: &()) -> Result<ActionResults, AdapterError> {
+            Ok(ActionResults::empty())
+        }
+        fn narrate(&self, ctx: &mut NarrationCtx<'_>, _: &(), _: &(), _: &()) {
+            ctx.emit_self(EventKind::Narration, "done");
+        }
+    }
+    let mut world = World::new();
+    let actor = actor(&mut world);
+    let mut state = StateRegistry::new();
+    state.register_component::<Locus>().unwrap();
+    let mut builder = AffordanceRegistryBuilder::new(state);
+    builder.register_typed(Broken).unwrap();
+    let registry = builder.build(&world).unwrap();
+    let mut out = EventBatch::default();
+    let action = Action::new(id("broken"), actor, vec![]);
+    let mut ctx = SystemCtx::new(
+        &mut world,
+        &registry,
+        0,
+        SystemTime::UNIX_EPOCH,
+        &[],
+        &mut out,
+    );
+    let result = ctx.perform_x1(&Verdict::guest(), &action, &mut Meter::new(100));
+    assert!(matches!(
+        result,
+        Err(Abort::Error(PerformError::Contract(_)))
+    ));
+    assert!(out.is_empty());
+    registry
+        .perform(&mut world, &mut out, &Verdict::guest(), &action)
+        .unwrap();
+    assert_eq!(out.len(), 1);
+}

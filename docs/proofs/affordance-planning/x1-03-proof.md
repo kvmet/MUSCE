@@ -1,6 +1,6 @@
 # X1 Section 3. Execution and progress proofs
 
-> Status: Reviewed on paper. [X1-T3.1](../../../proofs/Planning/Observation.lean) is reviewed in Lean and Rust. X1-T3.2 and X1-T3.3 remain open.
+> Status: Reviewed on paper. [X1-T3.1](../../../proofs/Planning/Observation.lean) and [X1-T3.2](../../../proofs/Planning/Execution.lean) are reviewed in Lean and Rust. X1-T3.3 remains on paper.
 
 Use [X1-D3.1 through X1-D3.5](x1-03-execution.md). All claims concern
 the reference validator. A claim about production needs independent
@@ -79,6 +79,8 @@ or guarantee of future achievement follows.
 A successful state check is already a witness. No action goal can finish
 here. Installing a plan supplies an applicable predicted trace and its
 exact sum by X1-T2.3 and X1-T2.5, including on a cutoff after publication.
+For reduced search, transfer the returned witness by X1-T2.4. The
+reference traversal need not choose the same path at that cutoff.
 A fresh query resets occurrence scope. No earlier store can justify an
 input in that query.
 

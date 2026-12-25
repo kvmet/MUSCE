@@ -15,6 +15,7 @@
 > [X1-T2.2](x1-02-transitions.md#x1-t22-preservation-of-core-predictions) and
 > [X1-T2.3](x1-02-planning.md#lean-coverage) are reviewed in Lean.
 > [X1-T3.1](x1-03-execution.md#lean-coverage) is reviewed in Lean and Rust.
+> [X1-T3.2](x1-03-execution.md#production-boundary) is reviewed in Lean and Rust.
 
 The package is being rewritten to the Entity-only core proposed in
 [layered-language-opinion.md](layered-language-opinion.md). The opinion doc's
@@ -234,9 +235,7 @@ time limit or obligation to keep trying.
    Prove any estimator cuts and travel compression against X1 before reuse.
 2. Check [app domains and filters](x1-02-transitions.md#x1-d24-predicted-successor-enumeration)
    under renaming before admitting ordinary roles to search.
-3. Check metering and exhaustion separately, then complete search, Section 3
-   and Rust correspondence.
-   The Rust driver still requires prediction support for every commit.
+3. Implement and review X1-T3.3 and its Rust correspondence.
 
 ### Extension 1 proof evidence
 

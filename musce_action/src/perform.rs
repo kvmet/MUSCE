@@ -11,7 +11,6 @@ use std::fmt;
 use musce_core::{EntityId, World};
 use musce_proto::EventKind;
 
-use crate::EventBatch;
 use crate::audience::StagedEvent;
 use crate::caps::Verdict;
 use crate::event::Event;
@@ -24,6 +23,7 @@ use crate::state::{
     EvaluationError, StateActivationError, StateReads, StateRegistrationError, StateRegistry,
     WitnessDomain,
 };
+use crate::{EffectContractError, EffectOracle, EventBatch};
 
 mod validation;
 
@@ -578,27 +578,66 @@ impl AffordanceRegistry {
         verdict: &Verdict,
         action: &Action,
     ) -> Result<PerformOutcome, PerformError> {
-        let entry = self
-            .entries
-            .get(action.affordance())
-            .ok_or_else(|| PerformError::UnknownAffordance(action.affordance().clone()))?;
+        match self.perform_metered(
+            world,
+            out,
+            verdict,
+            action,
+            &mut Meter::new(u64::MAX),
+            false,
+        ) {
+            Ok(result) => Ok(result),
+            Err(Abort::Error(error)) => Err(error),
+            Err(Abort::Exhausted) => unreachable!("one check cannot charge u64::MAX units"),
+        }
+    }
 
-        self.validate_action(&entry.schema, action)?;
-        let mut unlimited = Meter::new(u64::MAX);
+    pub(crate) fn perform_metered(
+        &self,
+        world: &mut World,
+        out: &mut EventBatch,
+        verdict: &Verdict,
+        action: &Action,
+        meter: &mut Meter,
+        check_promises: bool,
+    ) -> Result<PerformOutcome, Abort<PerformError>> {
+        meter.charge()?;
+        let entry = self.entries.get(action.affordance()).ok_or_else(|| {
+            Abort::Error(PerformError::UnknownAffordance(action.affordance().clone()))
+        })?;
+        meter.charge_n(entry.schema.parameters().len() as u64)?;
+        self.validate_action(&entry.schema, action)
+            .map_err(Abort::Error)?;
         match self.blocked(
             &entry.schema,
             action,
             verdict,
             &*world,
             WitnessDomain::Live,
-            &mut unlimited,
+            meter,
         ) {
             Ok(None) => {}
             Ok(Some(refusal)) => return Ok(PerformOutcome::Refused(refusal)),
-            Err(Abort::Error(error)) => return Err(error.into()),
-            Err(Abort::Exhausted) => unreachable!("one check cannot charge u64::MAX units"),
+            Err(Abort::Error(error)) => return Err(Abort::Error(error.into())),
+            Err(Abort::Exhausted) => return Err(Abort::Exhausted),
         }
+        let oracle = check_promises
+            .then(|| EffectOracle::capture(self, world, action))
+            .transpose()
+            .map_err(|e| Abort::Error(PerformError::Contract(Box::new(e))))?;
+        self.invoke(entry, world, out, verdict, action, oracle)
+            .map_err(Abort::Error)
+    }
 
+    fn invoke(
+        &self,
+        entry: &Entry,
+        world: &mut World,
+        out: &mut EventBatch,
+        verdict: &Verdict,
+        action: &Action,
+        oracle: Option<EffectOracle>,
+    ) -> Result<PerformOutcome, PerformError> {
         let mut invocation = entry
             .implementation
             .prepare(world, action)
@@ -620,6 +659,11 @@ impl AffordanceRegistry {
         match outcome {
             HandlerOutcome::Committed(outcome) => {
                 validate_results(&entry.schema, &self.state, &outcome, world.next_id())?;
+                if let Some(check) = oracle {
+                    check
+                        .verify_promises(self, world, &entry.schema, &outcome)
+                        .map_err(|e| PerformError::Contract(Box::new(e)))?;
+                }
                 let mut pending_out = EventBatch::with_limit(out.limit_remaining());
                 let mut ctx = NarrationCtx::new(world, &mut pending_out, action.actor());
                 invocation
@@ -804,6 +848,7 @@ pub enum PerformOutcome {
 /// drift.
 #[derive(Debug)]
 pub enum PerformError {
+    Contract(Box<EffectContractError>),
     UnknownAffordance(AffordanceId),
     ActorMismatch {
         caller: EntityId,
@@ -862,6 +907,7 @@ pub enum PerformError {
 impl fmt::Display for PerformError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            PerformError::Contract(error) => error.fmt(f),
             PerformError::UnknownAffordance(id) => write!(f, "unknown affordance {id}"),
             PerformError::ActorMismatch { caller, action } => {
                 write!(f, "caller actor {caller:?} cannot perform as {action:?}")
@@ -929,6 +975,7 @@ impl fmt::Display for PerformError {
 impl std::error::Error for PerformError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
+            PerformError::Contract(error) => Some(error),
             PerformError::Evaluation(error) => Some(error),
             PerformError::Adapter { error, .. } => Some(error),
             _ => None,

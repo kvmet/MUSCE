@@ -453,6 +453,17 @@ impl<'a> SystemCtx<'a> {
         (self.world, self.affordances)
     }
 
+    /// Check active promises before narration. Only dispatch uses the turn meter.
+    pub fn perform_x1(
+        &mut self,
+        verdict: &Verdict,
+        action: &Action,
+        meter: &mut crate::Meter,
+    ) -> Result<PerformOutcome, crate::Abort<PerformError>> {
+        self.affordances
+            .perform_metered(self.world, self.out, verdict, action, meter, true)
+    }
+
     /// Run an autonomous canonical action through the same performer as a player.
     /// A system has no account principal of its own, so the caller supplies the
     /// verdict: the app's chosen default, or a player's from

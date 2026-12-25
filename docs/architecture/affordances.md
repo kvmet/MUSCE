@@ -1,21 +1,11 @@
 # Affordances, Conditions, and Effects
 
-> Status: **built.** `musce_action::schema` provides stable symbolic affordance and
-> parameter ids, dense input slots, results keyed by role, typed values,
-> declarations, canonical terms, formulas, effects, resolution modes, partial
-> actions, actions, and results. `musce_action::state` registers typed
-> relation/component readers, creation templates, finite symbol domains and gauges,
-> validates their world wiring, and evaluates the closed condition algebra with
-> explicit errors for unknown vocabulary. `AffordanceRegistryBuilder` validates and
-> freezes schemas with typed definitions; `Ctx` and `SystemCtx` lend actions to one
-> authority-, binding-, guard-, result-, and post-commit-narration performer.
-> The host builds the app registry once after world-type registration and injects
-> it into every command and system context. Generic offer classification, app
-> exposure policy, and the typed perform wire run through that registry. The
-> `affordance!` macro authors the reference `take`, `take_from`, `drop`, `put`, `eat`, `give`,
-> `go`, `say`, and `attack` affordances. Text, pointing, systems, sequences, and agency all
-> converge on the registry performer. `EffectOracle` verifies the guarantees
-> and selected outcome promises of all reference affordances.
+> Status: Built. `musce_action::schema` defines actions, formulas and contracts.
+> `musce_action::state` validates the vocabulary against the world and
+> evaluates formulas. The host freezes the typed registry at startup.
+> Commands, systems and agency share one performer. Reference tests and
+> [X1 pursuit](agency/execution.md#x1-pursuit) use `EffectOracle` to verify
+> active promises. X1 runs this check before narration.
 
 An **affordance** describes an attempt an actor can make: the values that identify
 the attempt, the world conditions under which it is applicable, the state changes

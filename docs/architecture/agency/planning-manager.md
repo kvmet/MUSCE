@@ -35,7 +35,7 @@ changed. Each case below is a request to the manager:
   starts a fresh pursuit.
 - **A failed turn.** The [driver](execution.md) replans on a block or refusal, on
   a step with no modeled successor at the live world, and on an excluded result.
-  A mismatch stops the pursuit and is not a request.
+  A Layer 0 mismatch stops the pursuit. X1 checks the remaining labels by replay.
 - **An app trigger.** The app asks for a replan when its own policy says the
   route is stale, for example when another character interacts with the actor.
   The trigger is a call, so the engine names no trigger kinds.
@@ -62,6 +62,40 @@ An actor holds at most one queued request. A new request for the same actor
 replaces the older one but keeps the older one's place, so a burst of triggers
 costs one replan and no actor starves.
 
+## X1 limits and reports
+
+[Manager::pursue_x1](../../../musce_agency/src/manager.rs) takes an actor,
+an optional connection and an owned [request](../../../musce_agency/src/plan/x1/pursuit.rs).
+The same active goal and principal keep the request, refusals and retry
+count. Named input order does not matter. Duplicate names remain invalid
+and formula order matters. Release the pursuit before replacing just the
+policy. A new route starts at occurrence zero with an empty store. Search
+freezes Known inputs for that route and applies beliefs to the search root only.
+
+`Policy::witnesses` supplies the goal domain. Search and replay use it for
+guards by default. For a `Perform` request, set `Inputs::perform_guards`
+to choose a separate guard domain, such as `Some(WitnessDomain::Live)`
+with a perception-limited constraint. Replay refreshes both domains,
+result filters and exclusions. Dispatch always checks guards over live
+witnesses and tests the constraint under the current goal policy.
+
+[Both drivers](execution.md#x1-pursuit) share one queue. An X1 search
+charges preparation, search and improvement to the tick budget and debt.
+Each actor gets a fresh `cutoff` for dispatch each turn. Replay spends
+at most the smaller of the unused units and the request's replay limit.
+Each phase pays before calling a policy or copying a refusal and its inputs.
+The app owns the work inside each callback. A queued refresh keeps the
+current predictions until planning starts. A terminal error drops them.
+Resolution, promise checks, publication, live achievement and comparison
+run outside those budgets.
+
+`Manager::x1_updates` holds the current tick's reports in order. A commit
+and a replacement plan can both appear. A plan reports its predicted
+cost and search stop reason. A commit reports its actual step, frontier
+and continuation. Achievement removes the pursuit and any queued request.
+An error stops the pursuit. No route, exhaustion and the retry limit
+remain distinct. Idle state goals still get checked.
+
 ## While a request waits
 
 What the actor does while its request waits depends on the request:
@@ -76,8 +110,8 @@ What the actor does while its request waits depends on the request:
 `Manager::run` takes the manager out of the world's resource store, runs one
 tick, and puts it back:
 
-1. Drop the pursuit of each destroyed actor, and of each closed principal
-   connection.
+1. Drop closed principals. Check idle X1 state goals, including those
+   of destroyed actors, before dropping destroyed actors.
 2. Request a staleness replan for each actor whose interval has passed.
 3. Run one turn for each actor with a route that did not act through command
    dispatch this tick. A turn's dispatch, perform, and
@@ -96,9 +130,9 @@ step queues a new request immediately. `Manager::pursue_as` starts a pursuit
 under a principal connection: each turn and request reads that connection's
 verdict from the session floor, and `Manager::principals` lists these pursuits
 ([goal commands](goal-commands.md)). The app passes the default verdict, the
-weights, and a `KnowledgePolicy` to each tick, so each request and turn reads
-the actor's current knowledge. A turn reads only what the actor perceives; a
-request also reads its rungs ([movement](movement.md)). The manager holds each
+weights and a `KnowledgePolicy` for Layer 0. A Layer 0 turn reads only
+what the actor perceives. A request also reads the knowledge rungs
+([movement](movement.md)). X1 uses the policy in the owned request. The manager holds each
 actor's driver, keyed by actor, in memory only. After a reboot the app's next
 drive tick pursues each persisted goal again, which starts a fresh pursuit.
 
@@ -118,7 +152,7 @@ worst case, every actor replanning every 200 ms, would spend 3.3 s every
 second. If measured load gets near that, planning moves to a worker. The queue,
 the budget, and `Driver::plan` stay the same.
 
-Each turn also costs a commit check outside the planning budget. The check
+Each turn also costs a commit check outside the planning budget. Layer 0
 reads the slots touched by the commit or a candidate successor and checks
 new entities ([execution.md](execution.md#checking-a-commit)). See the
 [benchmarks](../benchmarks.md) for turn costs.
@@ -130,8 +164,8 @@ stale. The driver checks each step before continuing.
 
 - Dispatch rechecks each step at the live world: input liveness, the gate, and
   the guards.
-- The commit check compares each commit with the modeled transition from the
-  live world at dispatch.
+- Layer 0 compares the commit with the modeled transition from the live world.
+  X1 verifies active promises and checks the chosen child before retaining a tail.
 - A blocked, stale or excluded step discards the tail. A handler refusal also
   excludes the action.
 

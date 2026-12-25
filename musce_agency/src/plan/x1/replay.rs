@@ -6,6 +6,7 @@ use musce_action::state::SuccessorCursor;
 use musce_action::{Abort, Meter};
 
 /// A committed occurrence keeps its own frontier even if later allocations advance it.
+#[derive(Clone, Copy)]
 pub struct Committed<'a> {
     pub label: &'a Label,
     pub results: &'a ActionResults,
@@ -35,6 +36,29 @@ struct Fixed<'a, 'q> {
     admitted: bool,
 }
 
+pub(super) fn bounded(
+    allowance: u64,
+    engine: &mut Meter,
+    run: impl FnOnce(&mut Meter) -> Planned<Replay>,
+) -> Result<Replay, PlanError> {
+    let budget = engine.remaining().min(allowance);
+    let limit = if engine.remaining() <= allowance {
+        ReplayLimit::Engine
+    } else {
+        ReplayLimit::Allowance
+    };
+    let mut meter = Meter::new(budget);
+    let result = run(&mut meter);
+    engine
+        .charge_n(budget - meter.remaining())
+        .expect("budget fits shared meter");
+    match result {
+        Ok(answer) => Ok(answer),
+        Err(Abort::Exhausted) => Ok(Replay::Exhausted(limit)),
+        Err(Abort::Error(error)) => Err(error),
+    }
+}
+
 impl<'q> Query<'q> {
     /// Use a fresh snapshot and verdict after checking actual achievement.
     pub fn revalidate(
@@ -44,91 +68,135 @@ impl<'q> Query<'q> {
         allowance: u64,
         engine: &mut Meter,
     ) -> Result<Replay, PlanError> {
-        let budget = engine.remaining().min(allowance);
-        let limit = if engine.remaining() <= allowance {
-            ReplayLimit::Engine
+        bounded(allowance, engine, |meter| {
+            self.replay_steps(
+                prefix.iter().copied(),
+                remaining.iter(),
+                meter,
+                Retention::new(self.registry.state(), self.snapshot),
+            )
+        })
+    }
+
+    pub(super) fn replay_steps<'a>(
+        &self,
+        prefix: impl ExactSizeIterator<Item = Committed<'a>>,
+        remaining: impl ExactSizeIterator<Item = &'a Label>,
+        meter: &mut Meter,
+        mut cache: Retention<'_>,
+    ) -> Planned<Replay> {
+        let committed = prefix.len();
+        let count = remaining.len();
+        meter.charge()?;
+        if !self.snapshot.is_live_root() {
+            return Err(invalid("replay requires an unedited live snapshot"));
+        }
+        meter.charge()?;
+        if prefix.len() > self.horizon || remaining.len() > self.horizon - prefix.len() {
+            return Err(invalid("replay exceeds original horizon"));
+        }
+        let validated = self.validate(meter)?;
+        let (mut prior, bindings) = validated.prefix(prefix, count == 0, meter)?;
+        let mut labels = Vec::new();
+        for (i, label) in remaining.enumerate() {
+            meter.charge()?;
+            let fixed = validated.fixed(label, &prior, i + 1 == count, meter)?;
+            prior.push(fixed.schema);
+            labels.push(fixed);
+        }
+        meter.charge()?;
+        let root = Point {
+            node: self.snapshot.clone(),
+            bindings,
+        };
+        let mut witness = Vec::new();
+        if validated.visit_fixed(&root, &labels, committed, &mut witness, meter)? {
+            let mut path = Vec::new();
+            for (step, point) in witness {
+                let observation = point.retain_observation(&mut cache, meter)?;
+                path.push((
+                    step,
+                    Prediction {
+                        observation,
+                        bindings: point.bindings,
+                    },
+                ));
+            }
+            meter.charge()?;
+            Ok(Replay::Witness(path))
         } else {
-            ReplayLimit::Allowance
-        };
-        let mut meter = Meter::new(budget);
-        let mut run = || {
-            meter.charge()?;
-            if !self.snapshot.is_live_root() {
-                return Err(invalid("replay requires an unedited live snapshot"));
-            }
-            meter.charge()?;
-            if prefix.len() > self.horizon || remaining.len() > self.horizon - prefix.len() {
-                return Err(invalid("replay exceeds original horizon"));
-            }
-            let validated = self.validate(&mut meter)?;
-            let mut prior = Vec::new();
-            let mut bindings = Bindings::default();
-            let mut last = 1;
-            for (i, occurrence) in prefix.iter().enumerate() {
-                meter.charge()?;
-                let terminal = i + 1 == prefix.len() && remaining.is_empty();
-                let fixed = validated.fixed(occurrence.label, &prior, terminal, &mut meter)?;
-                let frontier = occurrence.frontier;
-                if frontier < last || frontier > self.snapshot.frontier() {
-                    return Err(invalid("inconsistent committed frontier"));
-                }
-                last = frontier;
-                let schema = fixed.schema;
-                meter.charge_n(schema.contract().outcomes.len() as u64)?;
-                meter.charge_n(schema.parameters().len() as u64)?;
-                meter.charge()?;
-                self.registry
-                    .validate_results(schema.id(), occurrence.results, frontier)
-                    .map_err(|e| invalid(e.to_string()))?;
-                meter.charge_n(occurrence.results.bindings().len() as u64)?;
-                bindings.record(StepId(i), occurrence.results);
-                prior.push(schema);
-            }
-            let mut labels = Vec::new();
-            for (i, label) in remaining.iter().enumerate() {
-                meter.charge()?;
-                let fixed = validated.fixed(label, &prior, i + 1 == remaining.len(), &mut meter)?;
-                prior.push(fixed.schema);
-                labels.push(fixed);
-            }
-            meter.charge()?;
-            let root = Point {
-                node: self.snapshot.clone(),
-                bindings,
-            };
-            let mut witness = Vec::new();
-            if validated.visit_fixed(&root, &labels, prefix.len(), &mut witness, &mut meter)? {
-                let mut cache = Retention::new(self.registry.state(), self.snapshot);
-                let mut path = Vec::new();
-                for (step, point) in witness {
-                    let observation = point.retain_observation(&mut cache, &mut meter)?;
-                    path.push((
-                        step,
-                        Prediction {
-                            observation,
-                            bindings: point.bindings,
-                        },
-                    ));
-                }
-                meter.charge()?;
-                Ok(Replay::Witness(path))
-            } else {
-                Ok(Replay::Unsupported)
-            }
-        };
-        let result = run();
-        engine
-            .charge_n(budget - meter.remaining())
-            .expect("budget fits shared meter");
-        match result {
-            Ok(answer) => Ok(answer),
-            Err(Abort::Exhausted) => Ok(Replay::Exhausted(limit)),
-            Err(Abort::Error(error)) => Err(error),
+            Ok(Replay::Unsupported)
         }
     }
 }
 
+impl Query<'_> {
+    pub(super) fn dispatch<'a>(
+        &self,
+        prefix: impl ExactSizeIterator<Item = Committed<'a>>,
+        label: &Label,
+        terminal: bool,
+        meter: &mut Meter,
+    ) -> Planned<Dispatch> {
+        let validated = self.validate(meter)?;
+        let (prior, bindings) = validated.prefix(prefix, false, meter)?;
+        meter.charge()?;
+        let fixed = validated.fixed(label, &prior, terminal, meter)?;
+        let root = Point {
+            node: self.snapshot.clone(),
+            bindings,
+        };
+        let Some(mut frame) = validated.open(&root, &fixed, prior.len(), terminal, meter)? else {
+            return Ok(Dispatch::Blocked);
+        };
+        if frame.cursor.next(meter).map_err(successor_error)?.is_none() {
+            return Ok(Dispatch::Stale);
+        }
+        Ok(Dispatch::Ready(frame.action, frame.incoming, root.bindings))
+    }
+}
+
+pub(super) enum Dispatch {
+    Blocked,
+    Stale,
+    Ready(Action, bool, Bindings),
+}
+
 impl<'q> Validated<'_, 'q> {
+    fn prefix<'a>(
+        &self,
+        prefix: impl ExactSizeIterator<Item = Committed<'a>>,
+        terminal: bool,
+        meter: &mut Meter,
+    ) -> Planned<(Vec<&'q AffordanceSchema>, Bindings)> {
+        let count = prefix.len();
+        let mut prior = Vec::new();
+        let mut bindings = Bindings::default();
+        let mut last = 1;
+        for (i, occurrence) in prefix.enumerate() {
+            meter.charge()?;
+            let terminal = i + 1 == count && terminal;
+            let fixed = self.fixed(occurrence.label, &prior, terminal, meter)?;
+            let frontier = occurrence.frontier;
+            if frontier < last || frontier > self.query.snapshot.frontier() {
+                return Err(invalid("inconsistent committed frontier"));
+            }
+            last = frontier;
+            let schema = fixed.schema;
+            meter.charge_n(schema.contract().outcomes.len() as u64)?;
+            meter.charge_n(schema.parameters().len() as u64)?;
+            meter.charge()?;
+            self.query
+                .registry
+                .validate_results(schema.id(), occurrence.results, frontier)
+                .map_err(|e| invalid(e.to_string()))?;
+            meter.charge_n(occurrence.results.bindings().len() as u64)?;
+            bindings.record(StepId(i), occurrence.results);
+            prior.push(schema);
+        }
+        Ok((prior, bindings))
+    }
+
     fn fixed<'a>(
         &self,
         label: &'a Label,
@@ -230,6 +298,7 @@ impl<'q> Validated<'_, 'q> {
         from: &Point<'q>,
         fixed: &Fixed<'_, 'q>,
         committed: usize,
+        terminal_dispatch: bool,
         meter: &mut Meter,
     ) -> Planned<Option<Frame<'q>>> {
         if !fixed.admitted {
@@ -262,6 +331,9 @@ impl<'q> Validated<'_, 'q> {
         let Some(incoming) = self.admission(from, fixed.schema, label, &action, meter)? else {
             return Ok(None);
         };
+        if terminal_dispatch && self.perform.is_some() && !incoming {
+            return Ok(None);
+        }
         let q = self.query;
         let request = q
             .results
@@ -298,7 +370,7 @@ impl<'q> Validated<'_, 'q> {
             if frames.len() == depth {
                 meter.charge()?;
                 if let Some(fixed) = labels.get(depth)
-                    && let Some(frame) = self.open(from, fixed, committed, meter)?
+                    && let Some(frame) = self.open(from, fixed, committed, false, meter)?
                 {
                     frames.push(frame);
                 } else if path.pop().is_some() {

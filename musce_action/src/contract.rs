@@ -23,6 +23,7 @@ pub enum EffectContractError {
     UnknownAffordance(AffordanceId),
     Evaluation(EvaluationError),
     InvalidResults(String),
+    FrontierDecreased,
     FixedInputChanged {
         entity: EntityId,
         field: &'static str,
@@ -62,6 +63,7 @@ impl fmt::Display for EffectContractError {
             Self::FixedInputChanged { entity, field } => {
                 write!(f, "fixed input {field} changed on {entity:?}")
             }
+            Self::FrontierDecreased => f.write_str("the allocator frontier decreased"),
             Self::InvalidResults(reason) => f.write_str(reason),
             Self::EffectNotSatisfied { index, effect } => {
                 write!(f, "effect {index} was not satisfied: {effect:?}")
@@ -187,6 +189,19 @@ impl EffectOracle {
         })?;
         crate::perform::validate_results(schema, registry.state(), outcome, world.next_id())
             .map_err(|e| EffectContractError::InvalidResults(e.to_string()))?;
+        self.verify_promises(registry, world, schema, outcome)
+    }
+
+    pub(crate) fn verify_promises(
+        &self,
+        registry: &AffordanceRegistry,
+        world: &World,
+        schema: &crate::schema::AffordanceSchema,
+        outcome: &ActionResults,
+    ) -> Result<(), EffectContractError> {
+        if world.next_id() < self.identity_frontier.0 {
+            return Err(EffectContractError::FrontierDecreased);
+        }
         if let Some((entity, field)) =
             self.fixed
                 .changed(registry.state(), world, self.identity_frontier)

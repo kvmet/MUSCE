@@ -353,3 +353,5 @@ fn the_state_reports_a_stopped_pursuit() {
     tick(&mut manager, &mut fixture, 1, &all);
     assert_eq!(manager.state(fixture.actor), Some(PursuitState::Stopped));
 }
+
+mod x1;

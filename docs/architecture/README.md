@@ -119,7 +119,7 @@ These hold across every subsystem:
   knowledge-scoped input binding, and performing routes with replanning.
   *(Categorical planner, arbiter, pursuit driver, planning manager, travel
   across rooms, belief roots, routes through created results, and the
-  reference app's memory and search built. The X1 query supports gauge planning.
+  reference app's memory and search built. The X1 driver supports gauge and action goals, active promise checks and bounded replay.
   The command queue and `go home` are built.)*
 - [networking-and-sessions.md](networking-and-sessions.md): transports behind one
   `Connection`, input modes, and the session/control model (embodiment vs modal

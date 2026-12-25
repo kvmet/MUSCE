@@ -7,6 +7,7 @@ use musce_action::schema::Formula;
 use musce_action::{ConnectionId, Meter, SystemCtx, Verdict};
 use musce_core::{EntityId, World};
 
+use crate::plan::x1::pursuit::{self, Continuation, Update};
 use crate::plan::{KnowledgePolicy, Weights};
 use crate::{Driver, Next, Progress};
 
@@ -45,8 +46,13 @@ pub enum PursuitState {
     Stopped,
 }
 
+enum Execution {
+    Core(Driver),
+    X1(Box<pursuit::Driver>),
+}
+
 struct Pursuit {
-    driver: Driver,
+    driver: Execution,
     replan: Option<Replan>,
     /// The tick of the last planning run; `None` before the first.
     planned_at: Option<u64>,
@@ -65,6 +71,7 @@ pub struct Manager {
     queue: VecDeque<EntityId>,
     /// Units earlier ticks spent past their budget.
     debt: u64,
+    updates: Vec<(EntityId, Update)>,
 }
 
 impl Manager {
@@ -74,6 +81,7 @@ impl Manager {
             pursuits: BTreeMap::new(),
             queue: VecDeque::new(),
             debt: 0,
+            updates: Vec::new(),
         }
     }
 
@@ -119,21 +127,64 @@ impl Manager {
     }
 
     fn start(&mut self, actor: EntityId, goal: Formula, principal: Option<ConnectionId>) {
-        let queued = match self.pursuits.get(&actor) {
-            Some(pursuit)
-                if pursuit.driver.goal() == &goal
-                    && pursuit.principal == principal
-                    && pursuit.state != PursuitState::Stopped =>
-            {
-                return;
-            }
-            Some(pursuit) => pursuit.replan.is_some(),
-            None => false,
-        };
+        if let Some(p) = self.pursuits.get(&actor)
+            && p.principal == principal
+            && p.state != PursuitState::Stopped
+            && matches!(&p.driver, Execution::Core(driver) if driver.goal() == &goal)
+        {
+            return;
+        }
+        self.install(
+            actor,
+            principal,
+            Execution::Core(Driver::new(
+                actor,
+                goal,
+                self.config.horizon,
+                self.config.cutoff,
+            )),
+        );
+    }
+
+    /// Reoffering an active goal under the same principal preserves its route and refusals.
+    pub fn pursue_x1(
+        &mut self,
+        actor: EntityId,
+        principal: Option<ConnectionId>,
+        request: pursuit::Request,
+    ) {
+        if let Some(p) = self.pursuits.get(&actor)
+            && p.principal == principal
+            && p.state != PursuitState::Stopped
+            && matches!(&p.driver, Execution::X1(driver) if driver.goal().same_request(&request.goal))
+        {
+            return;
+        }
+        self.install(
+            actor,
+            principal,
+            Execution::X1(Box::new(pursuit::Driver::new(
+                actor,
+                self.config.horizon,
+                request,
+            ))),
+        );
+    }
+
+    /// A commit and its subsequent replan can both report in the same tick.
+    pub fn x1_updates(&self) -> &[(EntityId, Update)] {
+        &self.updates
+    }
+
+    fn install(&mut self, actor: EntityId, principal: Option<ConnectionId>, driver: Execution) {
+        let queued = self
+            .pursuits
+            .get(&actor)
+            .is_some_and(|p| p.replan.is_some());
         self.pursuits.insert(
             actor,
             Pursuit {
-                driver: Driver::new(actor, goal, self.config.horizon, self.config.cutoff),
+                driver,
                 replan: Some(Replan::Normal),
                 planned_at: None,
                 state: PursuitState::Running,
@@ -162,7 +213,13 @@ impl Manager {
         self.pursuits
             .get(&actor)
             .filter(|pursuit| pursuit.state == PursuitState::Abandoned)
-            .map(|pursuit| pursuit.driver.goal())
+            .and_then(|pursuit| match &pursuit.driver {
+                Execution::Core(driver) => Some(driver.goal()),
+                Execution::X1(driver) => match driver.goal() {
+                    pursuit::Objective::State(f) => Some(f),
+                    _ => None,
+                },
+            })
     }
 
     /// Where `actor`'s pursuit stands; `None` when it has none.
@@ -180,7 +237,11 @@ impl Manager {
 
     /// Drop `actor`'s pursuit and any replan it has queued.
     pub fn release(&mut self, actor: EntityId) {
-        if self.pursuits.remove(&actor).is_some() {
+        if self
+            .pursuits
+            .remove(&actor)
+            .is_some_and(|p| p.replan.is_some())
+        {
             self.queue.retain(|&queued| queued != actor);
         }
     }
@@ -211,7 +272,7 @@ impl Manager {
         weights: &dyn Weights,
         knowledge: &dyn KnowledgePolicy,
     ) {
-        self.retain(|actor| ctx.world.contains(actor));
+        self.updates.clear();
         let closed: Vec<EntityId> = self
             .principals()
             .filter(|&(_, conn)| ctx.verdict_of(conn).is_none())
@@ -220,6 +281,21 @@ impl Manager {
         for actor in closed {
             self.release(actor);
         }
+        let (world, registry) = ctx.planning();
+        let mut finished = Vec::new();
+        for (&actor, p) in &self.pursuits {
+            if let Execution::X1(driver) = &p.driver
+                && p.state != PursuitState::Stopped
+                && (p.state != PursuitState::Running || !world.contains(actor) || ctx.acted(actor))
+                && let Some(update) = driver.check(registry, world)
+            {
+                finished.push((actor, update));
+            }
+        }
+        for (actor, update) in finished {
+            self.record_x1(actor, update);
+        }
+        self.retain(|actor| world.contains(actor));
         self.replan_stale(ctx.tick);
         self.turns(ctx, verdict, knowledge);
         self.plans(ctx, verdict, weights, knowledge);
@@ -260,12 +336,20 @@ impl Manager {
         for actor in running {
             let pursuit = self.pursuits.get_mut(&actor).expect("collected above");
             let verdict = &principal_verdict(ctx, pursuit.principal, verdict);
-            let next = {
-                let (world, registry) = ctx.planning();
-                pursuit
-                    .driver
-                    .turn(registry, verdict, &knowledge.here(world, actor), world)
+            let driver = match &mut pursuit.driver {
+                Execution::Core(driver) => driver,
+                Execution::X1(driver) => {
+                    let update = driver.turn(ctx, verdict, &mut Meter::new(self.config.cutoff));
+                    if let Some(update) = update {
+                        self.record_x1(actor, update);
+                    } else if pursuit.replan.is_none() {
+                        self.enqueue(actor, Replan::Normal);
+                    }
+                    continue;
+                }
             };
+            let (world, registry) = ctx.planning();
+            let next = driver.turn(registry, verdict, &knowledge.here(world, actor), world);
             match next {
                 Some(Next::Action(action)) => {
                     let result = ctx.perform(verdict, &action);
@@ -273,7 +357,7 @@ impl Manager {
                         tracing::error!(error = %error, "pursuit action failed");
                     }
                     let (world, registry) = ctx.planning();
-                    pursuit.driver.record(registry, world, &result);
+                    driver.record(registry, world, &result);
                     if result.is_err() {
                         pursuit.state = PursuitState::Stopped;
                     }
@@ -311,28 +395,39 @@ impl Manager {
             let Some(replan) = pursuit.replan.take() else {
                 continue;
             };
-            if replan == Replan::Stale {
-                pursuit.driver.refresh();
-            }
             let verdict = &principal_verdict(ctx, pursuit.principal, verdict);
             pursuit.planned_at = Some(ctx.tick);
             let mut meter = Meter::new(self.config.cutoff);
             let (world, registry) = ctx.planning();
-            let outcome = pursuit.driver.plan(
-                registry,
-                verdict,
-                weights,
-                &knowledge.knowledge(world, actor),
-                world,
-                &mut meter,
-            );
-            pursuit.state = match outcome {
-                None => PursuitState::Running,
-                Some(Progress::Abandoned) => PursuitState::Abandoned,
-                Some(Progress::Exhausted) => PursuitState::Exhausted,
-                Some(Progress::ReplanLimit) => PursuitState::ReplanLimit,
-                Some(_) => PursuitState::Stopped,
-            };
+            match &mut pursuit.driver {
+                Execution::Core(driver) => {
+                    if replan == Replan::Stale {
+                        driver.refresh();
+                    }
+                    let outcome = driver.plan(
+                        registry,
+                        verdict,
+                        weights,
+                        &knowledge.knowledge(world, actor),
+                        world,
+                        &mut meter,
+                    );
+                    pursuit.state = match outcome {
+                        None => PursuitState::Running,
+                        Some(Progress::Abandoned) => PursuitState::Abandoned,
+                        Some(Progress::Exhausted) => PursuitState::Exhausted,
+                        Some(Progress::ReplanLimit) => PursuitState::ReplanLimit,
+                        Some(_) => PursuitState::Stopped,
+                    };
+                }
+                Execution::X1(driver) => {
+                    if replan == Replan::Stale {
+                        driver.refresh();
+                    }
+                    let update = driver.plan(registry, world, verdict, &mut meter);
+                    self.record_x1(actor, update);
+                }
+            }
             let spent = self.config.cutoff - meter.remaining();
             if spent > available {
                 self.debt += spent - available;
@@ -341,6 +436,45 @@ impl Manager {
                 available -= spent;
             }
         }
+    }
+
+    fn record_x1(&mut self, actor: EntityId, update: Update) {
+        let p = self.pursuits.get_mut(&actor).expect("active pursuit");
+        match &update {
+            Update::Achieved
+            | Update::Committed {
+                next: Continuation::Achieved,
+                ..
+            } => self.release(actor),
+            Update::PlanError(_)
+            | Update::PerformError(_)
+            | Update::Committed {
+                next: Continuation::Error(_),
+                ..
+            } => {
+                p.state = PursuitState::Stopped;
+                if let Execution::X1(driver) = &mut p.driver {
+                    driver.discard_tail();
+                }
+                self.drop_replan(actor);
+            }
+            Update::Planned { .. } | Update::EmptyBelief(_) => p.state = PursuitState::Running,
+            Update::NoRoute => p.state = PursuitState::Abandoned,
+            Update::SearchExhausted(_) | Update::DispatchExhausted => {
+                p.state = PursuitState::Exhausted;
+            }
+            Update::ReplanLimit => p.state = PursuitState::ReplanLimit,
+            Update::Committed {
+                next: Continuation::Keep | Continuation::Replayed,
+                ..
+            } => {}
+            Update::Blocked | Update::Stale | Update::Refused(..) | Update::Committed { .. } => {
+                if p.replan.is_none() {
+                    self.enqueue(actor, Replan::Normal);
+                }
+            }
+        }
+        self.updates.push((actor, update));
     }
 
     /// Queue `replan` for `actor`. A newer replan replaces a queued one and

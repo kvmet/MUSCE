@@ -1,26 +1,12 @@
 # Execution and Replanning
 
-> Status: **canonical pursuit state machine built.** It owns no world or registry
-> borrow, yields one canonical action at a time, checks each commit against the
-> step's modeled successors, binds each committed result for the later steps
-> that use it, detects a goal reached ahead of a conservative route tail,
-> classifies each perform result, excludes actions a handler refused, replans
-> from live state, and stops on a perform error, a mismatch, or a goal it cannot
-> decide. Each replan is one bounded [planner](planner.md) request. The
-> [planning manager](planning-manager.md) holds drivers across ticks and runs
-> one turn per tick. The support check reads only the slots the commit wrote
-> (see [Checking a commit](#checking-a-commit)).
-> [X1 Section 3](../../proofs/affordance-planning/x1-03-execution.md) has
-> [owned predictions](planner.md#retaining-predictions). The driver still uses Layer 0. Action goals and
-> conditional exclusions are available in [X1 search](planner.md#layer-1-query).
-> [Fixed-label replay](planner.md#revalidating-a-fixed-sequence) is available separately.
-
-The driver is the executing half of agency. Given the goal an actor pursues, it
-asks the planner for a transient route, runs its steps through the app's shared
-affordance implementation, and replans when a contested step fails or live state
-invalidates the rest of the route. A perform error stops the pursuit instead.
+> Status: The [manager](planning-manager.md) runs both pursuit drivers.
+> The reference app uses Layer 0 and its [journal check](#checking-a-commit).
+> [X1 pursuit](#x1-pursuit) checks active promises and revalidates the tail.
 
 ## Planning a route
+
+The Layer 0 driver owns no world or registry borrow.
 
 When the route tail is empty and the goal is false, `Driver::next` builds one
 `Request` and calls `Request::plan` with the caller's `Knowledge`. Its `here`
@@ -207,22 +193,37 @@ decision requiring a restart-continuity consumer. Retained pursuit state stays
 separate from a sequence's `Program`. Before each turn, the driver revalidates
 action inputs and guards against the live world.
 
-## X1 observations
+## X1 pursuit
 
-Compare [Observation::live](../../../musce_action/src/state/retained.rs)
-with the [chosen prediction](planner.md#retaining-predictions), including
-the frontier. Compare bindings separately. The Layer 0 journal expires
-each tick and records only presence for stored components.
+The [X1 driver](../../../musce_agency/src/plan/x1/pursuit.rs) takes an
+[owned request](planning-manager.md#x1-limits-and-reports).
+Check the live state goal even while idle. A true goal can name an
+unallocated ID. Canonical queries still check names against the frontier.
+An empty plan under beliefs cannot finish the request.
+Resolve the next label against actual commits.
+Check liveness, authority, exact exclusions, guards and conditional
+exclusions in order. Test the action goal on this predecessor and block a
+terminal mismatch before opening the successor cursor. Probe one successor.
+
+The shared performer checks the active contract before narration. Append
+the actual outcome, bindings and frontier at this occurrence, even on a
+surprise. Check state achievement immediately, before reactions. A matching
+action completes on any validated commit. A later read error stops the
+request and leaves the commit in the report.
+
+With an open goal and a tail, compare the [chosen child](planner.md#retaining-predictions)
+against the captured post-state. Check bindings before comparing the
+frontier and all slots. Equality keeps the tail. Otherwise [replay](planner.md#revalidating-a-fixed-sequence) uses
+the same live baseline and original occurrence numbers. Only a witness
+replaces the annotations. Unsupported and exhausted replay both discard
+the tail and request a new plan. A contested refusal excludes just the
+resolved action until periodic refresh.
 
 ## Gauge steps
 
-The driver's Layer 0 planner excludes gauge effects. The [effect oracle](../affordance-contracts.md#behavioral-oracles)
-checks promised shifts in tests. A shift requires defined readings before
-and after the commit and strict movement in the promised direction.
-
-[X1 execution](../../proofs/affordance-planning/x1-03-execution.md) will check
-the guarantees and the reported outcome before publishing results. A shift
-declared only in intent can fail or reverse without breaking a promise.
+Layer 0 excludes gauge effects. In [X1 execution](../../proofs/affordance-planning/x1-03-execution.md)
+the [oracle](../affordance-contracts.md#behavioral-oracles) checks defined readings and
+strict movement for a promised shift. A shift in intent alone can fail or reverse.
 
 ## Duration
 

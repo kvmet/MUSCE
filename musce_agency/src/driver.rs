@@ -43,7 +43,7 @@ pub enum Next {
     Complete(Progress),
 }
 
-const MAX_REPLANS: usize = 64;
+pub(crate) const MAX_REPLANS: usize = 64;
 
 /// Persistent logical state for one pursuit. It owns no world or registry borrow,
 /// so it may live across ticks. A turn, its perform, and `record` run back to

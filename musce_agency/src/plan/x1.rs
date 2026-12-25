@@ -15,6 +15,7 @@ use musce_core::EntityId;
 use super::{Bindings, PlannedAction, ResolutionPolicy};
 
 mod edges;
+pub mod pursuit;
 mod replay;
 pub use replay::{Committed, Replay, ReplayLimit};
 mod search;

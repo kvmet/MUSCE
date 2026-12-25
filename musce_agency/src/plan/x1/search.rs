@@ -51,6 +51,7 @@ struct Run {
     limit: Option<PlanLimit>,
     meter: Meter,
     exhausted: Stop,
+    search_spent: u64,
 }
 
 impl Run {
@@ -93,6 +94,7 @@ impl Run {
         }
         if first {
             let spent = limits.engine.min(limits.search) - self.meter.remaining();
+            self.search_spent = spent;
             let left = limits.engine - spent;
             self.exhausted = if left <= limits.improvement {
                 Stop::Engine
@@ -127,7 +129,17 @@ impl<'q> Query<'q> {
 
     /// X1-T2.4 requires app callbacks to respect renaming and frontier compaction.
     pub fn plan(&self, limits: Limits) -> Result<Answer, PlanError> {
+        self.plan_metered(limits, &mut Meter::new(limits.engine))
+    }
+
+    pub(super) fn plan_metered(
+        &self,
+        mut limits: Limits,
+        engine: &mut Meter,
+    ) -> Result<Answer, PlanError> {
+        limits.engine = limits.engine.min(engine.remaining());
         let mut run = Run {
+            search_spent: 0,
             best: None,
             limit: self.max_plans.map(|max| PlanLimit {
                 max,
@@ -140,7 +152,17 @@ impl<'q> Query<'q> {
                 Stop::Search
             },
         };
-        let stop = match self.search(&mut run, limits) {
+        let result = self.search(&mut run, limits);
+        let phase = if run.best.is_some() {
+            limits.improvement
+        } else {
+            limits.search
+        };
+        let started = phase.min(limits.engine - run.search_spent);
+        engine
+            .charge_n(run.search_spent + (started - run.meter.remaining()))
+            .expect("both search phases fit the engine");
+        let stop = match result {
             Ok(stop) => stop,
             Err(Abort::Error(e)) => return Err(e),
             Err(Abort::Exhausted) => run.exhausted,
@@ -259,6 +281,7 @@ mod tests {
                 }),
                 meter: Meter::new(budget),
                 exhausted: Stop::Improvement,
+                search_spent: 0,
             };
             let mut captures = Vec::new();
             let mut retain = |_: &mut Vec<Prediction>, meter: &mut Meter| {

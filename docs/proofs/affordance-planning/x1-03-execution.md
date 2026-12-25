@@ -1,6 +1,6 @@
 # X1 Section 3. Execution and replanning
 
-> Status: Reviewed on paper. X1-T3.1 is reviewed in Lean and Rust. X1-T3.2 and X1-T3.3 remain open.
+> Status: Reviewed on paper. X1-T3.1 and X1-T3.2 are reviewed in Lean and Rust. X1-T3.3 remains on paper.
 
 Use [X1 predictions and contracts](x1-02-transitions.md),
 [action goals](x1-02-planning.md) and [revalidation](x1-02-continuation.md).
@@ -175,20 +175,42 @@ context. The model assumes coherent reads and lawful allocation.
 
 `delta_exact` gives the per-slot condition for lossless edits, including
 explicit absence. `reduce_iff` characterizes smaller observations on legal
-inputs. Neither proves the cost of a Rust representation. Correctness
-across a run and correspondence with live pursuit remain separate.
+inputs. Neither proves the cost of a Rust representation.
+
+[Execution.lean](../../../proofs/Planning/Execution.lean) proves
+`x1_t3_2` by induction on finite `Run` prefixes. Installation requires
+`Guided.success` for the returned trace, horizon and exact predicted cost.
+`planned` derives this from `x1_t2_5`. `canonical_success` transfers the
+particular reduced witness and its price. Each turn uses `decideTurn`
+with the prior actual trace and the chosen child. `turn_sound` proves
+live admission, successor existence, terminal matching and the accepted
+contract with exact publication. `post_truth` uses either the post-state
+domain or the action match on the predecessor. `continuation` retains
+the original witness on equality. When a commit leads to replay,
+`certifiedTurn` uses the published prefix and the observed post-state.
+For that valid input, `Certified` requires `Replay.correct` at every
+remaining budget. `reference_replay` uses `x1_t2_6`. `canonical_certified`
+requires transport only at this root. It uses `canonical_replay` to
+transfer the returned witness, including the first achievement, or the
+proof of no support. Both algorithms use the same
+validation, fault and limit checks. Their enumeration order and cutoff
+results may differ. The remaining steps have no claim to their original prices.
 
 ## Production boundary
 
-[Driver](../../../musce_agency/src/driver.rs) checks a state goal before
-a turn. Its `record` stops on an unsupported commit and publishes bindings
-only on prediction support. The [journal](../../../musce_action/src/state/observation.rs)
-tracks native slots. [Manager](../../../musce_agency/src/manager.rs)
-holds the pursuit and schedules replans. [X1 search and replay](../../architecture/agency/planner.md#retaining-predictions)
-retain each chosen child's observation, frontier and bindings. Each
-nonempty winner shares one owned baseline with sparse edits. A new
-[observation](../../../musce_action/src/state/retained.rs) compares all
-native, fixed and opaque slots. [EffectOracle](../../../musce_action/src/contract.rs)
-checks fixed inputs on surviving old subjects and the active clauses in tests.
-Runtime enforcement, publication, immediate achievement, action requests
-and pursuit integration with bounded replay remain X1-T3.2 work.
+The [manager](../../../musce_agency/src/manager.rs) schedules Layer 0
+and [X1](../../../musce_agency/src/plan/x1/pursuit.rs) separately on
+one queue. Only the X1 path calls `SystemCtx::perform_x1`. The
+[performer](../../../musce_action/src/perform.rs) checks the live gate
+and guards again under the turn meter. It verifies the active tuple and
+[promises](../../../musce_action/src/contract.rs) before narration.
+The driver publishes actual results and checks achievement in the same
+turn. A commit report survives a later error or replay cutoff.
+
+[Retention](../../../musce_action/src/state/retained.rs) shares the
+post-state baseline between full comparison and any replacement
+predictions. [Replay](../../../musce_agency/src/plan/x1/replay.rs) uses
+the remaining engine units and a separate allowance. See the
+[manager tests](../../../musce_agency/src/manager/tests/x1.rs).
+The Lean model does not check Rust operation costs, app callbacks,
+scheduler behavior or the absence of intervening writes.

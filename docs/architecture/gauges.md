@@ -2,7 +2,8 @@
 
 > Status: Rust evaluates gauges and builds [predicted successors](../proofs/affordance-planning/x1-02-transitions.md).
 > The contract oracle checks strict shifts. The X1 query accepts gauge
-> goals, guards and effects. [Commit enforcement](../proofs/affordance-planning/x1-03-execution.md) is pending.
+> goals, guards and effects. [X1 pursuit](agency/execution.md#x1-pursuit)
+> checks active promises before narration.
 
 ## Registered values
 
@@ -102,7 +103,7 @@ inputs across a commit. Each declared projection queries the entities
 carrying its component before and after the action. Compare the union of
 both sets of keys on surviving old subjects. This detects additions,
 removals, replacements and in-place edits even when every gauge stays
-equal. Births and deaths owe no preservation. Runtime enforcement remains open.
+equal. Births and deaths owe no preservation. X1 checks preservation on commit.
 
 A fixed projection must implement `Eq + Send + Sync + 'static` so an
 [owned prediction](agency/planner.md#retaining-predictions) can keep the
@@ -190,7 +191,7 @@ region and threshold select the direction. The horizon limits route
 length and the meter limits search work. The number of regions gives
 no bound on attempts across replans.
 
-Perform rechecks gauge guards before commit. In tests the oracle checks
+Perform rechecks gauge guards before commit. In tests and X1 pursuit the oracle checks
 that a promised shift crosses a boundary in the required direction.
 `EffectOracle` captures potential shifts in guarantees and outcome rows.
 It reads actor, input and constant subjects directly and scans live identities

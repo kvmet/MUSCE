@@ -4,7 +4,7 @@
 > the guided search (D4.11). The [driver](execution.md) uses Layer 0 through
 > `Request::plan`. The X1 query supports state and action goals, gauges,
 > ordinary results, creation templates, conditional exclusions, bounded improvement and fixed-label replay.
-> X1 execution, travel and estimator cuts remain open.
+> [X1 pursuit](execution.md#x1-pursuit) uses this query. X1 travel and estimator cuts remain open.
 
 ## Shared work budget
 
@@ -87,7 +87,8 @@ liveness, native targets, registered component presence, declared fixed
 projections and opaque readings. Share the baseline across improvements.
 Each child records its cumulative edits from the world, including beliefs,
 birth defaults, cleared slots and deaths, plus the allocator frontier.
-A replay witness shares a new baseline from the replay root.
+A replay witness shares the baseline from the replay root. X1 pursuit
+already captured that baseline for the comparison after the commit.
 Equality checks all keys from both baselines and both deltas. Death
 masks every slot of a subject. An explicit clear overrides the baseline.
 Equal native, fixed and opaque inputs determine every derived reading

@@ -44,6 +44,8 @@ theorem same_point {a b : Scene R A P F S} (h : Agree q a b)
   have v := same_view q h
   simp [atTrace, point, observable, v, h.frontier]
 
+abbrev Path (q : Query A P L R V F S) := Trace (Point q) (Label A P)
+
 inductive Report (N P : Type) where
   | failed (diagnostic : String)
   | refused (wrote : Bool)
@@ -62,6 +64,8 @@ structure Context (q : Query A P L R V F S) (N : Type) where
   info : List (Option N × Entity)
   label : Label A P
   remaining : List (Label A P)
+  replayTrial : Point replay → validate replay → Replay.Trial (Path replay) :=
+    fun root ok => Replay.visit (Revalidation.traversal replay replayReg ok) remaining root
   chosen : Observed R A P F S
   probeWork : Point q → Label A P → Nat
   engine : Nat
@@ -103,8 +107,6 @@ inductive Decision (A P N W : Type) where
   | dispatched (action : Action A) (result : Except String (Option
       (Option N × List (Label A P × Results.Binding P) × Continuation W)))
 
-abbrev Path (q : Query A P L R V F S) := Trace (Point q) (Label A P)
-
 def achieved (s : Scene R A P F S) (matched : Bool) :=
   match q.goal with
   | .state bindings _ c =>
@@ -121,7 +123,7 @@ def replayRoot (p : Point q) : Point ctx.replay :=
 def replayAt (root : Point ctx.replay) (info : List (Option N × Entity)) (left : Nat) :
     Continuation (Path ctx.replay) :=
   let answer := Revalidation.check ctx.replay ctx.decl ctx.replayReg root info ctx.remaining
-    left ctx.allowance (ctx.replayFault.map Prod.fst)
+    left ctx.allowance (ctx.replayFault.map Prod.fst) (ctx.replayTrial root)
   match answer, ctx.replayFault with
   | .error, some (i, err) =>
     if Revalidation.Valid ctx.replay ctx.decl root info ctx.remaining ∨
