@@ -14,12 +14,7 @@ pub(super) fn roles(def: &Definition) -> Result<Vec<ParameterDecl>> {
                 return Err(syn::Error::new(name.span(), "duplicate result role"));
             }
             if let Some(old) = results.iter().find(|p| p.name.unraw() == name) {
-                let same = match (&old.sort, &role.sort) {
-                    (Sort::Text, Sort::Text) | (Sort::Entity, Sort::Entity) => true,
-                    (Sort::Symbol(a), Sort::Symbol(b)) => a.value() == b.value(),
-                    _ => false,
-                };
-                if !same {
+                if old.sort != role.sort {
                     return Err(syn::Error::new(
                         name.span(),
                         "conflicting sorts for result role",

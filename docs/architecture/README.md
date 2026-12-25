@@ -147,7 +147,7 @@ Current independent work:
 
 Deferred with consumer or measurement triggers:
 
-- [App migrations](../deferred.md#app-migrations) with the first incompatible
+- [App migrations](../tech-debt.md#app-migrations) with the first incompatible
   format change that must keep saved worlds.
 - Destruction-cascade planning with a consumer that needs structural requirements.
 - Unbound symbol enumeration with a symbolic planning input. Persisted pursuit

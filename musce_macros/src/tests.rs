@@ -362,3 +362,19 @@ fn prediction_filters_can_only_name_active_results() {
     let err = expands(&source.replace("distinct(found", "distinct(scrap")).unwrap_err();
     assert!(err.to_string().contains("undeclared value"));
 }
+
+#[test]
+fn distinct_requires_matching_sorts_and_symbol_domains() {
+    for right in ["Actor", "note", "color"] {
+        let error = expands(&format!(
+            r#"sample(style: Symbol("style"), note: Text, color: Symbol("color")) {{
+                requires {{ distinct(style, {right}) => "same"; }}
+                gate Open;
+                resolution Opaque;
+                execute run;
+            }}"#
+        ))
+        .unwrap_err();
+        assert!(error.to_string().contains("same sort"), "{error}");
+    }
+}

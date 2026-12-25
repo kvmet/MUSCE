@@ -217,21 +217,21 @@ affordance! {
 }
 ```
 
-The generated `SayInputs::text` is a typed text value. Its canonical input is
-still subject to the binding rule that non-enumerable text must be supplied
-rather than invented by the planner.
-
-Input sorts also control planner binding: entities use knowledge-scoped Known
-values, finite symbols require an explicit registered domain, and text is never
-invented. The planner admits only Entity parameters. An affordance with no
+The caller supplies `SayInputs::text`. Symbols require a registered finite
+domain. The planner admits only Entity parameters and binds them from
+knowledge-scoped Known values. An affordance with no
 persistent effect never moves the planner toward a world-state goal.
 
 ## Closed logical vocabulary
 
 Conditions and effects use a closed vocabulary. Relation, component and gauge
 names select registered app vocabulary. The macro rejects expression attributes
-and generic arguments on methods. Prediction filters and formulas that read
-gauges require Entity locals. Other guards also allow Symbol locals.
+and generic arguments on methods.
+
+`distinct(a, b)` compares two Entity values, two Text inputs or two Symbols
+from the same domain. Guards can bind Entity or Symbol locals. In a prediction
+filter or any formula that reads a gauge, all locals and both operands of
+every `distinct` must be Entity values.
 
 [Gauge conditions](gauges.md#authoring) test a named value, presence,
 a one-sided bound or the same gauge on another subject. Register the

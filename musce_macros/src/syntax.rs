@@ -236,6 +236,16 @@ pub(crate) enum Sort {
     Symbol(LitStr),
 }
 
+impl PartialEq for Sort {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Text, Self::Text) | (Self::Entity, Self::Entity) => true,
+            (Self::Symbol(a), Self::Symbol(b)) => a.value() == b.value(),
+            _ => false,
+        }
+    }
+}
+
 impl Sort {
     fn parse_named(input: ParseStream<'_>, name: Ident) -> Result<Self> {
         match name.to_string().as_str() {

@@ -37,6 +37,12 @@ enum ParameterMode {
     Result,
 }
 
+#[derive(Default)]
+struct FormulaChecks {
+    reads_gauge: bool,
+    non_entity_distinct: Option<Span>,
+}
+
 fn require_entity_locals(locals: &HashMap<String, &ParameterDecl>) -> Result<()> {
     for local in locals.values() {
         if !matches!(local.sort, Sort::Entity) {
@@ -125,6 +131,22 @@ impl<'a> Lowering<'a> {
         locals: &HashMap<String, &ParameterDecl>,
         allow_results: bool,
     ) -> Result<TokenStream2> {
+        let (term, sort) = self.typed_term(expression, locals, allow_results)?;
+        if *sort != Sort::Entity {
+            return Err(syn::Error::new_spanned(
+                expression,
+                format!("{:?} is not entity-valued", quote!(#expression).to_string()),
+            ));
+        }
+        Ok(term)
+    }
+
+    fn typed_term<'b>(
+        &'b self,
+        expression: &Expr,
+        locals: &HashMap<String, &'b ParameterDecl>,
+        allow_results: bool,
+    ) -> Result<(TokenStream2, &'b Sort)> {
         let path = expression_path(expression, "expected Actor or a declared value name")?;
         let Some(ident) = path.get_ident() else {
             return Err(syn::Error::new_spanned(
@@ -134,43 +156,35 @@ impl<'a> Lowering<'a> {
         };
         let name = ident.unraw().to_string();
         if ident == "Actor" {
-            return Ok(quote!(::musce::action::schema::Term::Actor));
+            return Ok((quote!(::musce::action::schema::Term::Actor), &Sort::Entity));
         }
         if let Some((parameter, mode)) = self.parameters.get(&name) {
-            if !matches!(parameter.sort, Sort::Entity) {
-                return Err(syn::Error::new(
-                    ident.span(),
-                    format!("{name:?} is not entity-valued"),
-                ));
-            }
-            return match mode {
-                ParameterMode::Input => Ok(quote!(::musce::action::schema::Term::Input(
+            let term = match mode {
+                ParameterMode::Input => quote!(::musce::action::schema::Term::Input(
                     ::musce::action::schema::ParameterId::new(#name)
                         .expect("macro-validated input id")
-                ))),
+                )),
                 ParameterMode::Result if allow_results => {
-                    Ok(quote!(::musce::action::schema::Term::Result(
+                    quote!(::musce::action::schema::Term::Result(
                         ::musce::action::schema::ParameterId::new(#name)
                             .expect("macro-validated result id")
-                    )))
+                    ))
                 }
-                ParameterMode::Result => Err(syn::Error::new(
-                    ident.span(),
-                    "result parameters cannot appear in requirements",
-                )),
+                ParameterMode::Result => {
+                    return Err(syn::Error::new(
+                        ident.span(),
+                        "result parameters cannot appear in requirements",
+                    ));
+                }
             };
+            return Ok((term, &parameter.sort));
         }
         if let Some(local) = locals.get(&name) {
-            if !matches!(local.sort, Sort::Entity) {
-                return Err(syn::Error::new(
-                    ident.span(),
-                    format!("local {name:?} is not entity-valued"),
-                ));
-            }
-            return Ok(quote!(::musce::action::schema::Term::Local(
+            let term = quote!(::musce::action::schema::Term::Local(
                 ::musce::action::schema::LocalId::new(#name)
                     .expect("macro-validated local id")
-            )));
+            ));
+            return Ok((term, &local.sort));
         }
         Err(syn::Error::new(
             ident.span(),
@@ -230,13 +244,21 @@ impl<'a> Lowering<'a> {
             )));
         }
         let mut conditions = Vec::new();
+        let mut checks = FormulaChecks::default();
         for expression in expressions {
-            let lowered = self.lower_condition(expression, &locals, false, allow_results)?;
+            let lowered =
+                self.lower_condition(expression, &locals, false, allow_results, &mut checks)?;
             formula_locals.extend(lowered.locals);
             conditions.extend(lowered.conditions);
         }
-        if allow_results {
+        if allow_results || checks.reads_gauge {
             require_entity_locals(&locals)?;
+            if let Some(span) = checks.non_entity_distinct {
+                return Err(syn::Error::new(
+                    span,
+                    "distinct requires Entity operands in prediction filters and formulas that read gauges",
+                ));
+            }
         }
         Ok(quote!(::musce::action::schema::Formula::new(
             vec![#(#formula_locals),*],
@@ -250,6 +272,7 @@ impl<'a> Lowering<'a> {
         locals: &HashMap<String, &ParameterDecl>,
         negated: bool,
         allow_results: bool,
+        checks: &mut FormulaChecks,
     ) -> Result<LoweredConditions> {
         if let Expr::Call(call) = unparen(expression) {
             let function = expression_path(&call.func, "expected a condition function")?;
@@ -262,7 +285,7 @@ impl<'a> Lowering<'a> {
             match name.to_string().as_str() {
                 "not" => {
                     let argument = one_argument(call, "not")?;
-                    return self.lower_condition(argument, locals, !negated, allow_results);
+                    return self.lower_condition(argument, locals, !negated, allow_results, checks);
                 }
                 "distinct" => {
                     if negated {
@@ -272,8 +295,17 @@ impl<'a> Lowering<'a> {
                         ));
                     }
                     let [left, right] = two_arguments(call, "distinct")?;
-                    let left = self.term(left, locals, allow_results)?;
-                    let right = self.term(right, locals, allow_results)?;
+                    let (left, sort) = self.typed_term(left, locals, allow_results)?;
+                    let (right, other) = self.typed_term(right, locals, allow_results)?;
+                    if sort != other {
+                        return Err(syn::Error::new_spanned(
+                            expression,
+                            "distinct requires the same sort and symbol domain on both sides",
+                        ));
+                    }
+                    if *sort != Sort::Entity {
+                        checks.non_entity_distinct.get_or_insert(name.span());
+                    }
                     return Ok(LoweredConditions::one(quote!(
                         ::musce::action::schema::Condition::Distinct {
                             left: #left,
@@ -332,7 +364,7 @@ impl<'a> Lowering<'a> {
                 "unsupported condition; use the closed affordance vocabulary",
             ));
         };
-        self.lower_method_condition(call, locals, negated, allow_results)
+        self.lower_method_condition(call, locals, negated, allow_results, checks)
     }
 
     fn lower_method_condition(
@@ -341,6 +373,7 @@ impl<'a> Lowering<'a> {
         locals: &HashMap<String, &ParameterDecl>,
         negated: bool,
         allow_results: bool,
+        checks: &mut FormulaChecks,
     ) -> Result<LoweredConditions> {
         let method = call.method.to_string();
         let entity = self.term(&call.receiver, locals, allow_results)?;
@@ -475,7 +508,7 @@ impl<'a> Lowering<'a> {
                             .expect("macro-validated gauge region id")))
                     }
                 };
-                require_entity_locals(locals)?;
+                checks.reads_gauge = true;
                 quote!(::musce::action::schema::Condition::Gauge {
                     entity: #entity,
                     gauge: ::musce::action::GaugeId::new(#gauge),

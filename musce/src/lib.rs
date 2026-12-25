@@ -21,9 +21,10 @@ pub mod world {
     pub use musce_core::{Json, Map};
 
     pub use musce_core::{
-        AcyclicRelation, Cascade, Containment, RelTarget, Relation, RelationError, RelationRole,
-        Walk,
+        AcyclicRelation, Cascade, Containment, RelTarget, Relation, RelationError, RelationKind,
+        RelationRole, Walk,
     };
+    pub use musce_core::{Change, Mark};
     pub use musce_core::{
         Component, ComponentBlob, ComponentRole, Description, EntityBuilder, Id, Locus, Name,
         NamedComponent, RegistryError,
@@ -40,7 +41,7 @@ pub mod world {
 pub mod action {
     pub use musce_action::actor_name;
     pub use musce_action::{Abort, Exhausted, Meter};
-    pub use musce_action::{Actors, Audience, Event, StagedEvent, resolve};
+    pub use musce_action::{Actors, Audience, Delivery, Event, StagedEvent, resolve};
     pub use musce_action::{
         AdapterError, AffordanceDefinition, AffordanceHandler, AffordanceRegistry,
         AffordanceRegistryBuilder, BindingError, ClassifiedOffer, EffectContractError,
@@ -59,7 +60,7 @@ pub mod action {
     };
     pub use musce_action::{EventBatch, ObservationQueue, Output};
     pub use musce_action::{GaugeDirection, GaugeId};
-    pub use musce_action::{SCREENREADER, Setting, SettingRegistry, Settings};
+    pub use musce_action::{Preference, SCREENREADER, Setting, SettingRegistry, Settings};
 
     /// Canonical typed affordance schemas and action values.
     pub mod schema {
@@ -91,11 +92,9 @@ pub mod wire {
 }
 
 /// The authentication surface an app supplies to the runtime: the login veto and
-/// the restricted account view it inspects. Capabilities live under `action` (an
-/// authorization concern), and account identity/hashing under `musce_auth`, exposed
-/// here once an app needs to build real credentials.
+/// the restricted account view it inspects. Capabilities live under `action`.
 pub mod auth {
-    pub use musce_host::{AccountId, AccountView, LoginVeto};
+    pub use musce_host::{AccountId, AccountStatus, AccountView, LoginVeto};
 }
 
 /// Generic secondary indexes over a component, behind the `musce_index` feature. An

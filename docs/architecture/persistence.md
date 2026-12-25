@@ -259,7 +259,7 @@ delta. A partial, malformed or mismatched pair stops the operation.
 
 Unbound handles can use only unmarked worlds. Bound handles refuse existing
 unmarked worlds. Keep binaries that predate these checks away from marked
-worlds. See [app migrations](../deferred.md#app-migrations).
+worlds. See [app migrations](../tech-debt.md#app-migrations).
 
 ## Backends
 

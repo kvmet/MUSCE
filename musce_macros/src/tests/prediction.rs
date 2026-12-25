@@ -65,3 +65,23 @@ fn local_sort_restrictions_apply_per_formula() {
     )
     .unwrap();
 }
+
+#[test]
+fn predictions_and_gauge_reads_require_entity_comparisons() {
+    for sort in ["Text", r#"Symbol("style")"#] {
+        for body in [
+            "intent -> (book: Entity) {} predict_when distinct(a, b);",
+            r#"requires { all { distinct(a, b); not(Actor.gauge_is_set("hp")); } => "x"; }"#,
+            r#"requires { all { Actor.gauge_is_set("hp"); distinct(a, b); } => "x"; }"#,
+        ] {
+            let error = expands(&format!(
+                "sample(a: {sort}, b: {sort}) {{ {body} gate Open; resolution Opaque; execute run; }}"
+            ))
+            .unwrap_err();
+            assert!(
+                error.to_string().contains("distinct requires Entity"),
+                "{body}: {error}"
+            );
+        }
+    }
+}

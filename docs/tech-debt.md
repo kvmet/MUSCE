@@ -38,3 +38,39 @@ means `app`. Only `musce_ref` is a game in this repository.
 This can wait for a wording pass. Review each match in context. Use `app`
 for any application the engine hosts, including in test names such as
 `fresh_boot_seeds_operator_and_game`. Keep `game` for the reference game.
+
+## Nested possession
+
+When an app lets players drive characters that have controllers of their own,
+define who may drive each body and how players release control. The session
+can attach to a character below the [control root](architecture/ecs-and-relations.md#control-and-focus).
+Test control and release when several controllers share a target.
+
+## App migrations
+
+When an incompatible app change must preserve saves, add a fallible conversion
+before `World::load`. Validate the converted world and preserve existing IDs and
+`next_id`. In one transaction, check the expected old [app version](architecture/persistence.md#app-identity-and-version)
+and commit all row changes and the new version before play. Reload after an
+uncertain commit.
+
+Test a renamed tag with an unchanged engine version, rollback on failure,
+retry and a second boot that skips conversion. When a migration adds or removes
+entities, allocate fresh IDs from the saved counter and record deletions.
+Decide whether an empty result should trigger seeding. Test restart after
+adding an entity, removing one and removing the last.
+
+## Waiting commands across character changes
+
+[Waiting commands](architecture/command-dispatch.md) belong to the connection
+and use its actor at execution. When an app supports character selection or
+needs per-character queues, decide whether `@play` keeps waiting input, discards
+it or binds it to the original character. Test lines and pointed actions on a
+switch, on reselecting the same character and on a failed selection.
+
+## Session-specific snapshots
+
+When two sessions driving the same actor need different views, give the app's
+[snapshot callback](architecture/engine-and-app.md#the-app-injection) the session
+verdict. Keep existing callbacks usable. Test the child record, contents links
+and details for both sessions before and after one session uses `@quell`.

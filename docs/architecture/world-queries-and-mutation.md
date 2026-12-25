@@ -113,9 +113,9 @@ the first change of a slot after the mark holds its value at the mark, and a
 slot with no change still holds it. So a reader compares the world across a
 span by reading only the slots the span touched. `run_systems` clears the
 journal once per tick, before the systems run, so it holds at most one tick of
-writes. A mark belongs to the journal that issued it. Reading a mark after
-a clear panics. A replacement world has its own journal, and a mark from
-another journal can silently skip changes or panic.
+writes. Each journal gets a unique ID at creation. Before reading the offset,
+`changes_since` checks the journal ID and generation. A mark from another world
+or from before the last clear causes a panic.
 
 Its one reader is the agency [commit check](agency/execution.md#checking-a-commit).
 

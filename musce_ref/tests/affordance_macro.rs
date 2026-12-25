@@ -276,3 +276,61 @@ fn discovery_keeps_typed_choices_and_only_derives_forward_reads() {
         if parameters.iter().map(ParameterId::as_str).eq(["text","style"]))
     );
 }
+
+#[test]
+fn distinct_compares_text_and_symbols_in_ordinary_guards() {
+    use musce::action::schema::{SymbolDomainId, SymbolId, SymbolValue};
+    use musce::world::{EntityBuilder, World};
+
+    affordance! {
+        compare(a: Text, b: Text, left: Symbol("style"), right: Symbol("style")) {
+            requires {
+                distinct(a, b) => "same text";
+                distinct(left, right) => "same style";
+                exists(other: Symbol("style")) {
+                    distinct(left, other);
+                    distinct(right, other);
+                } => "no other style";
+            }
+            gate Open;
+            resolution Opaque;
+            execute compare;
+        }
+    }
+
+    fn compare(_: &mut PerformCtx<'_>, _: &CompareInputs) -> TypedHandlerOutcome<CompareResults> {
+        TypedHandlerOutcome::committed(CompareResults {})
+    }
+
+    let mut world = World::new();
+    let actor = world.spawn(EntityBuilder::new()).unwrap();
+    let mut state = StateRegistry::new();
+    let domain = SymbolDomainId::new("style").unwrap();
+    let plain = SymbolId::new("plain").unwrap();
+    let bold = SymbolId::new("bold").unwrap();
+    state
+        .register_symbol_domain(domain.clone(), vec![plain.clone(), bold.clone()])
+        .unwrap();
+    let plain = SymbolValue::new(domain.clone(), plain);
+    let bold = SymbolValue::new(domain, bold);
+    let schema = Compare::register(&mut state).unwrap().schema();
+    for guard in schema.guards() {
+        state.validate_formula(guard.formula(), &schema).unwrap();
+    }
+    for (text, style, expected) in [
+        ("one", plain.clone(), [false, false, true]),
+        ("two", bold, [true, true, false]),
+    ] {
+        let action = compare_action(actor, "one".into(), text.into(), plain.clone(), style);
+        let actual: Vec<_> = schema
+            .guards()
+            .iter()
+            .map(|guard| {
+                state
+                    .evaluate(guard.formula(), &schema, &action, None, &world)
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(actual, expected);
+    }
+}

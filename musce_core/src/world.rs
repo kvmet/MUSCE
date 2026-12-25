@@ -441,9 +441,8 @@ impl World {
         self.journal.mark()
     }
 
-    /// Every journaled change since `mark`, in order. Use a mark from this same
-    /// journal. A clear invalidates earlier marks and reading one panics.
-    /// A mark from another world can silently skip changes or panic.
+    /// Every journaled change since `mark`, in order. Panics if another world
+    /// issued the mark or this world has cleared its journal since then.
     pub fn changes_since(&self, mark: Mark) -> &[Change] {
         self.journal.since(mark)
     }

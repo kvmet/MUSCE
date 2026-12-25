@@ -10,7 +10,7 @@ mod session;
 
 pub use accounts::{AccountView, LoginVeto};
 pub use interaction::{Disclosure, InteractionCtx, InteractionPolicy};
-pub use musce_auth::AccountId;
+pub use musce_auth::{AccountId, AccountStatus};
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

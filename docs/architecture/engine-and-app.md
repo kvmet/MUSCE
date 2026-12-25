@@ -262,13 +262,14 @@ directly, and `hecs` is not re-exported: entities are built with
 `musce::world::EntityBuilder` and kind markers declared with
 `musce::world::marker!`.
 
-Grouping by concept decouples a public path from the crate that currently holds
-the type: moving `Ctx` between crates, or merging two, does not move
-`musce::action::Ctx`. The facade is the only stability contract an app binds to;
-the internal split churns freely behind it.
+The facade keeps paths stable when types move between engine crates.
+Use `musce::world::{Mark, Change, RelationKind}` to read the journal and inspect
+relation kinds. Use `musce::action::{Delivery, Preference}` for resolved output
+and parsed settings. A login veto reads `musce::auth::AccountStatus` from
+`AccountView`.
 
-`musce_ref` depends on `musce` alone, so the surface is self-testing: a gap is a
-compile error in this repo, not a downstream app's discovery.
+`musce_ref` and the [facade tests](../../musce/tests/facade.rs) compile against
+`musce` alone.
 
 Optional subsystems attach as cargo features on the facade, not as dependencies an
 app wires itself. The first is `musce_index` (a generic component index, reached
