@@ -319,6 +319,8 @@ fn distinct_compares_text_and_symbols_in_ordinary_guards() {
     }
     for (text, style, expected) in [
         ("one", plain.clone(), [false, false, true]),
+        ("two", plain.clone(), [true, false, true]),
+        ("one", bold.clone(), [false, true, false]),
         ("two", bold, [true, true, false]),
     ] {
         let action = compare_action(actor, "one".into(), text.into(), plain.clone(), style);

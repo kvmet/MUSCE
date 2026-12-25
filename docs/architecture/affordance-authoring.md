@@ -218,9 +218,11 @@ affordance! {
 ```
 
 The caller supplies `SayInputs::text`. Symbols require a registered finite
-domain. The planner admits only Entity parameters and binds them from
-knowledge-scoped Known values. An affordance with no
-persistent effect never moves the planner toward a world-state goal.
+domain. Layer 0 admits only Entity parameters and binds inputs from Known.
+[X1](agency/planner.md#layer-1-query) accepts caller-supplied Text and Symbol
+inputs only on the final step matching a `Perform` goal. X1 excludes an
+affordance if a guard uses `distinct` on Text or Symbol values. An affordance
+without persistent effects cannot advance a world-state goal.
 
 ## Closed logical vocabulary
 
