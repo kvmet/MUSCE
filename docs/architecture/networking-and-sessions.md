@@ -106,7 +106,7 @@ Input handling, top to bottom:
 2. **Embodiment** if puppeting. Bare in-app commands act through the focused entity (a verb parses the command into an action and performs it; see [mutations.md](mutations.md)).
 3. **Account/session floor**, always present once authenticated: `@quit`, `@who`, character list, `@play <char>`, `@create`, staff puppet management.
 
-The `@`-namespace always routes to the floor regardless of what's on top; bare commands go to the active frame. So `@quit` works whether you're a fresh login, deep in a possessed drone, or mid-edit.
+The `@` namespace routes to the floor. Accepting `@quit` sends Goodbye then Close, drops the session and clears its queue. Later input from that connection is ignored.
 
 One sim-side **dispatcher** implements this routing and is the single entry point the tick loop calls as it drains the inbox. The runtime hands it each `Incoming` message plus the world and an event sink; it selects the frame, emits output events, and (for in-app frames) runs the matched verb (see [mutations.md](mutations.md)). The tick loop itself holds no command knowledge.
 
@@ -143,8 +143,8 @@ A reboot dropping your open menu is fine; a reboot dropping the fact you're pilo
 The **account is not a world entity.** It is a persisted DB record (auth, owned characters, permissions, settings) plus a live session, which is the floor.
 
 - Login establishes the session floor. Changing account identity clears any character attachment, including a guest attachment. Reauthenticating the same account preserves it.
-- `@play <char>` attaches the session to a character entity (a session→world `EntityId` pointer), re-established after an account change or reconnect.
-- The selected character may itself have a controller.
+- `@play` attaches a live character selected by the app. A character may itself have a controller.
+- If the character despawns, lookups and commands prompt for `@play` and audience resolution skips the attachment, even if its puppet survives.
 - On reboot, char→robot and the character's `Focus` persist; on next login only the cheap session→char attachment is rebuilt, and you resume where you left off.
 
 ### Resolving a command to an actor
@@ -168,7 +168,7 @@ Only a character at the root can be recovered this way. Use the session attachme
 
 The audience resolver derives actor-to-connection bindings from session attachments and live `Focus`. Each nonempty system output buffer refreshes this mapping once; events and exclusions use that system's final embodiment before the next system runs.
 
-**Invalidation when the puppet dies.** Destroying the focused entity commits like any other action; nothing un-commits it. Because `Focus` is a relation with the focused entity as its target, that despawn clears the focuser's cursor through the ordinary `Detach` cascade, the same machinery that reverts a dead controller's puppets: the structural reset is automatic, and the relation layer already keeps the reverse index it needs, so there is no bespoke despawn path and no inference from the `Controls` wiring. Per the standing rule that reactions respond rather than refuse (see [mutations.md](mutations.md)), the *prose* ("your puppet collapses; you are yourself again") belongs to a reaction on that despawn; the cursor reset itself is the cascade. The reaction layer is now built: structural mutations emit typed facts (`Fact::Destroyed`) that a `System` reads from `SystemCtx::facts` (see [facts.md](facts.md)), so this collapse narration is a reaction the app can add, written exactly like the reference app's `death_cry`. The cascade keeps world state consistent regardless; an app that adds no such reaction simply leaves the player back in their own body without narration. A resolution-time guard that refuses to hand a verb a dead actor stays as a **defensive backstop only**, and logs if it ever fires: load now rejects a dangling `Focus`, so with the cascade in place one aimed at a despawned entity means an engine invariant violation, not ordinary play. It is not the mechanism, and it must not silently paper over the dangling pointer.
+**When the puppet dies**, the `Detach` cascade clears `Focus` and control returns to the live character. An app can narrate the loss from a [destruction fact](facts.md). Load rejects dangling focus targets. If resolution finds one at runtime, the host logs the invariant violation and falls back to the character.
 
 ### Establishing control: the target design and the first slice
 
@@ -274,10 +274,9 @@ Connect needs an identity-provider integration. None is a mandatory next step.
   After the sim exits, established connections can still deliver replies from the cold task.
 - `Output::Close` stops routing to the connection without using a mailbox slot.
   Net writes queued replies in order before closing the socket.
-- Net routes an `Outgoing`, which names a single connection.
-  Resolving `Entity`/`Locus` to the connections that should see an event is
-  **sim-side** (it needs world state and the connection-to-entity map), done by the
-  action layer's audience resolver. The host renders each `Delivery` as an
+- Net routes an `Outgoing` to one connection. The sim resolves entity and
+  locus audiences. Direct text and views require a live session but can
+  reach a connection before `@play`. The host renders each `Delivery` as an
   `Outgoing` event. A locus audience selects bindings by current `enclosing_locus`.
   Witness views instead address live bodies selected at the event. `Actors`
   builds a reverse index on first use so each witness lookup visits only its

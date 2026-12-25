@@ -122,7 +122,7 @@ struct TestSim {
     done_rx: oneshot::Receiver<Result<RunReport, String>>,
     sim: tokio::task::JoinHandle<()>,
     account_rx: mpsc::Receiver<AccountOp>,
-    _result_tx: Sender<AccountOutcome>,
+    result_tx: Sender<AccountOutcome>,
 }
 
 fn start_sim(config: Config, app: App) -> TestSim {
@@ -132,7 +132,7 @@ fn start_sim(config: Config, app: App) -> TestSim {
     let (event_tx, event_rx) = mpsc::channel(config.limits.event_capacity);
     let (cold_tx, cold_rx) = mpsc::channel(config.limits.cold_capacity);
     let (account_tx, account_rx) = mpsc::channel(config.limits.account_capacity);
-    let (_result_tx, result_rx) = crossbeam_channel::unbounded();
+    let (result_tx, result_rx) = crossbeam_channel::unbounded();
     let (done_tx, done_rx) = oneshot::channel();
     let shutdown = Arc::new(AtomicBool::new(false));
     let sim_shutdown = shutdown.clone();
@@ -162,7 +162,7 @@ fn start_sim(config: Config, app: App) -> TestSim {
         done_rx,
         sim,
         account_rx,
-        _result_tx,
+        result_tx,
     }
 }
 

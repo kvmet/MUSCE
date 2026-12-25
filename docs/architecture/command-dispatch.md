@@ -70,12 +70,13 @@ routes to the account/admin table, bare commands to the active in-app frame.
 Bare commands, typed lines and pointed `Perform`s alike, wait in a
 per-connection queue in `musce_host` and run in arrival order:
 
-- **One action per actor per tick.** A command that performs an action spends
-  its actor's action for the tick. The queue stops there and resumes at the start
-  of the next tick, before that tick's new input. The planning manager gives an
-  NPC the same pace. Systems read who acted through `SystemCtx::acted`, and the
-  manager gives no turn to an actor that acted, so a typed action and a pursuit
-  never both act for one actor in one tick.
+- **One turn per actor per tick.** Calling the performer spends the original
+  actor's turn, even on refusal. Queues wait until the next tick. Systems
+  read `SystemCtx::acted` so a pursuit cannot spend the same turn.
+- **Shared actors.** Waiting connections run before new input in connection ID
+  order. For each shared actor, rotate only its slots to start after the
+  connection that spent its previous turn, wrapping to the lowest ID.
+  Resolve the actor again at execution because an earlier command can change focus.
 - **Names resolve when the command runs.** Each command reads the world the
   commands before it left, so a speedwalk `north`, `south` sent in one write finds
   the garden's south exit.
@@ -108,8 +109,10 @@ and rejects extra arguments.
 A verb registered with `register_cancel` bypasses the queue, even at capacity.
 On success the host clears all waiting lines and pointed actions for that
 connection. The reference game's `stop` also releases the driven actor's
-current pursuit. Completed actions still count against the turn. A disconnect
-drops the queue. Account and admin commands run outside the queue.
+current pursuit. Disconnect and accepted `@quit` discard the queue.
+Account and admin commands run immediately. Builder mutations cost no turn.
+An admin verb that calls the performer spends a turn for queues and systems,
+but the host does not delay admin verbs when the actor has already acted.
 
 ## Output is the Event channel, not a mutation
 
@@ -179,6 +182,7 @@ Events from verbs and affordance narrators; the sim resolves their audiences to
 connections on the way out. The same path carries a `System`'s output and a
 reaction's narration (see [mutations.md](mutations.md)).
 
+Commands and pointed actions capture audience bindings before execution.
 Each system's nonempty output buffer calls a host-supplied `&World -> Actors`
 provider once after the system returns. The host derives these resolved bindings
 from live sessions and `Focus`; the action layer owns no session storage. Every

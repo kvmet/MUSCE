@@ -1,5 +1,6 @@
 mod authentication;
 mod disclosure;
+mod lifecycle;
 mod queue;
 mod settings;
 mod systems;

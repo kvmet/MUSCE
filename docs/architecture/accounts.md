@@ -135,7 +135,9 @@ null IDs in existing tables and accepts only integer 0 or 1 for `su`, even
 when another row holds a valid superuser. PostgreSQL uses a boolean column.
 The account worker finishes accepted mutations even after the sim exits
 or the [login veto](authorization.md) panics. A veto panic closes the queue
-and refuses pending logins.
+and refuses pending logins. When a requester disconnects, the host still
+refreshes grants, updates preferences and ends sessions affected by password
+changes before discarding the requester's reply.
 
 `AccountStore` is a trait beside `Persistence` and `KvStore`, implemented on both
 backends and forwarded through `WorldStore`. Its methods are `accounts_init`,

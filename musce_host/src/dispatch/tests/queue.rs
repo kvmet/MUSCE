@@ -93,6 +93,46 @@ fn an_actor_performs_one_action_per_tick() {
 }
 
 #[test]
+fn waiting_connections_take_turns_on_a_shared_actor() {
+    let (mut world, mut dispatch, first) = session();
+    let independent = ConnectionId(2);
+    let second = ConnectionId(3);
+    let third = ConnectionId(4);
+    for id in [second, third] {
+        connect(&mut dispatch, &mut world, id);
+        line(&mut dispatch, &mut world, id, "@play");
+    }
+    let other = world.spawn(EntityBuilder::new()).unwrap();
+    world.insert_resource(other);
+    dispatch.app.choose_actor = |world, _| world.resource::<EntityId>().copied();
+    connect(&mut dispatch, &mut world, independent);
+    line(&mut dispatch, &mut world, independent, "@play");
+
+    for id in [first, independent] {
+        assert_eq!(lines(&mut dispatch, &mut world, id, &["ping"]), ["pinged"]);
+    }
+    assert!(line(&mut dispatch, &mut world, second, "note").is_empty());
+    for turn in 0..9 {
+        for id in [first, independent, second, third] {
+            assert!(line(&mut dispatch, &mut world, id, "ping").is_empty());
+        }
+        let out = start_tick(&mut dispatch, &mut world);
+        let (solo, shared): (Vec<_>, Vec<_>) = out.into_iter().partition(|o| o.to == independent);
+        assert_eq!(conn_texts(&solo), ["pinged"]);
+        let next = [second, third, first][turn % 3];
+        assert!(
+            shared.iter().all(|o| o.to == next),
+            "expected {next:?} on turn {turn}, got {shared:?}"
+        );
+        if turn == 0 {
+            assert_eq!(conn_texts(&shared), ["noted", "pinged"]);
+        } else {
+            assert_eq!(conn_texts(&shared), ["pinged"]);
+        }
+    }
+}
+
+#[test]
 fn a_command_waits_behind_an_earlier_action() {
     let (mut world, mut dispatch, id) = session();
 
@@ -271,6 +311,63 @@ fn seen(dispatch: &mut Dispatch, world: &mut World) -> Seen {
         &mut |_| {},
     );
     *world.resource::<Seen>().unwrap()
+}
+
+fn admin_session(name: &'static str, run: musce_action::VerbFn) -> (World, Dispatch, ConnectionId) {
+    let (mut world, mut dispatch, id) = session_with(vec![observe]);
+    let cap = dispatch.app.caps.resolve("poke").unwrap();
+    dispatch.app.admin.register(name, Gate::Cap(cap), run);
+    bind_capped(&mut dispatch, id, cap);
+    line(&mut dispatch, &mut world, id, "@play");
+    (world, dispatch, id)
+}
+
+#[test]
+fn a_performed_admin_action_spends_the_turn_but_builders_stay_immediate() {
+    let (mut world, mut dispatch, id) = admin_session("commit", ping);
+    world.insert_resource(Played(dispatch.floor.character_of(id).unwrap()));
+
+    assert_eq!(lines(&mut dispatch, &mut world, id, &["@poke"]), ["poked"]);
+    assert!(!seen(&mut dispatch, &mut world).acted);
+    assert_eq!(
+        lines(&mut dispatch, &mut world, id, &["@commit"]),
+        ["pinged"]
+    );
+    assert!(seen(&mut dispatch, &mut world).acted);
+    assert_eq!(
+        lines(&mut dispatch, &mut world, id, &["ping", "@poke"]),
+        ["poked"]
+    );
+    assert_eq!(
+        conn_texts(&start_tick(&mut dispatch, &mut world)),
+        ["pinged"]
+    );
+}
+
+#[test]
+fn a_refused_admin_perform_counts_for_the_original_actor_after_focus_changes() {
+    let (mut world, mut dispatch, id) = admin_session("eject", |ctx, _| {
+        let actor = ctx.actor();
+        ctx.world.despawn(actor);
+        let action = Action::new(AffordanceId::new("ping").unwrap(), actor, Vec::new());
+        assert!(matches!(
+            ctx.perform(&action),
+            Ok(PerformOutcome::Refused(_))
+        ));
+    });
+    let character = dispatch.floor.character_of(id).unwrap();
+    let puppet = world.spawn(EntityBuilder::new()).unwrap();
+    world
+        .relate::<musce_core::Controls>(puppet, character)
+        .unwrap();
+    world.set_focus(character, puppet).unwrap();
+
+    line(&mut dispatch, &mut world, id, "@eject");
+    assert_eq!(world.focus_of(character), None);
+    world.insert_resource(Played(puppet));
+    assert!(seen(&mut dispatch, &mut world).acted);
+    world.insert_resource(Played(character));
+    assert!(!seen(&mut dispatch, &mut world).acted);
 }
 
 #[test]

@@ -80,3 +80,38 @@ before reusing the store. Require a way to wait for the old writers or
 prevent them from committing after restart. Test with a blocked write to
 an entity that the replacement host saves. Releasing the old write must
 leave the newer value intact.
+
+### Command audiences after a focus change
+
+Address this in the separate `musce_action` review. Commands and pointed
+actions pass an audience index into dispatch before the handler runs.
+If the handler changes focus, even narration emitted after the change
+can reach the old body's connections. By delivery time, the host has lost
+the original target and exclusions. Resolve the audience at publication
+and decide how to treat earlier events in the same batch. Test both
+paths with two drivers, direct replies, exclusions and observation counts.
+See [command output](architecture/command-dispatch.md).
+
+### Waiting commands across character changes
+
+Revisit when a game supports multiple selectable characters or needs
+per-character queues. Commands wait on the connection and use its current
+actor at execution. Decide whether to keep, discard or bind waiting input
+when `@play` changes characters. Test lines and pointed actions on a switch,
+on reselecting the same character and on a failed selection.
+
+### Admin actions after a spent turn
+
+Revisit with the first admin verb that needs turn pacing or a policy
+barring admin verbs from performing actions. The host records performed
+actions for queues and systems. Admin verbs still run immediately, so
+recording an action cannot prevent a second admin commit. Test both
+orders of admin and ordinary actions, repeated admin actions and ordinary
+builder mutations.
+
+### Lookups during a pending login
+
+Revisit if a client needs reads suspended during an identity change.
+[Pending credentials](architecture/authorization.md#the-runtime-flow)
+leave lookups with the current session. Test snapshots and offers during
+both successful and refused account switches before changing this rule.

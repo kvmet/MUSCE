@@ -43,7 +43,7 @@ impl Default for CredentialLimits {
 /// One live session: the per-connection state the floor owns. The character it
 /// drives (set by `@play`), the account it is authenticated as plus that account's
 /// cached authorization (resolved caps and su, filled by the account task on login),
-/// whether superuser is suppressed for this connection (`@quell`), immutable
+/// whether account permissions are suppressed for this connection (`@quell`), immutable
 /// acceptor-owned transport security facts, and whether a credential operation is
 /// in flight. All session state, since connections are ephemeral and cannot live in
 /// the world.
@@ -58,29 +58,6 @@ struct Session {
     presentation: Capabilities,
     pending_auth: bool,
     settings: Settings,
-}
-
-/// Resolve the entity a character's bare commands drive: the entity it is
-/// piloting (its `Focus`) if that is live, otherwise the character itself. Read
-/// live so a `pilot` that moves `Focus` redirects subsequent commands at once.
-///
-/// The liveness check is a **defensive backstop only**: a focused entity's
-/// despawn clears the cursor through the `Focus` `Detach` cascade, so a `Focus`
-/// aimed at a despawned entity means corrupt or partially loaded state, not
-/// ordinary play. We log it rather than hand a verb a dead actor.
-pub(crate) fn resolve_actor(world: &World, character: EntityId) -> EntityId {
-    match world.focus_of(character) {
-        Some(focus) if world.contains(focus) => focus,
-        Some(dangling) => {
-            tracing::warn!(
-                ?character,
-                ?dangling,
-                "focus aimed at a despawned entity; resolving to the character"
-            );
-            character
-        }
-        None => character,
-    }
 }
 
 /// The floor for every connection. Owns the session table and handles the
@@ -124,7 +101,7 @@ impl Sessions {
         ));
     }
 
-    /// Tear a session down. The caller also clears the actor binding.
+    /// Drop the session and its character attachment.
     pub fn disconnect(&mut self, id: ConnectionId) {
         self.map.remove(&id);
     }
@@ -142,9 +119,27 @@ impl Sessions {
         self.map.len()
     }
 
-    /// The character a connection drives, if it has attached via `@play`.
+    /// The character selected by `@play`, which may have since despawned.
     pub fn character_of(&self, id: ConnectionId) -> Option<EntityId> {
         self.map.get(&id).and_then(|s| s.character)
+    }
+
+    /// A connection can drive a focused entity only while its character lives.
+    pub fn actor_of(&self, world: &World, id: ConnectionId) -> Option<EntityId> {
+        let character = self.character_of(id).filter(|id| world.contains(*id))?;
+        match world.focus_of(character) {
+            Some(focus) if world.contains(focus) => Some(focus),
+            Some(dangling) => {
+                // Despawning a puppet normally clears Focus through Detach.
+                tracing::warn!(
+                    ?character,
+                    ?dangling,
+                    "focus aimed at a despawned entity; resolving to the character"
+                );
+                Some(character)
+            }
+            None => Some(character),
+        }
     }
 
     /// Whether an authentication is in flight for this connection.
@@ -248,9 +243,9 @@ impl Sessions {
     /// Build the audience index the action layer's resolver consumes.
     pub fn audience_index(&self, world: &World) -> Actors {
         let mut actors = Actors::default();
-        for (&id, session) in &self.map {
-            if let Some(character) = session.character {
-                actors.bind(id, resolve_actor(world, character));
+        for &id in self.map.keys() {
+            if let Some(actor) = self.actor_of(world, id) {
+                actors.bind(id, actor);
             }
         }
         actors
@@ -384,6 +379,7 @@ impl Sessions {
             "quit" => {
                 feedback(id, "Goodbye.", emit);
                 emit(Outgoing::close(id));
+                self.disconnect(id);
             }
             "who" => {
                 feedback(
@@ -631,15 +627,14 @@ impl Sessions {
         self.verdict_of(id).is_su()
     }
 
-    /// `@quell`: toggle superuser suppression for this connection. Per connection and
-    /// ephemeral, so a fresh connection always starts with its authority live.
+    /// `@quell` suppresses both granted capabilities and superuser access.
     fn quell(&mut self, id: ConnectionId, emit: &mut impl FnMut(Outgoing)) {
         if let Some(s) = self.map.get_mut(&id) {
             s.quelled = !s.quelled;
             let msg = if s.quelled {
-                "Superuser suppressed for this connection. @quell again to restore."
+                "Account permissions suppressed for this connection. Repeat @quell to restore."
             } else {
-                "Superuser restored for this connection."
+                "Account permissions restored for this connection."
             };
             feedback(id, msg, emit);
         }
@@ -656,7 +651,7 @@ impl Sessions {
         emit: &mut impl FnMut(Outgoing),
     ) {
         let account = self.map.get(&id).and_then(|session| session.account);
-        match choose_actor(world, account) {
+        match choose_actor(world, account).filter(|actor| world.contains(*actor)) {
             Some(actor) => {
                 self.attach(id, actor);
                 let name =

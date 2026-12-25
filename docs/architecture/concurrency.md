@@ -50,7 +50,9 @@ full, an established connection holds at most one pending input. The connection
 pauses reads but continues to write replies and handle closure. If the sim
 closes the inbox, late input ends reads while writes continue.
 
-The sim-to-net output channel is also bounded. Overflow stops the sim because
+The sim applies account changes to remaining sessions even after the requester
+disconnects. It skips private replies and direct deliveries to absent sessions
+before they reach the bounded outbox. Overflow stops the sim because
 dropping output after mutation would hide a delivery failure. Each connection
 has a separate bounded mailbox. Mailbox overflow or a write timeout closes
 only the affected connection. The sim checks for a closed outbox each tick

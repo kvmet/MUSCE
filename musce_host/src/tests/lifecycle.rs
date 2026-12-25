@@ -2,6 +2,48 @@ use super::*;
 use std::io::{Error, ErrorKind};
 use tokio::sync::Semaphore;
 
+#[tokio::test]
+async fn late_login_replies_leave_the_outbox_free_for_a_live_connection() {
+    use crate::accounts::{AccountEffect, AccountResponse};
+    use musce_proto::{ConnectionId, ConnectionSecurity, Input, TransportKind};
+
+    let mut config = headless_config(Duration::from_millis(1), 10_000);
+    config.limits.event_capacity = 1;
+    let mut host = start_sim(config, test_app());
+    for conn in [ConnectionId(1), ConnectionId(2)] {
+        host.result_tx
+            .send(AccountOutcome {
+                conn,
+                line: "Login failed.".into(),
+                effect: AccountEffect::Authentication(None),
+                response: AccountResponse::Event,
+                accepted: false,
+            })
+            .unwrap();
+    }
+    let connection = ConnectionId(3);
+    host.inbox_tx
+        .try_send(Incoming {
+            connection,
+            input: Input::Connected {
+                security: ConnectionSecurity::plaintext(None, TransportKind::RawTcp),
+                caps: Default::default(),
+            },
+        })
+        .unwrap();
+    let greeting = tokio::time::timeout(Duration::from_secs(2), host.event_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(greeting.to, connection);
+    host.shutdown.store(true, Ordering::Relaxed);
+    let snapshot = host.snap_rx.recv().await.unwrap();
+    host.ack_tx.send(Ack::Saved(snapshot.deletes)).unwrap();
+    host.done_rx.await.unwrap().unwrap();
+    host.sim.await.unwrap();
+    assert!(host.event_rx.is_empty());
+}
+
 #[test]
 fn host_channel_limits_match_tokio() {
     let set_limits: [fn(&mut RuntimeLimits, usize); 4] = [

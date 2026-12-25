@@ -88,23 +88,19 @@ fn connect_greets() {
 }
 
 #[test]
-fn quit_emits_close() {
+fn quit_says_goodbye_closes_and_ends_the_session() {
     let mut s = Sessions::default();
     let world = test_world();
     let id = ConnectionId(7);
     s.connect(id, untrusted(), Capabilities::default(), &mut |_| {});
     let (out, _) = cmd(&mut s, &world, id, "quit");
     assert!(matches!(
-        out[0],
-        Outgoing {
-            output: Output::Server(ServerMsg::Event {
-                kind: EventKind::Feedback,
-                ..
-            }),
-            ..
-        }
+        out.as_slice(),
+        [Outgoing { to, output: Output::Server(ServerMsg::Event { kind: EventKind::Feedback, text, .. }) },
+         Outgoing { to: closed, output: Output::Close }]
+            if *to == id && *closed == id && text == "Goodbye."
     ));
-    assert!(matches!(out[1], Outgoing { to: c, output: Output::Close } if c == id));
+    assert!(!s.is_live(id));
 }
 
 #[test]
@@ -117,6 +113,22 @@ fn play_attaches_through_the_injected_policy() {
     cmd(&mut s, &world, id, "play");
     assert_eq!(s.character_of(id), Some(avatar));
     assert!(s.audience_index(&world).conns_for(avatar).any(|c| c == id));
+}
+
+#[test]
+fn play_refuses_a_missing_character() {
+    let (mut sessions, id) = bound_session(loopback());
+    let mut out = Vec::new();
+    sessions.account_command(
+        id,
+        "play",
+        &test_world(),
+        |_, _| Some(EntityId(9999)),
+        &mut Vec::new(),
+        &mut |event| out.push(event),
+    );
+    assert_eq!(sessions.character_of(id), None);
+    assert_eq!(conn_texts(&out), ["There is no character to play yet."]);
 }
 
 #[test]
@@ -441,20 +453,27 @@ fn quell_toggles_suppression() {
 }
 
 #[test]
-fn resolve_actor_without_focus_is_the_character() {
-    let mut world = test_world();
-    let character = spawn_avatar(&mut world);
-    assert_eq!(resolve_actor(&world, character), character);
-}
-
-#[test]
-fn resolve_actor_follows_live_focus() {
+fn actor_follows_focus_only_while_the_character_lives() {
+    let (mut sessions, id) = bound_session(loopback());
     let mut world = test_world();
     let character = spawn_avatar(&mut world);
     let robot = spawn_avatar(&mut world);
+    sessions.attach(id, character);
+    assert_eq!(sessions.actor_of(&world, id), Some(character));
     world.relate::<Controls>(robot, character).unwrap();
     world.set_focus(character, robot).unwrap();
-    assert_eq!(resolve_actor(&world, character), robot);
+    assert_eq!(sessions.actor_of(&world, id), Some(robot));
+    world.despawn(robot);
+    assert_eq!(sessions.actor_of(&world, id), Some(character));
+    world.despawn(character);
+    assert_eq!(sessions.actor_of(&world, id), None);
+    assert!(
+        sessions
+            .audience_index(&world)
+            .conns_for(character)
+            .next()
+            .is_none()
+    );
 }
 
 #[test]

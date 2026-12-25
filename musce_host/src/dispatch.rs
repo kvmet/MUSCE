@@ -6,7 +6,7 @@
 //! command knowledge: it drains the inbox and calls `handle`. See
 //! `docs/architecture/mutations.md` and `docs/architecture/engine-and-app.md`.
 
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use musce_action::{
     AffordanceRegistry, Caller, ColdOp, CommandTable, Dispatched, PerformOutcome, QueueInput,
@@ -19,7 +19,7 @@ use musce_proto::{
 
 use crate::accounts::{AccountEffect, AccountOp, AccountOutcome, AccountResponse};
 use crate::interaction::{classified_to_wire, partial_from_wire, performed_to_wire, refusal_text};
-use crate::session::{CredentialLimits, Sessions, resolve_actor};
+use crate::session::{CredentialLimits, Sessions};
 use crate::{App, InteractionCtx, TickCtx};
 
 /// Keep each command's cold requests together so the host can admit all or none.
@@ -37,12 +37,12 @@ impl HostOp {
 /// The session floor as the tick's systems read it.
 struct TickSessions<'a> {
     floor: &'a Sessions,
-    acted: &'a HashSet<EntityId>,
+    acted: &'a HashMap<EntityId, ConnectionId>,
 }
 
 impl SessionView for TickSessions<'_> {
     fn acted(&self, actor: EntityId) -> bool {
-        self.acted.contains(&actor)
+        self.acted.contains_key(&actor)
     }
 
     fn verdict_of(&self, conn: ConnectionId) -> Option<Verdict> {
@@ -59,6 +59,12 @@ enum Queued {
     Perform(Perform),
 }
 
+enum Command<'a> {
+    Bare(&'a str),
+    Admin(&'a str),
+    Perform(Perform),
+}
+
 pub struct Dispatch {
     /// The always-present account/session floor: `@`-commands, lifecycle, and the
     /// conn->actor attachments that back the embodiment frame. Also holds each
@@ -72,11 +78,9 @@ pub struct Dispatch {
     /// The app's canonical affordance vocabulary, activated once at boot and shared
     /// read-only by every command, click, and tick-system context.
     affordances: AffordanceRegistry,
-    /// Each connection's bare commands not yet run, oldest first. Ordered by
-    /// connection so the tick's start runs the queues in a fixed order.
     queues: BTreeMap<ConnectionId, VecDeque<Queued>>,
-    /// The actors that performed an action this tick.
-    acted: HashSet<EntityId>,
+    /// The connection that spent each actor's turn, used to rotate shared turns.
+    acted: HashMap<EntityId, ConnectionId>,
     /// The most commands one connection's queue holds.
     max_queued: usize,
     observations: musce_action::ObservationQueue,
@@ -109,7 +113,7 @@ impl Dispatch {
             app,
             affordances,
             queues: BTreeMap::new(),
-            acted: HashSet::new(),
+            acted: HashMap::new(),
             max_queued,
             observations: musce_action::ObservationQueue::new(observation_capacity),
         })
@@ -119,16 +123,40 @@ impl Dispatch {
         self.observations.check()
     }
 
-    /// Start a tick: every actor may perform again, and each connection's waiting
-    /// commands run before the tick's new input.
+    /// Rotate only the slots of connections driving the same actor.
+    fn waiting_order(&self, world: &World) -> Vec<ConnectionId> {
+        let mut ids: Vec<_> = self.queues.keys().copied().collect();
+        if ids.len() < 2 || self.acted.is_empty() {
+            return ids;
+        }
+        let mut drivers = HashMap::<EntityId, Vec<_>>::new();
+        for (slot, &id) in ids.iter().enumerate() {
+            if let Some(actor) = self.floor.actor_of(world, id)
+                && self.acted.contains_key(&actor)
+            {
+                drivers.entry(actor).or_default().push((slot, id));
+            }
+        }
+        for (actor, group) in drivers {
+            let last = self.acted[&actor];
+            let split = group.partition_point(|&(_, id)| id <= last);
+            let order = group[split..].iter().chain(&group[..split]);
+            for (&(slot, _), &(_, id)) in group.iter().zip(order) {
+                ids[slot] = id;
+            }
+        }
+        ids
+    }
+
     pub fn start_tick(
         &mut self,
         world: &mut World,
         emit: &mut impl FnMut(Outgoing),
     ) -> Vec<HostOp> {
         self.observations.advance();
+        self.queues.retain(|_, queue| !queue.is_empty());
+        let ids = self.waiting_order(world);
         self.acted.clear();
-        let ids: Vec<ConnectionId> = self.queues.keys().copied().collect();
         let mut ops = Vec::new();
         for id in ids {
             ops.extend(self.pump(id, world, emit));
@@ -213,6 +241,10 @@ impl Dispatch {
                 }
             }
         }
+        // Account changes still apply to peers after the requester leaves.
+        if !self.floor.is_live(outcome.conn) {
+            return;
+        }
         match outcome.response {
             AccountResponse::Event => emit(Outgoing::event(
                 outcome.conn,
@@ -256,10 +288,7 @@ impl Dispatch {
         );
     }
 
-    /// Answer a lookup for the connection's actor. A pure read: it runs the
-    /// app's projection seams and emits a structured `Reply`, never mutating the
-    /// world, entering the verb/action path, or resolving an audience. A connection
-    /// with no character yet has no actor to read from and is told to `@play`.
+    /// Pending credentials leave read access with the current attachment.
     fn handle_lookup(
         &self,
         id: ConnectionId,
@@ -270,7 +299,7 @@ impl Dispatch {
         if !self.floor.is_live(id) {
             return;
         }
-        let Some(character) = self.floor.character_of(id) else {
+        let Some(actor) = self.floor.actor_of(world, id) else {
             emit(Outgoing::event(
                 id,
                 EventKind::Feedback,
@@ -278,7 +307,6 @@ impl Dispatch {
             ));
             return;
         };
-        let actor = resolve_actor(world, character);
         let reply = match lookup {
             Lookup::Snapshot => ServerMsg::Snapshot((self.app.snapshot)(world, actor)),
             Lookup::Offers { clicked } => {
@@ -297,10 +325,6 @@ impl Dispatch {
         emit(Outgoing::server(id, reply));
     }
 
-    /// Queue a pointed action behind the connection's other bare commands. A
-    /// connection waiting on an authentication result acts through nothing else,
-    /// exactly as a line does mid-auth (lookups are harmless and skip this; a
-    /// perform mutates, so it holds).
     fn handle_perform(
         &mut self,
         id: ConnectionId,
@@ -348,12 +372,7 @@ impl Dispatch {
         self.pump(id, world, emit)
     }
 
-    /// Run the connection's queued commands in order. The run stops when the
-    /// actor has already performed an action this tick, so each actor performs at
-    /// most one action per tick. A refused command drops every command behind it:
-    /// the commands after a failed step assume a world that did not happen, and the
-    /// player replans by typing. A command resolves names when it runs, so it
-    /// reads the world the commands before it left.
+    /// An earlier command can change the next command's actor or invalidate its targets.
     fn pump(
         &mut self,
         id: ConnectionId,
@@ -369,36 +388,21 @@ impl Dispatch {
             if self.floor.is_pending(id) {
                 break;
             }
-            let actor = self
-                .floor
-                .character_of(id)
-                .map(|character| resolve_actor(world, character));
-            if actor.is_some_and(|actor| self.acted.contains(&actor)) {
+            if let Some(actor) = self.floor.actor_of(world, id)
+                && self.acted.contains_key(&actor)
+            {
                 break;
             }
             let Some(command) = self.queues.get_mut(&id).and_then(VecDeque::pop_front) else {
                 self.queues.remove(&id);
                 break;
             };
-            let dispatched = match command {
-                Queued::Line(line) => dispatch_through_actor(
-                    &mut self.observations,
-                    &self.floor,
-                    &self.app.commands,
-                    &self.affordances,
-                    id,
-                    &line,
-                    world,
-                    emit,
-                ),
-                Queued::Perform(perform) => self.run_perform(id, perform, world, emit),
+            let command = match command {
+                Queued::Line(ref line) => Command::Bare(line),
+                Queued::Perform(perform) => Command::Perform(perform),
             };
+            let dispatched = self.dispatch_through_actor(id, command, world, emit);
             ops.extend(HostOp::cold(id, dispatched.cold));
-            if dispatched.performed
-                && let Some(actor) = actor
-            {
-                self.acted.insert(actor);
-            }
             if dispatched.refused {
                 let dropped = self.queues.remove(&id).map_or(0, |queue| queue.len());
                 if dropped > 0 {
@@ -415,14 +419,52 @@ impl Dispatch {
         ops
     }
 
-    /// Perform an action for the connection's actor: decode and validate the
-    /// app-defined input bindings, apply the app's exposure policy, then run the
-    /// action through the shared canonical performer. A connection with no character is
-    /// told to `@play`, exactly as a bare command is. The verdict is the
-    /// connection's cached authorization, never the resolved body.
+    fn dispatch_through_actor(
+        &mut self,
+        id: ConnectionId,
+        command: Command<'_>,
+        world: &mut World,
+        emit: &mut impl FnMut(Outgoing),
+    ) -> Dispatched {
+        let Some(actor) = self.floor.actor_of(world, id) else {
+            emit(Outgoing::event(
+                id,
+                EventKind::Feedback,
+                "You have no character. Use @play to enter the world.",
+            ));
+            return Dispatched {
+                refused: true,
+                ..Dispatched::default()
+            };
+        };
+        let mut run_line = |table: &CommandTable, line: &str| {
+            let verdict = self.floor.verdict_of(id);
+            dispatch_command(
+                table,
+                world,
+                &self.affordances,
+                &self.floor.audience_index(world),
+                Caller::new(actor, id, &verdict).with_settings(self.floor.settings(id)),
+                line,
+                musce_action::Output::new(&mut self.observations, &mut deliver(&self.floor, emit)),
+            )
+        };
+        let result = match command {
+            Command::Bare(line) => run_line(&self.app.commands, line),
+            Command::Admin(line) => run_line(&self.app.admin, line),
+            Command::Perform(perform) => self.run_perform(id, actor, perform, world, emit),
+        };
+        // The handler may have changed focus or destroyed the original actor.
+        if result.performed {
+            self.acted.insert(actor, id);
+        }
+        result
+    }
+
     fn run_perform(
         &mut self,
         id: ConnectionId,
+        actor: EntityId,
         perform: Perform,
         world: &mut World,
         emit: &mut impl FnMut(Outgoing),
@@ -430,14 +472,6 @@ impl Dispatch {
         let refused = Dispatched {
             refused: true,
             ..Dispatched::default()
-        };
-        let Some(character) = self.floor.character_of(id) else {
-            emit(Outgoing::event(
-                id,
-                EventKind::Feedback,
-                "You have no character. Use @play to enter the world.",
-            ));
-            return refused;
         };
         let partial = match partial_from_wire(perform) {
             Ok(partial) => partial,
@@ -451,7 +485,6 @@ impl Dispatch {
                 return refused;
             }
         };
-        let actor = resolve_actor(world, character);
         let verdict = self.floor.verdict_of(id);
         let interaction = InteractionCtx::new(world, &self.affordances, actor, &verdict);
         let policy = &self.app.interactions;
@@ -528,9 +561,6 @@ impl Dispatch {
             return Vec::new();
         }
 
-        // A connection waiting on an authentication result runs nothing else: one
-        // in-flight auth per connection, so a line arriving mid-auth is rejected
-        // rather than queued (it caps the argon2 work a connection can provoke).
         if self.floor.is_pending(id) {
             emit(Outgoing::event(
                 id,
@@ -550,18 +580,12 @@ impl Dispatch {
                 .floor
                 .account_command(id, rest, world, self.app.choose_actor, &mut ops, emit)
             {
+                if !self.floor.is_live(id) {
+                    self.queues.remove(&id);
+                }
                 ops.into_iter().map(HostOp::Account).collect()
             } else {
-                let result = dispatch_through_actor(
-                    &mut self.observations,
-                    &self.floor,
-                    &self.app.admin,
-                    &self.affordances,
-                    id,
-                    rest,
-                    world,
-                    emit,
-                );
+                let result = self.dispatch_through_actor(id, Command::Admin(rest), world, emit);
                 HostOp::cold(id, result.cold).into_iter().collect()
             }
         } else {
@@ -576,16 +600,7 @@ impl Dispatch {
                     self.enqueue(id, lines.into_iter().map(Queued::Line), world, emit)
                 }
                 Ok(QueueInput::Cancel) => {
-                    let result = dispatch_through_actor(
-                        &mut self.observations,
-                        &self.floor,
-                        &self.app.commands,
-                        &self.affordances,
-                        id,
-                        line,
-                        world,
-                        emit,
-                    );
+                    let result = self.dispatch_through_actor(id, Command::Bare(line), world, emit);
                     if !result.refused {
                         self.queues.remove(&id);
                     }
@@ -600,50 +615,6 @@ impl Dispatch {
     }
 }
 
-/// Resolve a connection's character to its live actor and run `line` against
-/// `table`. The character is session state; the driven actor is derived live from
-/// its `Focus` (so piloting redirects bare commands and admin verbs alike). A
-/// connection with no character has nothing to act through, is told to `@play`,
-/// and the command is refused.
-#[allow(clippy::too_many_arguments)]
-fn dispatch_through_actor(
-    observations: &mut musce_action::ObservationQueue,
-    floor: &Sessions,
-    table: &CommandTable,
-    affordances: &AffordanceRegistry,
-    id: ConnectionId,
-    line: &str,
-    world: &mut World,
-    emit: &mut impl FnMut(Outgoing),
-) -> Dispatched {
-    let Some(character) = floor.character_of(id) else {
-        emit(Outgoing::event(
-            id,
-            EventKind::Feedback,
-            "You have no character. Use @play to enter the world.",
-        ));
-        return Dispatched {
-            refused: true,
-            ..Dispatched::default()
-        };
-    };
-    let actor = resolve_actor(world, character);
-    // The verdict is the connection's cached authorization (account caps + su, quell
-    // applied), never the resolved actor, so a possessed or `@play`-selected body
-    // cannot borrow authority. Gates the app table and the admin table alike.
-    let verdict = floor.verdict_of(id);
-    let actors = floor.audience_index(world);
-    dispatch_command(
-        table,
-        world,
-        affordances,
-        &actors,
-        Caller::new(actor, id, &verdict).with_settings(floor.settings(id)),
-        line,
-        musce_action::Output::new(observations, &mut deliver(floor, emit)),
-    )
-}
-
 /// Hand the action layer's resolved events to the connection channel.
 fn deliver<'a>(
     floor: &'a Sessions,
@@ -651,12 +622,12 @@ fn deliver<'a>(
 ) -> impl FnMut(musce_action::Delivery) + 'a {
     move |delivery| {
         let to = delivery.to;
+        let Some(caps) = floor.presentation(to) else {
+            return;
+        };
         let (text, node) = match delivery.body {
             musce_action::Body::Text(text) => (text, None),
             musce_action::Body::View(view) => {
-                let Some(caps) = floor.presentation(to) else {
-                    return;
-                };
                 let tree = view.render(floor.settings(to));
                 match tree.text() {
                     Ok(text) => (text, caps.structured_output.then_some(tree)),

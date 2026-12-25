@@ -228,7 +228,7 @@ fn queued_perform_rechecks_visibility_when_it_runs() {
     assert!(
         matches!(&out[0].output,Output::Server(ServerMsg::Offers {offers, ..}) if !offers.is_empty())
     );
-    d.acted.insert(actor);
+    d.acted.insert(actor, id);
     assert!(perform(&mut d, &mut world, id, inspect(hidden)).is_empty());
     world.remove::<Avatar>(hidden).unwrap();
     let mut out = Vec::new();

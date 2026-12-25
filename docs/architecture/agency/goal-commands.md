@@ -63,9 +63,9 @@ started it does.
 
 ## One action per tick across both paths
 
-The command queue records who acted this tick in `musce_host`, and systems run
-after the queue and the inbox drain. The host hands systems a `SessionView` of
-the session floor for the tick:
+Host dispatch records the original actor when a command calls the performer,
+including an admin command or a refused attempt. Systems run after the queue
+and inbox drain. The host supplies a `SessionView` for the tick.
 
 - `SystemCtx::acted(actor)`: whether the actor performed an action through
   command dispatch this tick.

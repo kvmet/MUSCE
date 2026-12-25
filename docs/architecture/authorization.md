@@ -76,10 +76,9 @@ Two properties the verdict enforces:
 - **Authority is per-account, not per-body.** The verdict keys off the connection's
   account, never the resolved actor, so possessing or `@play`-selecting a privileged
   body cannot borrow its authority.
-- **`@quell` makes you your character.** A quelled connection drops to the guest
-  verdict, setting aside *both* su and every granted cap. Quell is not "set aside
-  god-mode only"; it is "act as a plain user," which is what the vast majority of
-  connections already are.
+- **`@quell` suppresses account permissions on one connection.** The guest
+  verdict sets aside both superuser access and granted capabilities. Repeating
+  the command restores the account's current permissions.
 
 ## The runtime flow
 
@@ -92,10 +91,13 @@ can seed an empty world.
 **Authenticate** (an async round-trip, the `ColdOp` analogue). A typed message or
 local raw TCP login reaches the sim. The session floor parses the name into a
 `Username`, refusing an invalid one with the rule, then issues an auth op to the
-bounded off-thread account task and marks the connection *pending-auth*. Further input from
-a pending connection is **rejected**, not queued, so one connection cannot request
-parallel argon2 work. The auth task looks the account
-up by username, applies the **engine hard gate** (`Disabled` is refused,
+bounded account task and marks the connection pending. While a login or
+password change is pending, the host pauses waiting commands and refuses new
+lines, pointed actions and credential requests. Snapshot and offer lookups
+still use the current actor. Offers use the current verdict, including
+`@quell`. A successful login installs the new account's permissions.
+
+The account task looks up the username, applies the **engine hard gate** (`Disabled` is refused,
 unconditionally), verifies the password against the stored argon2 hash on a blocking
 pool (an account with no credential refuses every password), then runs the **app
 login veto**: an injected hook given
@@ -206,8 +208,8 @@ Built and tested:
   account id and field.
 - The `CapRegistry` interner and `Verdict::resolved` (the quell rule).
 - The bounded off-thread account task and its ops (authenticate, create,
-  grant/revoke, preference edits and self-service password change), the async round-trip with
-  pending rejection, the app login veto, the operator seed with its logged
+  grant/revoke, preference edits and self-service password change), the pending
+  input rules, the app login veto, the operator seed with its logged
   password, and session-cached authorization. A failed account task stops the run.
 - Typed WebSocket credential messages and replies, redacted secret diagnostics,
   private browser controls, and the password byte limit.
