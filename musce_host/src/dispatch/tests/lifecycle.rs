@@ -6,7 +6,7 @@ use musce_proto::CredentialKind;
 fn session() -> (World, Dispatch, ConnectionId) {
     let app = test_app();
     let mut world = test_world();
-    (app.seed)(&mut world);
+    (app.seed)(&mut world, None).unwrap();
     let mut d = Dispatch::new(app, &world).unwrap();
     let id = ConnectionId(1);
     connect(&mut d, &mut world, id);

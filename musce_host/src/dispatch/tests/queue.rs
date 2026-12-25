@@ -52,7 +52,7 @@ fn session_with(systems: Vec<musce_action::System>) -> (World, Dispatch, Connect
     });
     app.commands = commands;
     let mut world = test_world();
-    (app.seed)(&mut world);
+    (app.seed)(&mut world, None).unwrap();
     let mut dispatch = Dispatch::new(app, &world).unwrap();
     let id = ConnectionId(1);
     connect(&mut dispatch, &mut world, id);

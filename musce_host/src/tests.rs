@@ -23,7 +23,7 @@ fn test_app() -> App {
     App {
         commands: CommandTable::new(),
         admin: CommandTable::new(),
-        seed: |_| {},
+        seed: |_, _| Ok(()),
         choose_actor: |_, _| None,
         systems: vec![],
         register: |_| {},
@@ -152,6 +152,7 @@ fn start_sim(config: Config, app: App) -> TestSim {
     let sim = tokio::task::spawn_blocking(move || {
         sim_loop(
             World::new(),
+            None,
             snap_tx,
             ack_rx,
             inbox_rx,
@@ -427,10 +428,11 @@ async fn runtime_save_failure(shutdown_requested: bool) {
         "fault injection must reject writes"
     );
     let mut app = test_app();
-    app.seed = |world| {
+    app.seed = |world, _| {
         let mut b = EntityBuilder::new();
         b.add(Description("unsaved entity".into()));
         world.spawn(b).unwrap();
+        Ok(())
     };
     let config = headless_config(Duration::from_millis(1), 1);
     let shutdown = Arc::new(AtomicBool::new(shutdown_requested));
@@ -621,6 +623,14 @@ async fn fresh_boot_refuses_to_store_a_password_without_the_host_info_event() {
     }
 }
 
+fn seed_with_owner(world: &mut World, operator: Option<AccountId>) -> Result<(), String> {
+    let owner = operator.ok_or("missing operator")?;
+    let mut entity = EntityBuilder::new();
+    entity.add(Description(owner.to_string()));
+    world.spawn(entity).unwrap();
+    Ok(())
+}
+
 #[tokio::test]
 async fn fresh_boot_seeds_operator_and_game() {
     let passwords = Arc::new(AtomicUsize::new(0));
@@ -630,9 +640,7 @@ async fn fresh_boot_seeds_operator_and_game() {
     });
     let store = test_store().await;
     let mut app = test_app();
-    app.seed = |world| {
-        world.spawn(EntityBuilder::new()).unwrap();
-    };
+    app.seed = seed_with_owner;
     let mut config = Config::default();
     config.network.tcp = None;
     config.network.websocket.as_mut().unwrap().addr.set_port(0);
@@ -646,7 +654,50 @@ async fn fresh_boot_seeds_operator_and_game() {
         .unwrap();
     assert!(operator.su && operator.credential.is_some());
     assert_eq!(passwords.load(Ordering::Relaxed), 1);
-    assert_eq!(store.load().await.unwrap().entities.len(), 1);
+    let saved = store.load().await.unwrap();
+    assert_eq!(saved.entities.len(), 1);
+    assert_eq!(
+        saved.entities[0].data["description"],
+        operator.id.to_string()
+    );
+}
+
+#[tokio::test]
+async fn only_an_active_operator_superuser_can_own_the_seed() {
+    let store = store_with_operator().await;
+    let mut other = store
+        .account_by_username(&operator_username())
+        .await
+        .unwrap()
+        .unwrap();
+    other.username = "other".parse().unwrap();
+    store.account_upsert(&other).await.unwrap();
+    let mut operator = musce_auth::Account::new(operator_username());
+    operator.credential = other.credential;
+
+    for account in [
+        None,
+        Some((false, AccountStatus::Active)),
+        Some((true, AccountStatus::Disabled)),
+    ] {
+        if let Some((su, status)) = account {
+            operator.su = su;
+            operator.status = status;
+            store.account_upsert(&operator).await.unwrap();
+        }
+        let mut app = test_app();
+        app.seed = seed_with_owner;
+        let error = run(
+            store.clone(),
+            Config::headless(),
+            Arc::new(AtomicBool::new(true)),
+            app,
+        )
+        .await
+        .unwrap_err();
+        assert!(error.to_string().contains("missing operator"), "{error}");
+        assert!(store.load().await.unwrap().entities.is_empty());
+    }
 }
 
 #[tokio::test]

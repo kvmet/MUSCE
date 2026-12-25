@@ -39,7 +39,7 @@ fn test_world() -> World {
 /// selects that avatar, `look` echoes the room description, and the admin table
 /// holds a capability-gated `poke`.
 fn test_app() -> App {
-    fn seed(world: &mut World) {
+    fn seed(world: &mut World, _operator: Option<AccountId>) -> Result<(), String> {
         let room = {
             let mut b = EntityBuilder::new();
             b.add(Locus);
@@ -53,6 +53,7 @@ fn test_app() -> App {
             world.spawn(b).unwrap()
         };
         world.move_entity(avatar, room).unwrap();
+        Ok(())
     }
 
     fn choose_actor(world: &World, _account: Option<AccountId>) -> Option<EntityId> {
@@ -324,7 +325,7 @@ fn bare_without_actor_reports_no_character() {
 fn play_then_bare_command_acts_through_the_game() {
     let app = test_app();
     let mut world = test_world();
-    (app.seed)(&mut world);
+    (app.seed)(&mut world, None).unwrap();
     let mut d = Dispatch::new(app, &world).unwrap();
     let id = ConnectionId(1);
     connect(&mut d, &mut world, id);
@@ -368,7 +369,7 @@ fn a_lookup_without_a_character_is_refused_with_a_play_hint() {
 fn a_snapshot_lookup_replies_for_the_played_actor() {
     let app = test_app();
     let mut world = test_world();
-    (app.seed)(&mut world);
+    (app.seed)(&mut world, None).unwrap();
     let mut d = Dispatch::new(app, &world).unwrap();
     let id = ConnectionId(1);
     connect(&mut d, &mut world, id);
@@ -400,7 +401,7 @@ fn a_snapshot_lookup_replies_for_the_played_actor() {
 fn an_offers_lookup_echoes_the_clicked_id_and_carries_the_offers() {
     let app = test_app();
     let mut world = test_world();
-    (app.seed)(&mut world);
+    (app.seed)(&mut world, None).unwrap();
     let mut d = Dispatch::new(app, &world).unwrap();
     let id = ConnectionId(1);
     connect(&mut d, &mut world, id);
@@ -463,7 +464,7 @@ fn a_perform_without_a_character_is_refused_with_a_play_hint() {
 fn a_perform_executes_through_the_canonical_registry() {
     let app = test_app();
     let mut world = test_world();
-    (app.seed)(&mut world);
+    (app.seed)(&mut world, None).unwrap();
     let mut d = Dispatch::new(app, &world).unwrap();
     let id = ConnectionId(1);
     connect(&mut d, &mut world, id);
@@ -492,7 +493,7 @@ fn a_perform_executes_through_the_canonical_registry() {
 fn a_registered_but_unexposed_affordance_is_refused_by_app_policy() {
     let app = test_app();
     let mut world = test_world();
-    (app.seed)(&mut world);
+    (app.seed)(&mut world, None).unwrap();
     let mut dispatch = Dispatch::new(app, &world).unwrap();
     let id = ConnectionId(1);
     connect(&mut dispatch, &mut world, id);
@@ -541,7 +542,7 @@ fn run_systems_runs_every_registered_system() {
     let app = App {
         commands: CommandTable::new(),
         admin: CommandTable::new(),
-        seed: |_| {},
+        seed: |_, _| Ok(()),
         choose_actor: |_, _| None,
         systems: vec![add_a, add_b],
         register: |_| {},

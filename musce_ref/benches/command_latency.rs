@@ -36,7 +36,7 @@ fn setup() -> Bench {
 
     let mut world = World::new();
     register(&mut world);
-    seed(&mut world);
+    seed(&mut world, None).unwrap();
     let actor = choose(&world, None).expect("the seed places a player avatar");
     let affordances = (app.affordances)(&world, &app.caps).unwrap();
 

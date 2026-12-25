@@ -29,7 +29,7 @@ fn setup(crowd: usize) -> (World, AffordanceRegistry, Vec<System>) {
     let seed: Seed = app.seed;
     let mut world = World::new();
     register(&mut world);
-    seed(&mut world);
+    seed(&mut world, None).unwrap();
     let actor = (app.choose_actor)(&world, None).unwrap();
     let room = world.enclosing_locus(actor).unwrap();
     for _ in 0..crowd {

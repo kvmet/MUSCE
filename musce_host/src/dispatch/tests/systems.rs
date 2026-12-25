@@ -13,7 +13,7 @@ fn focused_session(systems: Vec<musce_action::System>) -> (World, Dispatch, Bodi
     let mut app = test_app();
     app.systems = systems;
     let mut world = test_world();
-    (app.seed)(&mut world);
+    (app.seed)(&mut world, None).unwrap();
     let character = (app.choose_actor)(&world, None).unwrap();
     let puppet = world.spawn(EntityBuilder::new()).unwrap();
     world.relate::<Controls>(puppet, character).unwrap();

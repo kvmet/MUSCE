@@ -6,7 +6,7 @@ async fn bind_failure_prevents_game_seed() {
     let occupied = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let store = store_with_operator().await;
     let mut app = test_app();
-    app.seed = |_| panic!("game must not seed after a bind failure");
+    app.seed = |_, _| panic!("game must not seed after a bind failure");
     let mut config = Config::headless();
     config.network.tcp = Some(TcpListenerConfig::new(occupied.local_addr().unwrap()));
     let error = run(store, config, Arc::new(AtomicBool::new(true)), app)
@@ -53,9 +53,10 @@ async fn resource_panic_after_the_final_save_fails_the_run_and_releases_the_list
     }
     let store = store_with_operator().await;
     let mut app = test_app();
-    app.seed = |world| {
+    app.seed = |world, _| {
         world.spawn(EntityBuilder::new()).unwrap();
         world.insert_resource(Fault);
+        Ok(())
     };
     let (addr, shutdown, running) = start_host(store.clone(), app).await;
     shutdown.store(true, Ordering::Relaxed);
@@ -184,8 +185,9 @@ async fn a_dead_account_task_stops_the_run_with_an_error() {
 async fn a_dead_cold_task_stops_the_run_with_an_error() {
     use tokio::io::AsyncWriteExt;
     let mut app = test_app();
-    app.seed = |world| {
+    app.seed = |world, _| {
         world.spawn(EntityBuilder::new()).unwrap();
+        Ok(())
     };
     app.choose_actor = |world, _| {
         world
@@ -218,7 +220,10 @@ async fn boot_refuses_a_superuser_with_no_password() {
     stranded.su = true;
     store.account_upsert(&stranded).await.unwrap();
     let mut app = test_app();
-    app.seed = |_| SEEDED.store(true, Ordering::Relaxed);
+    app.seed = |_, _| {
+        SEEDED.store(true, Ordering::Relaxed);
+        Ok(())
+    };
     let error = run(
         store,
         Config::headless(),

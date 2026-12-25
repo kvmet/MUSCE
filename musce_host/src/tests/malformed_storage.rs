@@ -220,7 +220,7 @@ async fn bootstrap_refuses_invalid_authority_alongside_valid_superuser() {
         "UPDATE accounts SET su = 2 WHERE username = 'malformed'",
     );
     let mut app = test_app();
-    app.seed = |_| panic!("invalid authority must refuse boot before game seed");
+    app.seed = |_, _| panic!("invalid authority must refuse boot before game seed");
     let error = run(
         store.clone(),
         Config::headless(),

@@ -168,11 +168,15 @@ fits `max_password_bytes` and that `musce_host` info events with a message
 are enabled. These checks apply even in headless mode. The host cannot
 verify log delivery. A store with a superuser skips seeding and both checks.
 
-Recovery from a lost operator password is deleting the `operator` row: the next
-boot finds no superuser and seeds a new one. Boot refuses to start when `operator`
-is a superuser with no credential, because no connection could log in to it; the
-error names the account and the same remedy. Boot never rewrites a stored
-account's credential.
+For an empty world, `App.seed` receives the `AccountId` of the new or existing
+active superuser named `operator`. If another superuser exists but `operator`
+is absent or lacks superuser authority, the app receives `None`. A disabled
+operator also yields `None`. A superuser named `operator` without a credential
+blocks boot before the app can seed. Boot never rewrites a stored credential.
+
+Deleting the only superuser account lets the next boot create a new operator
+with a new ID. Existing characters keep their stored owner IDs. The app owns
+any transfer of ownership.
 
 ## Sessions and resumption
 

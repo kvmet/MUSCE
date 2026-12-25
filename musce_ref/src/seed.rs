@@ -30,13 +30,12 @@ const TORCH_LIFETIME: u32 = 60;
 /// Build the starter map into an empty world: a hall, a garden to its north, and
 /// a cellar below it; a takeable key in the garden; a player avatar standing in
 /// the hall; and a patrol drone beside it that the avatar controls, to exercise
-/// `pilot`/`release`. Matches the `fn(&mut World)` shape the runtime's
-/// `App.seed` expects.
+/// `pilot`/`release`.
 ///
 /// The drone ships with a `Controls` edge to the avatar so there is a controllable
 /// thing in the world out of the box for `pilot`/`release` to exercise. See
 /// `docs/architecture/networking-and-sessions.md`.
-pub fn seed(world: &mut World) {
+pub fn seed(world: &mut World, _operator: Option<musce::auth::AccountId>) -> Result<(), String> {
     let hall = room(
         world,
         "Stone Hall",
@@ -266,6 +265,7 @@ pub fn seed(world: &mut World) {
         b.add(Health { current: 8, max: 8 });
     });
     world.move_entity(rat, cellar).expect("seed: place rat");
+    Ok(())
 }
 
 /// Spawn a program entity carrying a `Program`. A program is location-less,
@@ -368,7 +368,7 @@ mod tests {
     fn seed_links_rooms_and_places_things() {
         let mut w = World::new();
         crate::systems::register(&mut w);
-        seed(&mut w);
+        seed(&mut w, None).unwrap();
 
         // The seed makes exactly one player avatar, standing in a room.
         let avatar = find_player(&w).expect("seed places a player");
@@ -388,7 +388,7 @@ mod tests {
     fn choose_actor_selects_the_seeded_avatar() {
         let mut w = World::new();
         crate::systems::register(&mut w);
-        seed(&mut w);
+        seed(&mut w, None).unwrap();
         assert_eq!(choose_actor(&w, None), find_player(&w));
         assert!(choose_actor(&w, None).is_some());
     }
@@ -397,7 +397,7 @@ mod tests {
     fn seed_wires_a_controllable_drone() {
         let mut w = World::new();
         crate::systems::register(&mut w);
-        seed(&mut w);
+        seed(&mut w, None).unwrap();
         let avatar = find_player(&w).expect("seed places a player");
 
         // The avatar controls exactly one thing, in the same room as the avatar.
@@ -413,7 +413,7 @@ mod tests {
         use crate::sequences::Sequences;
         let mut w = World::new();
         crate::systems::register(&mut w);
-        seed(&mut w);
+        seed(&mut w, None).unwrap();
 
         // The sentry runs one repeating patrol; the torch runs one finite burn.
         let sentry = find_described(&w, "clockwork sentry").expect("a seeded sentry");

@@ -13,8 +13,10 @@ never waits on the DB) shapes everything here. See
 
 The sim thread calls `World::try_snapshot` to capture a **delta** and hands the
 completed snapshot to the persistence thread. The writer handles database I/O.
-After `App.seed` the host marks all live entities dirty. The first save includes
-both spawned entities and any template rows loaded by the seed.
+After `App.seed` succeeds the host marks all live entities dirty. The first save
+includes both spawned entities and any template rows loaded by the seed.
+A seed error leaves the world unsaved. An operator created before the seed
+remains in the account store for the next boot.
 A world restored from storage starts clean. Once the sim thread has rebuilt the world, it
 releases the input blobs before the host creates the operator or starts play.
 

@@ -22,9 +22,10 @@ construction, and it is the same boundary that keeps sharding reachable.
 At boot, the async host checks [app identity and version](persistence.md#app-identity-and-version)
 in the same transaction that reads the world. The sim thread registers app types,
 validates the saved world and signals readiness. The host then checks the
-operator account, starts networking and launches the workers. Only the host's
-start signal lets the sim seed an empty world and begin ticking. A startup
-error closes the channel and the sim exits without saving.
+operator account, starts networking and launches the workers. The host sends
+the optional operator ID as the start signal. The sim waits for that signal
+before seeding an empty world or ticking. If the channel closes before the
+signal or the seed returns an error, the sim exits without saving.
 
 ## The tick
 

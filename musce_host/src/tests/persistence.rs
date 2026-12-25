@@ -3,17 +3,51 @@ use musce_core::Json;
 use musce_proto::ConnectionId;
 
 #[tokio::test]
+async fn failed_seed_leaves_an_empty_world_and_retry_uses_the_same_operator() {
+    let _log = enable_operator_log();
+    let store = test_store().await;
+    let shutdown = Arc::new(AtomicBool::new(true));
+    let mut app = test_app();
+    app.seed = |world, operator| {
+        seed_with_owner(world, operator)?;
+        Err("incomplete template".into())
+    };
+    let error = run(store.clone(), Config::headless(), shutdown.clone(), app)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("incomplete template"), "{error}");
+    assert!(store.load().await.unwrap().entities.is_empty());
+    let operator = store
+        .account_by_username(&operator_username())
+        .await
+        .unwrap()
+        .unwrap();
+
+    let mut retry = test_app();
+    retry.seed = seed_with_owner;
+    run(store.clone(), Config::headless(), shutdown, retry)
+        .await
+        .unwrap();
+    let saved = store.load().await.unwrap();
+    assert_eq!(
+        saved.entities[0].data["description"],
+        operator.id.to_string()
+    );
+}
+
+#[tokio::test]
 async fn first_save_keeps_the_seed_template_and_its_new_contents() {
     let store = store_with_operator().await;
     let shutdown = Arc::new(AtomicBool::new(true));
     let mut app = test_app();
-    app.seed = |world| {
+    app.seed = |world, _| {
         let mut template = World::new();
         let room = template.spawn(EntityBuilder::new()).unwrap();
         let snapshot = template.snapshot();
         world.load(&snapshot.entities, snapshot.next_id).unwrap();
         let child = world.spawn(EntityBuilder::new()).unwrap();
         world.move_entity(child, room).unwrap();
+        Ok(())
     };
     let report = run(store.clone(), Config::headless(), shutdown.clone(), app)
         .await
@@ -21,7 +55,7 @@ async fn first_save_keeps_the_seed_template_and_its_new_contents() {
     assert_eq!(report.ticks, 0);
 
     let mut restart = test_app();
-    restart.seed = |_| panic!("the template should already be saved");
+    restart.seed = |_, _| panic!("the template should already be saved");
     restart.affordances = |world, _| {
         assert_eq!(world.entity_count(), 2);
         assert_eq!(world.container_of(EntityId(2)), Some(EntityId(1)));
@@ -258,6 +292,7 @@ async fn tick_loop_stops_on_failed_or_disconnected_ack() {
         let sim = tokio::task::spawn_blocking(move || {
             sim_loop(
                 World::new(),
+                None,
                 snap_tx,
                 ack_rx,
                 inbox_rx,
@@ -366,8 +401,9 @@ async fn cold_admission_refuses_whole_commands_and_keeps_ticking() {
     use musce_proto::{ConnectionSecurity, Input, Output, ServerMsg, TransportKind};
 
     let mut app = test_app();
-    app.seed = |world| {
+    app.seed = |world, _| {
         world.spawn(EntityBuilder::new()).unwrap();
+        Ok(())
     };
     app.choose_actor = |world, _| {
         world

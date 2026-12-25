@@ -25,20 +25,17 @@ pub(crate) fn operator_username() -> Username {
         .expect("\"operator\" is a valid username")
 }
 
-/// Seed the superuser a fresh store needs to be administered. Returns the generated
-/// password when this call created the account; the caller shows it to the operator
-/// once. A store that holds a superuser is left as it is.
+/// Return the active operator's ID. Only creation yields a password to log.
 pub(crate) async fn seed_operator(
     store: &WorldStore,
     max_password_bytes: usize,
-) -> Result<Option<Secret>, Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<(Option<AccountId>, Option<Secret>), Box<dyn std::error::Error + Send + Sync>> {
     let username = operator_username();
     if store.any_superuser().await? {
-        let stranded = store
-            .account_by_username(&username)
-            .await?
-            .is_some_and(|account| account.su && account.credential.is_none());
-        if stranded {
+        let Some(operator) = store.account_by_username(&username).await?.filter(|a| a.su) else {
+            return Ok((None, None));
+        };
+        if operator.credential.is_none() {
             return Err(format!(
                 "superuser account \"{username}\" has no password, so no connection can \
                  log in to it; delete its row from the accounts table and the next boot \
@@ -46,7 +43,8 @@ pub(crate) async fn seed_operator(
             )
             .into());
         }
-        return Ok(None);
+        let id = (operator.status == AccountStatus::Active).then_some(operator.id);
+        return Ok((id, None));
     }
     let password = generate_password();
     if password.len() > max_password_bytes {
@@ -68,7 +66,7 @@ pub(crate) async fn seed_operator(
     operator.su = true;
     operator.credential = Some(credential?);
     store.account_upsert(&operator).await?;
-    Ok(Some(password))
+    Ok((Some(operator.id), Some(password)))
 }
 
 /// A restricted view of an account handed to the app's login veto: identity and the
@@ -788,14 +786,14 @@ mod tests {
         assert!(error.contains("max_password_bytes"), "{error}");
         let unseeded = store.account_by_username(&username).await.unwrap();
         assert!(unseeded.is_none());
-        let password = seed_operator(&store, 32)
-            .await
-            .unwrap()
+        let (id, password) = seed_operator(&store, 32).await.unwrap();
+        let password = password
             .expect("a store with no superuser is seeded")
             .expose();
         assert_eq!(password.len(), 32);
         assert!(password.bytes().all(|byte| byte.is_ascii_hexdigit()));
         let operator = store.account_by_username(&username).await.unwrap().unwrap();
+        assert_eq!(id, Some(operator.id));
         assert!(operator.su);
         let login = authenticate(
             &store,
@@ -809,7 +807,9 @@ mod tests {
         assert!(login.accepted, "{}", login.line);
 
         drop(logging);
-        assert!(seed_operator(&store, 31).await.unwrap().is_none());
+        let (id, password) = seed_operator(&store, 31).await.unwrap();
+        assert_eq!(id, Some(operator.id));
+        assert!(password.is_none());
         let unchanged = store.account_by_username(&username).await.unwrap().unwrap();
         assert_eq!(
             unchanged, operator,

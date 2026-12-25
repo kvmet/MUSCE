@@ -250,7 +250,7 @@ fn app_settings_reach_the_command_and_each_recipient_independently() {
             .push(musce_action::StagedEvent::new(event));
     });
     let mut world = test_world();
-    (app.seed)(&mut world);
+    (app.seed)(&mut world, None).unwrap();
     let mut d = Dispatch::new(app, &world).unwrap();
     let (a, b) = (ConnectionId(1), ConnectionId(2));
     connect(&mut d, &mut world, b);
@@ -310,7 +310,7 @@ fn structure_and_screenreader_layout_are_independent_for_a_shared_body() {
         );
     });
     let mut world = test_world();
-    (app.seed)(&mut world);
+    (app.seed)(&mut world, None).unwrap();
     let mut dispatch = Dispatch::new(app, &world).unwrap();
     for id in 0..4 {
         let conn = ConnectionId(id);

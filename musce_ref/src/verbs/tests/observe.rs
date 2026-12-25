@@ -284,7 +284,7 @@ fn screenreader_preserves_description_and_handles_missing_sections() {
 fn seeded_room_has_two_layouts_and_private_targeted_views() {
     let mut world = World::new();
     crate::systems::register(&mut world);
-    crate::seed::seed(&mut world);
+    crate::seed::seed(&mut world, None).unwrap();
     let actor = crate::seed::choose_actor(&world, None).unwrap();
     let out = run(&mut world, actor, |ctx| look(ctx, ""));
     assert_eq!(out.len(), 1);

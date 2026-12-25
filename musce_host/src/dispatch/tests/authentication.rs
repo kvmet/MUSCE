@@ -6,7 +6,7 @@ use musce_proto::{CredentialKind, CredentialOp, CredentialReply, Secret};
 fn su_session_passes_a_gated_verb() {
     let app = test_app();
     let mut world = test_world();
-    (app.seed)(&mut world);
+    (app.seed)(&mut world, None).unwrap();
     let mut d = Dispatch::new(app, &world).unwrap();
     let id = ConnectionId(1);
     connect(&mut d, &mut world, id);
@@ -26,7 +26,7 @@ fn capped_session_passes_its_granted_verb() {
     let app = test_app();
     let poke = app.caps.resolve("poke").unwrap();
     let mut world = test_world();
-    (app.seed)(&mut world);
+    (app.seed)(&mut world, None).unwrap();
     let mut d = Dispatch::new(app, &world).unwrap();
     let id = ConnectionId(1);
     connect(&mut d, &mut world, id);
@@ -45,7 +45,7 @@ fn capped_session_passes_its_granted_verb() {
 fn guest_is_refused_a_gated_verb() {
     let app = test_app();
     let mut world = test_world();
-    (app.seed)(&mut world);
+    (app.seed)(&mut world, None).unwrap();
     let mut d = Dispatch::new(app, &world).unwrap();
     let id = ConnectionId(1);
     connect(&mut d, &mut world, id);
@@ -66,7 +66,7 @@ fn guest_is_refused_a_gated_verb() {
 fn quell_drops_su_to_the_character() {
     let app = test_app();
     let mut world = test_world();
-    (app.seed)(&mut world);
+    (app.seed)(&mut world, None).unwrap();
     let mut d = Dispatch::new(app, &world).unwrap();
     let id = ConnectionId(1);
     connect(&mut d, &mut world, id);
@@ -95,7 +95,7 @@ fn quell_restores_only_the_permissions_the_connection_had() {
     let app = test_app();
     let poke = app.caps.resolve("poke").unwrap();
     let mut world = test_world();
-    (app.seed)(&mut world);
+    (app.seed)(&mut world, None).unwrap();
     let mut d = Dispatch::new(app, &world).unwrap();
     for (id, granted) in [(ConnectionId(1), false), (ConnectionId(2), true)] {
         connect(&mut d, &mut world, id);
@@ -174,7 +174,7 @@ fn login_marks_pending_and_rejects_in_flight_lines() {
 fn apply_outcome_binds_the_connection() {
     let app = test_app();
     let mut world = test_world();
-    (app.seed)(&mut world);
+    (app.seed)(&mut world, None).unwrap();
     let mut d = Dispatch::new(app, &world).unwrap();
     let id = ConnectionId(1);
     connect(&mut d, &mut world, id);
@@ -418,7 +418,7 @@ fn refused_reauthentication_preserves_account_attachment_and_quell() {
     let mut world = test_world();
     let mut app = test_app();
     app.interactions.can_reference = only_su_can_see_self;
-    (app.seed)(&mut world);
+    (app.seed)(&mut world, None).unwrap();
     let mut d = Dispatch::new(app, &world).unwrap();
     let id = ConnectionId(1);
     let account = AccountId::generate();
@@ -489,7 +489,7 @@ fn refused_reauthentication_preserves_account_attachment_and_quell() {
 fn password_change_ends_the_other_sessions_of_the_account() {
     let app = test_app();
     let mut world = test_world();
-    (app.seed)(&mut world);
+    (app.seed)(&mut world, None).unwrap();
     let mut d = Dispatch::new(app, &world).unwrap();
     let (changer, other, bystander) = (ConnectionId(1), ConnectionId(2), ConnectionId(3));
     let account = AccountId::generate();

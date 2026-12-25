@@ -88,7 +88,7 @@ fn pilot_session() -> (World, Dispatch, EntityId, EntityId) {
         assert_eq!(listeners, [puppet]);
     });
     let mut world = test_world();
-    (app.seed)(&mut world);
+    (app.seed)(&mut world, None).unwrap();
     let character = (app.choose_actor)(&world, None).unwrap();
     let puppet = world.spawn(EntityBuilder::new()).unwrap();
     let mut room = EntityBuilder::new();

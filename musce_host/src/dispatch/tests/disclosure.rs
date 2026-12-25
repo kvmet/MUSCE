@@ -82,7 +82,7 @@ fn probe_app() -> App {
 fn session() -> (Dispatch, World, ConnectionId, EntityId) {
     let app = probe_app();
     let mut world = test_world();
-    (app.seed)(&mut world);
+    (app.seed)(&mut world, None).unwrap();
     let hidden = world.spawn(EntityBuilder::new()).unwrap();
     world.insert_resource(hidden);
     let mut d = Dispatch::new(app, &world).unwrap();
@@ -155,7 +155,7 @@ fn quell_changes_offers_while_the_app_projects_only_shared_snapshot_fields() {
         }
     };
     let mut world = test_world();
-    (app.seed)(&mut world);
+    (app.seed)(&mut world, None).unwrap();
     let mut d = Dispatch::new(app, &world).unwrap();
     let id = ConnectionId(1);
     connect(&mut d, &mut world, id);
@@ -302,7 +302,7 @@ fn destroying_the_actor_acknowledges_the_commit_without_disclosing_results() {
         true
     };
     let mut world = test_world();
-    (app.seed)(&mut world);
+    (app.seed)(&mut world, None).unwrap();
     let mut d = Dispatch::new(app, &world).unwrap();
     let id = ConnectionId(1);
     connect(&mut d, &mut world, id);
@@ -432,7 +432,7 @@ fn the_host_rederives_private_inputs_and_never_trusts_the_client_to_send_them() 
     };
     app.interactions.validate = |_, _| Ok(());
     let mut world = test_world();
-    (app.seed)(&mut world);
+    (app.seed)(&mut world, None).unwrap();
     let mut dispatch = Dispatch::new(app, &world).unwrap();
     let id = ConnectionId(1);
     connect(&mut dispatch, &mut world, id);

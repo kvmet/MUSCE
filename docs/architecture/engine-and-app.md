@@ -102,9 +102,11 @@ below the action layer as a leaf rather than in a line above `musce_core`.
   rule-bypassing, dispatched through the admin frame. Same `CommandTable`
   mechanism as `commands`; the gate (`Gate::Cap`) carries the difference. Empty
   for an app with no builder surface.
-- **`seed: fn(&mut World)`** builds the starting world when the store has no
-  live entities. The host marks every seeded entity dirty so the first save
-  includes any template rows the app loaded with `World::load`.
+- **`seed: fn(&mut World, Option<AccountId>) -> Result<(), String>`** runs
+  only when the store has no live entities. Apps can require the
+  [operator ID](authorization.md#the-operator-seed) and store the ID on a
+  character for `choose_actor` to check. An error stops boot before the first
+  tick or [world save](persistence.md#snapshot-model).
 - **`choose_actor`** the `@play` policy: which actor a connection comes to drive.
   It receives the authenticated `AccountId`, or `None` for a guest, so an app can
   select only that principal's characters. The reference stub still returns its

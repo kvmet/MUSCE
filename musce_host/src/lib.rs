@@ -128,8 +128,10 @@ pub struct RunReport {
 }
 
 /// Builds the starting world when the store has no live entities.
-/// The first save includes every seeded entity, including loaded templates.
-pub type Seed = fn(&mut World);
+/// The ID belongs to the active superuser named `operator`, if present.
+/// An error stops boot without saving the world. On success the first save
+/// includes every seeded entity, including loaded templates.
+pub type Seed = fn(&mut World, Option<AccountId>) -> Result<(), String>;
 
 /// The `@play` policy: which actor a connection comes to drive for the authenticated
 /// account, or for a guest when the account is `None`. Pure selection; the floor
@@ -260,11 +262,15 @@ pub async fn run(
                 }
             };
             // A failed bootstrap drops start_tx before the game can seed or save.
-            if validated_tx.send(Ok(())).is_err() || start_rx.blocking_recv().is_err() {
+            if validated_tx.send(Ok(())).is_err() {
                 return;
             }
+            let Ok(operator_id) = start_rx.blocking_recv() else {
+                return;
+            };
             sim_loop(
                 world,
+                operator_id,
                 snap_tx,
                 ack_rx,
                 inbox_rx,
@@ -281,7 +287,8 @@ pub async fn run(
 
     let startup = async {
         validated_rx.await??;
-        if let Some(password) = seed_operator(&store, max_password_bytes).await? {
+        let (operator_id, password) = seed_operator(&store, max_password_bytes).await?;
+        if let Some(password) = password {
             let (username, password) = (operator_username(), password.expose());
             tracing::info!(
                 "Created superuser account \"{username}\" with password {password}. \
@@ -292,10 +299,11 @@ pub async fn run(
         }
         musce_net::start(network_config, inbox_tx, event_rx)
             .await
+            .map(|network| (network, operator_id))
             .map_err(Into::into)
     };
-    let network = match startup.await {
-        Ok(network) => network,
+    let (network, operator_id) = match startup.await {
+        Ok(ready) => ready,
         Err(error) => {
             drop(start_tx);
             sim.join().map_err(sim_panic)?;
@@ -319,7 +327,7 @@ pub async fn run(
         account_result_tx,
     ));
     start_tx
-        .send(())
+        .send(operator_id)
         .map_err(|_| "sim stopped before startup")?;
 
     // All workers must finish their accepted writes even if the sim failed.
@@ -514,6 +522,7 @@ fn load_world(mut loaded: Loaded, register: Register) -> Result<World, String> {
 )]
 fn sim_loop(
     mut world: World,
+    operator_id: Option<AccountId>,
     snap_tx: UnboundedSender<Snapshot>,
     ack_rx: Receiver<Ack>,
     mut inbox_rx: mpsc::Receiver<Incoming>,
@@ -530,7 +539,10 @@ fn sim_loop(
         return;
     }
     if world.entity_count() == 0 {
-        (app.seed)(&mut world);
+        if let Err(error) = (app.seed)(&mut world, operator_id) {
+            let _ = done_tx.send(Err(format!("failed to seed world: {error}")));
+            return;
+        }
         // A seed can load a template whose rows start clean.
         world.mark_all_dirty();
         tracing::info!("seeded starter world");
