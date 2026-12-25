@@ -13,8 +13,9 @@ never waits on the DB) shapes everything here. See
 
 The sim thread calls `World::try_snapshot` to capture a **delta** and hands the
 completed snapshot to the persistence thread. The writer handles database I/O.
-Every spawn dirties its entity, so the first snapshot of a seeded world is full.
-A loaded world starts clean. Once the sim thread has rebuilt the world, it
+After `App.seed` the host marks all live entities dirty. The first save includes
+both spawned entities and any template rows loaded by the seed.
+A world restored from storage starts clean. Once the sim thread has rebuilt the world, it
 releases the input blobs before the host creates the operator or starts play.
 
 Each `World` mutator marks the entity dirty when it writes a persisted component

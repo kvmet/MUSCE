@@ -123,6 +123,83 @@ fn a_guessed_id_yields_the_same_empty_offers_before_and_after_despawn() {
 }
 
 #[test]
+fn quell_changes_offers_while_the_app_projects_only_shared_snapshot_fields() {
+    use musce_proto::{Entity, SnapshotData};
+
+    let mut app = test_app();
+    app.interactions.can_reference = |ctx, entity| {
+        ctx.verdict().is_su() || ctx.actor() == entity || ctx.world.has::<Locus>(entity)
+    };
+    app.snapshot = |world, actor| {
+        let root = WireId(world.enclosing_locus(actor).unwrap().0);
+        let actor = WireId(actor.0);
+        SnapshotData {
+            root,
+            actor,
+            entities: vec![
+                Entity {
+                    id: root,
+                    name: "Chamber".into(),
+                    kinds: vec!["room".into()],
+                    contents: vec![actor],
+                    details: vec![],
+                },
+                Entity {
+                    id: actor,
+                    name: "Tester".into(),
+                    kinds: vec!["player".into()],
+                    contents: vec![],
+                    details: vec![("description".into(), "a tester".into())],
+                },
+            ],
+        }
+    };
+    let mut world = test_world();
+    (app.seed)(&mut world);
+    let mut d = Dispatch::new(app, &world).unwrap();
+    let id = ConnectionId(1);
+    connect(&mut d, &mut world, id);
+    bind_su(&mut d, id);
+    line(&mut d, &mut world, id, "@play");
+    let actor = d.floor.character_of(id).unwrap();
+    let room = world.enclosing_locus(actor).unwrap();
+    let private = world.spawn(EntityBuilder::new()).unwrap();
+    world.move_entity(private, actor).unwrap();
+    let clicked = WireId(private.0);
+
+    for quelled in [false, true] {
+        if quelled {
+            line(&mut d, &mut world, id, "@quell");
+        }
+        let out = lookup(&mut d, &mut world, id, Lookup::Snapshot);
+        let Output::Server(ServerMsg::Snapshot(snapshot)) = &out[0].output else {
+            panic!("{out:?}")
+        };
+        assert_eq!(snapshot.root, WireId(room.0));
+        assert_eq!(snapshot.actor, WireId(actor.0));
+        let [root, player] = snapshot.entities.as_slice() else {
+            panic!("{snapshot:?}")
+        };
+        assert_eq!(root.id, snapshot.root);
+        assert_eq!(root.name, "Chamber");
+        assert_eq!(root.kinds, ["room"]);
+        assert_eq!(root.contents, [snapshot.actor]);
+        assert!(root.details.is_empty());
+        assert_eq!(player.id, snapshot.actor);
+        assert_eq!(player.name, "Tester");
+        assert_eq!(player.kinds, ["player"]);
+        assert!(player.contents.is_empty());
+        assert_eq!(player.details, [("description".into(), "a tester".into())]);
+
+        let out = lookup(&mut d, &mut world, id, Lookup::Offers { clicked });
+        let Output::Server(ServerMsg::Offers { offers, .. }) = &out[0].output else {
+            panic!("{out:?}")
+        };
+        assert_eq!(offers.is_empty(), quelled);
+    }
+}
+
+#[test]
 fn direct_perform_cannot_distinguish_a_hidden_target_from_a_missing_one() {
     let (mut d, mut world, id, hidden) = session();
     let mut replies = Vec::new();
@@ -177,6 +254,79 @@ fn performed_only_returns_public_results_and_visible_references() {
                 text: "seen".into()
             }
         }]
+    );
+}
+
+#[test]
+fn destroying_the_actor_acknowledges_the_commit_without_disclosing_results() {
+    use musce_action::schema::{Effect, Term};
+
+    let mut app = test_app();
+    app.affordances = |world, _| {
+        let mut builder = AffordanceRegistryBuilder::new(StateRegistry::new());
+        builder.register(
+            AffordanceSchema::guaranteed(
+                AffordanceId::new("vanish").unwrap(),
+                "Vanish",
+                [("note", ValueSort::Text), ("room", ValueSort::Entity)].map(|(name, sort)| {
+                    Parameter::new(ParameterId::new(name).unwrap(), name, sort, None).unwrap()
+                }),
+                vec![],
+                vec![Effect::Destroy {
+                    entity: Term::Actor,
+                }],
+                Gate::Open,
+                Resolution::Deterministic,
+            ),
+            |ctx, _| {
+                let room = ctx.world.enclosing_locus(ctx.actor()).unwrap();
+                ctx.world.despawn(ctx.actor());
+                HandlerOutcome::committed(ActionResults::new(
+                    [
+                        (ParameterId::new("note").unwrap(), Value::text("gone")),
+                        (ParameterId::new("room").unwrap(), Value::Entity(room)),
+                    ]
+                    .into(),
+                ))
+            },
+        )?;
+        builder.build(world)
+    };
+    app.interactions.validate = |_, _| Ok(());
+    app.interactions.public_result = |ctx, _, _| {
+        assert!(ctx.world.contains(ctx.actor()));
+        true
+    };
+    app.interactions.can_reference = |ctx, _| {
+        assert!(ctx.world.contains(ctx.actor()));
+        true
+    };
+    let mut world = test_world();
+    (app.seed)(&mut world);
+    let mut d = Dispatch::new(app, &world).unwrap();
+    let id = ConnectionId(1);
+    connect(&mut d, &mut world, id);
+    line(&mut d, &mut world, id, "@play");
+    let actor = d.floor.character_of(id).unwrap();
+    let room = world.enclosing_locus(actor).unwrap();
+    let out = perform(
+        &mut d,
+        &mut world,
+        id,
+        Perform {
+            affordance: "vanish".into(),
+            inputs: vec![],
+        },
+    );
+    assert!(!world.contains(actor));
+    assert!(world.contains(room));
+    assert!(
+        matches!(
+            out.as_slice(),
+            [Outgoing { to, output: Output::Server(ServerMsg::Performed(Performed { affordance, results })) }]
+                if *to == id && affordance == "vanish" && results.is_empty()
+        ),
+        "{out:?}"
     );
 }
 

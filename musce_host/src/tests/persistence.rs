@@ -2,6 +2,37 @@ use super::*;
 use musce_core::Json;
 use musce_proto::ConnectionId;
 
+#[tokio::test]
+async fn first_save_keeps_the_seed_template_and_its_new_contents() {
+    let store = store_with_operator().await;
+    let shutdown = Arc::new(AtomicBool::new(true));
+    let mut app = test_app();
+    app.seed = |world| {
+        let mut template = World::new();
+        let room = template.spawn(EntityBuilder::new()).unwrap();
+        let snapshot = template.snapshot();
+        world.load(&snapshot.entities, snapshot.next_id).unwrap();
+        let child = world.spawn(EntityBuilder::new()).unwrap();
+        world.move_entity(child, room).unwrap();
+    };
+    let report = run(store.clone(), Config::headless(), shutdown.clone(), app)
+        .await
+        .unwrap();
+    assert_eq!(report.ticks, 0);
+
+    let mut restart = test_app();
+    restart.seed = |_| panic!("the template should already be saved");
+    restart.affordances = |world, _| {
+        assert_eq!(world.entity_count(), 2);
+        assert_eq!(world.container_of(EntityId(2)), Some(EntityId(1)));
+        assert_eq!(world.next_id(), 3);
+        AffordanceRegistry::empty(world)
+    };
+    run(store, Config::headless(), shutdown, restart)
+        .await
+        .unwrap();
+}
+
 #[test]
 fn cancellation_during_capture_skips_submission() {
     use musce_core::__private::serde;

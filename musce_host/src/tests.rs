@@ -89,7 +89,14 @@ impl tracing::Subscriber for OperatorLog {
     fn event(&self, event: &tracing::Event<'_>) {
         event.record(
             &mut |field: &tracing::field::Field, value: &dyn std::fmt::Debug| {
-                if field.name() == "message" && format!("{value:?}").contains("@login operator ") {
+                if field.name() != "message" {
+                    return;
+                }
+                let message = format!("{value:?}");
+                if message.contains("@login operator ") {
+                    assert!(message.contains("browser"));
+                    assert!(message.contains("private"));
+                    assert!(message.contains("loopback raw TCP"));
                     self.passwords.fetch_add(1, Ordering::Relaxed);
                 }
             },
@@ -620,14 +627,12 @@ async fn fresh_boot_seeds_operator_and_game() {
     app.seed = |world| {
         world.spawn(EntityBuilder::new()).unwrap();
     };
-    run(
-        store.clone(),
-        Config::headless(),
-        Arc::new(AtomicBool::new(true)),
-        app,
-    )
-    .await
-    .unwrap();
+    let mut config = Config::default();
+    config.network.tcp = None;
+    config.network.websocket.as_mut().unwrap().addr.set_port(0);
+    run(store.clone(), config, Arc::new(AtomicBool::new(true)), app)
+        .await
+        .unwrap();
     let operator = store
         .account_by_username(&operator_username())
         .await

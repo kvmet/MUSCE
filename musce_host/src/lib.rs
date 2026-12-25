@@ -127,8 +127,8 @@ pub struct RunReport {
     pub saves: u64,
 }
 
-/// Builds the starting world when the database loads empty; a loaded world is
-/// left untouched.
+/// Builds the starting world when the store has no live entities.
+/// The first save includes every seeded entity, including loaded templates.
 pub type Seed = fn(&mut World);
 
 /// The `@play` policy: which actor a connection comes to drive for the authenticated
@@ -181,11 +181,8 @@ pub struct App {
     /// Decode cold bytes into text or an error to show the reader.
     /// A panic stops the host after the cold worker drains accepted writes.
     pub decode_cold: fn(&[u8]) -> Result<String, String>,
-    /// Project the world into a pointing client's containment snapshot for an
-    /// actor: the perceivable tree rooted at its room, with each entity's name and
-    /// kinds. App policy, because names and kinds are app vocabulary; the engine
-    /// only routes the lookup to it. Returns the wire snapshot the reply
-    /// carries. See `docs/architecture/networking-and-sessions.md`.
+    /// Project a tree safe for every session driving this actor. The host
+    /// sends the snapshot unchanged and supplies no session verdict here.
     pub snapshot: fn(&World, EntityId) -> musce_proto::SnapshotData,
     /// App policy for the pointing front end. Concrete affordances and their handlers
     /// live only in `affordances`; this chooses exposed partial actions and
@@ -287,8 +284,9 @@ pub async fn run(
         if let Some(password) = seed_operator(&store, max_password_bytes).await? {
             let (username, password) = (operator_username(), password.expose());
             tracing::info!(
-                "Created superuser account \"{username}\" with password {password}. Log in \
-                 with \"@login {username} {password}\", then set a new password with \
+                "Created superuser account \"{username}\" with password {password}. \
+                 In a browser, use the private controls to log in and change the password. \
+                 On loopback raw TCP, use \"@login {username} {password}\", then \
                  \"@password {password} <new password>\"."
             );
         }
@@ -533,6 +531,8 @@ fn sim_loop(
     }
     if world.entity_count() == 0 {
         (app.seed)(&mut world);
+        // A seed can load a template whose rows start clean.
+        world.mark_all_dirty();
         tracing::info!("seeded starter world");
     }
 

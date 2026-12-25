@@ -94,8 +94,9 @@ below the action layer as a leaf rather than in a line above `musce_core`.
   rule-bypassing, dispatched through the admin frame. Same `CommandTable`
   mechanism as `commands`; the gate (`Gate::Cap`) carries the difference. Empty
   for an app with no builder surface.
-- **`seed: fn(&mut World)`** builds the starting world when the database loads
-  empty; a loaded world is left untouched.
+- **`seed: fn(&mut World)`** builds the starting world when the store has no
+  live entities. The host marks every seeded entity dirty so the first save
+  includes any template rows the app loaded with `World::load`.
 - **`choose_actor`** the `@play` policy: which actor a connection comes to drive.
   It receives the authenticated `AccountId`, or `None` for a guest, so an app can
   select only that principal's characters. The reference stub still returns its
@@ -125,23 +126,25 @@ below the action layer as a leaf rather than in a line above `musce_core`.
   not match the registered world. The host owns the result and injects the same
   registry into every `Ctx` and `SystemCtx`, so verbs, clicks, scripts, and
   autonomous systems cannot accidentally perform against different vocabularies.
-- **`caps: CapRegistry`** the app's capability vocabulary, interned to `CapId`s as
+- **`caps: Arc<CapRegistry>`** the app's capability vocabulary, interned to `CapId`s as
   it wires its `Gate::Cap` gates. The runtime resolves account grant strings against
   this same registry (see [authorization.md](authorization.md)); opaque ids carry
   registry provenance so accidentally mixing registries fails closed. Empty for an
   app with no capability-gated verbs.
-- **`snapshot: fn(&World, EntityId) -> web::SnapshotData`** is the pointing web
-  client's world projection: the perceivable containment tree for an actor, rooted
-  at its locus and including that locus's relation-backed exits as clickable nodes.
-  A nested locus appears as a visible shell, but its contents, exits, and references
-  to them stay behind that perception boundary. Every projected child passes the
-  same ID disclosure check as pointing offers. The app can let a player name a
-  stranger in text while withholding the stranger's ID. The actor is the root
-  outside a locus. Each node carries the observer's name and details for it. This
-  is app policy because names, kinds, and detail projection are app vocabulary; the
-  engine only routes the read and serializes the result (see
-  [networking-and-sessions.md](networking-and-sessions.md) and
-  [offers.md](offers.md)). An app with no pointing client returns empty projections.
+- **`login_veto: musce::auth::LoginVeto`** can refuse an otherwise valid login.
+  Use `|_| Ok(())` when the engine's account checks suffice.
+- **`decode_cold: fn(&[u8]) -> Result<String, String>`** turns cold content into
+  text or an error for the reader. An app without cold content can return
+  `Err("Reading is unavailable.".into())`.
+- **`snapshot: fn(&World, EntityId) -> musce::wire::SnapshotData`** projects
+  the actor's view for the pointing client. The host sends the projection
+  unchanged. The callback receives no session verdict, so the app must choose
+  IDs, links and details safe for every session driving the actor. See
+  [what the host discloses](offers.md#what-the-host-discloses).
+  The reference app roots the tree at the actor's locus or the actor itself
+  outside a locus. It includes clickable exits, hides the contents and exits of
+  nested loci and checks child IDs with the same rule it uses for offers.
+  An app without a pointing client can return an empty projection.
 - **`interactions: InteractionPolicy`** controls what the pointing client can
   learn and attempt. `can_reference` permits entity IDs and `public_result`
   permits result fields. Both deny by default in `InteractionPolicy::none()`.
@@ -280,18 +283,3 @@ invisible to games that do not enable it.
 | narration prose, the takeable rule | `musce_ref` (app) |
 | `@play` actor-choice policy | `musce_ref` (app) |
 | `main` and the end-to-end test | `musce_ref` (app) |
-
-## Build order
-
-1. Make the engine surface public: `CommandTable::register` and the `Ctx` emit
-   API, so a verb can be defined outside `musce_action`.
-2. Add the `App` type to `musce_host` and parameterize `run` over it: seed via the
-   injected `seed`, and route `@play` through the injected actor policy.
-3. Create `musce_ref`: move the verbs, name resolution, seed, narration, and the
-   `@play` policy into it; give it `main` and the end-to-end test.
-4. `musce_action` and `musce_host` now carry zero app content. Update the docs
-   that described those verbs as living there to point here.
-
-The crate and binary-target wiring is settled: `musce_ref` is a workspace member
-with both a library and a binary (its `main`); `musce_host` is library-only (its
-`main` moved to `musce_ref`), and the end-to-end test lives in `musce_ref` too.

@@ -160,9 +160,10 @@ local browser can POST a text body to it, each body line arriving as a command.
 So operator authority is proven by reading the server log. When the store holds no
 superuser, boot generates a random password (128 bits from the OS random source,
 32 hex characters), hashes it on the blocking pool, stores the superuser
-`operator` with that credential, and logs the password once at `info` with the
-commands to run: `@login operator <password>`, then `@password`. The password is
-kept nowhere else. Before hashing or writing, boot checks that the password
+`operator` with that credential, and logs the password once at `info`.
+Browser users log in and change the password through the private account
+controls. Only loopback raw TCP accepts `@login operator <password>` and
+`@password` as command lines. Before hashing or writing, boot checks that the password
 fits `max_password_bytes` and that `musce_host` info events with a message
 are enabled. These checks apply even in headless mode. The host cannot
 verify log delivery. A store with a superuser skips seeding and both checks.

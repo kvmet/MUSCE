@@ -102,9 +102,9 @@ No generic `available(actor, entity)` predicate collapses these meanings.
 
 ## What the host discloses
 
-The host checks each entity ID for liveness and calls the app's
-`InteractionPolicy::can_reference` for live IDs. A hidden click and a missing
-click both return an empty offer list with the ID the client supplied.
+For pointing offers, the host checks each entity ID for liveness and calls
+the app's `InteractionPolicy::can_reference` for live IDs. A hidden click and
+a missing click both return an empty offer list with the ID the client supplied.
 Before classification the host skips proposals with inaccessible bindings
 and removes inaccessible entity candidates. A stale candidate is logged and
 cannot cause the other choices to disappear.
@@ -120,12 +120,15 @@ entity input again. Missing and hidden inputs get the same refusal before bindin
 diagnostics or app validation. A previous offer grants no access.
 
 Result fields are private by default. The app opts a field into both offer
-declarations and replies through `public_result`. After a commit the host checks
-the field policy again and includes entity values only if the actor can still
-reference them. A public declaration can therefore have no value in the reply.
+declarations and replies through `public_result`. If a commit destroys the actor,
+the host skips the disclosure callbacks and sends `Performed` with no results.
+For a surviving actor, the host checks the field policy again and includes
+entity values only if the actor can still reference them.
 
-The app must choose safe snapshots, offer names, labels, text, symbols and
-refusal messages. The host cannot infer what a string reveals about the world.
+The host forwards [app snapshots](engine-and-app.md#the-app-injection)
+unchanged. Every field must be safe for all sessions driving the actor,
+including after `@quell`. The app also controls what offer names, labels,
+text, symbols and refusal messages reveal.
 
 ## Wire shape
 

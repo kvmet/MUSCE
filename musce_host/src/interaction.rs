@@ -274,6 +274,13 @@ pub(crate) fn performed_to_wire(
     action: &Action,
     outcome: &musce_action::schema::ActionResults,
 ) -> Performed {
+    let affordance = action.affordance().to_string();
+    if !ctx.world.contains(ctx.actor()) {
+        return Performed {
+            affordance,
+            results: Vec::new(),
+        };
+    }
     let schema = ctx
         .affordances
         .schema(action.affordance())
@@ -290,7 +297,7 @@ pub(crate) fn performed_to_wire(
         })
         .collect();
     Performed {
-        affordance: action.affordance().to_string(),
+        affordance,
         results,
     }
 }
@@ -353,7 +360,8 @@ mod tests {
 
     #[test]
     fn performed_results_include_only_bound_public_roles() {
-        let world = World::new();
+        let mut world = World::new();
+        let actor = world.spawn(musce_core::EntityBuilder::new()).unwrap();
         let mut builder = AffordanceRegistryBuilder::new(StateRegistry::new());
         builder
             .register(
@@ -390,7 +398,7 @@ mod tests {
             )
             .unwrap();
         let registry = builder.build(&world).unwrap();
-        let action = Action::new(AffordanceId::new("speak").unwrap(), EntityId(1), Vec::new());
+        let action = Action::new(AffordanceId::new("speak").unwrap(), actor, Vec::new());
         let verdict = Verdict::guest();
         let ctx = InteractionCtx::new(&world, &registry, action.actor(), &verdict);
         let mut policy = InteractionPolicy::none();
