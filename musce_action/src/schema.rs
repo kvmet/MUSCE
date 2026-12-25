@@ -583,6 +583,7 @@ pub struct AffordanceSchema {
     id: AffordanceId,
     display_name: Box<str>,
     parameters: Box<[Parameter]>,
+    parameter_index: BTreeMap<ParameterId, usize>,
     guards: Box<[Guard]>,
     contract: Contract,
     result_constraint: Option<Formula>,
@@ -601,10 +602,16 @@ impl AffordanceSchema {
         gate: Gate,
         resolution: Resolution,
     ) -> Self {
+        let parameters = parameters.into();
+        let mut parameter_index = BTreeMap::new();
+        for (index, p) in parameters.iter().enumerate() {
+            parameter_index.entry(p.id().clone()).or_insert(index);
+        }
         Self {
             id,
             display_name: display_name.into().into_boxed_str(),
-            parameters: parameters.into(),
+            parameters,
+            parameter_index,
             guards: guards.into(),
             contract,
             result_constraint: None,
@@ -702,9 +709,7 @@ impl AffordanceSchema {
     }
 
     pub fn parameter(&self, id: &ParameterId) -> Option<&Parameter> {
-        self.parameters
-            .iter()
-            .find(|parameter| parameter.id() == id)
+        self.parameter_index.get(id).map(|&i| &self.parameters[i])
     }
 
     pub fn inputs(&self) -> impl Iterator<Item = &Parameter> {

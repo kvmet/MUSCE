@@ -47,9 +47,9 @@ Before running a step, use the live predecessor and the actual store.
 
 1. Resolve the label. A malformed reference or corrupt store is an error.
    A role absent on a valid outcome cannot support the step.
-2. Check actor and Entity input liveness, the current authority gate,
-   ordered guards over live witnesses and X1-D2.8 exclusions on the
-   resolved action. Recheck app rules with their current witness policies.
+2. Follow X1-D2.8 in order. Check actor and Entity input liveness, the
+   current authority gate, exact resolved exclusions, ordered guards over
+   live witnesses, then app rules with their current witness policies.
 3. For a `Perform` goal record whether this action matches, including
    payload and the constraint on these inputs at this read. If the planned
    terminal action no longer matches, drop the tail before running it.

@@ -150,6 +150,10 @@ pub enum PlanError {
         action: Action,
         reason: String,
     },
+    InvalidRule {
+        index: usize,
+        reason: String,
+    },
     /// The query names an identity at or above the world's frontier (C-T3.6
     /// premise 1), which no allocated entity has.
     NamedAboveFrontier(EntityId),

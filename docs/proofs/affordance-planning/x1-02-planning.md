@@ -10,8 +10,8 @@ Guided search returns a witnessed route at its predicted cost.
 ## X1-D2.5 Queries, edges and goals
 
 Use [D4.1 and D4.2](04-bounded-planning.md) with X1-D2.1 through X1-D2.4.
-Replace C-D3.8 pricing with X1-D2.6. [X1-D2.8](x1-02-continuation.md) extends
-exact exclusions to conditional rules. X1-T2.5 proves the search
+Replace C-D3.8 pricing with X1-D2.6. [X1-D2.8](x1-02-continuation.md) adds
+conditional rules alongside exact exclusions. X1-T2.5 proves the search
 properties for the extended case.
 Use the exact node `(X,F,Bnd,p)` with all fixed inputs. Keep the horizon
 in action occurrences. Validate the whole query before testing any goal.
@@ -28,7 +28,8 @@ Select one goal form.
   edge test or retain the trace to recover it.
 
 Use C-D3.3 Known sets and earlier references to active predicted roles.
-Apply liveness, authority, resolved exclusions and all guards as usual.
+Check liveness, authority, exact exclusions, guards and conditional rules
+in the order specified by X1-D2.8.
 A specific Entity input must match its supplied ID. A reference resolving
 to that ID can match. Supplying an ID does not widen the input domain.
 An open input can select any eligible value that meets the constraint.
@@ -183,7 +184,7 @@ these premises or a separately proved reduction.
 ## Lean coverage
 
 [Query](../../../proofs/Planning/Query.lean) and [Goals](../../../proofs/Planning/Goals.lean)
-check the query over a registered vocabulary. Exclusions retain the actor,
+check the query over a registered vocabulary. Exact exclusions retain the actor,
 resolved arguments and payload. Registration certifies native kinds,
 prediction scope, disjoint parameters, declaration filters and template
 assignments.

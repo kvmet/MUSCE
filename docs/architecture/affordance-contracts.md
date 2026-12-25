@@ -73,7 +73,7 @@ Dispatch, offers and the effect oracle use `evaluate` with an unlimited budget.
 gate and ordered guards. Each guard costs one unit before its formula
 runs, even for an empty formula. The first refusal stops evaluation.
 Perform uses the live world and `Live` witnesses. Both [planners](agency/planner.md#shared-work-budget)
-use the same check on a modeled node with the query's witness domain.
+use the same checks. X1 tests exact exclusions between the gate and guards.
 
 ## Modeled state
 

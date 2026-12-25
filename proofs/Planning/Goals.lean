@@ -46,6 +46,25 @@ theorem choices_iff (a : A) (args : List (PlanArgument P)) :
     | resultRef i k => simp [eligible, reference_iff]
   simp only [arg]
 
+def forbids (x : Action A) (r : Rule S A P L R C) : Prop :=
+  let η := env q x.schema x.values
+  r.schema = x.schema ∧ (∀ pe ∈ r.fixed, η.inputVal pe.1 = pe.2) ∧
+    (∀ iv ∈ r.payload, x.payload[iv.1]? = some iv.2) ∧ satisfies q s η r.condition
+
+theorem rule_iff (ok : validate q) (x : Action A) (r : Rule S A P L R C) (hr : r ∈ q.rules) :
+    matchesRule q s x r ↔ forbids q s x r := by
+  have good := rules_valid q ok r hr
+  simp only [ruleChecks, allC_snd, List.all_cons, Bool.and_eq_true, List.all_nil, and_true] at good
+  simp only [matchesRule, ruleInputs, allC_snd, List.all_cons, Bool.and_eq_true,
+    List.all_nil, and_true, checks_pass, decide_eq_true_eq, test_iff q s good.2.2.2.2.2,
+    forbids, satisfies, and_assoc]
+
+theorem rules_iff (ok : validate q) (x : Action A) :
+    (!q.rules.any (matchesRule q s x)) = true ↔ ∀ r ∈ q.rules, ¬ forbids q s x r := by
+  have neg (b : Bool) : (!b) = true ↔ b = false := by cases b <;> decide
+  rw [neg, List.any_eq_false]
+  exact forall_congr' fun r => forall_congr' fun hr => not_congr (rule_iff q s ok x r hr)
+
 def allowed (l : Label A P) (x : Action A) : Prop :=
   let α := q.schemas x.schema
   l.affordance.2 ∈ payloads q l.affordance.1 ∧
@@ -55,6 +74,7 @@ def allowed (l : Label A P) (x : Action A) : Prop :=
     α.mode ≠ .opaque ∧ α.mode ∈ q.policy ∧ q.actor ∈ s.node.core.live ∧
     (∀ e ∈ x.values, e ∈ s.node.core.live) ∧ q.gate q.actor x ∧ (q.actor, x) ∉ q.excluded ∧
     (∀ c ∈ α.guards, satisfies q s (env q x.schema x.values) c) ∧
+    (∀ r ∈ q.rules, ¬ forbids q s x r) ∧
     (α.payload = [] ∨ requested q s x)
 
 omit [DecidableEq A] in
@@ -85,7 +105,7 @@ theorem allowed_iff (ok : validate q) (l : Label A P) (x : Action A) :
   obtain ⟨⟨a, vs⟩, args⟩ := l
   rw [applicable_iff, candidate_iff, choices_iff]
   simp only [allowed, accepts, Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff,
-    decide_eq_true_eq, same, request_iff q s ok, and_assoc]
+    decide_eq_true_eq, same, rules_iff q s ok, request_iff q s ok, and_assoc]
   simp
 
 omit [DecidableEq P] [DecidableEq L] [DecidableEq R] [DecidableEq C] in

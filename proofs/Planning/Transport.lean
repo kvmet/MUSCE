@@ -200,6 +200,7 @@ structure Laws (field : (c : C) → F c → F c) : Prop where
   guards : ∀ a c, c ∈ (q.schemas a).guards → FixedCondition σ c
   goal : FixedGoal q σ
   exclude : ∀ u x, (u, x) ∈ q.excluded → act σ x = x
+  rules : ∀ r ∈ q.rules, (∀ pe ∈ r.fixed, σ pe.2 = pe.2) ∧ FixedCondition σ r.condition
   gate : ∀ x, q.gate q.actor (act σ x) = q.gate q.actor x
   terms : ∀ l x, FixedTerms σ (step q l x)
   masks : ∀ a, (q.schemas a).witnesses.image σ = (q.schemas a).witnesses
@@ -277,6 +278,23 @@ theorem env_act (x : Action A) :
     env q (act σ x).schema (act σ x).values = (env q x.schema x.values).map σ := by
   simp only [act, env, Env.map, Function.comp_def, h.actor, getD_map_zero h.zero]
 
+omit h in
+theorem fixed_inputs (x : Action A) {fixed : List (P × Entity)}
+    (fix : ∀ pe ∈ fixed, σ pe.2 = pe.2) :
+    (∀ pe ∈ fixed, ((env q x.schema x.values).map σ).inputVal pe.1 = pe.2) ↔
+    (∀ pe ∈ fixed, (env q x.schema x.values).inputVal pe.1 = pe.2) := by
+  refine forall₂_congr fun pe hp => ?_
+  change σ _ = pe.2 ↔ _
+  conv_lhs => rhs; rw [← fix pe hp]
+  exact σ.injective.eq_iff
+
+theorem rule {s t : Scene R A P F S} (ren : Renaming q σ field s.node t.node)
+    (x : Action A) (r : Rule S A P L R C) (hr : r ∈ q.rules) :
+    forbids q t (act σ x) r ↔ forbids q s x r := by
+  have fix := h.rules r hr
+  simp only [forbids, env_act h, condition h (s := s) (t := t) ren fix.2]
+  exact and_congr_right fun _ => and_congr_left fun _ => fixed_inputs (q := q) x fix.1
+
 theorem request {s t : Scene R A P F S} (ren : Renaming q σ field s.node t.node)
     (x : Action A) : requested q t (act σ x) ↔ requested q s x := by
   have fix := h.goal
@@ -285,14 +303,9 @@ theorem request {s t : Scene R A P F S} (ren : Renaming q σ field s.node t.node
   | state => rfl
   | perform a fixed payload c =>
     simp only [FixedGoal, hg] at fix
-    have eq (pe : P × Entity) (hp : pe ∈ fixed) :
-        σ ((env q x.schema x.values).inputVal pe.1) = pe.2 ↔
-        (env q x.schema x.values).inputVal pe.1 = pe.2 := by
-      conv_lhs => rhs; rw [← fix.1 pe hp]
-      exact σ.injective.eq_iff
     simp only [env_act h, condition h (s := s) (t := t) ren fix.2]
     exact and_congr_right fun _ => and_congr_right fun _ =>
-      and_congr_left fun _ => forall₂_congr eq
+      and_congr_left fun _ => fixed_inputs (q := q) x fix.1
 
 theorem goal {s t : Scene R A P F S} (ren : Renaming q σ field s.node t.node)
     (hit : Bool) : achieved q t hit ↔ achieved q s hit := by
@@ -326,7 +339,7 @@ theorem paired {α β : Type} {r : α → β → Prop} {xs ys} (pairs : List.For
 theorem allow {s t : Scene R A P F S} (ren : Renaming q σ field s.node t.node)
     (tr : t.trace = history σ s.trace) {l : Label A P} {x : Action A}
     (ok : allowed q s l x) : allowed q t l (act σ x) := by
-  obtain ⟨pay, args, res, schema, payload, mode, policy, actor, live, gate, excl, guards, last⟩ := ok
+  obtain ⟨pay, args, res, schema, payload, mode, policy, actor, live, gate, excl, guards, rules, last⟩ := ok
   have same : mapPlannedAction σ l = l := by
     unfold mapPlannedAction
     rw [mapArgs_id]
@@ -334,7 +347,7 @@ theorem allow {s t : Scene R A P F S} (ren : Renaming q σ field s.node t.node)
     obtain ⟨p, _, hp⟩ := paired args ha
     subst a
     exact h.known _ p v hp
-  refine ⟨pay, args.imp ?_, ?_, schema, payload, mode, policy, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨pay, args.imp ?_, ?_, schema, payload, mode, policy, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro a p ha
     cases a with
     | known => exact ha
@@ -359,6 +372,8 @@ theorem allow {s t : Scene R A P F S} (ren : Renaming q σ field s.node t.node)
   · intro c hc
     rw [env_act h]
     exact (condition h ren (h.guards x.schema c hc) _).mpr (guards c hc)
+  · intro r hr banned
+    exact rules r hr ((rule h ren x r hr).mp banned)
   · exact last.imp_right (request h ren x).mpr
 
 

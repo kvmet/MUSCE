@@ -1,6 +1,6 @@
 # X1 Section 2. Conditional exclusions and revalidation
 
-> Status: Reviewed on paper. Rust and Lean coverage remain open.
+> Status: X1-T2.5 reviewed in Lean and Rust. X1-T2.6 reviewed on paper.
 
 Extend [X1-D2.5 through X1-T2.4](x1-02-planning.md). Revalidation answers
 one question. Can the remaining planned labels still reach the goal from
@@ -8,15 +8,23 @@ the observed state? It neither chooses alternative actions nor prices them.
 
 ## X1-D2.8 Exclusion rules
 
-Each request fixes a finite list of rules for its actor. A rule uses the
-partial action and optional guard-scope formula of `Perform`. Omitted
-conditions mean true. Validate every rule before search, including unused
-rules. Check the schema ID, unique input IDs, supplied types, formula,
-bindings and witness policy. Omitted inputs are wildcards, including
-omitted payload fields. Match supplied payloads literally. Only Entity
+Keep two lists. The first contains exact actions. The second contains
+a finite sequence of rules for the request's actor. Each rule uses a
+partial action and an optional formula in the guard scope of `Perform`.
+An omitted condition means true. Validate every rule before search,
+including unused rules. Check the schema ID, unique input IDs, supplied
+types, formula, bindings and witness policy. Omitted inputs are wildcards,
+including omitted payload fields. Match supplied payloads literally. Only Entity
 inputs are terms in the formula.
 
-Resolve the candidate's complete inputs first. For each rule on its schema:
+Resolve the candidate's complete inputs first. In X1 search, revalidation
+and dispatch, check actor and Entity input liveness, the authority gate,
+exact resolved exclusions, ordered guards, then conditional exclusions,
+in that order. Stop at the first rejection. A skipped test incurs no
+charge and cannot report a read error. Validate both lists in full before
+search even when an earlier check will always reject a candidate.
+
+Visit conditional rules in request order. For each rule on the candidate's schema:
 
 1. Compare every supplied value with the corresponding resolved value.
    Skip the rule on any difference.
@@ -24,7 +32,7 @@ Resolve the candidate's complete inputs first. For each rule on its schema:
    and inputs, using the rule's own locals and X1-D1.4 witness policy.
    A true condition excludes the candidate. Stop at the first match.
 
-An unmatched action remains subject to all ordinary applicability tests.
+For a `Perform` goal, test the request only after the candidate passes.
 A rule never adds an input candidate. Exact exclusions from C-D3.8 fix
 every input and have no condition. An unconditional rule with no supplied
 inputs excludes the entire affordance. A rule fixing only the target Carl
@@ -58,6 +66,22 @@ references and fixes supplied identities and payloads. X1-T1.3 preserves
 condition truth on transported domains. Each rule therefore gives the same
 decision in both directions. No rejection based on a rule at one node
 licenses removing that label at every node.
+
+### Coverage
+
+[Query](../../../proofs/Planning/Query.lean) represents a registered schema
+by its key, Entity inputs by name and supplied payloads by zero-based
+position among payload slots. Registration supplies the vocabulary.
+Rust resolves parameter IDs and checks symbol membership in the registry.
+[Goals](../../../proofs/Planning/Goals.lean) proves `rules_iff` for validated
+rules and includes it in `allowed_iff`. [Work](../../../proofs/Planning/Work.lean)
+charges through the first match. [Transport](../../../proofs/Planning/Transport.lean)
+fixes rule names and masks in `Laws` and proves `rule` in both directions.
+[Exclusions](../../../proofs/Planning/Exclusions.lean) proves `x1_t2_5` for
+the extended query. Only the allocation result needs `Transport.Invariant`.
+The [Rust tests](../../../musce_agency/src/plan/tests/x1/rules.rs) exercise
+skipped reads, errors, witness masks, changing predecessors and the work
+to validate and match a wide signature.
 
 ## X1-D2.9 Revalidate a fixed sequence
 

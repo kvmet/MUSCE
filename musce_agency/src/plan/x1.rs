@@ -1,10 +1,11 @@
-//! X1-D2.5 through D2.7. Search over canonical predictions, one occurrence per edge.
+//! X1-D2.5 through D2.8. Search over canonical predictions, one occurrence per edge.
 
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 
 use musce_action::schema::{
-    Action, ActionResults, AffordanceId, Formula, ParameterId, PartialAction, Value,
+    Action, ActionResults, AffordanceId, AffordanceSchema, Formula, ParameterId, PartialAction,
+    Value,
 };
 use musce_action::state::{Node, ResultRequest, WitnessDomain};
 use musce_action::{AffordanceRegistry, Verdict};
@@ -23,6 +24,14 @@ pub enum Goal<'q> {
         constraint: &'q Formula,
         witnesses: WitnessDomain<'q>,
     },
+}
+
+/// Omitted inputs match any resolved value. The condition reads the predecessor.
+#[derive(Clone, Copy)]
+pub struct Rule<'q> {
+    pub action: &'q PartialAction,
+    pub condition: Option<&'q Formula>,
+    pub witnesses: WitnessDomain<'q>,
 }
 
 /// Entity arguments and fixed payloads each follow input slot order.
@@ -92,6 +101,7 @@ pub struct Query<'q> {
     pub known: BTreeMap<(AffordanceId, ParameterId), Vec<EntityId>>,
     pub witness: WitnessDomain<'q>,
     pub excluded: Vec<Action>,
+    pub rules: Vec<Rule<'q>>,
     pub results: BTreeMap<AffordanceId, ResultRequest<'q>>,
     pub default_step_cost: u64,
     pub max_plans: Option<NonZeroUsize>,
@@ -119,6 +129,21 @@ pub enum Answer {
     Found(Route, Stop),
     NoRoute,
     Exhausted(Stop),
+}
+
+struct Pattern<'q> {
+    schema: &'q AffordanceSchema,
+    bindings: Vec<(usize, &'q Value)>,
+    condition: Option<&'q Formula>,
+    witnesses: WitnessDomain<'q>,
+}
+
+struct Validated<'a, 'q> {
+    query: &'a Query<'q>,
+    schemas: Vec<&'q AffordanceSchema>,
+    perform: Option<Pattern<'q>>,
+    payload: BTreeMap<u16, &'q Value>,
+    rules: Vec<Pattern<'q>>,
 }
 
 struct Entry<'w> {

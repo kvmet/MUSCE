@@ -100,7 +100,7 @@ tuple membership. The native construction takes the resulting tuple as input.
 
 ## X1 native construction
 
-> Status: Reviewed through [X1-T2.4 canonical allocation](../../../proofs/Planning/Canonical.lean).
+> Status: Reviewed through [X1-T2.5 conditional exclusions](x1-02-continuation.md#coverage).
 
 [Native.lean](../../../proofs/Planning/Native.lean) works at supplied
 bindings and frontier values. `Patch.certified` checks allocation against

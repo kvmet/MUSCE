@@ -31,6 +31,13 @@ structure Action (A : Type) where
   payload : List Payload
   deriving DecidableEq
 
+/-- Payload indices refer to the schema's payload slots. Omitted slots are wildcards. -/
+structure Rule (S : G → Scale) (A P L R C : Type) where
+  schema : A
+  fixed : List (P × Entity) := []
+  payload : List (Nat × Payload) := []
+  condition : Condition S P L R C := ⟨⟨[], []⟩, none⟩
+
 structure Schema (P L R : Type) (V : C → Type) (S : G → Scale) where
   inputs : List P
   payload : List PayloadSort
@@ -55,6 +62,7 @@ structure Query (A P L R : Type) (V F : C → Type) (S : G → Scale) where
   actor : Entity
   gate : Entity → Action A → Bool
   excluded : List (Entity × Action A)
+  rules : List (Rule S A P L R C) := []
   known : A → P → List Entity
   goal : Goal S A P L R C
   root : Scene R A P F S
@@ -118,6 +126,14 @@ def payloadChecks (a : A) (payload : List Payload) :=
   allC [(1, decide (payload.length = (q.schemas a).payload.length)),
     checks (payload.zip (q.schemas a).payload) fun v => (1, decide (v.1.1 = v.2))]
 
+def ruleChecks (r : Rule S A P L R C) :=
+  let α := q.schemas r.schema
+  allC [(1, true), unique (r.fixed.map Prod.fst),
+    checks r.fixed (fun (p, e) => (1, decide (p ∈ α.inputs ∧ e ≤ maxIdentity))),
+    unique (r.payload.map Prod.fst),
+    checks r.payload (fun (i, v) => (1, decide (α.payload[i]? = some v.1))),
+    conditionChecks q α.inputs.toFinset r.condition]
+
 def goalChecks :=
   match q.goal with
   | .state bindings ctx c =>
@@ -152,7 +168,7 @@ def validation :=
   allC [(1, decide (q.actor ≤ maxIdentity)), (1, decide (.opaque ∉ q.policy)),
     (1, q.cap.all (fun n => decide (0 < n))), goalChecks q,
     checks q.order (fun a => allC [(1, true), schemaChecks q a]),
-    checks q.excluded (exclusionChecks q)]
+    checks q.excluded (exclusionChecks q), checks q.rules (ruleChecks q)]
 
 def validate := (validation q).2
 def validationWork := (validation q).1
@@ -167,6 +183,12 @@ theorem validated (h : validate q) :
     List.all_nil, and_true, true_and, checks_pass] at h
   refine ⟨h.2.2.1, h.2.2.2.1, fun a => ?_⟩
   exact (h.2.2.2.2.1 a (q.covers a)).2.2.2.2
+
+omit [DecidableEq A] in
+theorem rules_valid (h : validate q) : ∀ r ∈ q.rules, (ruleChecks q r).2 := by
+  simp only [validate, validation, allC_snd, List.all_cons, Bool.and_eq_true,
+    List.all_nil, and_true, checks_pass] at h
+  exact h.2.2.2.2.2.2
 
 variable (s : Scene R A P F S)
 
@@ -198,11 +220,21 @@ def matchesRequest (x : Action A) : Bool :=
     decide (a = x.schema ∧ payload = x.payload) &&
       fixed.all (fun (p, e) => decide (η.inputVal p = e)) && test q s η c
 
+def ruleInputs (x : Action A) (r : Rule S A P L R C) :=
+  let η := env q x.schema x.values
+  allC [(1, decide (r.schema = x.schema)),
+    checks r.fixed (fun (p, e) => (1, decide (η.inputVal p = e))),
+    checks r.payload (fun (i, v) => (1, decide (x.payload[i]? = some v)))]
+
+def matchesRule (x : Action A) (r : Rule S A P L R C) : Bool :=
+  (ruleInputs q x r).2 && test q s (env q x.schema x.values) r.condition
+
 def accepts (x : Action A) : Bool :=
   let α := q.schemas x.schema
   decide (α.mode ≠ .opaque ∧ α.mode ∈ q.policy ∧ q.actor ∈ s.node.core.live) &&
     x.values.all (fun e => decide (e ∈ s.node.core.live)) && q.gate q.actor x &&
     decide ((q.actor, x) ∉ q.excluded) && α.guards.all (test q s (env q x.schema x.values)) &&
+    !q.rules.any (matchesRule q s x) &&
     (α.payload.isEmpty || matchesRequest q s x)
 
 def references : List (PlanArgument P) :=

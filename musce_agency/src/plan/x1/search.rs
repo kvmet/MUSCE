@@ -132,7 +132,7 @@ impl<'q> Query<'q> {
     }
 
     fn search(&self, run: &mut Run, limits: Limits) -> Planned<Stop> {
-        let schemas = self.validate(&mut run.meter)?;
+        let validated = self.validate(&mut run.meter)?;
         let mut queue = Queue::default();
         run.meter.charge()?;
         let point = Point {
@@ -174,7 +174,7 @@ impl<'q> Query<'q> {
                     return Ok(stop);
                 }
             } else if entry.route.steps.len() < self.horizon {
-                self.expand(&entry, &schemas, &mut run.meter, |child, meter| {
+                validated.expand(&entry, &mut run.meter, |child, meter| {
                     queue.file(self, child, meter)
                 })?;
             }

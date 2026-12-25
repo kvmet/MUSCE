@@ -49,8 +49,8 @@ applying an action. A gift can move an item out of sight. The narrator uses
 the evidence at handoff. Only a commit publishes views to connections and
 [NPC listeners](command-dispatch.md#npc-observations).
 
-Input and result names are local to an affordance. Each input has a dense
-slot in `Action.inputs`. Each result role has a stable `ParameterId`.
+The schema indexes local parameter IDs by declaration position. Inputs
+use dense slots in `Action.inputs`. Each result has a stable `ParameterId`.
 `AffordanceSchema::results` lists the union of roles. A role can occur in
 several parts of the contract with the same sort.
 

@@ -481,10 +481,7 @@ impl AffordanceRegistry {
         validate_inputs(&self.state, schema, action)
     }
 
-    /// The first pre-handler block of `action` at `reads`, in `Refusal`'s
-    /// declaration order, or `None` when it applies. A perform checks the live
-    /// world and planning checks a modeled node through this one function, so
-    /// the two cannot disagree on applicability. Guards range over `domain`.
+    /// Return the first refusal in declaration order.
     pub fn blocked<S: StateReads + ?Sized>(
         &self,
         schema: &AffordanceSchema,
@@ -492,6 +489,21 @@ impl AffordanceRegistry {
         verdict: &Verdict,
         reads: &S,
         domain: WitnessDomain<'_>,
+        meter: &mut Meter,
+    ) -> Result<Option<Refusal>, Abort<EvaluationError>> {
+        if let Some(reason) = self.blocked_before_guards(schema, action, verdict, reads, meter)? {
+            return Ok(Some(reason));
+        }
+        self.blocked_by_guards(schema, action, reads, domain, meter)
+    }
+
+    /// X1 checks exact exclusions after liveness and authority pass.
+    pub fn blocked_before_guards<S: StateReads + ?Sized>(
+        &self,
+        schema: &AffordanceSchema,
+        action: &Action,
+        verdict: &Verdict,
+        reads: &S,
         meter: &mut Meter,
     ) -> Result<Option<Refusal>, Abort<EvaluationError>> {
         meter.charge()?;
@@ -513,6 +525,17 @@ impl AffordanceRegistry {
         if !schema.gate().permits(verdict) {
             return Ok(Some(Refusal::Gate));
         }
+        Ok(None)
+    }
+
+    pub fn blocked_by_guards<S: StateReads + ?Sized>(
+        &self,
+        schema: &AffordanceSchema,
+        action: &Action,
+        reads: &S,
+        domain: WitnessDomain<'_>,
+        meter: &mut Meter,
+    ) -> Result<Option<Refusal>, Abort<EvaluationError>> {
         for (index, guard) in schema.guards().iter().enumerate() {
             meter.charge()?;
             if !self.state.evaluate_metered(

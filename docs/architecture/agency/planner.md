@@ -3,7 +3,7 @@
 > Status: **built** through the D4.9 entry point (`Query::plan`), which runs
 > the guided search (D4.11). The [driver](execution.md) uses Layer 0 through
 > `Request::plan`. The X1 query supports state and action goals, gauges,
-> ordinary results, creation templates and bounded improvement.
+> ordinary results, creation templates, conditional exclusions and bounded improvement.
 > X1 execution, travel and estimator cuts remain open.
 
 ## Shared work budget
@@ -17,8 +17,8 @@ other relations. Processing the surviving sources costs additional work.
 ## Layer 1 query
 
 [`plan::x1::Query::plan`](../../../musce_agency/src/plan/x1.rs) takes a fixed
-snapshot and exact exclusions. Use `Node::observed` with the registry for
-opaque readings. Apply beliefs before starting search. The query validates
+snapshot. Use `Node::observed` with the registry for opaque readings.
+Apply beliefs before starting search. The query validates
 the goal, Known inputs, request filters, exclusions and named identities
 before testing the root. State goals use the actor, constants and locals.
 A `Perform` goal supplies a partial action, a guard formula and its own
@@ -27,6 +27,19 @@ and emit a successor. Supplying an Entity never adds it to Known.
 Text and Symbol inputs must be supplied and appear only on a matching
 final step. A planned label keeps Entity arguments and payloads in two
 sequences, each in slot order. The concrete action interleaves them.
+
+X1 checks liveness, the gate, exact exclusions, guards, then conditional
+exclusions. The first rejection stops work on the candidate. An exact
+`excluded` entry includes the actor and every resolved value. Each entry
+in `rules` uses the query actor and a partial action. Omitted inputs
+match any value, including payloads. A supplied value matches literally,
+including when a reference resolves to that value. The optional guard
+formula reads the predecessor with the rule's own witness domain. An
+absent formula means true. Rules run in order before the `Perform` test.
+Rules never supply candidates. Validation includes unused rules, even
+when the root satisfies the goal. Validation resolves supplied inputs to
+slots once for each rule and `Perform` request. Matching charges one unit
+per slot compared, in the supplied order. Only the request supplies payloads.
 
 [Admission](../../../musce_agency/src/plan/x1/validate.rs) checks the joint
 prediction from guarantees and intent. A concrete template link can pin a

@@ -103,7 +103,7 @@ agreed design.
 | 2B. [Transitions](x1-02-transitions.md) | Rust binds ordinary roles and checks fixed inputs and gauges. Lean proves [allocation and result enumeration](lean-coverage.md#x1-allocation-and-results), [native enumeration](lean-coverage.md#x1-native-construction) for supplied bindings, [fixed input construction](x1-02-transitions.md#fixed-input-construction), [joint gauge enumeration](x1-02-transitions.md#joint-gauge-enumeration) and [reader preservation](lean-coverage.md#x1-reader-dependencies) for equal inputs. [X1-T2.1](x1-02-transitions.md#x1-t21-exact-successors-and-frame) and [X1-T2.2](x1-02-transitions.md#x1-t22-preservation-of-core-predictions) are reviewed in Lean. | [X1-D3.3](x1-03-execution.md#x1-d33-resolution-and-publication) checks fixed inputs and active roles. |
 | 2C. [Search and cost](x1-02-planning.md) | Reviewed through X1-T2.4 in Lean and Rust | [Canonical allocation](x1-02-planning.md#x1-t24-canonical-allocation-is-conditional) requires app conformance. |
 | 3A. [Action completion](x1-03-execution.md#x1-d34-achievement-and-continuation) | Reviewed on paper | A matching valid commit completes one request before cleanup. |
-| 3B. [Conditional exclusions and revalidation](x1-02-continuation.md) | Reviewed on paper | Replay uses actual bindings. A cutoff discards the tail. |
+| 3B. [Conditional exclusions and revalidation](x1-02-continuation.md) | X1-T2.5 reviewed in Lean and Rust. X1-T2.6 reviewed on paper. | Replay uses actual bindings. A cutoff discards the tail. |
 | 3C. [Execution](x1-03-execution.md) and [proofs](x1-03-proof.md) | Reviewed on paper | O2, C1 and the C2 progress bound under interference. |
 
 See the [remaining obligations](obligations.md#extension-1).

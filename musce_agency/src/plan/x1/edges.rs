@@ -6,39 +6,39 @@ use musce_action::{Abort, Meter};
 use super::*;
 use crate::plan::{PlanArgument, PlanError, Planned, StepId, advance, evaluation, resolve};
 
-impl<'q> Query<'q> {
+impl<'q> Validated<'_, 'q> {
     fn matches(
         &self,
-        schema: &AffordanceSchema,
+        pattern: &Pattern<'_>,
         action: &Action,
         node: &Node<'_>,
         meter: &mut Meter,
     ) -> Planned<bool> {
-        let Goal::Perform {
-            action: requested,
-            constraint,
-            witnesses,
-        } = self.goal
-        else {
-            return Ok(false);
-        };
         meter.charge()?;
-        if requested.affordance() != schema.id() {
+        if pattern.schema.id() != action.affordance() {
             return Ok(false);
         }
-        for b in requested.bindings() {
+        for &(slot, value) in &pattern.bindings {
             meter.charge()?;
-            let slot = schema
-                .parameter(b.parameter())
-                .and_then(|p| p.input_slot())
-                .expect("validated Perform input");
-            if &action.inputs()[slot as usize] != b.value() {
+            if &action.inputs()[slot] != value {
                 return Ok(false);
             }
         }
-        self.registry
+        let Some(condition) = pattern.condition else {
+            return Ok(true);
+        };
+        self.query
+            .registry
             .state()
-            .evaluate_metered(constraint, schema, action, None, node, witnesses, meter)
+            .evaluate_metered(
+                condition,
+                pattern.schema,
+                action,
+                None,
+                node,
+                pattern.witnesses,
+                meter,
+            )
             .map_err(evaluation)
     }
 
@@ -51,28 +51,43 @@ impl<'q> Query<'q> {
         meter: &mut Meter,
         file: &mut impl FnMut(Entry<'q>, &mut Meter) -> Planned<()>,
     ) -> Planned<()> {
+        let q = self.query;
         let node = &from.point.node;
-        if self
-            .registry
-            .blocked(schema, &action, self.verdict, node, self.witness, meter)
+        if q.registry
+            .blocked_before_guards(schema, &action, q.verdict, node, meter)
             .map_err(evaluation)?
             .is_some()
         {
             return Ok(());
         }
-        for excluded in &self.excluded {
+        for excluded in &q.excluded {
             meter.charge()?;
             if action == *excluded {
                 return Ok(());
             }
         }
-        let incoming = self.matches(schema, &action, node, meter)?;
+        if q.registry
+            .blocked_by_guards(schema, &action, node, q.witness, meter)
+            .map_err(evaluation)?
+            .is_some()
+        {
+            return Ok(());
+        }
+        for rule in &self.rules {
+            if self.matches(rule, &action, node, meter)? {
+                return Ok(());
+            }
+        }
+        let incoming = match &self.perform {
+            None => false,
+            Some(request) => self.matches(request, &action, node, meter)?,
+        };
         if !label.payload.is_empty() && !incoming {
             return Ok(());
         }
-        let request = self.results.get(schema.id()).copied().unwrap_or_default();
+        let request = q.results.get(schema.id()).copied().unwrap_or_default();
         let mut outcome = Ok(());
-        let _ = self
+        let _ = q
             .registry
             .state()
             .visit_successors(node, schema, &action, request, meter, |s, meter| {
@@ -85,15 +100,9 @@ impl<'q> Query<'q> {
                         bindings,
                     };
                     meter.charge()?;
-                    let weight = self
+                    let weight = q
                         .costs
-                        .weight(
-                            self.snapshot,
-                            &from.route.steps,
-                            &label,
-                            &from.point,
-                            &point,
-                        )
+                        .weight(q.snapshot, &from.route.steps, &label, &from.point, &point)
                         .map_err(|reason| Abort::Error(PlanError::Callback(reason)))?;
                     meter.charge()?;
                     let cost = from
@@ -135,10 +144,10 @@ impl<'q> Query<'q> {
     pub(super) fn expand(
         &self,
         from: &Entry<'q>,
-        schemas: &[&AffordanceSchema],
         meter: &mut Meter,
         mut file: impl FnMut(Entry<'q>, &mut Meter) -> Planned<()>,
     ) -> Planned<()> {
+        let q = self.query;
         let mut refs = Vec::new();
         for (step, result) in from.point.bindings.0.keys() {
             meter.charge()?;
@@ -148,7 +157,7 @@ impl<'q> Query<'q> {
             });
         }
         let step = StepId(from.route.steps.len());
-        for &schema in schemas {
+        for &schema in &self.schemas {
             meter.charge()?;
             meter.charge_n(schema.parameters().len() as u64)?;
             let mut inputs: Vec<_> = schema.inputs().collect();
@@ -157,15 +166,11 @@ impl<'q> Query<'q> {
             let mut payload = Vec::new();
             for p in &inputs {
                 if *p.sort() != ValueSort::Entity {
-                    payload.push(
-                        self.supplied(schema, p.id())
-                            .expect("admitted payload")
-                            .clone(),
-                    );
+                    payload.push(self.payload[&p.input_slot().expect("input")].clone());
                     continue;
                 }
                 let mut domain = Vec::new();
-                if let Some(ids) = self.known.get(&(schema.id().clone(), p.id().clone())) {
+                if let Some(ids) = q.known.get(&(schema.id().clone(), p.id().clone())) {
                     meter.charge_n(ids.len() as u64)?;
                     domain.extend(ids.iter().copied().map(PlanArgument::Known));
                 }
@@ -198,7 +203,7 @@ impl<'q> Query<'q> {
                         fixed.next().expect("payload slot").clone()
                     });
                 }
-                let action = Action::new(schema.id().clone(), self.actor, values);
+                let action = Action::new(schema.id().clone(), q.actor, values);
                 let planned = PlannedAction {
                     step,
                     affordance: schema.id().clone(),

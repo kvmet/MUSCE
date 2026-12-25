@@ -85,7 +85,7 @@ input in that query.
 At a turn the live check can end a state pursuit without another step.
 Otherwise, only the successful dispatch branch runs a handler. Actual
 bindings come from validated earlier occurrences by induction. Rechecking
-liveness, gates, guards, exclusions and terminal constraints on the live
+applicability in X1-D2.8 order and then terminal constraints on the live
 predecessor prevents a stale belief or a past verdict from authorizing
 a step. A block, stale step, failed dispatch charge or refusal supplies
 no commit. A contract error prevents publication and achievement.

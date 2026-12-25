@@ -53,6 +53,18 @@ def goalWork :=
   | .state bindings _ c => testWork q s ⟨q.actor, bindings, fun _ => q.actor⟩ c
   | .perform .. => 0
 
+def ruleDecision (x : Action A) :=
+  anyC (q.rules.map fun r =>
+    let inputs := ruleInputs q x r
+    let work := if inputs.2 then testWork q s (env q x.schema x.values) r.condition else 0
+    (inputs.1 + work, matchesRule q s x r))
+
+omit [Fintype C] [Fintype R] [LinearOrder G] in
+theorem ruleDecision_exact (ok : validate q) (x : Action A) :
+    (!(ruleDecision q s x).2) = true ↔ ∀ r ∈ q.rules, ¬ forbids q s x r := by
+  rw [ruleDecision, anyC_snd, List.any_map]
+  exact rules_iff q s ok x
+
 def candidateWork (l : Label A P) :=
   l.inputs.length + match resolveAction l (Core.store s.trace) with
   | none => 0
@@ -69,12 +81,13 @@ def candidateWork (l : Label A P) :=
           1 + checks.1 + if checks.2 then testWork q s η c else 0
         else 1
     let excluded := checks q.excluded fun y => (1, decide ((q.actor, x) ≠ y))
+    let rules := ruleDecision q s x
     (allC ([(1, decide (α.mode ≠ .opaque ∧ α.mode ∈ q.policy)),
       (1, decide (q.actor ∈ s.node.core.live))] ++
       vs.map (fun e => (1, decide (e ∈ s.node.core.live))) ++
       [(1, q.gate q.actor x), excluded] ++
       α.guards.map (fun c => (1 + testWork q s η c, test q s η c)) ++
-      [(request, true)])).1
+      [(rules.1, !rules.2), (request, true)])).1
 
 variable (act : Step (A × List Payload) P L R V S)
 

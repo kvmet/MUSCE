@@ -62,77 +62,72 @@ impl<'q> Query<'q> {
         Ok(())
     }
 
-    fn goal_formula(
+    fn check_formula(
         &self,
         f: &Formula,
         schema: &AffordanceSchema,
         meter: &mut Meter,
     ) -> Planned<()> {
         self.formula(f, meter)?;
+        meter.charge_n(schema.parameters().len() as u64)?;
         self.registry
             .state()
             .validate_formula(f, schema)
             .map_err(invalid)?;
         if !entity_terms(f, schema) {
-            return Err(invalid("goal formulas require Entity terms".into()));
+            return Err(invalid("formulas require Entity terms".into()));
         }
         Ok(())
     }
 
-    pub(super) fn supplied(
+    fn pattern(
         &self,
-        schema: &AffordanceSchema,
-        input: &ParameterId,
-    ) -> Option<&Value> {
-        let Goal::Perform { action, .. } = self.goal else {
-            return None;
-        };
-        if action.affordance() != schema.id() {
-            return None;
+        rule: Rule<'q>,
+        mut goal_payload: Option<&mut BTreeMap<u16, &'q Value>>,
+        meter: &mut Meter,
+    ) -> Planned<Pattern<'q>> {
+        let schema = self.schema(rule.action.affordance(), meter)?;
+        let mut bound = std::collections::BTreeSet::new();
+        let mut bindings = Vec::new();
+        for binding in rule.action.bindings() {
+            meter.charge()?;
+            let id = binding.parameter();
+            let value = binding.value();
+            let slot = schema
+                .parameter(id)
+                .filter(|p| *p.sort() == value.sort())
+                .and_then(|p| p.input_slot())
+                .ok_or_else(|| invalid(format!("invalid input {id}")))?;
+            if !bound.insert(id)
+                || matches!(value, Value::Symbol(s) if !self.registry.state().has_symbol(s))
+            {
+                return Err(invalid(format!("invalid input {id}")));
+            }
+            if let Value::Entity(e) = value {
+                self.named(*e, meter)?;
+            } else if let Some(payload) = goal_payload.as_mut() {
+                payload.insert(slot, value);
+            }
+            bindings.push((usize::from(slot), value));
         }
-        action
-            .bindings()
-            .iter()
-            .find(|b| b.parameter() == input)
-            .map(|b| b.value())
-    }
-
-    fn goal_valid(&self, meter: &mut Meter) -> Planned<()> {
-        match self.goal {
-            Goal::State(f) => self.goal_formula(f, &goal_schema(), meter),
-            Goal::Perform {
-                action,
-                constraint,
-                witnesses,
-            } => {
-                let schema = self.schema(action.affordance(), meter)?;
-                meter.charge_n(schema.parameters().len() as u64)?;
-                let mut bound = std::collections::BTreeSet::new();
-                for binding in action.bindings() {
-                    meter.charge()?;
-                    let id = binding.parameter();
-                    let value = binding.value();
-                    if !bound.insert(id)
-                        || !schema.parameter(id).is_some_and(|p| {
-                            p.mode() == ParameterMode::Input && *p.sort() == value.sort()
-                        })
-                        || matches!(value, Value::Symbol(s) if !self.registry.state().has_symbol(s))
-                    {
-                        return Err(invalid(format!("invalid Perform input {id}")));
-                    }
-                    if let Value::Entity(e) = value {
-                        self.named(*e, meter)?;
-                    }
+        if goal_payload.is_some() {
+            meter.charge_n(schema.parameters().len() as u64)?;
+            for p in schema.inputs() {
+                if *p.sort() != ValueSort::Entity && !bound.contains(p.id()) {
+                    return Err(invalid(format!("missing Perform payload {}", p.id())));
                 }
-                for p in schema.inputs() {
-                    if p.sort() != &ValueSort::Entity && !bound.contains(p.id()) {
-                        return Err(invalid(format!("missing Perform payload {}", p.id())));
-                    }
-                }
-                self.mask(witnesses, meter)?;
-                self.goal_formula(constraint, schema, meter)
             }
         }
+        self.mask(rule.witnesses, meter)?;
+        if let Some(f) = rule.condition {
+            self.check_formula(f, schema, meter)?;
+        }
+        Ok(Pattern {
+            schema,
+            bindings,
+            condition: rule.condition,
+            witnesses: rule.witnesses,
+        })
     }
 
     fn admitted(&self, schema: &AffordanceSchema, meter: &mut Meter) -> Planned<bool> {
@@ -145,7 +140,6 @@ impl<'q> Query<'q> {
             return Ok(false);
         }
         meter.charge_n(schema.parameters().len() as u64)?;
-        // goal_valid checks every payload on the requested schema.
         if schema.inputs().any(|p| p.sort() != &ValueSort::Entity)
             && !matches!(self.goal, Goal::Perform { action, .. } if action.affordance() == schema.id())
         {
@@ -214,10 +208,28 @@ impl<'q> Query<'q> {
         Ok(true)
     }
 
-    pub(super) fn validate(&self, meter: &mut Meter) -> Planned<Vec<&'q AffordanceSchema>> {
+    pub(super) fn validate(&self, meter: &mut Meter) -> Planned<Validated<'_, 'q>> {
         self.named(self.actor, meter)?;
         self.mask(self.witness, meter)?;
-        self.goal_valid(meter)?;
+        let mut payload = BTreeMap::new();
+        let perform = match self.goal {
+            Goal::State(f) => {
+                self.check_formula(f, &goal_schema(), meter)?;
+                None
+            }
+            Goal::Perform {
+                action,
+                constraint,
+                witnesses,
+            } => {
+                let request = Rule {
+                    action,
+                    condition: Some(constraint),
+                    witnesses,
+                };
+                Some(self.pattern(request, Some(&mut payload), meter)?)
+            }
+        };
         for ((id, input), values) in &self.known {
             if !self
                 .schema(id, meter)?
@@ -262,6 +274,18 @@ impl<'q> Query<'q> {
                 self.named(e, meter)?;
             }
         }
+        let mut rules = Vec::new();
+        for (index, &rule) in self.rules.iter().enumerate() {
+            let pattern = self
+                .pattern(rule, None, meter)
+                .map_err(|error| match error {
+                    Abort::Error(PlanError::InvalidGoal(reason)) => {
+                        Abort::Error(PlanError::InvalidRule { index, reason })
+                    }
+                    other => other,
+                })?;
+            rules.push(pattern);
+        }
         let mut schemas = Vec::new();
         for schema in self.registry.schemas() {
             meter.charge()?;
@@ -269,6 +293,12 @@ impl<'q> Query<'q> {
                 schemas.push(schema);
             }
         }
-        Ok(schemas)
+        Ok(Validated {
+            query: self,
+            schemas,
+            perform,
+            payload,
+            rules,
+        })
     }
 }

@@ -10,6 +10,7 @@ use musce_action::state::{
 use std::num::NonZeroUsize;
 
 mod budget;
+mod rules;
 
 const FULL: Limits = Limits {
     search: u64::MAX,
@@ -30,6 +31,7 @@ fn request<'a>(fx: &'a Fixture, root: &'a Node<'a>, guest: &'a Verdict) -> x1::Q
         known: BTreeMap::new(),
         witness: WitnessDomain::Live,
         excluded: vec![],
+        rules: vec![],
         results: BTreeMap::new(),
         default_step_cost: 1,
         max_plans: None,
@@ -128,6 +130,9 @@ fn supplied_id_matches_an_ordinary_reference_without_widening_known() {
             result: param("found")
         }]
     );
+    q.rules.push(rules::ban(&take));
+    assert_eq!(q.plan(FULL), Ok(Answer::NoRoute));
+    q.rules.clear();
     q.excluded.push(ground("take", fx.actor, &[fx.second]));
     assert_eq!(q.plan(FULL), Ok(Answer::NoRoute));
 }
@@ -162,6 +167,20 @@ fn payload_is_required_typed_and_part_of_the_excluded_action() {
     };
     assert_eq!(*route.steps[0].label.payload, [Value::text("hello")]);
     assert_eq!(route.steps[0].action.inputs(), &[Value::text("hello")]);
+    let bye = say(Value::text("bye"));
+    q.rules.push(rules::ban(&bye));
+    assert!(matches!(q.plan(FULL), Ok(Answer::Found(..))));
+    for action in [&missing, &hello] {
+        q.rules = vec![rules::ban(action)];
+        assert_eq!(q.plan(FULL), Ok(Answer::NoRoute));
+    }
+    let words = Formula::all(vec![Condition::Distinct {
+        left: Term::Input(param("words")),
+        right: Term::Constant(Value::text("bye")),
+    }]);
+    q.rules[0].condition = Some(&words);
+    assert!(matches!(q.plan(FULL), Err(PlanError::InvalidRule { .. })));
+    q.rules.clear();
     q.excluded.push(route.steps[0].action.clone());
     assert_eq!(q.plan(FULL), Ok(Answer::NoRoute));
 }
@@ -564,6 +583,13 @@ fn only_supplied_registered_symbols_enter_terminal_labels() {
         panic!("missing symbol")
     };
     assert_eq!(*route.steps[0].label.payload, [symbol(quiet)]);
+    q.rules.push(rules::ban(&good));
+    assert_eq!(q.plan(FULL), Ok(Answer::NoRoute));
+    q.rules.push(rules::ban(&bad));
+    assert!(matches!(
+        q.plan(FULL),
+        Err(PlanError::InvalidRule { index: 1, .. })
+    ));
 }
 
 #[test]

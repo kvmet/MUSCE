@@ -120,6 +120,34 @@ def literal : Label Unit Unit := ⟨((), message), [.known 2]⟩
 #guard !accepts {tell with excluded := [(1, action)]} tell.root action
 #guard !accepts {tell with policy := ∅} tell.root action
 #guard accepts {tell with excluded := [(2, action)]} tell.root action
+
+def ban : Rule Core.scales Unit Unit Unit Kind Kind := { schema := () }
+
+#guard !accepts {tell with rules := [ban]} tell.root action
+#guard accepts {tell with rules := [{ban with fixed := [((), 1)]}]} tell.root action
+#guard accepts {tell with rules := [{ban with payload := [(0, .text, "bye")]}]} tell.root action
+
+def specific : Rule Core.scales Unit Unit Unit Kind Kind :=
+  {ban with
+    fixed := [((), 2)]
+    payload := [(0, .text, "hi")]
+    condition := ⟨⟨[], [.core (.existsE (.input ()) true)]⟩, some ∅⟩}
+
+#guard !accepts {tell with rules := [specific]} tell.root action
+#guard accepts {tell with rules := [{ban with condition := ⟨⟨[()], []⟩, some ∅⟩}]} tell.root action
+
+example : (ruleChecks tell specific).2 = true := by
+  simp only [ruleChecks, specific, conditionChecks, ids, Option.getD_some, Finset.toList_empty]
+  rfl
+
+example : (ruleChecks tell {specific with
+    condition := ⟨⟨[], [.core (.existsE (.result ()) true)]⟩, some ∅⟩}).2 = false := by rfl
+
+example : (ruleChecks tell {ban with fixed := [((), 1), ((), 2)]}).2 = false := by rfl
+example : (ruleChecks tell {ban with payload := [(1, .text, "hi")]}).2 = false := by rfl
+example : (ruleChecks tell {ban with payload := [(0, .symbol, "hi")]}).2 = false := by rfl
+example : ruleDecision {tell with rules := [ban, specific]} tell.root action = (1, true) := by rfl
+
 #guard !(payloadChecks tell () []).2
 #guard !(payloadChecks tell () [(.symbol, "hi")]).2
 #guard reached {tell with goal := .state (fun _ => 1) ∅ ⟨⟨[], []⟩, none⟩} tell.root false
