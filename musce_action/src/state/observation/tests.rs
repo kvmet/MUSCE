@@ -76,8 +76,15 @@ fn support(
     let mut node = Node::new(&fx.world);
     write(&mut node);
     let expected = node.expected(&fx.state).unwrap();
+    let mut meter = crate::Meter::new(10000);
+    let retained = crate::state::Retention::new(&fx.state, &node)
+        .capture(&node, &mut meter)
+        .unwrap();
     commit(&mut fx.world);
-    supporting(&fx.state, &baseline, &before, &[&expected], &fx.world)
+    let support = supporting(&fx.state, &baseline, &before, &[&expected], &fx.world);
+    let observed = crate::state::Observation::live(&fx.state, &fx.world, &mut meter).unwrap();
+    assert_eq!(retained == observed, support.is_some());
+    support
 }
 
 #[test]

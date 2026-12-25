@@ -236,7 +236,7 @@ impl StateRegistry {
         // A cascade can kill the owner. Only surviving old entities keep fixed inputs.
         for ((entity, id), present) in components {
             meter.charge()?;
-            if self.components[id].has_fixed_fields
+            if !self.components[id].fields.is_empty()
                 && before.contains(*entity)
                 && after.contains(*entity)
             {

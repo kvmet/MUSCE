@@ -1,7 +1,7 @@
 use super::edges::{child_point, successor_error};
 use super::*;
 use crate::plan::{PlanArgument, PlanError, Planned, StepId, resolve};
-use musce_action::schema::ValueSort;
+use musce_action::schema::{ParameterMode, ValueSort};
 use musce_action::state::SuccessorCursor;
 use musce_action::{Abort, Meter};
 
@@ -18,8 +18,8 @@ pub enum ReplayLimit {
     Allowance,
 }
 
-pub enum Replay<'w> {
-    Witness(Vec<(Step, Point<'w>)>),
+pub enum Replay {
+    Witness(Vec<(Step, Prediction)>),
     Unsupported,
     Exhausted(ReplayLimit),
 }
@@ -43,7 +43,7 @@ impl<'q> Query<'q> {
         remaining: &[Label],
         allowance: u64,
         engine: &mut Meter,
-    ) -> Result<Replay<'q>, PlanError> {
+    ) -> Result<Replay, PlanError> {
         let budget = engine.remaining().min(allowance);
         let limit = if engine.remaining() <= allowance {
             ReplayLimit::Engine
@@ -52,6 +52,10 @@ impl<'q> Query<'q> {
         };
         let mut meter = Meter::new(budget);
         let mut run = || {
+            meter.charge()?;
+            if !self.snapshot.is_live_root() {
+                return Err(invalid("replay requires an unedited live snapshot"));
+            }
             meter.charge()?;
             if prefix.len() > self.horizon || remaining.len() > self.horizon - prefix.len() {
                 return Err(invalid("replay exceeds original horizon"));
@@ -94,8 +98,20 @@ impl<'q> Query<'q> {
             };
             let mut witness = Vec::new();
             if validated.visit_fixed(&root, &labels, prefix.len(), &mut witness, &mut meter)? {
+                let mut cache = Retention::new(self.registry.state(), self.snapshot);
+                let mut path = Vec::new();
+                for (step, point) in witness {
+                    let observation = point.retain_observation(&mut cache, &mut meter)?;
+                    path.push((
+                        step,
+                        Prediction {
+                            observation,
+                            bindings: point.bindings,
+                        },
+                    ));
+                }
                 meter.charge()?;
-                Ok(Replay::Witness(witness))
+                Ok(Replay::Witness(path))
             } else {
                 Ok(Replay::Unsupported)
             }
@@ -141,7 +157,14 @@ impl<'q> Validated<'_, 'q> {
             }
         }
         meter.charge_n(schema.parameters().len() as u64)?;
-        let mut inputs: Vec<_> = schema.inputs().collect();
+        let mut inputs = Vec::new();
+        for p in schema.parameters() {
+            if p.mode() == ParameterMode::Input {
+                inputs.push(p);
+            } else if *p.sort() != ValueSort::Entity {
+                return Err(invalid("X1 requires Entity results"));
+            }
+        }
         inputs.sort_by_key(|p| p.input_slot());
         let mut args = planned.inputs.iter();
         let mut payload = label.payload.iter();

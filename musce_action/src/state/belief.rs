@@ -146,7 +146,7 @@ impl Node<'_> {
                 }
                 self.live_or_stale(*entity)?;
                 if present
-                    && state.components[component].has_fixed_fields
+                    && !state.components[component].fields.is_empty()
                     && !self
                         .component_present(state, component, *entity)
                         .map_err(|e| Abort::Error(BeliefError::Evaluation(e)))?

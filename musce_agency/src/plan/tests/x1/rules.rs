@@ -142,7 +142,7 @@ fn mismatches_and_first_match_skip_reads_before_perform() {
 fn predecessor_can_change_whether_a_rule_matches() {
     let fx = fixture();
     let guest = Verdict::guest();
-    let root = Node::new(&fx.world);
+    let root = observed(&fx);
     let target = item("take", fx.first);
     let free = Formula::all(vec![Condition::RelationTarget {
         source: Term::Constant(fx.second.into()),
@@ -173,7 +173,7 @@ fn predecessor_can_change_whether_a_rule_matches() {
 #[test]
 fn rules_have_private_witness_domains_and_see_bound_inputs() {
     let fx = fixture();
-    let root = Node::new(&fx.world);
+    let root = observed(&fx);
     let guest = Verdict::guest();
     let target = item("take", fx.first);
     let local = LocalId::new("other").unwrap();

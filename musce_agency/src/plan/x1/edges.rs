@@ -158,10 +158,20 @@ impl<'q> Validated<'_, 'q> {
                     action: action.clone(),
                     results,
                 });
+                meter.charge_n(from.route.steps.len() as u64)?;
+                let mut prior = from.prior.clone();
+                if !from.route.steps.is_empty() {
+                    prior.push(Rc::clone(&from.point));
+                }
                 file(
                     Entry {
-                        point,
-                        route: Route { steps, cost },
+                        point: Rc::new(point),
+                        prior,
+                        route: Route {
+                            steps,
+                            cost,
+                            predictions: vec![],
+                        },
                         incoming,
                     },
                     meter,

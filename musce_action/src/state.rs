@@ -24,6 +24,9 @@ mod fixed;
 mod gauges;
 mod observation;
 mod reads;
+mod retained;
+pub(crate) use retained::FixedInputs;
+pub use retained::{Observation, Retention};
 mod successor;
 mod templates;
 mod validation;
@@ -59,7 +62,7 @@ struct ComponentEntry {
     read: ComponentReader,
     registered: WorldCheck,
     kind: ComponentKind,
-    has_fixed_fields: bool,
+    fields: std::collections::BTreeMap<TypeId, retained::Projector>,
 }
 
 /// How a component's presence relates to the other reads of an observation
@@ -357,7 +360,7 @@ impl StateRegistry {
                 type_name: type_name::<C>(),
                 read: Box::new(|world, entity| world.has::<C>(entity)),
                 registered: |world| world.is_component_registered::<C>(),
-                has_fixed_fields: false,
+                fields: Default::default(),
                 kind: match C::ROLE {
                     ComponentRole::Identity => ComponentKind::Identity,
                     ComponentRole::RelationLink => ComponentKind::RelationLink(C::STORED_AS),

@@ -14,6 +14,7 @@
 > [X1-T2.1](x1-02-transitions.md#x1-t21-exact-successors-and-frame),
 > [X1-T2.2](x1-02-transitions.md#x1-t22-preservation-of-core-predictions) and
 > [X1-T2.3](x1-02-planning.md#lean-coverage) are reviewed in Lean.
+> [X1-T3.1](x1-03-execution.md#lean-coverage) is reviewed in Lean and Rust.
 
 The package is being rewritten to the Entity-only core proposed in
 [layered-language-opinion.md](layered-language-opinion.md). The opinion doc's

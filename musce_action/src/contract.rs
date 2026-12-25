@@ -9,7 +9,7 @@ use crate::perform::AffordanceRegistry;
 use crate::schema::{
     Action, ActionResults, AffordanceId, Condition, Effect, Formula, OptionalEntity, Term,
 };
-use crate::state::EvaluationError;
+use crate::state::{EvaluationError, FixedInputs};
 use crate::{GaugeDirection, GaugeId};
 
 #[cfg(test)]
@@ -23,6 +23,10 @@ pub enum EffectContractError {
     UnknownAffordance(AffordanceId),
     Evaluation(EvaluationError),
     InvalidResults(String),
+    FixedInputChanged {
+        entity: EntityId,
+        field: &'static str,
+    },
     EffectNotSatisfied {
         index: usize,
         effect: Effect,
@@ -55,6 +59,9 @@ impl fmt::Display for EffectContractError {
         match self {
             Self::UnknownAffordance(id) => write!(f, "unknown affordance {id}"),
             Self::Evaluation(error) => error.fmt(f),
+            Self::FixedInputChanged { entity, field } => {
+                write!(f, "fixed input {field} changed on {entity:?}")
+            }
             Self::InvalidResults(reason) => f.write_str(reason),
             Self::EffectNotSatisfied { index, effect } => {
                 write!(f, "effect {index} was not satisfied: {effect:?}")
@@ -115,6 +122,7 @@ pub struct EffectOracle {
     action: Action,
     gauges: HashMap<(GaugeId, EntityId), Result<Option<usize>, EvaluationError>>,
     identity_frontier: EntityId,
+    fixed: FixedInputs,
 }
 
 impl EffectOracle {
@@ -164,6 +172,7 @@ impl EffectOracle {
             action: action.clone(),
             gauges,
             identity_frontier: EntityId(world.next_id()),
+            fixed: FixedInputs::capture(registry.state(), world),
         })
     }
 
@@ -178,6 +187,12 @@ impl EffectOracle {
         })?;
         crate::perform::validate_results(schema, registry.state(), outcome, world.next_id())
             .map_err(|e| EffectContractError::InvalidResults(e.to_string()))?;
+        if let Some((entity, field)) =
+            self.fixed
+                .changed(registry.state(), world, self.identity_frontier)
+        {
+            return Err(EffectContractError::FixedInputChanged { entity, field });
+        }
         let active = schema
             .contract()
             .resolution(outcome.outcome())

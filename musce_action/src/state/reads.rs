@@ -278,6 +278,18 @@ impl<'w> Node<'w> {
         self.frontier
     }
 
+    /// Replay charges cumulative edits, so even a redundant belief changes its work.
+    pub fn is_live_root(&self) -> bool {
+        self.frontier == self.world.next_id()
+            && self.born.is_empty()
+            && self.died.is_empty()
+            && self.templates.is_empty()
+            && self.relations.is_empty()
+            && self.components.is_empty()
+            && self.believed.is_empty()
+            && self.gauge_edits.is_empty()
+    }
+
     /// The node that reads exactly as `world`.
     pub fn new(world: &'w World) -> Self {
         Node {

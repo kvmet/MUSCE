@@ -104,7 +104,7 @@ agreed design.
 | 2C. [Search and cost](x1-02-planning.md) | Reviewed through X1-T2.4 in Lean and Rust | [Canonical allocation](x1-02-planning.md#x1-t24-canonical-allocation-is-conditional) requires app conformance. |
 | 3A. [Action completion](x1-03-execution.md#x1-d34-achievement-and-continuation) | Reviewed on paper | A matching valid commit completes one request before cleanup. |
 | 3B. [Conditional exclusions and revalidation](x1-02-continuation.md) | X1-T2.5 and X1-T2.6 reviewed in Lean and Rust. | Replay uses actual bindings. A cutoff discards the tail. |
-| 3C. [Execution](x1-03-execution.md) and [proofs](x1-03-proof.md) | Reviewed on paper | O2, C1 and the C2 progress bound under interference. |
+| 3C. [Execution](x1-03-execution.md) and [proofs](x1-03-proof.md) | X1-T3.1 is reviewed in Lean and Rust | O2 covers the validator. C1 and the C2 progress bound remain on paper. |
 
 See the [remaining obligations](obligations.md#extension-1).
 

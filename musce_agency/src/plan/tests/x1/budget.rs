@@ -167,3 +167,57 @@ fn arithmetic_needs_work_after_the_callback() {
         );
     }
 }
+
+#[test]
+fn only_publication_reads_unvisited_opaque_slots_and_reports_errors() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    let mut fx = fixture();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let reads = calls.clone();
+    let mut state = StateRegistry::new();
+    state
+        .register_gauge(
+            "other".into(),
+            GaugeKind::Attribute,
+            [level("low")],
+            move |_, _| {
+                reads.fetch_add(1, Ordering::Relaxed);
+                Err(EvaluationError::Reader("unreadable".into()))
+            },
+        )
+        .unwrap();
+    let wait = schema(
+        "wait",
+        vec![],
+        vec![],
+        vec![],
+        Gate::Open,
+        Resolution::Deterministic,
+    );
+    fx.registry = registry(&fx.world, state, vec![wait]);
+    let guest = Verdict::guest();
+    let root = Node::observed(&fx.world, fx.registry.state(), &mut Meter::new(1)).unwrap();
+    let action = PartialAction::new(id("wait"), vec![]);
+    let mut q = request(&fx, &root, &guest);
+    assert!(matches!(q.plan(FULL), Ok(Answer::Found(_, _))));
+    q.goal = perform(&action, &fx.always);
+    q.horizon = 0;
+    assert_eq!(q.plan(FULL), Ok(Answer::NoRoute));
+    q.horizon = 1;
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+    for search in 0..1000 {
+        match q.plan(Limits { search, ..FULL }) {
+            Ok(Answer::Exhausted(Stop::Search)) => assert_eq!(calls.load(Ordering::Relaxed), 0),
+            Err(PlanError::Evaluation(EvaluationError::Reader(message))) => {
+                assert_eq!(message, "unreadable");
+                assert_eq!(calls.load(Ordering::Relaxed), 1);
+                return;
+            }
+            other => panic!("unexpected answer {other:?}"),
+        }
+    }
+    panic!("never reached publication");
+}

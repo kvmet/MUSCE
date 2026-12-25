@@ -18,6 +18,8 @@ other relations. Processing the surviving sources costs additional work.
 
 [`plan::x1::Query::plan`](../../../musce_agency/src/plan/x1.rs) takes a fixed
 snapshot. Use `Node::observed` with the registry for opaque readings.
+A nonempty winner needs projections even for opaque gauges unused by
+the goal. Missing modeled projections fail publication.
 Apply beliefs before starting search. The query validates
 the goal, Known inputs, request filters, exclusions and named identities
 before testing the root. State goals use the actor, constants and locals.
@@ -41,8 +43,11 @@ when the root satisfies the goal. Validation resolves supplied inputs to
 slots once for each rule and `Perform` request. Matching charges one unit
 per slot compared, in the supplied order. Only the request supplies payloads.
 
-[Admission](../../../musce_agency/src/plan/x1/validate.rs) checks the joint
-prediction from guarantees and intent. A concrete template link can pin a
+[Admission](../../../musce_agency/src/plan/x1/validate.rs) requires every
+declared result to be an Entity, including roles used only in an outcome.
+Replay rejects a label outside this result vocabulary anywhere in the
+committed prefix or remaining steps. Search checks the joint prediction
+from guarantees and intent. A concrete template link can pin a
 relation on its Create role. For each applicable label the [edge loop](../../../musce_agency/src/plan/x1/edges.rs)
 streams predictions with that schema's `ResultRequest`. A missing ordinary
 provider gives no predictions. Each emitted successor gets its own price
@@ -68,11 +73,39 @@ and prices must also ignore changes to unused allocation space. Rust checks
 the names visible in descriptors. Each app must check its own callbacks.
 An estimate may change search order and work to cutoff.
 
+### Retaining predictions
+
+A published route has one `Prediction` per step in `Route::predictions`.
+Each pairs the chosen child's [observation](../../../musce_action/src/state/retained.rs)
+with its occurrence bindings. The same label and tuple can reach two
+different gauge values at different prices. Search keeps references to
+prefix points while the world is borrowed. Only a winning route needs
+owned predictions. Replay returns each step with its owned prediction.
+
+The first nonempty winner pays for one immutable baseline. Capture
+liveness, native targets, registered component presence, declared fixed
+projections and opaque readings. Share the baseline across improvements.
+Each child records its cumulative edits from the world, including beliefs,
+birth defaults, cleared slots and deaths, plus the allocator frontier.
+A replay witness shares a new baseline from the replay root.
+Equality checks all keys from both baselines and both deltas. Death
+masks every slot of a subject. An explicit clear overrides the baseline.
+Equal native, fixed and opaque inputs determine every derived reading
+under the [reader contract](../gauges.md#readers).
+
+Search charges the price comparison before capturing a new winner.
+Capture charges the active meter for the live scan, vocabulary, slot
+reads, edits and bindings before publishing. A read error aborts the run.
+An improvement cutoff preserves the last complete winner. A replay cutoff
+discards the entire partial witness.
+
 ### Revalidating a fixed sequence
 
 [Query::revalidate](../../../musce_agency/src/plan/x1/replay.rs) takes the
 original request with a fresh snapshot and verdict, the committed labels
 with actual outcomes and positive post-action frontiers, and the remaining labels.
+Replay rejects edits on the root, including beliefs that repeat a live
+value. Charging those edits could change a cutoff for equal observations.
 Count all occurrences against the original horizon. Check the full label
 sequence against predicted roles. Resolve visited references using actual
 outcomes or the current branch. An absent role on a valid outcome makes

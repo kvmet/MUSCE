@@ -1,6 +1,6 @@
 # X1 Section 3. Execution and replanning
 
-> Status: Reviewed on paper. Rust and Lean coverage remain open.
+> Status: Reviewed on paper. X1-T3.1 is reviewed in Lean and Rust. X1-T3.2 and X1-T3.3 remain open.
 
 Use [X1 predictions and contracts](x1-02-transitions.md),
 [action goals](x1-02-planning.md) and [revalidation](x1-02-continuation.md).
@@ -153,12 +153,42 @@ exhausted search, complete lack of a route in the query, or an error
 separately. None authorizes the engine to decide that the NPC has given
 up. No rule guarantees another attempt or an eventual commit.
 
+## Lean coverage
+
+[Observation.lean](../../../proofs/Planning/Observation.lean) models one
+validator decision. `Agree` compares native reads, tracked projections,
+opaque values and frontiers. `same_view` and `same_point` give equal
+reader inputs and equal search points under the supplied actual prefix.
+`initial` covers the state check even without a route.
+
+`x1_t3_1` compares `decideTurn` with the same context and report.
+Dispatch checks label scope and the committed store before direct
+admission, the terminal request test and the first successor test.
+`dispatch_store` requires exact active bindings at each occurrence.
+`invalid_before_fault` preserves the validation diagnostic for a fault
+outside the work spent on an invalid replay. The caller fixes the probe cost function, fault positions
+and diagnostics. `same_contract` checks active promises, Create freshness,
+the post-action bound and survivor fields. `same_settlement` preserves the
+published tuple through the immediate check and any bounded replay.
+The post-action goal mask and replay query can differ from the dispatch
+context. The model assumes coherent reads and lawful allocation.
+
+`delta_exact` gives the per-slot condition for lossless edits, including
+explicit absence. `reduce_iff` characterizes smaller observations on legal
+inputs. Neither proves the cost of a Rust representation. Correctness
+across a run and correspondence with live pursuit remain separate.
+
 ## Production boundary
 
 [Driver](../../../musce_agency/src/driver.rs) checks a state goal before
 a turn. Its `record` stops on an unsupported commit and publishes bindings
 only on prediction support. The [journal](../../../musce_action/src/state/observation.rs)
 tracks native slots. [Manager](../../../musce_agency/src/manager.rs)
-holds the pursuit and schedules replans. X1 needs the enlarged observation,
-outcome checks, immediate achievement, action request lifecycle and
-integration with bounded revalidation before these rules apply to production.
+holds the pursuit and schedules replans. [X1 search and replay](../../architecture/agency/planner.md#retaining-predictions)
+retain each chosen child's observation, frontier and bindings. Each
+nonempty winner shares one owned baseline with sparse edits. A new
+[observation](../../../musce_action/src/state/retained.rs) compares all
+native, fixed and opaque slots. [EffectOracle](../../../musce_action/src/contract.rs)
+checks fixed inputs on surviving old subjects and the active clauses in tests.
+Runtime enforcement, publication, immediate achievement, action requests
+and pursuit integration with bounded replay remain X1-T3.2 work.

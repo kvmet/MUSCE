@@ -50,7 +50,7 @@ pub struct PlannedAction {
 }
 
 /// The result values of a route's completed occurrences (C-D3.2).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Bindings(BTreeMap<(StepId, ParameterId), EntityId>);
 
 impl Bindings {

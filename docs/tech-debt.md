@@ -72,3 +72,13 @@ When two sessions driving the same actor need different views, give the app's
 [snapshot callback](architecture/engine-and-app.md#the-app-injection) the session
 verdict. Keep existing callbacks usable. Test the child record, contents links
 and details for both sessions before and after one session uses `@quell`.
+
+## X1 observation equality
+
+[Observation equality](../musce_action/src/state/retained.rs) can visit a
+shared key several times. Measure comparisons of live and predicted states
+before adding a sorted merge of each baseline with its edits.
+
+Keep the merge only if it improves representative workloads and agrees
+with the current comparison across different baselines, explicit clears,
+dead subjects, fixed inputs and unequal frontiers.

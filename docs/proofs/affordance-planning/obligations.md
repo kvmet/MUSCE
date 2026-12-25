@@ -14,7 +14,7 @@
 | L3 | Whole-input validation precedes truth-dependent short circuiting; evaluation errors remain errors | Public API implementation | The planner validates whole goals and exclusions. Registration validates guards. Goal and guard evaluation errors propagate through planning and dispatch. See D4.1 and D5.1 in the implementation map. |
 | L4 | Text-local coverage is explicit; current rejection cannot stand in for a domain proof | Sections 1 and 3 | Closed by the Layer 0 boundary: Text is outside the logic (see [layered-language-opinion.md](layered-language-opinion.md)); the elimination proof and public-syntax decision retired with the sort |
 | O1 | Native reads and gauge observations are coherent and stable during evaluation | World and app reader contracts | The world enforces native invariants and planning reads a fixed borrow. Coherent app reads remain a premise. Gauges are outside Layer 0. |
-| O2 | The observation used for continuation distinguishes every fact its proof uses | Sections 2 and 5 | Spec-level discharge written (step 6): D5.4 states the sufficient observation (full committed reads plus frontier, with the authority verdict and witness node as carried inputs) and the invariance criterion for reductions; T5.4 proves sufficiency, with bounded-model flipping pairs per variable read coordinate and no minimality claim, and checks/execution.py witnesses. Per-app reduced validators owe their own invariance proof; X1-T3.1 covers the enlarged observation on paper |
+| O2 | The observation used for continuation distinguishes every fact its proof uses | Sections 2 and 5 | Spec-level discharge written (step 6): D5.4 states the sufficient observation (full committed reads plus frontier, with the authority verdict and witness node as carried inputs) and the invariance criterion for reductions; T5.4 proves sufficiency, with bounded-model flipping pairs per variable read coordinate and no minimality claim, and checks/execution.py witnesses. Per-app reduced validators owe their own invariance proof; [X1-T3.1](x1-03-execution.md#production-boundary) is reviewed in Lean and Rust |
 | S1 | Joint final effects, frame, native aliases, cascades, Focus, and locus have compatible semantics | Section 2 | Rewritten as C-D2.1 to C-D2.10 and C-T2.1 to C-T2.4; reviewed and approved (step 2) |
 | S2 | Gauge appearance, disappearance, correlated readers, and dead subjects obey the modeled frame | Extension 1 and app conformance tests | Deferred to Extension 1; pre-rewrite nominal relation T2.4 reviewed at old numbering, app conformance remains separate |
 | R1 | PlanArgument typing, producer scope, binding, liveness, and freshness compose | Section 3 | Rewritten as C-D3.1 to C-D3.5 and C-T3.1 to C-T3.3; reviewed and approved (step 3); execution checks remain E1 |
@@ -60,8 +60,10 @@ Each app still owes callback conformance.
   walk compression have no X1 preservation proof.
 - X1-T2.5 preserves both search and allocation guarantees with conditional
   exclusions. [X1-T2.6 revalidation](x1-02-continuation.md#x1-d29-revalidate-a-fixed-sequence) checks fixed labels against actual bindings.
-- [X1-T3.1 through X1-T3.3](x1-03-proof.md) cover O2, C1 and C2 on paper.
-  Production must establish the enlarged observation, faithful resolution
+- [X1-T3.1](x1-03-proof.md#x1-t31-observation-sufficiency-o2) covers O2 in Lean.
+  Rust retains observations for comparison. Both are reviewed.
+  X1-T3.2 and X1-T3.3 cover C1 and C2 on paper.
+  Production must integrate the enlarged observation, faithful resolution
   reports and the timing of checks before reactions.
 
 ## Restrictions requiring justification

@@ -37,7 +37,7 @@ impl GaugeEntry {
 /// The projection type identifies exactly which field the app promises to keep fixed.
 pub trait FixedField: 'static {
     type Component: NamedComponent;
-    type Value: Eq;
+    type Value: Eq + Send + Sync + 'static;
     fn project(component: &Self::Component) -> Self::Value;
 }
 
@@ -50,12 +50,20 @@ pub enum Dependency {
     Fixed(FixedDependency),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct FixedDependency {
     tag: &'static str,
     component: TypeId,
     field: TypeId,
+    projector: retained::Projector,
 }
+
+impl PartialEq for FixedDependency {
+    fn eq(&self, other: &Self) -> bool {
+        self.field == other.field
+    }
+}
+impl Eq for FixedDependency {}
 
 impl Dependency {
     pub fn fixed<F: FixedField>() -> Self {
@@ -63,6 +71,7 @@ impl Dependency {
             tag: F::Component::TAG,
             component: TypeId::of::<F::Component>(),
             field: TypeId::of::<F>(),
+            projector: retained::Projector::for_field::<F>(),
         })
     }
 }
@@ -147,25 +156,9 @@ impl GaugeInputs<'_> {
             {
                 return Ok(None);
             }
-            let missing = || {
-                Abort::Error(EvaluationError::Reader(format!(
-                    "missing fixed input {id} on {entity:?}"
-                )))
-            };
-            if let Some(component) = ctx.node.and_then(|n| n.believed.get(&(entity, id.clone()))) {
-                let value = component
-                    .downcast_ref::<F::Component>()
-                    .ok_or_else(missing)?;
-                return Ok(Some(F::project(value)));
-            }
-            if let Some(template) = ctx.node.and_then(|n| n.templates.get(&entity)) {
-                let value = template
-                    .component::<F::Component>(&id)
-                    .ok_or_else(missing)?;
-                return Ok(Some(F::project(value)));
-            }
-            let value = ctx.world.get::<F::Component>(entity).ok_or_else(missing)?;
-            Ok(Some(F::project(&value)))
+            project_fixed::<F>(ctx.world, ctx.node, entity, &id)
+                .map(Some)
+                .map_err(Abort::Error)
         })
     }
 
@@ -178,6 +171,23 @@ impl GaugeInputs<'_> {
             ctx.reads.gauge_metered(ctx.state, gauge, entity, ctx.meter)
         })
     }
+}
+
+pub(super) fn project_fixed<F: FixedField>(
+    world: &World,
+    node: Option<&Node<'_>>,
+    entity: EntityId,
+    id: &ComponentId,
+) -> Result<F::Value, EvaluationError> {
+    let missing = || EvaluationError::Reader(format!("missing fixed input {id} on {entity:?}"));
+    if let Some(component) = node.and_then(|n| n.believed.get(&(entity, id.clone()))) {
+        return Ok(F::project(component.downcast_ref().ok_or_else(missing)?));
+    }
+    if let Some(template) = node.and_then(|n| n.templates.get(&entity)) {
+        return Ok(F::project(template.component(id).ok_or_else(missing)?));
+    }
+    let value = world.get::<F::Component>(entity).ok_or_else(missing)?;
+    Ok(F::project(&value))
 }
 
 type Capture = Arc<OnceLock<GaugeResult>>;
@@ -323,7 +333,8 @@ impl StateRegistry {
                     self.components
                         .get_mut(&key)
                         .expect("validated dependency")
-                        .has_fixed_fields = true;
+                        .fields
+                        .insert(field.field, field.projector);
                 }
             }
         }

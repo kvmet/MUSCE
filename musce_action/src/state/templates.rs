@@ -181,7 +181,7 @@ impl StateRegistry {
     ) -> bool {
         self.components
             .get(component)
-            .is_some_and(|entry| entry.has_fixed_fields)
+            .is_some_and(|entry| !entry.fields.is_empty())
             && !template.is_some_and(|t| t.components.contains_key(component))
     }
 

@@ -6,11 +6,9 @@
 > and runs binding, liveness, authority, ordered guards, handlers, and result
 > validation through one performer. The typed adapter boundary enforces
 > mutation-only execution followed by read-only post-commit narration.
-> `EffectOracle` captures the identity allocation frontier and gauge state before
-> perform. After a commit, it requires every `Create`
-> result to be a fresh, live identity distinct from the other created results and
-> verifies the guarantees and the selected outcome against the committed
-> world. All reference affordances run successful paths through it.
+> `EffectOracle` checks fresh, distinct live Create results, fixed inputs,
+> guarantees and selected outcomes. All reference affordances test successful
+> paths with the oracle.
 
 Logical planning requires more than effects that describe successful outcomes. It
 also requires a contract for when an applicable action succeeds and which effects
@@ -285,8 +283,9 @@ fail-fast when content changes.
 Gauge capture reads actor, input and constant subjects directly. For a result
 subject the oracle reads every live entity once per relevant gauge. It keeps
 the values, absences and errors by identity. Only the active shifts require
-successful readings on their resolved subjects. Direct contracts
-retain their existing capture cost.
+successful readings on their resolved subjects.
+
+The oracle checks [fixed inputs](gauges.md#readers) even on actions with no gauge clauses.
 
 ## Relation to the other docs
 

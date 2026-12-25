@@ -1,6 +1,6 @@
 # X1 Section 3. Execution and progress proofs
 
-> Status: Reviewed on paper. Rust and Lean coverage remain open.
+> Status: Reviewed on paper. [X1-T3.1](../../../proofs/Planning/Observation.lean) is reviewed in Lean and Rust. X1-T3.2 and X1-T3.3 remain open.
 
 Use [X1-D3.1 through X1-D3.5](x1-03-execution.md). All claims concern
 the reference validator. A claim about production needs independent

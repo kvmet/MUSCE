@@ -2,12 +2,13 @@
 
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
+use std::rc::Rc;
 
 use musce_action::schema::{
     Action, ActionResults, AffordanceId, AffordanceSchema, Formula, ParameterId, PartialAction,
     Value,
 };
-use musce_action::state::{Node, ResultRequest, WitnessDomain};
+use musce_action::state::{Node, Observation, ResultRequest, Retention, WitnessDomain};
 use musce_action::{AffordanceRegistry, Verdict};
 use musce_core::EntityId;
 
@@ -54,6 +55,27 @@ pub struct Step {
 pub struct Route {
     pub steps: Vec<Step>,
     pub cost: u64,
+    pub predictions: Vec<Prediction>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Prediction {
+    pub observation: Observation,
+    pub bindings: Bindings,
+}
+
+impl Point<'_> {
+    fn retain_observation(
+        &self,
+        cache: &mut Retention<'_>,
+        meter: &mut musce_action::Meter,
+    ) -> super::Planned<Observation> {
+        let observation = cache
+            .capture(&self.node, meter)
+            .map_err(super::evaluation)?;
+        meter.charge_n(self.bindings.0.len() as u64)?;
+        Ok(observation)
+    }
 }
 
 #[derive(Clone)]
@@ -149,7 +171,8 @@ struct Validated<'a, 'q> {
 }
 
 struct Entry<'w> {
-    point: Point<'w>,
+    point: Rc<Point<'w>>,
+    prior: Vec<Rc<Point<'w>>>,
     route: Route,
     incoming: bool,
 }

@@ -140,22 +140,15 @@ impl<'q> Query<'q> {
             return Ok(false);
         }
         meter.charge_n(schema.parameters().len() as u64)?;
-        if schema.inputs().any(|p| p.sort() != &ValueSort::Entity)
-            && !matches!(self.goal, Goal::Perform { action, .. } if action.affordance() == schema.id())
-        {
+        let requested =
+            matches!(self.goal, Goal::Perform { action, .. } if action.affordance() == schema.id());
+        if schema.parameters().iter().any(|p| {
+            *p.sort() != ValueSort::Entity && (p.mode() == ParameterMode::Result || !requested)
+        }) {
             return Ok(false);
         }
         let contract = schema.contract();
         let active = contract.prediction();
-        for id in schema.predicted_roles() {
-            meter.charge()?;
-            if !schema
-                .parameter(id)
-                .is_some_and(|p| p.sort() == &ValueSort::Entity)
-            {
-                return Ok(false);
-            }
-        }
         for guard in schema.guards() {
             self.formula(guard.formula(), meter)?;
             if !entity_terms(guard.formula(), schema) {

@@ -54,10 +54,18 @@ struct Run {
 }
 
 impl Run {
-    fn publish(&mut self, route: Route, limits: Limits) -> Planned<Option<Stop>> {
+    fn publish(
+        &mut self,
+        mut route: Route,
+        limits: Limits,
+        retain: impl FnOnce(&mut Vec<Prediction>, &mut Meter) -> Planned<()>,
+    ) -> Planned<Option<Stop>> {
         self.meter.charge()?;
         let first = self.best.is_none();
         let better = self.best.as_ref().is_none_or(|best| route.cost < best.cost);
+        if better && !route.steps.is_empty() {
+            retain(&mut route.predictions, &mut self.meter)?;
+        }
         let mut capped = false;
         if let Some(PlanLimit { max, seen }) = &mut self.limit {
             let mut duplicate = false;
@@ -147,6 +155,7 @@ impl<'q> Query<'q> {
     fn search(&self, run: &mut Run, limits: Limits) -> Planned<Stop> {
         let validated = self.validate(&mut run.meter)?;
         let mut queue = Queue::default();
+        let mut cache = Retention::new(self.registry.state(), self.snapshot);
         run.meter.charge()?;
         let point = Point {
             node: self.snapshot.clone(),
@@ -155,7 +164,8 @@ impl<'q> Query<'q> {
         queue.file(
             self,
             Entry {
-                point,
+                point: Rc::new(point),
+                prior: Vec::new(),
                 route: Route::default(),
                 incoming: false,
             },
@@ -172,7 +182,15 @@ impl<'q> Query<'q> {
             run.meter.charge()?;
             let reached = self.reached(&entry.point.node, entry.incoming, &mut run.meter)?;
             if reached {
-                if let Some(stop) = run.publish(entry.route, limits)? {
+                if let Some(stop) = run.publish(entry.route, limits, |predictions, meter| {
+                    for point in entry.prior.iter().chain([&entry.point]) {
+                        predictions.push(Prediction {
+                            observation: point.retain_observation(&mut cache, meter)?,
+                            bindings: point.bindings.clone(),
+                        });
+                    }
+                    Ok(())
+                })? {
                     return Ok(stop);
                 }
             } else if entry.route.steps.len() < self.horizon {
@@ -210,7 +228,11 @@ mod tests {
                 }
             })
             .collect();
-        Route { steps, cost }
+        Route {
+            steps,
+            cost,
+            predictions: vec![],
+        }
     }
 
     #[test]
@@ -238,9 +260,19 @@ mod tests {
                 meter: Meter::new(budget),
                 exhausted: Stop::Improvement,
             };
+            let mut captures = Vec::new();
+            let mut retain = |_: &mut Vec<Prediction>, meter: &mut Meter| {
+                captures.push(meter.remaining());
+                Ok(())
+            };
             let result = run
-                .publish(route("a", 4), limits)
-                .and_then(|_| run.publish(route("c", 1), limits));
+                .publish(route("a", 4), limits, &mut retain)
+                .and_then(|_| run.publish(route("c", 1), limits, &mut retain));
+            let expected: Vec<_> = [1, 5]
+                .into_iter()
+                .filter_map(|n| budget.checked_sub(n))
+                .collect();
+            assert_eq!(captures, expected);
             // The duplicate costs 1 + 3. The new key costs 1 + 3 + 3 + 3.
             let mut keys = vec![key("a"), key("b")];
             let best = match budget {

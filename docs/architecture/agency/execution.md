@@ -10,8 +10,8 @@
 > [planning manager](planning-manager.md) holds drivers across ticks and runs
 > one turn per tick. The support check reads only the slots the commit wrote
 > (see [Checking a commit](#checking-a-commit)).
-> [X1 Section 3](../../proofs/affordance-planning/x1-03-execution.md) is a
-> paper specification. The driver still uses Layer 0. Action goals and
+> [X1 Section 3](../../proofs/affordance-planning/x1-03-execution.md) has
+> [owned predictions](planner.md#retaining-predictions). The driver still uses Layer 0. Action goals and
 > conditional exclusions are available in [X1 search](planner.md#layer-1-query).
 > [Fixed-label replay](planner.md#revalidating-a-fixed-sequence) is available separately.
 
@@ -206,6 +206,13 @@ mismatch. Drivers live in memory only; persisting a pursuit is a separate
 decision requiring a restart-continuity consumer. Retained pursuit state stays
 separate from a sequence's `Program`. Before each turn, the driver revalidates
 action inputs and guards against the live world.
+
+## X1 observations
+
+Compare [Observation::live](../../../musce_action/src/state/retained.rs)
+with the [chosen prediction](planner.md#retaining-predictions), including
+the frontier. Compare bindings separately. The Layer 0 journal expires
+each tick and records only presence for stored components.
 
 ## Gauge steps
 

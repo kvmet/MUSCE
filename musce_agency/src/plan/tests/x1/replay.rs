@@ -58,15 +58,68 @@ fn replay<'q>(
     q: &x1::Query<'q>,
     prefix: &[Committed<'_>],
     tail: &[Label],
-) -> Result<Replay<'q>, PlanError> {
+) -> Result<Replay, PlanError> {
     q.revalidate(prefix, tail, u64::MAX, &mut Meter::new(u64::MAX))
+}
+
+#[test]
+fn outcome_only_text_results_are_outside_x1() {
+    let said = musce_action::schema::OutcomeId::new("said").unwrap();
+    let tell = AffordanceSchema::new(
+        id("tell"),
+        "tell",
+        vec![parameter("note", ValueSort::Text, ParameterMode::Result)],
+        vec![],
+        Contract {
+            outcomes: vec![(
+                said.clone(),
+                Clauses {
+                    roles: vec![param("note")],
+                    effects: vec![],
+                },
+            )],
+            ..Contract::default()
+        },
+        Gate::Open,
+        Resolution::Contested,
+    );
+    let fx = fixture_with(vec![tell]);
+    let root = observed(&fx);
+    let guest = Verdict::guest();
+    let mut q = request(&fx, &root, &guest);
+    let tell = PartialAction::new(id("tell"), vec![]);
+    q.goal = perform(&tell, &fx.always);
+    assert_eq!(q.plan(FULL), Ok(Answer::NoRoute));
+
+    let producer = label(0, "tell", vec![]);
+    assert!(matches!(
+        replay(&q, &[], std::slice::from_ref(&producer)),
+        Err(PlanError::InvalidReplay(_))
+    ));
+    let actual =
+        ActionResults::new([(param("note"), Value::text("hello"))].into()).with_outcome(Some(said));
+    let make = PartialAction::new(id("make"), vec![]);
+    q.goal = perform(&make, &fx.always);
+    q.horizon = 2;
+    let tail = [label(1, "make", vec![])];
+    for results in [&actual, &ActionResults::empty()] {
+        let prefix = [Committed {
+            label: &producer,
+            results,
+            frontier: root.frontier(),
+        }];
+        assert!(matches!(
+            replay(&q, &prefix, &tail),
+            Err(PlanError::InvalidReplay(_))
+        ));
+    }
 }
 
 #[test]
 fn actual_roles_use_their_own_frontier_and_keep_original_numbers() {
     let fx = fixture_with(vec![find()]);
     let guest = Verdict::guest();
-    let root = Node::new(&fx.world);
+    let root = observed(&fx);
     let mut q = request(&fx, &root, &guest);
     let take = PartialAction::new(id("take"), vec![]);
     q.goal = perform(&take, &fx.always);
@@ -155,7 +208,7 @@ impl Costs for Unpriced {
 fn siblings_resolve_independently_and_a_witness_stops_the_provider() {
     let fx = fixture_with(vec![find()]);
     let guest = Verdict::guest();
-    let root = Node::new(&fx.world);
+    let root = observed(&fx);
     let mut q = request(&fx, &root, &guest);
     let take = PartialAction::new(
         id("take"),
@@ -203,7 +256,7 @@ fn siblings_resolve_independently_and_a_witness_stops_the_provider() {
 fn scope_is_checked_even_after_an_early_hit_but_absence_matters_only_on_use() {
     let fx = fixture_with(vec![find()]);
     let guest = Verdict::guest();
-    let root = Node::new(&fx.world);
+    let root = observed(&fx);
     let mut q = request(&fx, &root, &guest);
     q.horizon = 3;
     let producer = label(0, "find", vec![]);
@@ -239,7 +292,7 @@ fn scope_is_checked_even_after_an_early_hit_but_absence_matters_only_on_use() {
 fn every_short_budget_discards_the_entire_witness() {
     let fx = fixture();
     let guest = Verdict::guest();
-    let root = Node::new(&fx.world);
+    let root = observed(&fx);
     let mut q = request(&fx, &root, &guest);
     q.horizon = 2;
     let take = PartialAction::new(id("take"), vec![]);
@@ -294,7 +347,21 @@ fn a_state_goal_checks_each_child_and_stops_at_the_first_hit() {
         panic!("expected mid")
     };
     assert_eq!(path.len(), 1);
-    assert!(PreferMid(&fx).mid(&path[0].1));
+    let mut meter = Meter::new(10000);
+    let state = fx.registry.state();
+    let schema = fx.registry.schema(&id("first")).unwrap();
+    let first = state
+        .successors(&root, schema, &path[0].0.action, &mut meter)
+        .unwrap();
+    let mut cache = musce_action::state::Retention::new(state, &root);
+    assert_eq!(
+        path[0].1.observation,
+        cache.capture(&first[0].node, &mut meter).unwrap()
+    );
+    assert_ne!(
+        path[0].1.observation,
+        cache.capture(&first[1].node, &mut meter).unwrap()
+    );
     let high = Formula::all(vec![Condition::Gauge {
         entity: Term::Actor,
         gauge: "health".into(),
@@ -315,7 +382,7 @@ fn only_the_requested_terminal_payload_is_well_scoped() {
         Resolution::Deterministic,
     );
     let fx = fixture_with(vec![say]);
-    let root = Node::new(&fx.world);
+    let root = observed(&fx);
     let guest = Verdict::guest();
     let mut q = request(&fx, &root, &guest);
     let goal = PartialAction::new(
@@ -354,7 +421,7 @@ fn long_replay_uses_a_bounded_native_stack() {
             );
             let fx = fixture_with(vec![wait]);
             let guest = Verdict::guest();
-            let root = Node::new(&fx.world);
+            let root = observed(&fx);
             let mut q = request(&fx, &root, &guest);
             q.horizon = 256;
             let make = PartialAction::new(id("make"), vec![]);
@@ -425,7 +492,7 @@ fn wide_outcome_and_late_reference_respect_the_cutoff() {
     assert!(find.predicted_roles().iter().eq(&ids));
     let fx = fixture_with(vec![find]);
     let guest = Verdict::guest();
-    let root = Node::new(&fx.world);
+    let root = observed(&fx);
     let mut q = request(&fx, &root, &guest);
     q.horizon = 2;
     let take = PartialAction::new(id("take"), vec![]);
@@ -457,4 +524,52 @@ fn wide_outcome_and_late_reference_respect_the_cutoff() {
         q.revalidate(&prefix, &tail, cost, &mut engine),
         Ok(Replay::Witness(_))
     ));
+}
+
+#[test]
+fn replay_requires_an_unedited_live_root_even_for_redundant_beliefs() {
+    use musce_action::state::{Reading, Slot};
+    use musce_core::NamedComponent;
+    let fx = fixture();
+    let guest = Verdict::guest();
+    let root = observed(&fx);
+    let mut edited = root.clone();
+    edited
+        .believe(
+            fx.registry.state(),
+            Slot::Component(fx.actor, ComponentId::new(Locus::TAG).unwrap()),
+            Reading::Present(false),
+            &mut Meter::new(1),
+        )
+        .unwrap();
+    let make = PartialAction::new(id("make"), vec![]);
+    let mut q = request(&fx, &root, &guest);
+    q.goal = perform(&make, &fx.always);
+    let tail = [label(0, "make", vec![])];
+    assert!(matches!(replay(&q, &[], &tail), Ok(Replay::Witness(_))));
+    q.snapshot = &edited;
+    assert!(matches!(
+        q.revalidate(&[], &tail, 0, &mut Meter::new(100)),
+        Ok(Replay::Exhausted(ReplayLimit::Allowance))
+    ));
+    assert!(matches!(
+        replay(&q, &[], &tail),
+        Err(PlanError::InvalidReplay(_))
+    ));
+}
+
+#[test]
+fn publication_cannot_supply_a_missing_modeled_projection() {
+    let fx = fixture();
+    let root = Node::new(&fx.world);
+    let guest = Verdict::guest();
+    let make = PartialAction::new(id("make"), vec![]);
+    let mut q = request(&fx, &root, &guest);
+    q.goal = perform(&make, &fx.always);
+    let error = PlanError::Evaluation(EvaluationError::GaugeAtModeledState("health".into()));
+    assert_eq!(q.plan(FULL), Err(error.clone()));
+    assert_eq!(
+        replay(&q, &[], &[label(0, "make", vec![])]).err(),
+        Some(error)
+    );
 }

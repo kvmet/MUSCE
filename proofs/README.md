@@ -75,6 +75,8 @@ lists the theorems and the CPU limited check.
 [Planning/FixedLabel.lean](Planning/FixedLabel.lean) proves direct admission equivalent to search admission.
 [Planning/Revalidation.lean](Planning/Revalidation.lean) applies [Replay](Planning/Replay.lean)
 to fixed X1 labels and proves X1-T2.6 and canonical equivalence at the new root.
+[Planning/Observation.lean](Planning/Observation.lean) covers X1-T3.1 and the
+criterion for a smaller observation.
 The [coverage map](../docs/proofs/affordance-planning/x1-02-planning.md#lean-coverage)
 links the query, core agreement, queue and metering proofs.
 [Planning/BindingTests.lean](Planning/BindingTests.lean) checks allocation, aliases and filters.
@@ -100,7 +102,7 @@ LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Bindings.o
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Successors.olean Planning/Successors.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Core.olean Planning/Core.lean
 LEAN_NUM_THREADS=2 LEAN_IMPORT_WORKERS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Preservation.olean Planning/Preservation.lean
-for name in Query Goals Routes Agreement Guided Coverage Meter Guarantees Frontier Edges Work Planner PlannerTests Transport Canonical Exclusions Replay FixedLabel Revalidation
+for name in Query Goals Routes Agreement Guided Coverage Meter Guarantees Frontier Edges Work Planner PlannerTests Transport Canonical Exclusions Replay FixedLabel Revalidation Observation
 do
   LEAN_NUM_THREADS=2 LEAN_IMPORT_WORKERS=2 lake env lean -j2 \
     -o ".lake/build/lib/lean/Planning/$name.olean" "Planning/$name.lean" || break

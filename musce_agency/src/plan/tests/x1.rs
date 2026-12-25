@@ -19,6 +19,10 @@ const FULL: Limits = Limits {
     engine: u64::MAX,
 };
 
+fn observed(fx: &Fixture) -> Node<'_> {
+    Node::observed(&fx.world, fx.registry.state(), &mut Meter::new(1)).unwrap()
+}
+
 fn request<'a>(fx: &'a Fixture, root: &'a Node<'a>, guest: &'a Verdict) -> x1::Query<'a> {
     x1::Query {
         registry: &fx.registry,
@@ -91,7 +95,7 @@ fn supplied_id_matches_an_ordinary_reference_without_widening_known() {
     );
     let fx = fixture_with(vec![search]);
     let guest = Verdict::guest();
-    let node = Node::new(&fx.world);
+    let node = observed(&fx);
     let take = PartialAction::new(
         id("take"),
         vec![ParameterBinding::new(param("item"), fx.second.into())],
@@ -150,7 +154,7 @@ fn payload_is_required_typed_and_part_of_the_excluded_action() {
     );
     let fx = fixture_with(vec![say]);
     let guest = Verdict::guest();
-    let node = Node::new(&fx.world);
+    let node = observed(&fx);
     let mut q = request(&fx, &node, &guest);
     let missing = PartialAction::new(id("say"), vec![]);
     let say = |v| PartialAction::new(id("say"), vec![ParameterBinding::new(param("words"), v)]);
@@ -363,6 +367,21 @@ fn duplicate_plan_can_improve_the_price_without_using_the_cap() {
             panic!("missing heal")
         };
         assert_eq!((route.cost, stop), (price, why));
+        assert_eq!(route.predictions.len(), 1);
+        let state = fx.registry.state();
+        let mut meter = Meter::new(10000);
+        let action = &route.steps[0].action;
+        let schema = fx.registry.schema(action.affordance()).unwrap();
+        let children = state.successors(&root, schema, action, &mut meter).unwrap();
+        assert_eq!(children.len(), 2);
+        let mut cache = musce_action::state::Retention::new(state, &root);
+        let mid = cache.capture(&children[0].node, &mut meter).unwrap();
+        let high = cache.capture(&children[1].node, &mut meter).unwrap();
+        assert_ne!(mid, high);
+        assert_eq!(
+            route.predictions[0].observation,
+            if price == 4 { high } else { mid }
+        );
     };
     q.max_plans = NonZeroUsize::new(1);
     check(
@@ -374,6 +393,11 @@ fn duplicate_plan_can_improve_the_price_without_using_the_cap() {
         9,
         Stop::Cap,
     );
+    q.max_plans = None;
+    let second = PartialAction::new(id("second"), vec![]);
+    q.rules = vec![rules::ban(&second)];
+    check(&q, FULL, 4, Stop::Empty);
+    q.rules.clear();
     q.max_plans = NonZeroUsize::new(2);
     check(
         &q,
@@ -470,6 +494,14 @@ fn template_link_pins_a_newborn_and_its_defaults_feed_the_next_step() {
             panic!("missing read")
         };
         assert_eq!(route.cost, 2);
+        assert_eq!(route.predictions.len(), 2);
+        for p in &route.predictions {
+            assert_eq!(
+                p.bindings.get(StepId(0), &param("book")),
+                Some(EntityId(root.frontier()))
+            );
+            assert_eq!(p.observation.frontier(), root.frontier() + 1);
+        }
         assert_eq!(
             route.steps[1].action.inputs(),
             &[Value::Entity(EntityId(root.frontier()))]
@@ -516,7 +548,7 @@ fn improvement_errors_replace_a_published_answer() {
         }
     }
     let fx = fixture();
-    let node = Node::new(&fx.world);
+    let node = observed(&fx);
     let guest = Verdict::guest();
     let take = PartialAction::new(id("take"), vec![]);
     let mut q = request(&fx, &node, &guest);

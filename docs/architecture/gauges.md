@@ -97,7 +97,18 @@ The meter charges once per component edit checked in each candidate.
 Registration rejects a predicted component assignment on a Create result
 if the component supplies a fixed field and the template lacks its value.
 Successors repeat the check because constants can alias Create results.
-Enforcement across committed writes belongs to X1 Section 3.
+The [effect oracle](affordance-contracts.md#behavioral-oracles) checks fixed
+inputs across a commit. Each declared projection queries the entities
+carrying its component before and after the action. Compare the union of
+both sets of keys on surviving old subjects. This detects additions,
+removals, replacements and in-place edits even when every gauge stays
+equal. Births and deaths owe no preservation. Runtime enforcement remains open.
+
+A fixed projection must implement `Eq + Send + Sync + 'static` so an
+[owned prediction](agency/planner.md#retaining-predictions) can keep the
+exact value after the world borrow ends. The value must stay independent
+of later component edits. Multiple readers declaring the same projection
+share one entry per subject.
 
 ## Inventory load
 
