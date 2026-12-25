@@ -208,8 +208,9 @@ def bindingWork (α : Schema P L R V S) :=
           each (Results.tuples (fun _ => List.range' s.frontier (finish - s.frontier))
             roles (fun _ => none)) fun seed =>
             roles.length + if (roles.map fun p => (seed p).getD 0).Nodup then
-              let domain := α.provide pre seed
-              α.ordinary.length + productWork (α.ordinary.map fun p => (domain p).length) +
+              let raw := α.provide pre seed
+              let domain := restrictDomain finish raw
+              each α.ordinary (fun p => (raw p).length) + productWork (α.ordinary.map fun p => (domain p).length) +
                 each (Results.tuples domain α.ordinary seed) fun b =>
                   let η := Results.env pre b
                   formulaWork q s η pre.witnesses act.declarationFilter +

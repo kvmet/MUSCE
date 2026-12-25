@@ -192,15 +192,25 @@ def check_contracts():
     assert not accepted("fizzle", hurt, exhaustive=True)
     assert not accepted("fizzle", {"mana": "Hurt", "health": "Sound"})
 
-    def bind(step, roles, results):
+    def bind(step, roles, results, frontier):
         if set(results) != set(roles):
             raise ValueError("wrong roles")
+        if any(not 0 <= value < frontier for value in results.values()):
+            raise ValueError("unallocated result")
         return {(step, role): value for role, value in results.items()}
 
     ref = ("ref", 0, "product")
-    assert resolve(ref, bind(0, ["product"], {"product": 2})) == 2
-    assert resolve(ref, bind(0, ["product"], {"product": 3})) == 3
-    wrong = bind(0, ["scrap"], {"scrap": 2}) | bind(1, ["product"], {"product": 2})
+    assert resolve(ref, bind(0, ["product"], {"product": 2}, 3)) == 2
+    assert resolve(ref, bind(0, ["product"], {"product": 3}, 4)) == 3
+    assert resolve(ref, bind(0, ["product", "born"], {"product": 3, "born": 3}, 4)) == 3
+    for value in (3, 4):
+        try:
+            bind(0, ["product"], {"product": value}, 3)
+        except ValueError as error:
+            assert str(error) == "unallocated result"
+        else:
+            raise AssertionError("a later allocation validated an earlier result")
+    wrong = bind(0, ["scrap"], {"scrap": 2}, 3) | bind(1, ["product"], {"product": 2}, 4)
     try:
         resolve(ref, wrong)
     except KeyError as error:
@@ -208,7 +218,7 @@ def check_contracts():
     else:
         raise AssertionError("a different occurrence or role supplied product")
     try:
-        bind(0, ["product"], {})
+        bind(0, ["product"], {}, 3)
     except ValueError as error:
         assert str(error) == "wrong roles"
     else:

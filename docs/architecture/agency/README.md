@@ -155,8 +155,8 @@ a contract violation, reported as an error. A contested failure triggers
 replanning from live state. A perform error stops the pursuit without replanning.
 [Direct predictions](../affordance-contracts.md#modeled-state) can bind
 ordinary results from app candidates. Layer 0 admits guarantees alone and requires Create for every result.
-X1 also searches over intent, ordinary results and templates. Both planners
-exclude opaque affordances.
+X1 searches over intent, ordinary results and templates and supports
+[fixed-label replay](planner.md#revalidating-a-fixed-sequence). Both planners exclude opaque affordances.
 A completed search with no route lets a drive give up a goal. Exhaustion
 and the replan limit report separate outcomes.
 

@@ -42,6 +42,87 @@ impl<'q> Validated<'_, 'q> {
             .map_err(evaluation)
     }
 
+    pub(super) fn admission(
+        &self,
+        from: &Point<'q>,
+        schema: &AffordanceSchema,
+        label: &Label,
+        action: &Action,
+        meter: &mut Meter,
+    ) -> Planned<Option<bool>> {
+        let q = self.query;
+        let node = &from.node;
+        if q.registry
+            .blocked_before_guards(schema, action, q.verdict, node, meter)
+            .map_err(evaluation)?
+            .is_some()
+        {
+            return Ok(None);
+        }
+        for excluded in &q.excluded {
+            meter.charge()?;
+            if action == excluded {
+                return Ok(None);
+            }
+        }
+        if q.registry
+            .blocked_by_guards(schema, action, node, q.witness, meter)
+            .map_err(evaluation)?
+            .is_some()
+        {
+            return Ok(None);
+        }
+        for rule in &self.rules {
+            if self.matches(rule, action, node, meter)? {
+                return Ok(None);
+            }
+        }
+        let incoming = match &self.perform {
+            None => false,
+            Some(request) => self.matches(request, action, node, meter)?,
+        };
+        if !label.payload.is_empty() && !incoming {
+            return Ok(None);
+        }
+        Ok(Some(incoming))
+    }
+
+    pub(super) fn successors(
+        &self,
+        from: &Point<'q>,
+        schema: &AffordanceSchema,
+        label: &Label,
+        action: &Action,
+        meter: &mut Meter,
+        mut emit: impl FnMut(Point<'q>, ActionResults, bool, &mut Meter) -> Planned<ControlFlow<()>>,
+    ) -> Planned<()> {
+        let q = self.query;
+        let node = &from.node;
+        let Some(incoming) = self.admission(from, schema, label, action, meter)? else {
+            return Ok(());
+        };
+        let request = q.results.get(schema.id()).copied().unwrap_or_default();
+        let mut outcome = Ok(());
+        let _ = q
+            .registry
+            .state()
+            .visit_successors(node, schema, action, request, meter, |s, meter| {
+                let child = || -> Planned<ControlFlow<()>> {
+                    let (point, results) = child_point(from, label.planned.step, s, meter)?;
+                    emit(point, results, incoming, meter)
+                };
+                match child() {
+                    Ok(flow) => flow,
+                    Err(e) => {
+                        outcome = Err(e);
+                        ControlFlow::Break(())
+                    }
+                }
+            })
+            .map_err(successor_error)?;
+        outcome
+    }
+
     fn visit(
         &self,
         from: &Entry<'q>,
@@ -52,93 +133,42 @@ impl<'q> Validated<'_, 'q> {
         file: &mut impl FnMut(Entry<'q>, &mut Meter) -> Planned<()>,
     ) -> Planned<()> {
         let q = self.query;
-        let node = &from.point.node;
-        if q.registry
-            .blocked_before_guards(schema, &action, q.verdict, node, meter)
-            .map_err(evaluation)?
-            .is_some()
-        {
-            return Ok(());
-        }
-        for excluded in &q.excluded {
-            meter.charge()?;
-            if action == *excluded {
-                return Ok(());
-            }
-        }
-        if q.registry
-            .blocked_by_guards(schema, &action, node, q.witness, meter)
-            .map_err(evaluation)?
-            .is_some()
-        {
-            return Ok(());
-        }
-        for rule in &self.rules {
-            if self.matches(rule, &action, node, meter)? {
-                return Ok(());
-            }
-        }
-        let incoming = match &self.perform {
-            None => false,
-            Some(request) => self.matches(request, &action, node, meter)?,
-        };
-        if !label.payload.is_empty() && !incoming {
-            return Ok(());
-        }
-        let request = q.results.get(schema.id()).copied().unwrap_or_default();
-        let mut outcome = Ok(());
-        let _ = q
-            .registry
-            .state()
-            .visit_successors(node, schema, &action, request, meter, |s, meter| {
-                let child = || -> Planned<()> {
-                    meter.charge()?;
-                    let mut bindings = from.point.bindings.clone();
-                    bindings.record(label.planned.step, &s.results);
-                    let point = Point {
-                        node: s.node,
-                        bindings,
-                    };
-                    meter.charge()?;
-                    let weight = q
-                        .costs
-                        .weight(q.snapshot, &from.route.steps, &label, &from.point, &point)
-                        .map_err(|reason| Abort::Error(PlanError::Callback(reason)))?;
-                    meter.charge()?;
-                    let cost = from
-                        .route
-                        .cost
-                        .checked_add(weight)
-                        .ok_or(Abort::Error(PlanError::CostOverflow))?;
-                    meter.charge_n(from.route.steps.len() as u64)?;
-                    let mut steps = from.route.steps.clone();
-                    steps.push(Step {
-                        label: label.clone(),
-                        action: action.clone(),
-                        results: s.results,
-                    });
-                    file(
-                        Entry {
-                            point,
-                            route: Route { steps, cost },
-                            incoming,
-                        },
-                        meter,
-                    )
-                };
-                match child() {
-                    Ok(()) => ControlFlow::Continue(()),
-                    Err(e) => {
-                        outcome = Err(e);
-                        ControlFlow::Break(())
-                    }
-                }
-            })
-            .map_err(|abort| match abort {
-                Abort::Error(e) => Abort::Error(PlanError::Successor(e)),
-                Abort::Exhausted => Abort::Exhausted,
-            })?;
-        outcome
+        self.successors(
+            &from.point,
+            schema,
+            &label,
+            &action,
+            meter,
+            |point, results, incoming, meter| {
+                meter.charge()?;
+                let weight = q
+                    .costs
+                    .weight(q.snapshot, &from.route.steps, &label, &from.point, &point)
+                    .map_err(|reason| Abort::Error(PlanError::Callback(reason)))?;
+                meter.charge()?;
+                let cost = from
+                    .route
+                    .cost
+                    .checked_add(weight)
+                    .ok_or(Abort::Error(PlanError::CostOverflow))?;
+                meter.charge_n(from.route.steps.len() as u64)?;
+                let mut steps = from.route.steps.clone();
+                steps.push(Step {
+                    label: label.clone(),
+                    action: action.clone(),
+                    results,
+                });
+                file(
+                    Entry {
+                        point,
+                        route: Route { steps, cost },
+                        incoming,
+                    },
+                    meter,
+                )?;
+                Ok(ControlFlow::Continue(()))
+            },
+        )
     }
 
     pub(super) fn expand(
@@ -226,5 +256,32 @@ impl<'q> Validated<'_, 'q> {
             }
         }
         Ok(())
+    }
+}
+
+pub(super) fn child_point<'q>(
+    from: &Point<'q>,
+    step: StepId,
+    s: musce_action::state::Successor<'q>,
+    meter: &mut Meter,
+) -> Planned<(Point<'q>, ActionResults)> {
+    meter.charge_n(from.bindings.0.len() as u64)?;
+    meter.charge_n(s.results.bindings().len() as u64)?;
+    meter.charge()?;
+    let mut bindings = from.bindings.clone();
+    bindings.record(step, &s.results);
+    let point = Point {
+        node: s.node,
+        bindings,
+    };
+    Ok((point, s.results))
+}
+
+pub(super) fn successor_error(
+    abort: Abort<musce_action::state::SuccessorError>,
+) -> Abort<PlanError> {
+    match abort {
+        Abort::Error(e) => Abort::Error(PlanError::Successor(e)),
+        Abort::Exhausted => Abort::Exhausted,
     }
 }

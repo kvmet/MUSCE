@@ -78,13 +78,14 @@ impl Constraints {
             .is_some_and(|old| old != direction);
     }
 
-    pub(super) fn expand<'w>(
+    pub(super) async fn expand<'w>(
         &self,
         state: &StateRegistry,
         parent: &Node<'w>,
         mut child: Node<'w>,
         meter: &mut Meter,
-        mut emit: impl FnMut(Node<'w>, &mut Meter) -> ControlFlow<()>,
+        results: &ActionResults,
+        sink: &mut Sink<'_, 'w>,
     ) -> Charged<ControlFlow<()>> {
         let mut choices = Vec::new();
         let mut derived = Vec::new();
@@ -138,7 +139,15 @@ impl Constraints {
         }
         if choices.is_empty() && derived.is_empty() {
             meter.charge()?;
-            return Ok(emit(child, meter));
+            return Ok(sink
+                .emit(
+                    Successor {
+                        node: child,
+                        results: results.clone(),
+                    },
+                    meter,
+                )
+                .await);
         }
         loop {
             meter.charge()?;
@@ -157,7 +166,17 @@ impl Constraints {
             }
             if valid {
                 meter.charge()?;
-                if emit(child.clone(), meter).is_break() {
+                if sink
+                    .emit(
+                        Successor {
+                            node: child.clone(),
+                            results: results.clone(),
+                        },
+                        meter,
+                    )
+                    .await
+                    .is_break()
+                {
                     return Ok(ControlFlow::Break(()));
                 }
             }

@@ -235,6 +235,12 @@ def check_allocation():
                               sorted(set(births) - set(canonical))))
             assert {rename.get(i, i) for i in range(7)} == set(range(7))
             assert all(rename.get(i, i) == i for i in range(frontier))
+            # Actual bindings and ordinary aliases of these births survive compaction.
+            compact = frontier + slots
+            for item in (*range(frontier), *births):
+                assert item < final and rename.get(item, item) < compact
+            for item in temporary:
+                assert item < final and rename.get(item, item) >= compact
             for role, owner in enumerate(births):
                 masses = dict(zip(births, range(1, slots + 1)))
                 moved = {rename[i]: mass for i, mass in masses.items()}

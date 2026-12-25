@@ -22,6 +22,26 @@ fn action(schema: &AffordanceSchema, fx: &Fixture) -> Action {
     Action::new(schema.id().clone(), fx.ids[0], vec![])
 }
 
+#[test]
+fn polling_the_last_successor_still_costs_a_unit() {
+    let fx = fixture([None; 3], [None; 3], false);
+    let schema = schema(0, vec![]);
+    let mut cursor = fx.state.successor_cursor(
+        Node::new(&fx.world),
+        &schema,
+        action(&schema, &fx),
+        ResultRequest::default(),
+    );
+    assert!(cursor.next(&mut Meter::new(100)).unwrap().is_some());
+    assert!(matches!(
+        cursor.next(&mut Meter::new(0)),
+        Err(Abort::Exhausted)
+    ));
+    let mut last = Meter::new(1);
+    assert!(cursor.next(&mut last).unwrap().is_none());
+    assert_eq!(last.remaining(), 0);
+}
+
 struct Options(Vec<EntityId>);
 
 impl ResultCandidates for Options {
@@ -90,14 +110,7 @@ fn mixed_bindings_allow_aliases_and_apply_both_filters_before_effects() {
     assert!(flow.is_continue());
     assert_eq!(
         pairs,
-        [
-            (actor, dead),
-            (actor, future),
-            (actor, born),
-            (other, dead),
-            (other, future),
-            (other, born)
-        ]
+        [(actor, dead), (actor, born), (other, dead), (other, born)]
     );
 }
 

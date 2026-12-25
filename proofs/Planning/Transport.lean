@@ -191,6 +191,12 @@ def FixedGoal : Prop :=
   | .state bs _ c => (∀ i, σ (bs i) = bs i) ∧ FixedCondition σ c
   | .perform _ fixed _ c => (∀ pe ∈ fixed, σ pe.2 = pe.2) ∧ FixedCondition σ c
 
+def assignment (q : Query A P L R V F S) (x : Action A) (b : Results.Binding P) : Env P :=
+  ⟨q.actor, (env q x.schema x.values).inputVal, fun p => (b p).getD 0⟩
+
+def edits (q : Query A P L R V F S) (s : Scene R A P F S) (l : Label A P) (x : Action A)
+    (b : Results.Binding P) := patch (step q l x) s (assignment q x b)
+
 structure Laws (field : (c : C) → F c → F c) : Prop where
   zero : σ 0 = 0
   upper : ∀ e, maxIdentity ≤ e → σ e = e
@@ -215,10 +221,17 @@ structure Laws (field : (c : C) → F c → F c) : Prop where
     let r := q.model.readers
     r.run g (σ e) (r.gather g (q.model.base (view q.model b) g) (σ e) v) =
       r.run g e (r.gather g (q.model.base (view q.model a) g) e u)
-  provider : ∀ a b, Renaming q σ field a b → ∀ (l : Label A P) (x : Action A) seed p e,
+  provider : ∀ (s t : Scene R A P F S), Renaming q σ field s.node t.node →
+    FrontierAt t.frontier t.node.core → q.root.frontier ≤ t.frontier → t.frontier ≤ s.frontier →
+    ∀ l x b finish core, let d := edits q s l x b
+    allowed q t l (act σ x) → (step q l x).prediction.exact b →
+    d.certified q.model.native s.frontier finish core →
+    d.slots.map σ = List.range' t.frontier d.slots.length →
     let α := q.schemas x.schema
-    let pre := fun node y => predecessor q.model (step q l y) (⟨node, 0, []⟩ : Scene R A P F S)
-    e ∈ α.provide (pre a x) seed p → σ e ∈ α.provide (pre b (act σ x)) (bind σ seed) p
+    let seed := seedOf (step q l x) b
+    ∀ p ∈ α.ordinary, ∀ e ∈ α.provide (predecessor q.model (step q l x) s) seed p,
+      e < finish → σ e ∈ α.provide (predecessor q.model (step q l (act σ x)) t) (bind σ seed) p ∧
+        σ e < t.frontier + d.slots.length
 
 variable {q σ} {field : (c : C) → F c → F c} (h : Laws q σ field)
 include h
@@ -378,9 +391,6 @@ theorem allow {s t : Scene R A P F S} (ren : Renaming q σ field s.node t.node)
 
 
 
-def assignment (q : Query A P L R V F S) (x : Action A) (b : Results.Binding P) : Env P :=
-  ⟨q.actor, (env q x.schema x.values).inputVal, fun p => (b p).getD 0⟩
-
 theorem assignment_move (x : Action A) (b : Results.Binding P) :
     assignment q (act σ x) (bind σ b) = (assignment q x b).map σ := by
   rw [assignment, env_act h, assignment]
@@ -388,9 +398,6 @@ theorem assignment_move (x : Action A) (b : Results.Binding P) :
   congr 1
   funext p
   cases hp : b p <;> simp [bind, hp, h.zero]
-
-def edits (q : Query A P L R V F S) (s : Scene R A P F S) (l : Label A P) (x : Action A)
-    (b : Results.Binding P) := patch (step q l x) s (assignment q x b)
 
 theorem edits_move {s t : Scene R A P F S} (ren : Renaming q σ field s.node t.node)
     (l : Label A P) (x : Action A) (b : Results.Binding P) :
@@ -426,23 +433,6 @@ theorem filters {s t : Scene R A P F S} (ren : Renaming q σ field s.node t.node
   change satisfies q t (assignment q (act σ x) (bind σ b)) c
   rw [assignment_move h]
   exact (condition h ren fixed (assignment q x b)).mpr ok
-
-theorem offers {s t : Scene R A P F S} (ren : Renaming q σ field s.node t.node)
-    (l : Label A P) (x : Action A) (b : Results.Binding P)
-    (ok : offered (step q l x) (predecessor q.model (step q l x) s)
-      (q.schemas x.schema).ordinary (q.schemas x.schema).provide b) :
-    offered (step q l (act σ x)) (predecessor q.model (step q l (act σ x)) t)
-      (q.schemas x.schema).ordinary (q.schemas x.schema).provide (bind σ b) := by
-  intro p hp
-  obtain ⟨e, he, hb⟩ := ok p hp
-  have seed : seedOf (step q l (act σ x)) (bind σ b) = bind σ (seedOf (step q l x) b) := by
-    funext j
-    change seedOf (step q l x) (bind σ b) j = _
-    simp only [seedOf, bind]
-    split <;> rfl
-  rw [seed]
-  exact ⟨σ e, h.provider _ _ ren l x _ p e he, by simp [bind, hb]⟩
-
 
 theorem frame_move {s t : Scene R A P F S} (ren : Renaming q σ field s.node t.node)
     (l : Label A P) (x : Action A) (b : Results.Binding P) (a : Node R F S)

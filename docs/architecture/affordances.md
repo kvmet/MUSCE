@@ -61,12 +61,12 @@ struct ActionResults {
 }
 ```
 
-`Contract` holds guarantees, intent, named outcomes and the exhaustive flag.
-Each part lists its roles and effects. Guarantees are always active. Add
-intent for prediction or the selected row at resolution. The committed
-bindings must cover exactly the active roles. A planned `ResultRef` names
-a step and a role. Only Entity roles enter planning. Text and Symbol results
-remain available to handlers, narration and disclosure policy.
+`Contract` lists roles and effects for guarantees, intent and named outcomes.
+Prediction combines guarantees with intent. Resolution combines guarantees
+with the selected outcome. The exhaustive flag requires a listed outcome.
+A commit binds exactly the active roles. An undeclared role is an error.
+Entity results must precede the post-action frontier. Only Entity results
+can enter plans through a `ResultRef` naming the step and role.
 
 The host sends only bound, public, visible results, in declaration order.
 The outcome ID stays inside the engine and app.

@@ -147,7 +147,7 @@ impl<'q> Query<'q> {
         }
         let contract = schema.contract();
         let active = contract.prediction();
-        for id in active.roles() {
+        for id in schema.predicted_roles() {
             meter.charge()?;
             if !schema
                 .parameter(id)

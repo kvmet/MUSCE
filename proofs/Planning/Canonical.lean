@@ -19,7 +19,7 @@ def block (p : Point q) (l : Label A P) (r : Point q) (ids : List Entity) : Prop
   let t := scene q r
   ∃ x b, ((∀ e ∈ s.trace, e.1.affordance.2 = []) ∧ allowed q s l x ∧
     pinned (step q l x) q.model.native) ∧ (requested q s x ↔ r.incoming) ∧
-    predicts q.model (step q l x) s t ∧
+    within (q.schemas x.schema).ordinary t ∧ predicts q.model (step q l x) s t ∧
     t.trace = s.trace ++ [(l, b)] ∧
     offered (step q l x) (predecessor q.model (step q l x) s)
       (q.schemas x.schema).ordinary (q.schemas x.schema).provide b ∧
@@ -31,14 +31,14 @@ def canonical (p : Point q) (l : Label A P) (r : Point q) : Prop :=
 theorem block_iff (p : Point q) (l : Label A P) (r : Point q) :
     edge q p l r ↔ ∃ ids, block q p l r ids := by
   constructor
-  · rintro ⟨x, ok, hit, pred, b, ext, provider⟩
-    exact ⟨_, x, b, ok, hit, pred, ext, provider, rfl⟩
-  · rintro ⟨_, x, b, ok, hit, pred, ext, provider, _⟩
-    exact ⟨x, ok, hit, pred, b, ext, provider⟩
+  · rintro ⟨x, ok, hit, below, pred, b, ext, provider⟩
+    exact ⟨_, x, b, ok, hit, below, pred, ext, provider, rfl⟩
+  · rintro ⟨_, x, b, ok, hit, below, pred, ext, provider, _⟩
+    exact ⟨x, ok, hit, below, pred, b, ext, provider⟩
 
 theorem bounded {p r : Point q} {l ids} (ok : block q p l r ids) :
     ids.Nodup ∧ front q p ≤ front q r ∧ ∀ e ∈ ids, front q p ≤ e ∧ e < front q r := by
-  obtain ⟨x, b, _, _, ⟨c, _, _, _, _, _, cert, _, trace⟩, ext, _, rfl⟩ := ok
+  obtain ⟨x, b, _, _, _, ⟨c, _, _, _, _, _, cert, _, trace⟩, ext, _, rfl⟩ := ok
   have same : c = b := by simpa [step] using trace.symm.trans ext
   subst c
   exact ⟨List.nodup_dedup _, cert.2.1.1, fun e he =>
@@ -51,6 +51,7 @@ structure Related (p t : Point q) : Prop where
   trace : (scene q t).trace = history σ (scene q p).trace
   hit : t.incoming = p.incoming
   le : front q t ≤ front q p
+  floor : q.root.frontier ≤ front q t
 
 variable {q σ field}
 
@@ -73,7 +74,7 @@ theorem compact_edge (reg : Registered q) (h : Laws q σ field)
     (ok : block q p l r ids)
     (order : ids.map σ = List.range' (front q t) ids.length) :
     ∃ u, Related q σ field r u ∧ canonical q t l u ∧ front q u = front q t + ids.length := by
-  obtain ⟨x, b, ⟨terminal, allowedX, pin⟩, hit, ⟨c, exactB, valid, decl, req, links, cert, fr, tr⟩,
+  obtain ⟨x, b, ⟨terminal, allowedX, pin⟩, hit, below, ⟨c, exactB, valid, decl, req, links, cert, fr, tr⟩,
     ext, offeredB, rfl⟩ := ok
   have same : c = b := by simpa [step] using tr.symm.trans ext
   subst c
@@ -125,16 +126,41 @@ theorem compact_edge (reg : Registered q) (h : Laws q σ field)
       rw [← eq] at frame
       exact frame
   have frontier : front q u = front q t + d.slots.length := parts.2.1
-  refine ⟨u, ⟨same_node (moved q σ field z.node) parts.1, ?_, rfl, frontier.le.trans le⟩,
+  have movedDomain (i : P) (hi : i ∈ (q.schemas x.schema).ordinary) :
+      ∃ e, b i = some e ∧ σ e ∈ (q.schemas x.schema).provide
+        (predecessor q.model (step q l (act σ x)) a) (bind σ (seedOf (step q l x) b)) i ∧
+        σ e < a.frontier + d.slots.length := by
+    obtain ⟨e, mem, eq⟩ := offeredB i hi
+    have small := (within_iff _ ext).mp below i hi e eq
+    have transfer := h.provider s a rel.node pre.frontier rel.floor rel.le l x b _ _
+      (allow h rel.node rel.trace allowedX) exactB cert0 order i hi e mem small
+    exact Exists.intro e (And.intro eq transfer)
+  refine ⟨u, ⟨same_node (moved q σ field z.node) parts.1, ?_, rfl, frontier.le.trans le,
+    rel.floor.trans ((Nat.le_add_right _ _).trans frontier.ge)⟩,
     ⟨d.slots.length, frontier, act σ x, bind σ b, ⟨?_, allow h rel.node rel.trace allowedX, pin⟩,
-      (request h rel.node x).trans hit, (equivalent q.model _ rfl obs).mpr predict,
-      parts.2.2, offers h rel.node l x b offeredB, ?_⟩, frontier⟩
+      (request h rel.node x).trans hit, ?_, (equivalent q.model _ rfl obs).mpr predict,
+      parts.2.2, ?_, ?_⟩, frontier⟩
   · rw [parts.2.2, ext]
     simp only [y, a, rel.trace, history, List.map_append, List.map_cons, List.map_nil]
   · rw [rel.trace]
     intro e he
     obtain ⟨v, hv, rfl⟩ := List.mem_map.mp he
     exact terminal v hv
+  · apply (within_iff _ (show (scene q u).trace = a.trace ++ [(l, bind σ b)] from parts.2.2)).mpr
+    intro i hi e he
+    obtain ⟨v, hv, _, lt⟩ := movedDomain i hi
+    simp only [bind, hv, Option.map_some, Option.some.injEq] at he
+    rw [← he, parts.2.1]
+    exact lt
+  · intro i hi
+    obtain ⟨e, eq, mem, _⟩ := movedDomain i hi
+    have seed : seedOf (step q l (act σ x)) (bind σ b) = bind σ (seedOf (step q l x) b) := by
+      funext j
+      change seedOf (step q l x) (bind σ b) j = _
+      simp only [seedOf, bind]
+      split <;> rfl
+    rw [seed]
+    exact ⟨σ e, mem, by simp [bind, eq]⟩
   · rw [edits_move h rel.node, Patch.slots_move]
     exact order.symm
 
@@ -236,7 +262,7 @@ theorem x1_t2_4 (reg : Registered q) (inv : Invariant q price)
         exact he.elim lo.not_gt (hi.trans_le cap).not_ge
     obtain ⟨field, laws, stable⟩ := inv σ fixed
     have related : Related q σ field root root := by
-      refine ⟨?_, ?_, rfl, Nat.le_refl _⟩
+      refine ⟨?_, ?_, rfl, Nat.le_refl _, init.ge⟩
       · apply same_node _ obs.1
         have eq := obs.1
         have core : (scene q root).node.core = q.root.node.core := congrArg View.core eq

@@ -118,15 +118,7 @@ pub(crate) fn validate_result_constraint(
     schema: &AffordanceSchema,
     state: &StateRegistry,
 ) -> Result<(), String> {
-    let active = schema.contract().prediction();
-    if !active.roles().any(|p| {
-        schema
-            .parameter(p)
-            .is_some_and(|role| role.sort() == &ValueSort::Entity)
-            && !active
-                .effects()
-                .any(|e| matches!(e, crate::schema::Effect::Create {result} if result == p))
-    }) {
+    if !schema.has_ordinary_entity {
         return Err("a prediction filter requires an ordinary Entity result".into());
     }
     validate_conditions(formula, schema, state, true)
@@ -284,13 +276,7 @@ fn term_sort(
             let parameter = schema
                 .parameter(id)
                 .ok_or_else(|| format!("undeclared result {id}"))?;
-            if matches!(scope, TermScope::Prediction(_))
-                && !schema
-                    .contract()
-                    .prediction()
-                    .roles()
-                    .any(|role| role == id)
-            {
+            if matches!(scope, TermScope::Prediction(_)) && !schema.predicts(id) {
                 return Err(format!("result {id} is outside the prediction"));
             }
             if parameter.mode() != ParameterMode::Result {

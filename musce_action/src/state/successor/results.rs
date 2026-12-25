@@ -18,7 +18,8 @@ pub struct CandidateContext<'a> {
 pub type Candidates<'a> = Box<dyn Iterator<Item = Result<EntityId, EvaluationError>> + 'a>;
 
 pub trait ResultCandidates {
-    /// Provide a finite, deterministic stream for this role. An empty stream excludes the action.
+    /// Supply a finite deterministic stream. Only IDs below the post-action frontier
+    /// qualify. X1 canonical allocation requires this domain to survive compaction.
     fn candidates<'a>(&'a self, ctx: CandidateContext<'a>) -> Candidates<'a>;
 }
 
@@ -45,6 +46,7 @@ impl Default for ResultRequest<'_> {
 struct Domain<'a> {
     role: &'a ParameterId,
     stream: std::iter::Fuse<Candidates<'a>>,
+    frontier: u64,
     seen: HashSet<EntityId>,
     values: Vec<EntityId>,
     at: usize,
@@ -61,7 +63,7 @@ impl Domain<'_> {
                 return Ok(None);
             };
             let id = value.map_err(evaluation_error)?;
-            if self.seen.insert(id) {
+            if id.0 < self.frontier && self.seen.insert(id) {
                 self.values.push(id);
                 return Ok(Some(id));
             }
@@ -79,15 +81,14 @@ impl StateRegistry {
         crate::perform::validate_result_constraint(formula, schema, self)
     }
 
-    /// Visit predictions for an applicable action. Break stops all nested choices immediately.
-    pub fn visit_successors<'w>(
+    pub(super) async fn enumerate<'w>(
         &self,
         node: &Node<'w>,
         schema: &AffordanceSchema,
         action: &Action,
         request: ResultRequest<'_>,
         meter: &mut Meter,
-        mut emit: impl FnMut(Successor<'w>, &mut Meter) -> ControlFlow<()>,
+        sink: &mut Sink<'_, 'w>,
     ) -> Charged<ControlFlow<()>> {
         let prediction = Prediction {
             state: self,
@@ -97,10 +98,10 @@ impl StateRegistry {
         };
         let created = creation_order(schema, meter)?;
         let mut ordinary = Vec::new();
-        let active = schema.contract().prediction();
-        for role in active.roles() {
+        let births: HashSet<_> = created.iter().copied().collect();
+        for role in schema.predicted_roles() {
             meter.charge()?;
-            if !created.contains(&role) {
+            if !births.contains(role) {
                 if !schema
                     .parameter(role)
                     .is_some_and(|p| p.sort() == &ValueSort::Entity)
@@ -128,7 +129,7 @@ impl StateRegistry {
                 .collect(),
         );
         if ordinary.is_empty() {
-            return prediction.expand(base, &born, &seed, meter, &mut emit);
+            return prediction.expand(base, &born, &seed, meter, sink).await;
         }
         let Some(provider) = request.candidates else {
             return Ok(ControlFlow::Continue(()));
@@ -147,53 +148,44 @@ impl StateRegistry {
             domains.push(Domain {
                 role,
                 stream: provider.candidates(ctx).fuse(),
+                frontier: base.frontier(),
                 seen: HashSet::new(),
                 values: Vec::new(),
                 at: 0,
             });
         }
-        visit_tuples(&mut domains, &seed, meter, |outcome, meter| {
-            if !prediction.accepts(outcome, constraints, request.witnesses, meter)? {
+        let mut bindings = seed.bindings().clone();
+        let mut depth = 0;
+        loop {
+            meter.charge()?;
+            if let Some(domain) = domains.get_mut(depth) {
+                if let Some(id) = domain.current(meter)? {
+                    bindings.insert(domain.role.clone(), Value::Entity(id));
+                    depth += 1;
+                    continue;
+                }
+                if domain.values.is_empty() {
+                    return Ok(ControlFlow::Continue(()));
+                }
+                domain.at = 0;
+            } else {
+                let outcome = ActionResults::new(bindings.clone());
+                if prediction.accepts(&outcome, constraints, request.witnesses, meter)?
+                    && prediction
+                        .expand(base.clone(), &born, &outcome, meter, sink)
+                        .await?
+                        .is_break()
+                {
+                    return Ok(ControlFlow::Break(()));
+                }
+            }
+            if depth == 0 {
                 return Ok(ControlFlow::Continue(()));
             }
-            prediction.expand(base.clone(), &born, outcome, meter, &mut emit)
-        })
-    }
-}
-
-fn visit_tuples(
-    domains: &mut [Domain<'_>],
-    seed: &ActionResults,
-    meter: &mut Meter,
-    mut visit: impl FnMut(&ActionResults, &mut Meter) -> Charged<ControlFlow<()>>,
-) -> Charged<ControlFlow<()>> {
-    let mut bindings = seed.bindings().clone();
-    let mut depth = 0;
-    loop {
-        meter.charge()?;
-        if let Some(domain) = domains.get_mut(depth) {
-            if let Some(id) = domain.current(meter)? {
-                bindings.insert(domain.role.clone(), Value::Entity(id));
-                depth += 1;
-                continue;
-            }
-            if domain.values.is_empty() {
-                return Ok(ControlFlow::Continue(()));
-            }
-            domain.at = 0;
-        } else {
-            let outcome = ActionResults::new(bindings.clone());
-            let flow = visit(&outcome, meter)?;
-            if flow.is_break() {
-                return Ok(flow);
-            }
+            meter.charge()?;
+            depth -= 1;
+            domains[depth].at += 1;
         }
-        if depth == 0 {
-            return Ok(ControlFlow::Continue(()));
-        }
-        meter.charge()?;
-        depth -= 1;
-        domains[depth].at += 1;
     }
 }
 

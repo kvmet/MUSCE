@@ -1,4 +1,5 @@
 import Planning.Goals
+import Planning.Frontier
 import Planning.Routes
 
 /-! X1-D2.5 and X1-D2.6. Only observable endpoints enter the search graph. -/
@@ -86,7 +87,7 @@ theorem scope (reg : Registered q) (ok : validate q) (l : Label A P) (x : Action
 
 noncomputable def post (p : Point q) (l : Label A P) (x : Action A) :=
   let α := q.schemas x.schema
-  successors q.model (step q l x) (Point.scene q p) q.vocab α.ordinary α.provide
+  restrictedSuccessors q.model (step q l x) (Point.scene q p) q.vocab α.ordinary α.provide
 
 theorem frame (p : Point q) (l : Label A P) (x : Action A) {t} (h : t ∈ post q p l x)
     (reg : Registered q) (ok : validate q) (member : (l, x) ∈ admitted q (Point.scene q p)) :
@@ -96,7 +97,7 @@ theorem frame (p : Point q) (l : Label A P) (x : Action A) {t} (h : t ∈ post q
     successor_preserves q.model (step q l x) (Point.scene q p) q.vocab _ _
       (scope q reg ok l x) (reg.assigned l x) pre.frame
       (reg.bounded ok _ pre l x member) (Check.all_cons.mp reg.nativeKinds).1
-      reg.aliases h
+      reg.aliases ((restricted_iff _ _ _ _ _ _ (reg.nodup x.schema) t).mp h).1
   exact ⟨inputs, coherent, frontier⟩
 
 noncomputable def edges (reg : Registered q) (ok : validate q) (p : Point q) :
@@ -113,7 +114,7 @@ noncomputable def edge (p : Point q) (l : Label A P) (r : Point q) : Prop :=
   let t := Point.scene q r
   ∃ x, ((∀ e ∈ s.trace, e.1.affordance.2 = []) ∧ allowed q s l x ∧
     pinned (step q l x) q.model.native) ∧ (requested q s x ↔ r.incoming) ∧
-    predicts q.model (step q l x) s t ∧
+    within (q.schemas x.schema).ordinary t ∧ predicts q.model (step q l x) s t ∧
     ∃ b, t.trace = s.trace ++ [(l, b)] ∧
       offered (step q l x) (predecessor q.model (step q l x) s)
         (q.schemas x.schema).ordinary (q.schemas x.schema).provide b
@@ -147,18 +148,21 @@ theorem edges_exact (reg : Registered q) (ok : validate q) (p : Point q) (l : La
   have exactPost (x : Action A) (h : (l, x) ∈ admitted q s) :=
     successors_exact q.model (step q l x) s q.vocab _ _ (scope q reg ok l x) (reg.assigned l x)
       pre.frame (reg.bounded ok s pre l x h) t
+  have restricted (x : Action A) := restricted_observable q.model (step q l x) s q.vocab _
+    (q.schemas x.schema).provide (reg.nodup x.schema) t
   rw [edges, List.mem_flatMap]
   constructor
   · rintro ⟨⟨⟨a, x⟩, ready⟩, _, mem⟩
     obtain ⟨⟨u, hu⟩, _, eq⟩ := List.mem_map.mp mem
     obtain ⟨rfl, same⟩ := Prod.mk.inj eq
     obtain ⟨obs, hit⟩ := (point_eq q r _ _ _).mp same
+    obtain ⟨mem, small⟩ := (restricted x).mp (List.mem_map.mpr ⟨u, hu, obs⟩)
     exact ⟨x, (admitted_iff q ok s _ x).mp ready, (request_iff q s ok x).symm.trans (by rw [hit]),
-      (exactPost x ready).mp (List.mem_map.mpr ⟨u, hu, obs⟩)⟩
-  · rintro ⟨x, ready, hit, valid⟩
+      small, (exactPost x ready).mp mem⟩
+  · rintro ⟨x, ready, hit, below, valid⟩
     have ready := (admitted_iff q ok s l x).mpr ready
     have hit := Bool.eq_iff_iff.mpr ((request_iff q s ok x).trans hit)
-    obtain ⟨u, hu, obs⟩ := List.mem_map.mp ((exactPost x ready).mpr valid)
+    obtain ⟨u, hu, obs⟩ := List.mem_map.mp ((restricted x).mpr ⟨(exactPost x ready).mpr valid, below⟩)
     refine ⟨⟨(l, x), ready⟩, List.mem_attach _ _, List.mem_map.mpr ⟨⟨u, hu⟩, List.mem_attach _ _, ?_⟩⟩
     exact Prod.ext rfl ((point_eq q r u (frame q p l x hu reg ok ready) _).mpr ⟨obs, hit⟩)
 

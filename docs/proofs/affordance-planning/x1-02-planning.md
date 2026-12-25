@@ -1,7 +1,7 @@
 # X1 Section 2. Action goals and bounded planning
 
 > Status: Reviewed on paper, in Lean and in Rust through X1-T2.4.
-> Canonical allocation depends on the app's callback laws.
+> The post-action frontier check and its transport premise await review.
 
 Use the [predictions](x1-02-transitions.md) over [X1 state](x1-01-state-and-evaluation.md).
 The reference objective remains a cheapest modeled route within the horizon.
@@ -153,7 +153,7 @@ plan keys and predicted costs. It need not preserve order or work to cutoff.
    providers, result filters, templates, fixed data, readers, exclusions
    and callback context in the initial frontier check. Keep payloads fixed.
 2. Under the core permutations and frontier compaction, renaming must
-   preserve ordinary candidate membership and both result filters.
+   preserve membership after the frontier cutoff and both result filters.
    Template expansion, fixed fields, membership and readers commute with renaming.
    Transport Entity fields as identities. Keep gauge and value IDs fixed.
 3. The weight on corresponding modeled pairs is invariant under that
@@ -192,7 +192,9 @@ Query validation checks request filters against the same active roles.
 `resolves` covers Known inputs and active references. `allowed_iff`,
 `reached_iff` and `request_iff` connect guards and both goal forms to X1-T1.2.
 [Edges](../../../proofs/Planning/Edges.lean) uses X1-T2.1 with the supplied
-finite domains. Each point retains evidence of coherence and a safe frontier.
+finite domains. [Frontier](../../../proofs/Planning/Frontier.lean) restricts each
+ordinary domain before taking products. Work counts every raw provider pull.
+Each point retains evidence of coherence and a safe frontier.
 After query validation, provider bounds apply only to admitted actions
 at such points. `pinTable_iff` justifies a single pin lookup per applicable
 action from the registered schema.
@@ -249,7 +251,10 @@ for each permitted permutation. The reader premise compares one reader
 given corresponding dependency answers. `reads` derives equality at all
 ranks. `allow`, `request` and `filters` transport the actual formulas.
 The app supplies the action on typed fixed fields and the behavior of
-callbacks, including ordinary candidate membership.
+callbacks. For every eligible candidate on a certified step, `provider`
+requires the renamed value in the corresponding domain below the compacted
+frontier. Raw stream membership alone can fail this test when the exact
+allocation included temporary IDs.
 
 [Canonical](../../../proofs/Planning/Canonical.lean) uses the X1 edge
 relation and the same observable points as X1-T2.3. `collect` gathers

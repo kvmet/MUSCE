@@ -34,7 +34,8 @@ pub use gauges::{Dependency, FixedField, GaugeInputs, GaugeKind, GaugeResult};
 pub use observation::{Baseline, Expected, Reading, Slot};
 pub use reads::{Node, StateReads};
 pub use successor::{
-    CandidateContext, Candidates, ResultCandidates, ResultRequest, Successor, SuccessorError,
+    CandidateContext, Candidates, ResultCandidates, ResultRequest, Successor, SuccessorCursor,
+    SuccessorError,
 };
 pub use templates::{EntityTemplate, RegisteredTemplate};
 

@@ -19,6 +19,9 @@ use crate::schema::{
     Value,
 };
 
+mod cursor;
+use cursor::Sink;
+pub use cursor::SuccessorCursor;
 mod gauges;
 mod results;
 pub use results::{CandidateContext, Candidates, ResultCandidates, ResultRequest};
@@ -127,13 +130,13 @@ struct Prediction<'a, 'w> {
 }
 
 impl<'w> Prediction<'_, 'w> {
-    fn expand(
+    async fn expand(
         &self,
         mut base: Node<'w>,
         born: &[EntityId],
         outcome: &ActionResults,
         meter: &mut Meter,
-        emit: &mut impl FnMut(Successor<'w>, &mut Meter) -> ControlFlow<()>,
+        sink: &mut Sink<'_, 'w>,
     ) -> Charged<ControlFlow<()>> {
         let Self {
             state,
@@ -209,15 +212,8 @@ impl<'w> Prediction<'_, 'w> {
             {
                 let flow = patch
                     .gauges
-                    .expand(state, node, child, meter, |node, meter| {
-                        emit(
-                            Successor {
-                                results: outcome.clone(),
-                                node,
-                            },
-                            meter,
-                        )
-                    })?;
+                    .expand(state, node, child, meter, outcome, sink)
+                    .await?;
                 if flow.is_break() {
                     return Ok(flow);
                 }
@@ -380,13 +376,23 @@ fn creation_order<'s>(
     meter: &mut Meter,
 ) -> Charged<Vec<&'s ParameterId>> {
     let mut order = Vec::new();
-    for effect in schema.contract().prediction().effects() {
+    let mut seen = HashSet::new();
+    for effect in schema
+        .contract()
+        .guarantees
+        .effects
+        .iter()
+        .chain(&schema.contract().intent.effects)
+        .rev()
+    {
         meter.charge()?;
-        if let Effect::Create { result } = effect {
-            order.retain(|&earlier| earlier != result);
+        if let Effect::Create { result } = effect
+            && seen.insert(result)
+        {
             order.push(result);
         }
     }
+    order.reverse();
     Ok(order)
 }
 

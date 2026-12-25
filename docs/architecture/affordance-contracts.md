@@ -95,9 +95,9 @@ and link components, and Controls and Focus.
 
 `StateRegistry::visit_successors` streams predictions. [X1 search](agency/planner.md#layer-1-query)
 takes one [ResultRequest](../../musce_action/src/state/successor/results.rs) per schema.
-Ordinary Entity roles need a provider. Without one, including when calling
-`successors`, such actions yield no predictions. Layer 0 requires Create for
-every result. See [binding rules](../proofs/affordance-planning/x1-02-transitions.md#x1-d24-predicted-successor-enumeration)
+Ordinary roles need a provider. Charge every pull. Skip IDs at or above
+the post-action frontier before forming tuples. Dead IDs and aliases of current births remain eligible.
+Layer 0 requires Create for every result. See [binding rules](../proofs/affordance-planning/x1-02-transitions.md#x1-d24-predicted-successor-enumeration)
 for the two filters, candidate order and stopping.
 
 Rust assigns fresh IDs from the frontier in order of each role's last Create.
@@ -105,7 +105,7 @@ The [Lean reference](../proofs/affordance-planning/lean-coverage.md#x1-allocatio
 allows every certified assignment, including gaps for temporary allocations.
 Its [successor proof](../proofs/affordance-planning/x1-02-transitions.md#x1-t21-exact-successors-and-frame)
 covers both supplied result domains and the full identity space.
-The [core embedding](../proofs/affordance-planning/x1-02-transitions.md#x1-t22-preservation-of-core-predictions) preserves Layer 0 routes, bindings and frontiers.
+The [core embedding](../proofs/affordance-planning/x1-02-transitions.md#x1-t22-preservation-of-core-predictions) preserves Layer 0 routes, bindings and frontiers on the common domains.
 Overflow or a dead Create result rules out the candidate. Destruction
 ignores unallocated IDs. Effects are normalized by resolved slot.
 A relation-link component write is a relation clause and `SetComponent(Id)`

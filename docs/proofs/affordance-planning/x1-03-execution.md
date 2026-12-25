@@ -85,7 +85,8 @@ For a reported commit take the post-state and validate before publishing:
 2. Select the active roles and promises by X1-D2.1. Validate the exact
    tuple. Each distinct active Create role must give a different live
    identity in the interval from the old frontier up to but excluding the
-   new one. Ordinary roles can alias. Resolve all promise terms with the
+   new one. Ordinary roles can alias but must also lie below the new frontier.
+   Resolve all promise terms with the
    actual results. Evidence of other births is subject to the allocation
    contract. Only the active roles enter the store.
 3. Check all unconditional guarantees and selected outcome clauses jointly
@@ -160,4 +161,4 @@ only on prediction support. The [journal](../../../musce_action/src/state/observ
 tracks native slots. [Manager](../../../musce_agency/src/manager.rs)
 holds the pursuit and schedules replans. X1 needs the enlarged observation,
 outcome checks, immediate achievement, action request lifecycle and
-bounded revalidation before these rules apply to production.
+integration with bounded revalidation before these rules apply to production.

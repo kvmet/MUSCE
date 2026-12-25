@@ -1,6 +1,6 @@
 # X1 Section 2. Conditional exclusions and revalidation
 
-> Status: X1-T2.5 reviewed in Lean and Rust. X1-T2.6 reviewed on paper.
+> Status: X1-T2.5 and X1-T2.6 reviewed in Lean and Rust.
 
 Extend [X1-D2.5 through X1-T2.4](x1-02-planning.md). Revalidation answers
 one question. Can the remaining planned labels still reach the goal from
@@ -86,14 +86,18 @@ to validate and match a wide signature.
 ## X1-D2.9 Revalidate a fixed sequence
 
 Take a valid post-commit observation and frontier, the executed prefix
-and its actual occurrence store with the active roles of each outcome,
+and its actual occurrence store with each outcome and post-action frontier,
 and the remaining labels in order.
 Use the original occurrence numbers. The root need not be reachable by
 the predictions for the executed prefix. Fix the registry, request goal,
 input eligibility, formula policies, exclusions and authority for this
 check. Use the current observation and authority at its start. Keep the
 original horizon and count the prefix toward it. Validate this context
-and the label scopes under the original declarations.
+and the label scopes under the original declarations. Check references against
+predicted roles, then resolve visited references against actual bindings.
+Validate each outcome's exact active tuple and X1-D2.1 bound. Each frontier must
+be positive, even for an empty tuple. Frontiers cannot decrease. The current
+frontier bounds the last committed one.
 
 The procedure starts after [execution](x1-03-execution.md) has checked
 achievement. A success needs a nonempty witness starting at this root.
@@ -150,9 +154,40 @@ sibling. Finite branching and decreasing length give termination. Charges
 can interrupt the traversal before it proves absence. Only a finished
 witness licenses retention.
 
-This proof uses exact successors. Canonicalization at a new root would
-also have to preserve the actual store, including ordinary results that
-name future identities. X1-T2.4 at the original query root alone gives
-no such permission.
+For canonical replay apply X1-T2.4 at the new observation with the current
+frontier and the same named data checks. Every actual binding is below
+that frontier by X1-D2.1 and monotonicity, so the permutation fixes the
+whole store, including dead IDs. Require transport of the current observation
+and domains after the frontier check. No weight premise is needed. Compact
+a successful nonempty prefix and stop at its first achievement. Conversely
+every canonical witness already uses exact edges.
+
+### Revalidation coverage
+
+[Replay](../../../proofs/Planning/Replay.lean) proves first achievement
+and rules out every successful nonempty prefix after a completed miss.
+The finite traversal counts validation, expansion, visited children and
+witness construction. A fault index denotes the first failing paid unit.
+`run_eq_pay` proves that the two limits and fault index give the same
+answer as charging one unit at a time. The exact reference charges all
+successors of the visited label. Rust charges each cursor poll, including
+the final empty poll, and can stop a provider early. Work totals can differ.
+
+[Revalidation](../../../proofs/Planning/Revalidation.lean) checks scope,
+active tuples, frontiers and horizon. `paid_invalid` and `query_error`
+prove that a paid rejection ends validation with an error. `actualChecks_iff`
+preserves exact tuple validation. `effect_mismatch` counts each compared
+effect through the first difference between the declaration and the query.
+Rust reads both from the same registered schema.
+[FixedLabel](../../../proofs/Planning/FixedLabel.lean) charges one label.
+`direct_iff` proves equivalence with search admission and `children_iff`
+specializes X1 edges to the resolved label. `x1_t2_6` uses this traversal and both goal forms.
+`canonical_iff` transfers existence in both directions at the observed
+root under X1-T2.4's nonpricing premises. The check assumes a lawful
+observation and committed prefix. Section 3 owns the commit checks.
+
+[Rust replay](../../../musce_agency/src/plan/x1/replay.rs) takes a fresh
+query snapshot and verdict. [Tests](../../../musce_agency/src/plan/tests/x1/replay.rs)
+exercise actual outcomes, branching, early stops, errors and cutoffs.
 
 See [bounded evidence](x1-03-proof.md#evidence-and-limits).

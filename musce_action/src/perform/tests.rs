@@ -726,6 +726,54 @@ fn committed_results_are_checked_and_self_output_is_entity_addressed() {
 }
 
 #[test]
+fn ordinary_results_use_the_post_action_frontier_even_after_destruction() {
+    let mut world = World::new();
+    let caller = actor(&mut world);
+    let mut builder = AffordanceRegistryBuilder::new(StateRegistry::new());
+    for (name, allocate) in [("unissued", false), ("retired", true)] {
+        let definition = schema(
+            name,
+            vec![parameter(
+                "item",
+                ParameterMode::Result,
+                ValueSort::Entity,
+                0,
+            )],
+            vec![],
+            vec![],
+            Gate::Open,
+            Resolution::Deterministic,
+        );
+        builder
+            .register(definition, move |ctx, _| {
+                let id = EntityId(ctx.world.next_id());
+                if allocate {
+                    assert_eq!(actor(ctx.world), id);
+                    ctx.world.despawn(id);
+                }
+                HandlerOutcome::committed(ActionResults::new(
+                    [(ParameterId::new("item").unwrap(), Value::Entity(id))].into(),
+                ))
+            })
+            .unwrap();
+    }
+    let registry = builder.build(&world).unwrap();
+    let mut run = |name: &str| {
+        registry.perform(
+            &mut world,
+            &mut EventBatch::default(),
+            &Verdict::guest(),
+            &Action::new(id(name), caller, vec![]),
+        )
+    };
+    assert!(matches!(
+        run("unissued"),
+        Err(PerformError::UnallocatedResult { .. })
+    ));
+    assert!(matches!(run("retired"), Ok(PerformOutcome::Committed(_))));
+}
+
+#[test]
 fn malformed_handler_results_are_contract_errors() {
     let mut world = World::new();
     let actor = actor(&mut world);
@@ -871,5 +919,77 @@ fn optional_entity_terms_are_sort_checked_at_registration() {
     assert!(matches!(
         AffordanceRegistryBuilder::new(StateRegistry::new()).register(bad, empty_handler),
         Err(RegistryError::InvalidSchema(_))
+    ));
+}
+
+#[test]
+fn undeclared_active_role_is_a_validation_error() {
+    use crate::schema::{Clauses, Contract};
+    let role = ParameterId::new("unknown").unwrap();
+    let schema = AffordanceSchema::new(
+        id("test"),
+        "test",
+        vec![],
+        vec![],
+        Contract {
+            guarantees: Clauses {
+                roles: vec![role.clone()],
+                effects: vec![],
+            },
+            ..Contract::default()
+        },
+        Gate::Open,
+        Resolution::Deterministic,
+    );
+    let outcome = ActionResults::new([(role.clone(), Value::Entity(EntityId(1)))].into());
+    assert!(
+        matches!(validate_results(&schema, &StateRegistry::new(), &outcome, 2),
+        Err(PerformError::UndeclaredResult(id)) if id == role)
+    );
+}
+
+#[test]
+fn result_validation_only_accepts_registered_roles() {
+    use crate::schema::{Clauses, Contract};
+    let role = ParameterId::new("item").unwrap();
+    let mut builder = AffordanceRegistryBuilder::new(StateRegistry::new());
+    for (mode, roles) in [
+        (ParameterMode::Result, vec![role.clone(), role.clone()]),
+        (ParameterMode::Input, vec![role.clone()]),
+    ] {
+        let malformed = AffordanceSchema::new(
+            id("find"),
+            "find",
+            vec![parameter("item", mode, ValueSort::Entity, 0)],
+            vec![],
+            Contract {
+                guarantees: Clauses {
+                    roles,
+                    effects: vec![],
+                },
+                ..Contract::default()
+            },
+            Gate::Open,
+            Resolution::Deterministic,
+        );
+        assert!(matches!(
+            builder.register(malformed, empty_handler),
+            Err(RegistryError::InvalidSchema(_))
+        ));
+    }
+    let registry = builder.build(&World::new()).unwrap();
+    let results = ActionResults::new(
+        [
+            (role, Value::Entity(EntityId(1))),
+            (
+                ParameterId::new("extra").unwrap(),
+                Value::Entity(EntityId(99)),
+            ),
+        ]
+        .into(),
+    );
+    assert!(matches!(
+        registry.validate_results(&id("find"), &results, 2),
+        Err(PerformError::UnknownAffordance(_))
     ));
 }

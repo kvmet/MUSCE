@@ -2,7 +2,7 @@
 //!
 //! Inputs use positional slots. A commit binds only the roles active for its outcome.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 
 use musce_core::EntityId;
@@ -533,11 +533,12 @@ pub struct Active<'a> {
 
 impl<'a> Active<'a> {
     pub fn roles(&self) -> impl Iterator<Item = &ParameterId> {
+        let guaranteed: HashSet<_> = self.guarantees.roles.iter().collect();
         self.guarantees.roles.iter().chain(
             self.extra
                 .into_iter()
                 .flat_map(|part| &part.roles)
-                .filter(|id| !self.guarantees.roles.contains(id)),
+                .filter(move |id| !guaranteed.contains(id)),
         )
     }
 
@@ -561,12 +562,17 @@ impl Contract {
         self.with(Some(&self.intent))
     }
 
+    fn select<T>(
+        &self,
+        name: Option<&OutcomeId>,
+        project: impl FnOnce(Option<usize>) -> T,
+    ) -> Option<T> {
+        let row = self.outcomes.iter().position(|(id, _)| Some(id) == name);
+        (!self.exhaustive || row.is_some()).then(|| project(row))
+    }
+
     pub fn resolution(&self, name: Option<&OutcomeId>) -> Option<Active<'_>> {
-        let row = self.outcomes.iter().find(|(id, _)| Some(id) == name);
-        if self.exhaustive && row.is_none() {
-            return None;
-        }
-        Some(self.with(row.map(|(_, part)| part)))
+        self.select(name, |row| self.with(row.map(|i| &self.outcomes[i].1)))
     }
 
     pub(crate) fn with<'a>(&'a self, extra: Option<&'a Clauses>) -> Active<'a> {
@@ -584,6 +590,10 @@ pub struct AffordanceSchema {
     display_name: Box<str>,
     parameters: Box<[Parameter]>,
     parameter_index: BTreeMap<ParameterId, usize>,
+    predicted_roles: Box<[ParameterId]>,
+    predicted_index: HashSet<ParameterId>,
+    additional_roles: Vec<Box<[ParameterId]>>,
+    pub(crate) has_ordinary_entity: bool,
     guards: Box<[Guard]>,
     contract: Contract,
     result_constraint: Option<Formula>,
@@ -607,11 +617,42 @@ impl AffordanceSchema {
         for (index, p) in parameters.iter().enumerate() {
             parameter_index.entry(p.id().clone()).or_insert(index);
         }
+        let guaranteed: HashSet<_> = contract.guarantees.roles.iter().collect();
+        let additional_roles = contract
+            .outcomes
+            .iter()
+            .map(|(_, part)| {
+                part.roles
+                    .iter()
+                    .filter(|p| !guaranteed.contains(p))
+                    .cloned()
+                    .collect()
+            })
+            .collect();
+        let prediction = contract.prediction();
+        let predicted_roles: Box<[_]> = prediction.roles().cloned().collect();
+        let created: HashSet<_> = prediction
+            .effects()
+            .filter_map(|effect| match effect {
+                Effect::Create { result } => Some(result),
+                _ => None,
+            })
+            .collect();
+        let has_ordinary_entity = predicted_roles.iter().any(|role| {
+            !created.contains(role)
+                && parameter_index
+                    .get(role)
+                    .is_some_and(|&i| parameters[i].sort() == &ValueSort::Entity)
+        });
         Self {
             id,
             display_name: display_name.into().into_boxed_str(),
             parameters,
             parameter_index,
+            predicted_index: predicted_roles.iter().cloned().collect(),
+            additional_roles,
+            predicted_roles,
+            has_ordinary_entity,
             guards: guards.into(),
             contract,
             result_constraint: None,
@@ -694,6 +735,24 @@ impl AffordanceSchema {
 
     pub fn guards(&self) -> &[Guard] {
         &self.guards
+    }
+
+    pub(crate) fn resolved_roles(
+        &self,
+        name: Option<&OutcomeId>,
+    ) -> Option<(&[ParameterId], &[ParameterId])> {
+        self.contract.select(name, |row| {
+            let extra = row.map_or(&[][..], |i| self.additional_roles[i].as_ref());
+            (self.contract.guarantees.roles.as_slice(), extra)
+        })
+    }
+
+    pub fn predicted_roles(&self) -> &[ParameterId] {
+        &self.predicted_roles
+    }
+
+    pub fn predicts(&self, role: &ParameterId) -> bool {
+        self.predicted_index.contains(role)
     }
 
     pub fn contract(&self) -> &Contract {

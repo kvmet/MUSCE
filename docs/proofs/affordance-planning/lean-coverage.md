@@ -100,7 +100,7 @@ tuple membership. The native construction takes the resulting tuple as input.
 
 ## X1 native construction
 
-> Status: Reviewed through [X1-T2.5 conditional exclusions](x1-02-continuation.md#coverage).
+> Status: Reviewed through [X1-T2.6](x1-02-continuation.md#revalidation-coverage).
 
 [Native.lean](../../../proofs/Planning/Native.lean) works at supplied
 bindings and frontier values. `Patch.certified` checks allocation against
@@ -126,7 +126,7 @@ pin rule, defaults, overrides, conflicts and all three destruction policies.
 [Successors.lean](../../../proofs/Planning/Successors.lean) proves membership
 and preservation for one applicable label. [SuccessorTests.lean](../../../proofs/Planning/SuccessorTests.lean)
 checks two actions, both filters, stale template links and a fixed field conflict.
-[X1-T2.2](x1-02-transitions.md#x1-t22-preservation-of-core-predictions) covers the prefix store (`store_embed`), applicability (`applicable_iff`), unreduced successors (`post_iff`) and finite routes (`x1_t2_2`).
+[X1-T2.2](x1-02-transitions.md#x1-t22-preservation-of-core-predictions) covers the prefix store (`store_embed`), applicability (`applicable_iff`), unreduced successors (`post_iff`) and finite routes (`x1_t2_2`). `common_post` and `common_route` restrict both sides to post-action domains.
 
 ## X1 reader dependencies
 
@@ -157,8 +157,8 @@ bindings to the Layer 0 certificate and native construction. `bindings_exact`
 proves membership relative to finite app domains and both predecessor filters.
 It assumes scoped filters, a valid role partition and numeric IDs from the
 provider for each possible allocation. `bindings_full` specializes ordinary
-roles to the entire identity space. The proof covers membership. Duplicate
-emissions, ordering and metering remain separate.
+roles to the entire identity space for Layer 0. X1 applies `within_iff`
+in [Edges](../../../proofs/Planning/Edges.lean) at the post-action frontier.
 
 [BindingTests.lean](../../../proofs/Planning/BindingTests.lean) checks exhaustion,
 temporary allocations, repeated roles, aliases and both filters. `alias_exact`

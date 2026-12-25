@@ -138,6 +138,7 @@ pub enum PlanError {
     CostOverflow,
     /// A goal or prediction filter is invalid for this query.
     InvalidGoal(String),
+    InvalidReplay(String),
     RankOverflow,
     Callback(String),
     /// A Known set's key names no Entity input of a registered affordance.

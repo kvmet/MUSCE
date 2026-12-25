@@ -10,6 +10,7 @@ use musce_action::state::{
 use std::num::NonZeroUsize;
 
 mod budget;
+mod replay;
 mod rules;
 
 const FULL: Limits = Limits {

@@ -3,7 +3,7 @@
 > Status: **built** through the D4.9 entry point (`Query::plan`), which runs
 > the guided search (D4.11). The [driver](execution.md) uses Layer 0 through
 > `Request::plan`. The X1 query supports state and action goals, gauges,
-> ordinary results, creation templates, conditional exclusions and bounded improvement.
+> ordinary results, creation templates, conditional exclusions, bounded improvement and fixed-label replay.
 > X1 execution, travel and estimator cuts remain open.
 
 ## Shared work budget
@@ -67,6 +67,35 @@ below the initial frontier. Readers and providers must respect renaming,
 and prices must also ignore changes to unused allocation space. Rust checks
 the names visible in descriptors. Each app must check its own callbacks.
 An estimate may change search order and work to cutoff.
+
+### Revalidating a fixed sequence
+
+[Query::revalidate](../../../musce_agency/src/plan/x1/replay.rs) takes the
+original request with a fresh snapshot and verdict, the committed labels
+with actual outcomes and positive post-action frontiers, and the remaining labels.
+Count all occurrences against the original horizon. Check the full label
+sequence against predicted roles. Resolve visited references using actual
+outcomes or the current branch. An absent role on a valid outcome makes
+that branch unsupported. A missing promised binding is an error.
+
+The registry validates each actual tuple by schema ID against its own state.
+Schemas index predicted roles in declaration order. The index for each
+outcome lists only its additional roles. This keeps tuple validation from
+scanning all guarantees for each role in the outcome.
+
+Replay checks each fixed label directly with the same guards and exclusions
+as search. Each depth keeps a [successor cursor](../../../musce_action/src/state/successor/cursor.rs)
+on an explicit stack. Backtracking resumes the provider at the next choice.
+Charge each poll before advancing, including the poll that ends a branch.
+The first successful branch returns only the steps through
+achievement, with predicted nodes and private bindings. No pricing, estimate
+or plan cap applies. Charge the separate allowance against the shared
+engine meter. Exhaustion discards partial work. A tie reports the engine
+limit. Only a completed negative traversal reports `Unsupported`.
+
+Canonical replay requires the same transport laws at the new root. Provider
+membership must survive the post-action frontier check after compaction.
+Actual bindings stay fixed because each precedes the current frontier.
 
 ## Layer 0 query
 

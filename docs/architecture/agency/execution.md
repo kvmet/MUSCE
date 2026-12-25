@@ -13,6 +13,7 @@
 > [X1 Section 3](../../proofs/affordance-planning/x1-03-execution.md) is a
 > paper specification. The driver still uses Layer 0. Action goals and
 > conditional exclusions are available in [X1 search](planner.md#layer-1-query).
+> [Fixed-label replay](planner.md#revalidating-a-fixed-sequence) is available separately.
 
 The driver is the executing half of agency. Given the goal an actor pursues, it
 asks the planner for a transient route, runs its steps through the app's shared

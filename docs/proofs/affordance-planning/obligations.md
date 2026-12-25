@@ -49,7 +49,7 @@ with inventory transfer. Each app still owes reader conformance.
 
 [Transitions](x1-02-transitions.md) and [planning](x1-02-planning.md)
 have reviewed [declarations](lean-coverage.md#x1-declarations) in Lean and Rust.
-The Lean proofs through [X1-T2.5](x1-02-continuation.md#coverage)
+The Lean proofs through [X1-T2.6](x1-02-continuation.md#revalidation-coverage)
 and the [Rust X1 query](../../../musce_agency/src/plan/x1.rs) are reviewed.
 Each app still owes callback conformance.
 
@@ -59,7 +59,7 @@ Each app still owes callback conformance.
   and cost invariance for canonical allocation. Layer 0 filtering and
   walk compression have no X1 preservation proof.
 - X1-T2.5 preserves both search and allocation guarantees with conditional
-  exclusions. [X1-T2.6 revalidation](x1-02-continuation.md#x1-d29-revalidate-a-fixed-sequence) remains on paper.
+  exclusions. [X1-T2.6 revalidation](x1-02-continuation.md#x1-d29-revalidate-a-fixed-sequence) checks fixed labels against actual bindings.
 - [X1-T3.1 through X1-T3.3](x1-03-proof.md) cover O2, C1 and C2 on paper.
   Production must establish the enlarged observation, faithful resolution
   reports and the timing of checks before reactions.

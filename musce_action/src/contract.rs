@@ -176,7 +176,7 @@ impl EffectOracle {
         let schema = registry.schema(self.action.affordance()).ok_or_else(|| {
             EffectContractError::UnknownAffordance(self.action.affordance().clone())
         })?;
-        crate::perform::validate_results(schema, registry.state(), outcome)
+        crate::perform::validate_results(schema, registry.state(), outcome, world.next_id())
             .map_err(|e| EffectContractError::InvalidResults(e.to_string()))?;
         let active = schema
             .contract()

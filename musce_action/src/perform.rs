@@ -481,6 +481,19 @@ impl AffordanceRegistry {
         validate_inputs(&self.state, schema, action)
     }
 
+    /// Check the exact active tuple against the frontier at resolution.
+    pub fn validate_results(
+        &self,
+        id: &AffordanceId,
+        outcome: &ActionResults,
+        frontier: u64,
+    ) -> Result<(), PerformError> {
+        let schema = self
+            .schema(id)
+            .ok_or_else(|| PerformError::UnknownAffordance(id.clone()))?;
+        validate_results(schema, &self.state, outcome, frontier)
+    }
+
     /// Return the first refusal in declaration order.
     pub fn blocked<S: StateReads + ?Sized>(
         &self,
@@ -606,7 +619,7 @@ impl AffordanceRegistry {
         };
         match outcome {
             HandlerOutcome::Committed(outcome) => {
-                validate_results(&entry.schema, &self.state, &outcome)?;
+                validate_results(&entry.schema, &self.state, &outcome, world.next_id())?;
                 let mut pending_out = EventBatch::with_limit(out.limit_remaining());
                 let mut ctx = NarrationCtx::new(world, &mut pending_out, action.actor());
                 invocation
@@ -810,6 +823,7 @@ pub enum PerformError {
     },
     Evaluation(EvaluationError),
     UnlistedOutcome(Option<OutcomeId>),
+    UndeclaredResult(ParameterId),
     MissingResult(ParameterId),
     ResultCount {
         expected: usize,
@@ -819,6 +833,10 @@ pub enum PerformError {
         role: ParameterId,
         expected: crate::schema::ValueSort,
         actual: crate::schema::ValueSort,
+    },
+    UnallocatedResult {
+        role: ParameterId,
+        entity: EntityId,
     },
     UnknownResultSymbol {
         role: ParameterId,
@@ -867,6 +885,7 @@ impl fmt::Display for PerformError {
             PerformError::UnlistedOutcome(name) => {
                 write!(f, "unlisted outcome {name:?} on an exhaustive table")
             }
+            PerformError::UndeclaredResult(role) => write!(f, "undeclared result role {role}"),
             PerformError::MissingResult(role) => write!(f, "missing result for {role}"),
             PerformError::ResultCount { expected, actual } => {
                 write!(f, "handler returned {actual} results, expected {expected}")
@@ -879,6 +898,9 @@ impl fmt::Display for PerformError {
                 f,
                 "result {role} has sort {actual:?}, expected {expected:?}"
             ),
+            PerformError::UnallocatedResult { role, entity } => {
+                write!(f, "result {role} names unallocated entity {entity:?}")
+            }
             PerformError::UnknownResultSymbol { role } => {
                 write!(f, "symbol result at {role} is not in its registered domain")
             }
@@ -924,20 +946,22 @@ pub(crate) fn validate_results(
     schema: &AffordanceSchema,
     state: &StateRegistry,
     outcome: &ActionResults,
+    frontier: u64,
 ) -> Result<(), PerformError> {
-    let active = schema
-        .contract()
-        .resolution(outcome.outcome())
+    let (guaranteed, additional) = schema
+        .resolved_roles(outcome.outcome())
         .ok_or_else(|| PerformError::UnlistedOutcome(outcome.outcome().cloned()))?;
-    let expected = active.roles().count();
+    let expected = guaranteed.len() + additional.len();
     if outcome.bindings().len() != expected {
         return Err(PerformError::ResultCount {
             expected,
             actual: outcome.bindings().len(),
         });
     }
-    for role in active.roles() {
-        let parameter = schema.parameter(role).expect("registered result role");
+    for role in guaranteed.iter().chain(additional) {
+        let parameter = schema
+            .parameter(role)
+            .ok_or_else(|| PerformError::UndeclaredResult(role.clone()))?;
         let value = outcome
             .bindings()
             .get(role)
@@ -947,6 +971,14 @@ pub(crate) fn validate_results(
                 role: role.clone(),
                 expected: parameter.sort().clone(),
                 actual: value.sort(),
+            });
+        }
+        if let Value::Entity(entity) = value
+            && entity.0 >= frontier
+        {
+            return Err(PerformError::UnallocatedResult {
+                role: role.clone(),
+                entity: *entity,
             });
         }
         if matches!(value, Value::Symbol(symbol) if !state.has_symbol(symbol)) {

@@ -14,6 +14,8 @@ use musce_core::EntityId;
 use super::{Bindings, PlannedAction, ResolutionPolicy};
 
 mod edges;
+mod replay;
+pub use replay::{Committed, Replay, ReplayLimit};
 mod search;
 mod validate;
 

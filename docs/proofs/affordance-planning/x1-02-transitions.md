@@ -3,7 +3,7 @@
 > Status: Rust and [Lean](lean-coverage.md#x1-declarations) cover declaration
 > selection and joint clauses. [Template defaults](lean-coverage.md#x1-templates)
 > are reviewed. [Modeled state](lean-coverage.md#x1-modeled-state) is reviewed.
-> [Ordinary result binding](lean-coverage.md#x1-ordinary-results) is reviewed.
+> [Ordinary result binding](lean-coverage.md#x1-ordinary-results) is reviewed except for the new frontier bound.
 > [Native construction](lean-coverage.md#x1-native-construction) is reviewed in Lean.
 > [Reader dependencies](lean-coverage.md#x1-reader-dependencies) are reviewed in Lean.
 > [Allocation and result enumeration](lean-coverage.md#x1-allocation-and-results) and
@@ -44,6 +44,9 @@ A predicted `product` can be a sword. A row binding scrap to `product`
 makes the same reference resolve to scrap. A row binding only `scrap`
 leaves the reference to `product` missing. Check equip guards on the bound
 entity. Retain old keys even when their values cease to be live.
+For X1, every Entity result must be strictly below that action's post-action
+frontier, in predictions and actual resolutions. A violation at resolution
+is a contract error. The Layer 0 identity domain remains general.
 
 A heal can intend Health Up, guarantee mana consumption and declare a
 backlash promising Health Down. Search never branches on the backlash.
@@ -151,11 +154,11 @@ subjects outside the formula's witness mask.
 ## X1-D2.4 Predicted successor enumeration
 
 For each applicable label use C-D3.9 with the following construction.
-The reference ranges over the entire numeric identity space. Bind every
+The X1 reference ranges below the certified final frontier. Bind every
 role in guarantees and intent once. The allocation certificate supplies
 the Create bindings. An ordinary role has no Create. Two ordinary roles
 may return the same ID or alias a Create, an input or an earlier result.
-Keep nonlive IDs. Only an explicit condition or effect can require liveness.
+Keep dead IDs. Charge and skip provider values at or above the final frontier.
 
 **Production domains.** The app supplies one finite deterministic stream
 per ordinary role. Providers see the role, resolved action, predecessor,
@@ -180,7 +183,7 @@ gauge loops immediately. The meter bounds engine work. Provider callbacks
 and iterator steps must terminate.
 
 ```text
-for each F' from F through M and each joint predicted role binding:
+for each F' from F through M and each joint binding below F':
     require the C-D3.5 certificate for the distinct Create roles
     require both predecessor filters under the joint binding
     resolve effects, expand templates and normalize aliases
@@ -249,8 +252,8 @@ every template target on the predecessor, even if an effect replaces it.
 list. X1-T1.1 gives each assignment a unique derived extension.
 
 `successors_exact` proves both inclusions for finite app domains of numeric
-IDs. The last trace entry ties the supplied tuple to the same prediction.
-`x1_t2_1` takes all IDs and gives exactly `predicts` up to `observable`.
+IDs. `x1_t2_1` covers the full Layer 0 domain. [Edges](../../../proofs/Planning/Edges.lean)
+specializes the last tuple to X1 with `within_iff` and `edges_exact`.
 With acyclic containment and valid aliases, `successor_preserves` establishes
 native coherence, the next frontier, fixed input availability, trace extension
 and every joint clause. Equal reader inputs, including query membership,
@@ -277,7 +280,7 @@ two packs sharing a single item cannot both contain its mass.
 
 **Claim.** For a valid Layer 0 query, embed each schema with its original
 result tuple and effects as the prediction. Add no clauses, filters,
-templates, fixed fields or gauges. With the same domains, the projected
+templates, fixed fields or gauges. On the common domains, the projected
 successors match exactly, including labels, bindings and frontier.
 
 **Proof.** [Core.lean](../../../proofs/Planning/Core.lean) embeds the
@@ -285,9 +288,9 @@ original roles and effects. `store_embed` recovers the prefix store.
 `predicts_iff` recovers the original binding and C-D3.5 certificate via
 `Patch.empty_iff`. The empty frame adds no constraints.
 [Preservation.lean](../../../proofs/Planning/Preservation.lean) uses X1-T1.2
-for masked guards and X1-T2.1 for all identities. For each scoped label,
-`post_iff` proves membership both ways in the unreduced Layer 0 list.
-`x1_t2_2` extends the result to every step of a finite route by induction.
+for masked guards and X1-T2.1 for unrestricted `post_iff` and `x1_t2_2`.
+[Frontier.lean](../../../proofs/Planning/Frontier.lean) proves `common_post` and
+`common_route` with the frontier restriction at each occurrence on both sides.
 
 X1 registration can reject a declaration that both sets and removes a
 component. No core successor can meet both constraints. Adding a fixed

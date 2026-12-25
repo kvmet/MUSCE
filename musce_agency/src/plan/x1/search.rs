@@ -104,6 +104,19 @@ impl Run {
 }
 
 impl<'q> Query<'q> {
+    pub(super) fn reached(
+        &self,
+        node: &Node<'_>,
+        incoming: bool,
+        meter: &mut Meter,
+    ) -> Planned<bool> {
+        Ok(match self.goal {
+            Goal::State(f) => goal_holds(self.registry, self.actor, f, node, self.witness, meter)
+                .map_err(evaluation)?,
+            Goal::Perform { .. } => incoming,
+        })
+    }
+
     /// X1-T2.4 requires app callbacks to respect renaming and frontier compaction.
     pub fn plan(&self, limits: Limits) -> Result<Answer, PlanError> {
         let mut run = Run {
@@ -157,18 +170,7 @@ impl<'q> Query<'q> {
             run.meter.charge()?;
             let (_, entry) = queue.pending.pop_first().expect("nonempty frontier");
             run.meter.charge()?;
-            let reached = match self.goal {
-                Goal::State(f) => goal_holds(
-                    self.registry,
-                    self.actor,
-                    f,
-                    &entry.point.node,
-                    self.witness,
-                    &mut run.meter,
-                )
-                .map_err(evaluation)?,
-                Goal::Perform { .. } => entry.incoming,
-            };
+            let reached = self.reached(&entry.point.node, entry.incoming, &mut run.meter)?;
             if reached {
                 if let Some(stop) = run.publish(entry.route, limits)? {
                     return Ok(stop);
