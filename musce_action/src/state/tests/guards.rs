@@ -179,7 +179,6 @@ fn substituted(condition: &Condition, assignment: &HashMap<LocalId, Value>) -> C
 
 /// Whether some assignment of `formula`'s locals over `domain` makes every
 /// condition hold, each tried as a formula with no locals.
-#[allow(clippy::too_many_arguments)]
 fn literal<S: StateReads>(
     state: &StateRegistry,
     formula: &Formula,
