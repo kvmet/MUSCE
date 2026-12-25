@@ -50,8 +50,8 @@ pub enum Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// Version of the stored component tags and values. An ordinary delta can leave
-/// rows untouched, so only a migration can advance an existing world's version.
+/// Engine format for stored component tags and values. Apps version their
+/// own data through [`WorldStore::for_app`].
 pub const SCHEMA_VERSION: u32 = 1;
 
 /// What `load` returns: the persisted entities, the id high-water mark, and the
@@ -145,6 +145,32 @@ pub trait AccountStore {
 
 const NEXT_ID_KEY: &str = "next_id";
 const SCHEMA_VERSION_KEY: &str = "schema_version";
+const APP_ID_KEY: &str = "app_id";
+const APP_VERSION_KEY: &str = "app_version";
+
+#[derive(Clone, PartialEq)]
+struct AppIdentity {
+    id: String,
+    version: u32,
+}
+
+impl AppIdentity {
+    fn new(id: String, version: u32) -> Result<Self> {
+        if id.is_empty() || id.contains('\0') {
+            return Err(Error::MalformedMetadata {
+                key: APP_ID_KEY.into(),
+                cause: "expected a nonempty ID without NUL".into(),
+            });
+        }
+        if version == 0 {
+            return Err(Error::MalformedMetadata {
+                key: APP_VERSION_KEY.into(),
+                cause: "expected a positive version".into(),
+            });
+        }
+        Ok(Self { id, version })
+    }
+}
 
 /// The world's table definitions, written once so the two backends cannot drift
 /// apart structurally. Only the dialect's type words vary: `int_ty` spells the
@@ -396,6 +422,19 @@ impl WorldStore {
             Ok(WorldStore::Sqlite(SqliteStore::connect(url).await?))
         }
     }
+
+    /// Require this app ID and saved data version on every world load and save.
+    /// The ID must be nonempty and exclude NUL. The version must be positive.
+    /// The first save to a fresh store records both. Existing unmarked worlds
+    /// require an unbound store. Accounts and cold content are independent.
+    pub fn for_app(mut self, app_id: &str, app_version: u32) -> Result<Self> {
+        let app = AppIdentity::new(app_id.to_owned(), app_version)?;
+        match &mut self {
+            Self::Sqlite(store) => store.app = Some(app),
+            Self::Postgres(store) => store.app = Some(app),
+        }
+        Ok(self)
+    }
 }
 
 impl Persistence for WorldStore {
@@ -561,32 +600,100 @@ fn prepare_snapshot(snapshot: &Snapshot) -> Result<SaveRows<'_>> {
     })
 }
 
-const SAVE_METADATA: &str = "SELECT
+const READ_METADATA: &str = "SELECT
     (SELECT value FROM meta WHERE key = $1),
     (SELECT value FROM meta WHERE key = $2),
-    EXISTS(SELECT 1 FROM entities) OR EXISTS(SELECT 1 FROM components)";
+    (SELECT value FROM meta WHERE key = $3),
+    (SELECT value FROM meta WHERE key = $4),
+    EXISTS(SELECT 1 FROM entities) OR EXISTS(SELECT 1 FROM components),
+    EXISTS(SELECT 1 FROM meta)";
+const INSERT_APP: &str = "INSERT INTO meta (key, value) VALUES ($1, $2), ($3, $4)";
 
-fn validate_save_metadata(
-    next_id: u64,
-    (marker, version, populated): (Option<String>, Option<String>, bool),
-) -> Result<()> {
-    match parse_meta::<u32>(SCHEMA_VERSION_KEY, version)? {
-        Some(stored) if stored != SCHEMA_VERSION => {
+type MetadataRow = (
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    bool,
+    bool,
+);
+
+struct Metadata {
+    next_id: Option<u64>,
+    schema_version: Option<u32>,
+    populated: bool,
+    fresh: bool,
+}
+
+impl Metadata {
+    fn read(
+        (marker, schema, id, version, populated, has_meta): MetadataRow,
+        expected: Option<&AppIdentity>,
+    ) -> Result<Self> {
+        let stored = match (id, parse_meta(APP_VERSION_KEY, version)?) {
+            (Some(id), Some(version)) => Some(AppIdentity::new(id, version)?),
+            (None, None) => None,
+            (id, _) => {
+                let missing = if id.is_none() {
+                    APP_ID_KEY
+                } else {
+                    APP_VERSION_KEY
+                };
+                return Err(Error::MalformedMetadata {
+                    key: missing.into(),
+                    cause: "missing from app metadata".into(),
+                });
+            }
+        };
+        // A save can outlive its last entity and still own the ID counter.
+        let fresh = !populated && !has_meta;
+        match (expected, stored) {
+            (Some(app), Some(saved)) if *app != saved => {
+                return Err(Error::InvalidSnapshot(format!(
+                    "expected app {:?} version {}, found {:?} version {}",
+                    app.id, app.version, saved.id, saved.version
+                )));
+            }
+            (Some(_), None) if !fresh => {
+                return Err(Error::InvalidSnapshot(
+                    "existing world has no app metadata".into(),
+                ));
+            }
+            (None, Some(saved)) => {
+                return Err(Error::InvalidSnapshot(format!(
+                    "world requires app {:?} version {}",
+                    saved.id, saved.version
+                )));
+            }
+            _ => {}
+        }
+        Ok(Self {
+            next_id: parse_meta(NEXT_ID_KEY, marker)?,
+            schema_version: parse_meta(SCHEMA_VERSION_KEY, schema)?,
+            populated,
+            fresh,
+        })
+    }
+
+    fn validate_save(&self, next_id: u64) -> Result<()> {
+        match self.schema_version {
+            Some(stored) if stored != SCHEMA_VERSION => {
+                return Err(Error::InvalidSnapshot(format!(
+                    "cannot save schema {SCHEMA_VERSION} over stored schema {stored}"
+                )));
+            }
+            None if self.populated => return Err(Error::MissingSchemaVersion),
+            _ => {}
+        }
+        if let Some(stored) = self.next_id
+            && next_id < stored
+        {
             return Err(Error::InvalidSnapshot(format!(
-                "cannot save schema {SCHEMA_VERSION} over stored schema {stored}"
+                "next_id would decrease from {stored} to {next_id}"
             )));
         }
-        None if populated => return Err(Error::MissingSchemaVersion),
-        _ => {}
+        Ok(())
     }
-    if let Some(stored) = parse_meta::<u64>(NEXT_ID_KEY, marker)?
-        && next_id < stored
-    {
-        return Err(Error::InvalidSnapshot(format!(
-            "next_id would decrease from {stored} to {next_id}"
-        )));
-    }
-    Ok(())
 }
 
 fn parse_meta<T: std::str::FromStr>(key: &str, value: Option<String>) -> Result<Option<T>>

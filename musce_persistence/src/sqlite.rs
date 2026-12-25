@@ -21,6 +21,7 @@ const MAX_VARS: usize = 999;
 #[derive(Clone)]
 pub struct SqliteStore {
     pub(crate) pool: SqlitePool,
+    pub(super) app: Option<crate::AppIdentity>,
 }
 
 impl SqliteStore {
@@ -37,7 +38,18 @@ impl SqliteStore {
             .max_connections(1)
             .connect_with(opts)
             .await?;
-        Ok(Self { pool })
+        Ok(Self { pool, app: None })
+    }
+
+    async fn metadata(&self, connection: &mut sqlx::SqliteConnection) -> Result<crate::Metadata> {
+        let row = sqlx::query_as(crate::READ_METADATA)
+            .bind(NEXT_ID_KEY)
+            .bind(SCHEMA_VERSION_KEY)
+            .bind(crate::APP_ID_KEY)
+            .bind(crate::APP_VERSION_KEY)
+            .fetch_one(connection)
+            .await?;
+        crate::Metadata::read(row, self.app.as_ref())
     }
 }
 
@@ -54,12 +66,8 @@ impl Persistence for SqliteStore {
     async fn save(&self, snapshot: &Snapshot) -> Result<()> {
         let rows = crate::prepare_snapshot(snapshot)?;
         let mut tx = self.pool.begin().await?;
-        let metadata = sqlx::query_as(crate::SAVE_METADATA)
-            .bind(NEXT_ID_KEY)
-            .bind(SCHEMA_VERSION_KEY)
-            .fetch_one(&mut *tx)
-            .await?;
-        crate::validate_save_metadata(snapshot.next_id, metadata)?;
+        let metadata = self.metadata(&mut tx).await?;
+        metadata.validate_save(snapshot.next_id)?;
 
         // Upsert the roster rows first: a component row's FK requires its entity to
         // exist. Two bound params per row.
@@ -134,6 +142,17 @@ impl Persistence for SqliteStore {
         .bind(SCHEMA_VERSION.to_string())
         .execute(&mut *tx)
         .await?;
+        if metadata.fresh
+            && let Some(app) = &self.app
+        {
+            sqlx::query(crate::INSERT_APP)
+                .bind(crate::APP_ID_KEY)
+                .bind(&app.id)
+                .bind(crate::APP_VERSION_KEY)
+                .bind(app.version.to_string())
+                .execute(&mut *tx)
+                .await?;
+        }
 
         tx.commit().await?;
         Ok(())
@@ -141,6 +160,7 @@ impl Persistence for SqliteStore {
 
     async fn load(&self) -> Result<Loaded> {
         let mut tx = self.pool.begin().await?;
+        let metadata = self.metadata(&mut tx).await?;
         let roster = sqlx::query("SELECT entity_id, zone FROM entities")
             .fetch_all(&mut *tx)
             .await?
@@ -164,27 +184,9 @@ impl Persistence for SqliteStore {
                 ))
             })
             .collect::<std::result::Result<Vec<_>, sqlx::Error>>()?;
-        let marker = read_meta(&mut tx, NEXT_ID_KEY).await?;
-        let schema_version = read_meta(&mut tx, SCHEMA_VERSION_KEY).await?;
         tx.commit().await?;
-        assemble(roster, comp_rows, marker, schema_version)
+        assemble(roster, comp_rows, metadata.next_id, metadata.schema_version)
     }
-}
-
-async fn read_meta<T: FromStr>(
-    connection: &mut sqlx::SqliteConnection,
-    key: &str,
-) -> Result<Option<T>>
-where
-    T::Err: std::fmt::Display,
-{
-    let value = sqlx::query("SELECT value FROM meta WHERE key = ?")
-        .bind(key)
-        .fetch_optional(connection)
-        .await?
-        .map(|r| r.try_get::<String, _>("value"))
-        .transpose()?;
-    crate::parse_meta(key, value)
 }
 
 impl KvStore for SqliteStore {

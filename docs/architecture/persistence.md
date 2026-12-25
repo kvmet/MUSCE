@@ -78,7 +78,7 @@ components (
   data      TEXT    NOT NULL,      -- that one component's value as JSON text (both backends)
   PRIMARY KEY (entity_id, tag)
 )
-meta (key TEXT PRIMARY KEY, value TEXT)  -- next_id high-water mark, schema version
+meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)
 ```
 
 `data` is **JSON text** on both backends: human-readable while the schema churns
@@ -241,14 +241,25 @@ negative SQL integers preserve the high-bit `u64` identities. A counter of
   Otherwise a delta could label untouched rows as current. At boot the host
   checks the version in `migrate_blobs` before typed deserialization. Only
   version 1 is supported. A future migration must commit the transformed rows
-  and the new version together. See [deferred work](../deferred.md#game-versioning).
-- **`schema_version` versions the vocabulary, not the layout.** It marks the
-  component tag/value shape, and the seam runs on already-reassembled blobs, so it
-  cannot express or migrate a change to the *physical* table layout. Pointing new
-  code at a database written in an older physical layout fails to load and refuses to
-  boot (it never corrupts): the stored data is left untouched. With only dev worlds
-  today that means recreating the DB; a real layout migration would be a one-time
-  operational step outside the seam.
+  and the new version together. Physical table changes require a separate
+  database migration because the host receives reassembled blobs.
+
+## App identity and version
+
+[`WorldStore::for_app`](engine-and-app.md#topology-the-runtime-is-a-library-the-app-is-the-binary)
+binds a handle and its clones to a nonempty `app_id` without NUL and a positive
+`app_version` (`u32`). The pair describes saved app data independently of the
+engine's `schema_version`. Accounts and cold content have separate lifecycles.
+
+The first bound save writes both keys in `meta` with the world rows and
+`next_id` in one transaction. Only a store with no entities, components or
+metadata is fresh. A saved empty world retains its identity and counter.
+Each load and save checks the pair inside its transaction, even for an empty
+delta. A partial, malformed or mismatched pair stops the operation.
+
+Unbound handles can use only unmarked worlds. Bound handles refuse existing
+unmarked worlds. Keep binaries that predate these checks away from marked
+worlds. See [app migrations](../deferred.md#app-migrations).
 
 ## Backends
 
@@ -278,15 +289,10 @@ Both backends use **JSON text** for `data`. Portable text fields, including
 Postgres-specific optimization left deferred behind the trait, not used yet; the two
 backends stay parallel until a concrete need earns it.
 
-The risky load logic (the id-less and orphan checks, the `next_id` floor, and schema
-version refusal) is a single backend-free function each store hands its extracted
-rows, so both inherit the same invariants and it is unit-tested without a database.
+Both stores share metadata validation and world assembly.
 CI reruns the store tests against PostgreSQL using `MUSCE_TEST_DB`. Each test
 creates its own schema and drops it after the test, so separate processes
 can share a database.
 
-**Deployment note:** unlike SQLite (`create_if_missing`), Postgres has no
-create-on-connect. The database must already exist; `init` only creates tables
-within it. A remote Postgres only adds latency to the async save path, never to the
-tick. Off-box deployment remains an operational option when measured capacity or
-operating requirements justify it; the built backend does not imply that deployment.
+SQLite creates a missing database. Postgres requires an existing database.
+On both backends `init` creates missing tables.

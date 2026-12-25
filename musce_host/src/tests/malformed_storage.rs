@@ -146,6 +146,42 @@ async fn cold_read_failure_reports_feedback_and_worker_serves_next_op() {
 }
 
 #[tokio::test]
+async fn app_mismatch_refuses_boot_before_registration_or_operator_creation() {
+    let (store, path) = file_store("app-version").await;
+    let mut world = World::new();
+    let id = world.spawn(EntityBuilder::new()).unwrap();
+    let original = store.for_app("example", 1).unwrap();
+    original.save(&world.snapshot()).await.unwrap();
+    drop(original);
+
+    let _log = enable_operator_log();
+    let (store, _) = file_store("app-version").await;
+    let shutdown = Arc::new(AtomicBool::new(true));
+    let mut app = test_app();
+    app.register = |_| panic!("an incompatible app must not start");
+    let error = run(
+        store.clone().for_app("example", 2).unwrap(),
+        Config::headless(),
+        shutdown.clone(),
+        app,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(
+        error.downcast_ref::<musce_persistence::Error>(),
+        Some(musce_persistence::Error::InvalidSnapshot(message)) if message.contains("example")
+    ));
+    assert!(!store.any_superuser().await.unwrap());
+
+    let matching = store.for_app("example", 1).unwrap();
+    run(matching.clone(), Config::headless(), shutdown, test_app())
+        .await
+        .unwrap();
+    assert_eq!(matching.load().await.unwrap().entities[0].id, id);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[tokio::test]
 #[ignore = "requires sqlite3 CLI to inject malformed rows"]
 async fn future_world_version_refuses_boot_before_operator_creation() {
     let (store, path) = file_store("future-version").await;

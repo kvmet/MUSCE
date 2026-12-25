@@ -19,7 +19,8 @@ The boundary is a typed message channel: **incoming messages in, events out**, a
 by `EntityId`. This gives determinism and freedom from data races by
 construction, and it is the same boundary that keeps sharding reachable.
 
-At boot, the async host reads the store. The sim thread registers app types,
+At boot, the async host checks [app identity and version](persistence.md#app-identity-and-version)
+in the same transaction that reads the world. The sim thread registers app types,
 validates the saved world and signals readiness. The host then checks the
 operator account, starts networking and launches the workers. Only the host's
 start signal lets the sim seed an empty world and begin ticking. A startup

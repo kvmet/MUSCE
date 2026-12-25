@@ -34,18 +34,21 @@ body and how a player releases control when several controllers share a target.
 
 ## Accounts and persistence
 
-### Game versioning
+### App migrations
 
-Revisit game versioning in Pass 7 at the [engine and app boundary](architecture/engine-and-app.md),
-before the first game keeps a saved world. The [engine schema version](architecture/persistence.md#integrity-and-evolution)
-cannot identify a game's component vocabulary. Decide how a game declares its
-version and how to treat existing worlds without a game version. Save the
-version with the rows in one transaction.
+Add a fallible hook before `World::load` when an incompatible app change
+must keep existing saves. Validate the converted world, preserve the IDs and
+`next_id`, then commit all converted rows and the new [app version](architecture/persistence.md#app-identity-and-version)
+together before play. Check the expected old version in that transaction.
+Test a renamed tag at an unchanged engine version, rollback on failure,
+retry and a second boot that skips conversion. Reload after an uncertain commit.
 
-Add a fallible game migration hook before `World::load` with the first
-incompatible game change. Test a renamed tag at an unchanged engine version.
-A failed migration must leave the old rows and version intact. After a
-successful commit, a second boot must skip the transform.
+### Adopting an unmarked world
+
+Revisit when an app needs to retain a specific unmarked world. Require the
+operator to identify the app and saved format. Validate the world before
+writing `app_id` and `app_version` in one transaction. Test an empty world
+with a saved counter, a failed write and a successful restart.
 
 ### Migrations that add or remove entities
 
@@ -115,6 +118,24 @@ Revisit if a client needs reads suspended during an identity change.
 [Pending credentials](architecture/authorization.md#the-runtime-flow)
 leave lookups with the current session. Test snapshots and offers during
 both successful and refused account switches before changing this rule.
+
+### Session-specific snapshots
+
+Revisit when two sessions driving the same actor need different projections.
+Give the app's [snapshot callback](architecture/engine-and-app.md#the-app-injection)
+the session verdict while keeping existing callbacks usable. Check the child
+record, contents links and details before and after `@quell`.
+
+## App facade
+
+### Named types for app code
+
+Expose `Change` when an app needs to match journal entries and `Mark` when a
+helper needs a named position. Check a relation change before the journal
+clears. Revisit `AccountStatus` when the login veto can see a second status
+or needs a typed helper. Add `RelationKind`, `Delivery` or `Preference` when
+an app needs a named relation slice, delivery callback or preference handler.
+Compile each consumer using only the [facade](architecture/engine-and-app.md#the-musce-facade).
 
 ## Affordance authoring
 

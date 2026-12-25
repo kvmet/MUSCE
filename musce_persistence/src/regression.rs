@@ -397,7 +397,7 @@ async fn postgres_load_keeps_its_snapshot_across_an_external_commit() {
             }
         })
         .await
-        .expect("load must reach the locked components after reading the roster");
+        .expect("load must wait on the locked components table");
         sqlx::query("DELETE FROM components")
             .execute(&mut *tx)
             .await
