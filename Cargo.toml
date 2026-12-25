@@ -19,7 +19,7 @@ criterion = { version="0.8.2", features = ["html_reports"] }
 uuid = { version = "1.24.0", features = ["v7", "serde"] }
 proc-macro2 = "1.0.106"
 quote = "1.0.45"
-syn = { version = "2.0.117", features = ["full", "extra-traits"] }
+syn = { version = "3.0.10", features = ["full", "extra-traits"] }
 trybuild = "1.0.116"
 
 # internal

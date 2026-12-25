@@ -3,16 +3,15 @@
 //! argon2 is slow on purpose, so hashing and verifying must run off the sim thread:
 //! at a 10 Hz tick one verify would stall every connected player.
 
-use argon2::password_hash::rand_core::{OsRng, RngCore};
-use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, Salt, SaltString};
-use argon2::{ARGON2ID_IDENT, Argon2, MIN_SALT_LEN, Params};
+use argon2::password_hash::{self, phc};
+use argon2::{ARGON2ID_IDENT, Argon2, Params, PasswordHash, PasswordHasher, PasswordVerifier};
 
 const ARGON2_VERSION: u32 = 19;
 const DIGEST_BYTES: usize = 32;
 
 /// A password could not be hashed.
 #[derive(Debug)]
-pub struct HashError(argon2::password_hash::Error);
+pub struct HashError(password_hash::Error);
 
 impl std::fmt::Display for HashError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -50,9 +49,8 @@ impl Credential {
     /// Hash `password` with the default cost parameters and a fresh random salt.
     /// CPU-heavy; call off the sim thread.
     pub fn hash(password: &str) -> Result<Self, HashError> {
-        let salt = SaltString::generate(&mut OsRng);
         Argon2::default()
-            .hash_password(password.as_bytes(), &salt)
+            .hash_password(password.as_bytes())
             .map(|hash| Credential(hash.to_string()))
             .map_err(HashError)
     }
@@ -60,7 +58,10 @@ impl Credential {
     /// Accept a stored PHC string only if a later [`verify`](Self::verify) can run
     /// on it. Cheap: parses the string, computes no hash.
     pub fn from_stored(phc: String) -> Result<Self, MalformedCredential> {
-        let hash = PasswordHash::new(&phc).map_err(|_| MalformedCredential("not a PHC string"))?;
+        let hash = PasswordHash::new(&phc).map_err(|error| match error {
+            phc::Error::SaltTooShort => MalformedCredential("salt is too short"),
+            _ => MalformedCredential("not a PHC string"),
+        })?;
         if hash.algorithm != ARGON2ID_IDENT {
             return Err(MalformedCredential("algorithm is not argon2id"));
         }
@@ -68,15 +69,7 @@ impl Credential {
             return Err(MalformedCredential("version is not 19"));
         }
         Params::try_from(&hash).map_err(|_| MalformedCredential("invalid cost parameters"))?;
-        let salt = hash.salt.ok_or(MalformedCredential("missing salt"))?;
-        let mut salt_bytes = [0u8; Salt::MAX_LENGTH];
-        let salt_len = salt
-            .decode_b64(&mut salt_bytes)
-            .map_err(|_| MalformedCredential("salt is not base64"))?
-            .len();
-        if salt_len < MIN_SALT_LEN {
-            return Err(MalformedCredential("salt is too short"));
-        }
+        hash.salt.ok_or(MalformedCredential("missing salt"))?;
         let digest = hash.hash.ok_or(MalformedCredential("missing digest"))?;
         if digest.len() != DIGEST_BYTES {
             return Err(MalformedCredential("digest is not 32 bytes"));
@@ -87,11 +80,9 @@ impl Credential {
     /// `Ok(true)` when `password` matches, `Ok(false)` when it does not. CPU-heavy;
     /// call off the sim thread.
     pub fn verify(&self, password: &str) -> Result<bool, MalformedCredential> {
-        let hash =
-            PasswordHash::new(&self.0).map_err(|_| MalformedCredential("not a PHC string"))?;
-        match Argon2::default().verify_password(password.as_bytes(), &hash) {
+        match Argon2::default().verify_password(password.as_bytes(), self.0.as_str()) {
             Ok(()) => Ok(true),
-            Err(argon2::password_hash::Error::Password) => Ok(false),
+            Err(password_hash::Error::PasswordInvalid) => Ok(false),
             Err(_) => Err(MalformedCredential("argon2 refused the stored hash")),
         }
     }
@@ -105,8 +96,7 @@ impl Credential {
 /// A fresh random password: 128 bits from the OS random source as 32 lowercase hex
 /// characters, so a whitespace-split command line can carry it.
 pub fn generate_password() -> String {
-    let mut bytes = [0u8; 16];
-    OsRng.fill_bytes(&mut bytes);
+    let bytes: [u8; 16] = password_hash::generate_salt();
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -128,6 +118,14 @@ mod tests {
         let stored = Credential::from_stored(credential.expose().to_owned()).unwrap();
         assert_eq!(stored, credential);
         assert!(stored.verify("correct horse battery staple").unwrap());
+    }
+
+    #[test]
+    fn verifies_a_stored_argon2_0_5_3_hash() {
+        let phc = "$argon2id$v=19$m=19456,t=2,p=1$4OncalymHGQ6t/KHEaUzzw\
+                   $5QJAgmQZC67yqA44mA42ArteT2psG+WN+Awj/W6Z6qY";
+        let credential = Credential::from_stored(phc.to_owned()).unwrap();
+        assert!(credential.verify("fixture").unwrap());
     }
 
     #[test]

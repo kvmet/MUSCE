@@ -202,8 +202,8 @@ contract and browser-storage boundary are in
 
 Built and tested:
 
-- `Credential`: argon2id hashing and verification, with stored strings validated
-  at load (`Credential::hash` / `from_stored` / `verify`).
+- [`Credential`](accounts.md#credentials-and-hashing) validates stored Argon2id
+  hashes at load and verifies passwords using the cost parameters in each hash.
 - `Username`: the one login-name rule, applied at the session floor and checked
   again on every account read.
 - The `Account` row with public fields, `caps` as a set, and the string forms the

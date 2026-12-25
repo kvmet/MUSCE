@@ -85,14 +85,14 @@ PHC string (algorithm, version, cost parameters, a per-hash random salt, and the
 digest in one string) that this build can verify. It has two constructors and both
 guarantee that; a password generator sits beside them:
 
-- `Credential::hash(password)` hashes with the default cost parameters and a fresh
-  salt from the OS random source.
+- `Credential::hash(password)` uses Argon2's default cost parameters. Argon2
+  generates a fresh salt from the OS random source for each hash.
 - `generate_password()` returns 128 bits from the OS random source as 32 hex
   characters; the operator seed hashes one with `Credential::hash`.
-- `Credential::from_stored(phc)` accepts a stored string only if the algorithm is
-  `argon2id`, the version is 19, the cost parameters are ones argon2 accepts, the
-  salt decodes to at least 8 bytes, and the digest is 32 bytes. It parses and
-  computes no hash, so the store runs it on every account read.
+- `Credential::from_stored(phc)` requires `argon2id` version 19, valid cost
+  parameters, a salt and a 32-byte digest. The PHC parser decodes the salt
+  and checks its length (8 to 48 bytes). The store runs these checks on every
+  account read without computing a hash.
 
 `verify(password)` returns `Ok(true)` or `Ok(false)`. It keeps an `Err` for a fault
 argon2 reports on a credential that passed construction, so that fault is logged
