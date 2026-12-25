@@ -69,11 +69,11 @@ candidate. Gauge formulas and prediction filters also pay for validation.
 Each gauge read and declared input read costs one unit.
 Dispatch, offers and the effect oracle use `evaluate` with an unlimited budget.
 
-`AffordanceRegistry::blocked` is the performer's pre-handler check: actor and
-Entity-input liveness, then the gate, then the guards in order, returning the
-first `Refusal` or none. It reads any `StateReads` under a witness domain and a
-meter. Perform runs it on the world over `Live`, and the planner's labels run
-it at a modeled node, so the two cannot disagree on applicability.
+`AffordanceRegistry::blocked` checks actor and Entity input liveness, the
+gate and ordered guards. Each guard costs one unit before its formula
+runs, even for an empty formula. The first refusal stops evaluation.
+Perform uses the live world and `Live` witnesses. Both [planners](agency/planner.md#shared-work-budget)
+use the same check on a modeled node with the query's witness domain.
 
 ## Modeled state
 

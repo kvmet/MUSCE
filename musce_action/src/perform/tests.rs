@@ -378,6 +378,35 @@ fn binding_and_gate_checks_run_before_guards_and_handler() {
 }
 
 #[test]
+fn each_empty_guard_spends_one_unit_after_actor_and_gate() {
+    let mut world = World::new();
+    let action = Action::new(id("wait"), actor(&mut world), vec![]);
+    let registry = AffordanceRegistry::empty(&world).unwrap();
+    for count in [1, 1000] {
+        let schema = schema(
+            "wait",
+            vec![],
+            vec![Guard::new(Formula::default(), "wait"); count],
+            vec![],
+            Gate::Open,
+            Resolution::Deterministic,
+        );
+        let check = |budget| {
+            registry.blocked(
+                &schema,
+                &action,
+                &Verdict::guest(),
+                &world,
+                WitnessDomain::Live,
+                &mut Meter::new(budget),
+            )
+        };
+        assert_eq!(check(1 + count as u64), Err(Abort::Exhausted));
+        assert_eq!(check(2 + count as u64), Ok(None));
+    }
+}
+
+#[test]
 fn gate_precedes_ordered_guard_refusal() {
     let mut world = World::new();
     let actor = actor(&mut world);
@@ -428,6 +457,21 @@ fn gate_precedes_ordered_guard_refusal() {
         PerformOutcome::Refused(Refusal::Gate)
     );
     let granted = Verdict::new([cap].into_iter().collect(), false);
+    let blocked = |budget| {
+        registry.blocked(
+            registry.schema(action.affordance()).unwrap(),
+            &action,
+            &granted,
+            &world,
+            WitnessDomain::Live,
+            &mut Meter::new(budget),
+        )
+    };
+    assert_eq!(blocked(3), Err(Abort::Exhausted));
+    assert!(matches!(
+        blocked(4),
+        Ok(Some(Refusal::Guard { index: 0, .. }))
+    ));
     assert_eq!(
         registry
             .perform(&mut world, &mut out, &granted, &action)

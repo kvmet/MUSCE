@@ -514,6 +514,7 @@ impl AffordanceRegistry {
             return Ok(Some(Refusal::Gate));
         }
         for (index, guard) in schema.guards().iter().enumerate() {
+            meter.charge()?;
             if !self.state.evaluate_metered(
                 guard.formula(),
                 schema,

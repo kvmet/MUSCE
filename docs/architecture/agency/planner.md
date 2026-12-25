@@ -6,6 +6,14 @@
 > ordinary results, creation templates and bounded improvement.
 > X1 execution, travel and estimator cuts remain open.
 
+## Shared work budget
+
+Both planners use the [metered guard check](../affordance-contracts.md#work-budget).
+Death closure, repair and guard binding pay for each reverse lookup.
+Before filtering, the node charges one unit per indexed source of the
+target and one per modeled relation override, including overrides on
+other relations. Processing the surviving sources costs additional work.
+
 ## Layer 1 query
 
 [`plan::x1::Query::plan`](../../../musce_agency/src/plan/x1.rs) takes a fixed

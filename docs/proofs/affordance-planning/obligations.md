@@ -58,9 +58,6 @@ Each app still owes callback conformance.
 - X1-T2.3 covers bounded search and cutoffs. X1-T2.4 requires reader
   and cost invariance for canonical allocation. Layer 0 filtering and
   walk compression have no X1 preservation proof.
-- Rust metering remains partial. The shared guard loop can visit empty
-  guards without a charge. Death closure and repair charge for returned
-  sources but can scan rejected sources and relation overrides for free.
 - [X1-T2.5 and X1-T2.6](x1-02-continuation.md) extend search to conditional
   exclusions and revalidate the remaining labels without repricing.
 - [X1-T3.1 through X1-T3.3](x1-03-proof.md) cover O2, C1 and C2 on paper.

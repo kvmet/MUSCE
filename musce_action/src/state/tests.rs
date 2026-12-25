@@ -538,6 +538,49 @@ fn metered_evaluation_charges_each_condition_read_until_the_first_false() {
 }
 
 #[test]
+fn reverse_binding_charges_rejected_sources_and_keeps_the_candidate_charge() {
+    let mut world = World::new();
+    let actor = entity(&mut world);
+    let item = entity(&mut world);
+    world.move_entity(item, actor).unwrap();
+    let mut state = StateRegistry::new();
+    let relation = state.register_relation::<Containment>().unwrap();
+    let x = ParameterId::new("x").unwrap();
+    let held = Formula::all(vec![Condition::RelationTarget {
+        source: Term::Input(x.clone()),
+        relation: relation.clone(),
+        target: OptionalEntity::Is(Term::Actor),
+    }]);
+    let schema = AffordanceSchema::guaranteed(
+        AffordanceId::new("use").unwrap(),
+        "use",
+        vec![input("x", 0)],
+        vec![Guard::new(held, "not held")],
+        vec![],
+        Gate::Open,
+        Resolution::Deterministic,
+    );
+    let bind = |node: &Node<'_>, budget| {
+        bind_by_guards(
+            &state,
+            node,
+            &schema,
+            actor,
+            &[],
+            &x,
+            ActorPlace::AtNode,
+            &mut Meter::new(budget),
+        )
+    };
+    let mut node = Node::new(&world);
+    assert_eq!(bind(&node, 2), Err(Abort::Exhausted));
+    assert_eq!(bind(&node, 3), Ok(Binding::Candidates([item].into())));
+    node.set_relation(item, relation, None);
+    assert_eq!(bind(&node, 2), Err(Abort::Exhausted));
+    assert_eq!(bind(&node, 3), Ok(Binding::Impossible));
+}
+
+#[test]
 fn metered_evaluation_charges_each_local_candidate() {
     let mut world = World::new();
     let actor = entity(&mut world);

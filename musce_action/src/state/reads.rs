@@ -217,10 +217,15 @@ impl<'w> Node<'w> {
         &self,
         tag: &RelationId,
         target: EntityId,
-    ) -> Result<Vec<EntityId>, RelationError> {
-        let mut sources: Vec<EntityId> = self
+        meter: &mut Meter,
+    ) -> Result<Vec<EntityId>, Abort<RelationError>> {
+        let indexed = self
             .world
-            .sources_by_tag(target, tag.as_str())?
+            .sources_by_tag(target, tag.as_str())
+            .map_err(Abort::Error)?;
+        meter.charge_n(indexed.len() as u64)?;
+        meter.charge_n(self.relations.len() as u64)?;
+        let mut sources: Vec<EntityId> = indexed
             .iter()
             .copied()
             .filter(|&source| {

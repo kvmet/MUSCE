@@ -49,7 +49,7 @@ impl Walked {
             let mut pending = vec![actor];
             while let Some(container) = pending.pop() {
                 meter.charge()?;
-                for entity in sources(state, node, &containment, container)? {
+                for entity in sources(state, node, &containment, container, meter)? {
                     if carried.insert(entity) {
                         pending.push(entity);
                     }
@@ -163,7 +163,7 @@ impl Binding {
 /// with the parameter on one side and, on the other, the actor, a constant, a
 /// chosen input, or a local that another condition of the same guard fixes
 /// through a `LocusOf` or `RelationTarget` read. Charges one unit per condition
-/// read, per container whose contents are read, and per value bound.
+/// read, container visited, indexed source, override scanned and value bound.
 #[allow(clippy::too_many_arguments)]
 pub fn bind_by_guards(
     state: &StateRegistry,
@@ -250,7 +250,7 @@ fn bind_in(
             meter.charge()?;
             let mut values = match (target, relation) {
                 (None, _) => BTreeSet::new(),
-                (Some(target), Some(relation)) => sources(state, node, relation, target)?,
+                (Some(target), Some(relation)) => sources(state, node, relation, target, meter)?,
                 (Some(target), None) => located_in(state, node, target, meter)?,
             };
             if target.is_some() {
@@ -295,8 +295,7 @@ fn bind_in(
 ///
 /// A target is known when it is a constant, a chosen input, or a local that
 /// another condition of the same guard fixes, as in `bind_by_guards`. Charges
-/// one unit per condition read and per container whose contents a walk
-/// moves.
+/// one unit per condition read, container visited, indexed source and override scanned.
 pub fn stations(
     state: &StateRegistry,
     node: &Node<'_>,
@@ -392,6 +391,7 @@ fn sources(
     node: &Node<'_>,
     relation: &RelationId,
     target: EntityId,
+    meter: &mut Meter,
 ) -> Result<BTreeSet<EntityId>, Abort<EvaluationError>> {
     if !state.has_relation(relation) {
         return Err(Abort::Error(EvaluationError::UnknownRelation(
@@ -399,8 +399,11 @@ fn sources(
         )));
     }
     let sources = node
-        .sources_by_tag(relation, target)
-        .map_err(|_| Abort::Error(EvaluationError::UnknownRelation(relation.clone())))?;
+        .sources_by_tag(relation, target, meter)
+        .map_err(|error| match error {
+            Abort::Exhausted => Abort::Exhausted,
+            Abort::Error(_) => Abort::Error(EvaluationError::UnknownRelation(relation.clone())),
+        })?;
     Ok(sources.into_iter().collect())
 }
 
@@ -420,7 +423,7 @@ fn located_in(
     let mut pending = vec![locus];
     while let Some(container) = pending.pop() {
         meter.charge()?;
-        for entity in sources(state, node, &containment, container)? {
+        for entity in sources(state, node, &containment, container, meter)? {
             if !node.marked(entity) {
                 pending.push(entity);
             }

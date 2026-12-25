@@ -13,6 +13,36 @@ fn only_successor(fx: &Fixture, effects: &[TestEffect]) -> Full {
 }
 
 #[test]
+fn closure_and_repair_pay_for_sources_even_when_all_are_detached() {
+    let mut world = World::new();
+    world.register_relation::<Holds>();
+    let [target, a, b] = [(); 3].map(|_| world.spawn(EntityBuilder::new()).unwrap());
+    for source in [a, b] {
+        world.relate::<Holds>(source, target).unwrap();
+    }
+    let mut node = Node::new(&world);
+    for source in [a, b] {
+        node.set_relation(source, link_relation(Holds::TARGET_TAG), None);
+    }
+    let dead = BTreeSet::from([target]);
+    // Each lookup scans both overrides. Only Holds has indexed sources.
+    let kinds = world.relation_kinds();
+    let cascades = kinds
+        .iter()
+        .filter(|k| k.cascade == Cascade::DespawnSources)
+        .count();
+    let close = |n| closure(&node, &[target], &mut Meter::new(n));
+    let work = 2 + 3 * cascades as u64 + 2;
+    assert_eq!(close(work - 1), Err(Abort::Exhausted));
+    assert_eq!(close(work), Ok(dead.clone()));
+
+    let repair = |n| repairs(&node, &dead, &mut Meter::new(n));
+    let work = 3 * kinds.len() as u64 + 2;
+    assert_eq!(repair(work - 1), Err(Abort::Exhausted));
+    assert_eq!(repair(work), Ok(vec![]));
+}
+
+#[test]
 fn an_explicit_detach_rescues_a_source_from_the_death_closure() {
     let fx = fixture([None; 3], [None; 3], false);
     let destroyed = only_successor(&fx, &[TestEffect::Destroy(0)]);

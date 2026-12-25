@@ -567,6 +567,20 @@ fn build<'w>(
     Ok(Some(child))
 }
 
+fn sources(
+    node: &Node<'_>,
+    relation: &RelationId,
+    target: EntityId,
+    meter: &mut Meter,
+) -> Charged<Vec<EntityId>> {
+    meter.charge()?;
+    node.sources_by_tag(relation, target, meter)
+        .map_err(|error| match error {
+            Abort::Exhausted => Abort::Exhausted,
+            Abort::Error(e) => abort(e),
+        })
+}
+
 /// The death closure of `roots` over the patched graph (C-D2.7): every live
 /// source whose `DespawnSources` target dies, until no more die. A root that is
 /// already dead has no live source, so it adds nothing.
@@ -589,7 +603,7 @@ fn closure(node: &Node<'_>, roots: &[EntityId], meter: &mut Meter) -> Charged<BT
     while let Some(target) = pending.pop() {
         meter.charge()?;
         for relation in &cascading {
-            for source in node.sources_by_tag(relation, target).map_err(abort)? {
+            for source in sources(node, relation, target, meter)? {
                 meter.charge()?;
                 if dead.insert(source) {
                     pending.push(source);
@@ -611,7 +625,7 @@ fn repairs(
     for kind in node.world().relation_kinds() {
         let relation = link_relation(kind.tag);
         for &target in dead {
-            for source in node.sources_by_tag(&relation, target).map_err(abort)? {
+            for source in sources(node, &relation, target, meter)? {
                 meter.charge()?;
                 if dead.contains(&source) {
                     continue;
