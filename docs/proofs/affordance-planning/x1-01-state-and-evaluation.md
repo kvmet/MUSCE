@@ -1,7 +1,7 @@
 # X1 Section 1. State vocabulary and evaluation
 
 > Status: Reviewed in Rust and [Lean](lean-coverage.md#x1-section-1)
-> for one observation. Planner admission remains open.
+> for one observation. [Section 2](x1-02-planning.md#x1-d25-queries-edges-and-goals) covers planner admission.
 
 The [Layer 1 decisions](rework-register.md#layer-1-decisions) extend the
 [core language](01-language-and-domains.md) with tests on gauge readings.

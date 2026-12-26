@@ -3,7 +3,7 @@
 > Status: Rust and [Lean](lean-coverage.md#x1-declarations) cover declaration
 > selection and joint clauses. [Template defaults](lean-coverage.md#x1-templates)
 > are reviewed. [Modeled state](lean-coverage.md#x1-modeled-state) is reviewed.
-> [Ordinary result binding](lean-coverage.md#x1-ordinary-results) is reviewed except for the new frontier bound.
+> [Ordinary result binding](lean-coverage.md#x1-ordinary-results) is reviewed, including the post-action frontier bound.
 > [Native construction](lean-coverage.md#x1-native-construction) is reviewed in Lean.
 > [Reader dependencies](lean-coverage.md#x1-reader-dependencies) are reviewed in Lean.
 > [Allocation and result enumeration](lean-coverage.md#x1-allocation-and-results) and

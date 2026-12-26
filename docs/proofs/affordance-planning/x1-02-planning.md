@@ -1,7 +1,7 @@
 # X1 Section 2. Action goals and bounded planning
 
-> Status: Reviewed on paper, in Lean and in Rust through X1-T2.4, including guard binding and E2 prefix cuts.
-> The post-action frontier check and its transport premise await review.
+> Status: Reviewed on paper, in Lean and in Rust through X1-T2.4, including
+> the post-action frontier check, its transport premise, guard binding and E2 prefix cuts.
 
 Use the [predictions](x1-02-transitions.md) over [X1 state](x1-01-state-and-evaluation.md).
 The reference objective remains a cheapest modeled route within the horizon.
