@@ -68,10 +68,17 @@ published route or exhaustion. Errors propagate in either phase.
 
 [Canonical allocation](../../proofs/affordance-planning/x1-02-planning.md#x1-t24-canonical-allocation-is-conditional)
 requires the app to keep identities in fixed data and callback context
-below the initial frontier. Readers and providers must respect renaming,
-and prices must also ignore changes to unused allocation space. Rust checks
-the names visible in descriptors. Each app must check its own callbacks.
-An estimate may change search order and work to cutoff.
+below the initial frontier. Rust checks the names visible in descriptors.
+Each app must check its [callbacks](../../proofs/affordance-planning/implementation-correspondence.md#x1-callback-conformance).
+Renaming births must preserve readings and prices, including when compaction
+removes unused IDs. An estimate may change search order and work to cutoff.
+
+For each ordinary role, check membership after the frontier cutoff.
+Every eligible candidate must still be offered under its renamed ID below
+the compacted frontier. Live subjects, Known IDs and this action's Create
+bindings meet that bound. A provider that guesses an ID by adding one to
+a Known ID can return a temporary allocation that compaction removes.
+Both result filters read the predecessor with the renamed tuple.
 
 ### Retaining predictions
 

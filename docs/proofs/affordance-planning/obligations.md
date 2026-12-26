@@ -45,7 +45,7 @@ side effect. O1 supplies coherent reads, not their sufficiency for continuation.
 
 [Section 1](x1-01-state-and-evaluation.md) has a [Lean model](lean-coverage.md#x1-section-1)
 and live and modeled Rust tests for X1-T1.1 through X1-T1.3, reviewed
-with inventory transfer. Each app still owes reader conformance.
+with inventory transfer. See [reference reader and price evidence](implementation-correspondence.md#x1-callback-conformance).
 
 [Transitions](x1-02-transitions.md) and [planning](x1-02-planning.md)
 have reviewed [declarations](lean-coverage.md#x1-declarations) in Lean and Rust.
@@ -55,8 +55,9 @@ Each app still owes callback conformance.
 
 - O1 and S2 require stable opaque projections, complete reader dependencies
   and fixed fields. X1-T2.1 and X1-T2.2 cover the frame and core projection.
-- X1-T2.3 covers bounded search and cutoffs. X1-T2.4 requires reader
-  and cost invariance for canonical allocation. Layer 0 filtering and
+- X1-T2.3 covers bounded search and cutoffs. X1-T2.4 requires invariant
+  readings and prices and preservation of eligible provider values below
+  the compacted frontier. Layer 0 filtering and
   walk compression have no X1 preservation proof.
 - X1-T2.5 preserves both search and allocation guarantees with conditional
   exclusions. [X1-T2.6 revalidation](x1-02-continuation.md#x1-d29-revalidate-a-fixed-sequence) checks fixed labels against actual bindings.

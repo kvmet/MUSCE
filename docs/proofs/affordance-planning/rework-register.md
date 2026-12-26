@@ -229,13 +229,13 @@ goal immediately. Misses can continue indefinitely. The bound
 assumes continued liveness and readability and imposes no runtime counter,
 time limit or obligation to keep trying.
 
-**Open work.**
+**Canonical allocation.** [Conformance evidence](implementation-correspondence.md#x1-callback-conformance)
+covers the reference readers, `Unit` and example domains with both filters.
+Check each new app's readers, weights and ordinary domains against
+[X1-T2.4](x1-02-planning.md#x1-t24-canonical-allocation-is-conditional) before use.
 
-1. Check reader and weight conformance before using
-   [canonical allocation](x1-02-planning.md#x1-t24-canonical-allocation-is-conditional).
-   Prove any estimator cuts and travel compression against X1 before reuse.
-2. Check [app domains and filters](x1-02-transitions.md#x1-d24-predicted-successor-enumeration)
-   under renaming before admitting ordinary roles to search.
+**Open work.** Prove any estimator cuts and travel compression against X1
+before reuse.
 
 ### Extension 1 proof evidence
 

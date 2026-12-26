@@ -789,6 +789,75 @@ mod tests {
     }
 
     #[test]
+    fn health_and_load_survive_renaming_and_frontier_compaction() {
+        use crate::inventory::Mass;
+        use musce::action::Meter;
+        use musce::action::schema::GaugeRegionId;
+        use musce::action::state::{Node, StateReads};
+
+        let readings = |with_gap: bool, reverse_items: bool| {
+            let mut f = fixture();
+            let world = &mut f.world;
+            if with_gap {
+                let temporary = spawn(world, |_| {});
+                world.despawn(temporary);
+            }
+            let chest = spawn(world, |b| {
+                b.add(Container);
+                b.add(Health {
+                    current: 5,
+                    max: 10,
+                });
+            });
+            world.move_entity(chest, f.origin).unwrap();
+            let mut items = std::array::from_fn(|_| {
+                spawn(world, |b| {
+                    b.add(Item);
+                })
+            });
+            if reverse_items {
+                items.reverse();
+            }
+            let [book, coin] = items;
+            world.insert(book, Mass(3)).unwrap();
+            world.move_entity(book, chest).unwrap();
+            world.move_entity(coin, chest).unwrap();
+
+            let registry = build(world, &musce::action::CapRegistry::new()).unwrap();
+            let state = registry.state();
+            let mut meter = Meter::new(1000);
+            let root = Node::observed(world, state, &mut meter).unwrap();
+            let take = take_from_action(f.actor, book, chest);
+            let schema = registry.schema(take.affordance()).unwrap();
+            let steps = state.successors(&root, schema, &take, &mut meter).unwrap();
+            let [step] = steps.as_slice() else {
+                panic!("expected one take successor")
+            };
+            let read = |node: &dyn StateReads| {
+                [
+                    node.gauge(state, &"health".into(), chest).unwrap(),
+                    node.gauge(state, &"load".into(), chest).unwrap(),
+                    node.gauge(state, &"load".into(), f.actor).unwrap(),
+                ]
+            };
+            assert_eq!(read(world), read(&root));
+            (root.frontier(), [read(&root), read(&step.node)])
+        };
+        let (frontier, compact) = readings(false, false);
+        // The gap alone flips both item IDs' parity. Reversal preserves it.
+        for reverse_items in [false, true] {
+            let (advanced, shifted) = readings(true, reverse_items);
+            assert_eq!(advanced, frontier + 1);
+            assert_eq!(shifted, compact);
+        }
+        assert_eq!(
+            compact,
+            [["hurt", "heavy", "empty"], ["hurt", "light", "heavy"]]
+                .map(|row| row.map(|name| Some(GaugeRegionId::new(name).unwrap())))
+        );
+    }
+
+    #[test]
     fn every_reference_affordance_keeps_its_effect_contract() {
         let mut fixture = self::fixture();
         assert!(matches!(

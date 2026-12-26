@@ -115,6 +115,132 @@ fn mixed_bindings_allow_aliases_and_apply_both_filters_before_effects() {
 }
 
 #[test]
+fn ordinary_domains_and_both_filters_survive_compaction() {
+    use crate::schema::{Local, LocalId, OptionalEntity};
+    use crate::state::WitnessDomain;
+
+    struct Available;
+    impl ResultCandidates for Available {
+        fn candidates<'a>(&'a self, ctx: CandidateContext<'a>) -> Candidates<'a> {
+            Box::new(
+                ctx.before
+                    .live()
+                    .into_iter()
+                    .chain(ctx.known.iter().copied())
+                    .chain(
+                        ctx.created
+                            .bindings()
+                            .values()
+                            .map(|v| v.as_entity().unwrap()),
+                    )
+                    .map(Ok),
+            )
+        }
+    }
+
+    let fx = fixture([None; 3], [None; 3], false);
+    let [actor, other, third, dead, ..] = fx.ids;
+    let create = schema(3, vec![Effect::Create { result: made(0) }]);
+    let owner = LocalId::new("owner").unwrap();
+    let held = create.clone().with_result_constraint(Formula::new(
+        vec![Local::new(owner.clone(), ValueSort::Entity)],
+        vec![Condition::RelationTarget {
+            source: Term::Result(made(1)),
+            relation: rel(CONTAINMENT),
+            target: OptionalEntity::Is(Term::Local(owner)),
+        }],
+    ));
+    let absent = Formula::all(vec![Condition::Exists {
+        entity: Term::Result(made(2)),
+        exists: false,
+    }]);
+
+    for with_gap in [false, true] {
+        let mut before = Node::new(&fx.world);
+        if with_gap {
+            let temporary = before.allocate(1).unwrap()[0];
+            before.kill(temporary);
+        }
+        let earlier = before.allocate(1).unwrap()[0];
+        before.set_relation(earlier, rel(CONTAINMENT), Some(actor));
+        let newborn = EntityId(before.frontier());
+        let pairs = |schema: &AffordanceSchema, constraint, witnesses: &[EntityId]| {
+            let mut pairs = BTreeSet::new();
+            let flow = fx
+                .state
+                .visit_successors(
+                    &before,
+                    schema,
+                    &action(schema, &fx),
+                    ResultRequest {
+                        candidates: Some(&Available),
+                        known: &[dead],
+                        witnesses: WitnessDomain::LiveKnown(witnesses),
+                        constraint,
+                    },
+                    &mut Meter::new(10000),
+                    |step, _| {
+                        let id = |i| step.results.bindings()[&made(i)].as_entity().unwrap();
+                        assert_eq!(id(0), newborn);
+                        pairs.insert((id(1), id(2)));
+                        ControlFlow::Continue(())
+                    },
+                )
+                .unwrap();
+            assert!(flow.is_continue());
+            pairs
+        };
+        let domain = [actor, other, third, dead, earlier, newborn];
+        let all = domain.into_iter().flat_map(|a| domain.map(|b| (a, b)));
+        assert_eq!(pairs(&create, None, &[actor]), all.collect());
+        assert_eq!(
+            pairs(&held, Some(&absent), &[actor]),
+            BTreeSet::from([(earlier, dead), (earlier, newborn)])
+        );
+        assert!(pairs(&held, Some(&absent), &[other]).is_empty());
+    }
+}
+
+#[test]
+fn the_same_stream_can_lose_a_temporary_id_at_the_compact_frontier() {
+    struct NextId;
+    impl ResultCandidates for NextId {
+        fn candidates<'a>(&'a self, ctx: CandidateContext<'a>) -> Candidates<'a> {
+            Box::new(std::iter::once(Ok(EntityId(ctx.known[0].0 + 1))))
+        }
+    }
+
+    let fx = fixture([None; 3], [None; 3], false);
+    let compact = Node::new(&fx.world);
+    let mut advanced = compact.clone();
+    let temporary = advanced.allocate(1).unwrap()[0];
+    advanced.kill(temporary);
+    let find = schema(1, vec![]);
+    let offered = |before| {
+        fx.state
+            .visit_successors(
+                before,
+                &find,
+                &action(&find, &fx),
+                ResultRequest {
+                    candidates: Some(&NextId),
+                    known: &[fx.ids[3]],
+                    ..Default::default()
+                },
+                &mut Meter::new(100),
+                |step, _| {
+                    assert_eq!(step.results.bindings()[&made(0)], Value::Entity(temporary));
+                    ControlFlow::Break(())
+                },
+            )
+            .unwrap()
+            .is_break()
+    };
+    assert!(offered(&advanced));
+    assert!(!offered(&compact));
+}
+
+#[test]
 fn two_ordinary_roles_can_share_an_identity_unless_the_filter_disallows_it() {
     let fx = fixture([None; 3], [None; 3], false);
     let schema = schema(2, vec![]);

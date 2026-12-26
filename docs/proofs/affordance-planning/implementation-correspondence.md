@@ -19,7 +19,7 @@
 | X1-T3.1 observation sufficiency | reviewed | [Retention](../../../musce_action/src/state/retained.rs) freezes a shared baseline and sparse edits for each [chosen child](../../../musce_agency/src/plan/x1.rs). Equality includes fixed values, opaque projections, native slots and frontier. Predictions also compare bindings. [Replay](../../../musce_agency/src/plan/x1/replay.rs) requires a fresh root without edits so redundant beliefs cannot change its work. [Tests](../../../musce_action/src/state/retained/tests.rs) cover sharing, field changes, births, clears and death. The [oracle](../../../musce_action/src/contract.rs) checks survivor fields in tests and on X1 commits. |
 | X1-D3.1 to D3.5 and X1-T3.2 | reviewed | The [driver](../../../musce_agency/src/plan/x1/pursuit.rs) resolves actual bindings and probes one successor. The [performer](../../../musce_action/src/perform.rs) checks promises before narration. The driver publishes actual roles before checking achievement and replays a mismatched tail under the remaining engine limit. [Manager tests](../../../musce_agency/src/manager/tests/x1.rs) cover named request identity, refusal scope, terminal mismatches, preparation costs, surprises, cutoffs and errors. [Witness tests](../../../musce_agency/src/manager/tests/x1/witnesses.rs) cover separate guard and Perform domains in search, replay and live dispatch. App policy and faithful handler reports remain premises. |
 | X1-T3.3 progress | reviewed | [Gauge tests](../../../musce_action/src/state/validation.rs) and [shift checks](../../../musce_action/src/contract.rs) use the same declared order. [Pursuit tests](../../../musce_agency/src/manager/tests/x1/progress.rs) count actual progress and setbacks across commits and replans. The engine keeps no progress counter. |
-| X1-T2.4 canonical allocation | conditional | [Validation](../../../musce_agency/src/plan/x1/validate.rs) checks descriptor identities against the initial frontier. Callers must check names inside opaque context, template component data and callbacks, and establish the [transport premises](x1-02-planning.md#x1-t24-canonical-allocation-is-conditional). |
+| X1-T2.4 canonical allocation | conditional | [Validation](../../../musce_agency/src/plan/x1/validate.rs) checks descriptor identities against the initial frontier. Callers must check names inside opaque context, template component data and callbacks. See [X1 callback conformance](#x1-callback-conformance). |
 | C-D2.x effects and nominal transitions | partial | A stated infallible mutate phase on the sim thread ([mutations.md](../../architecture/mutations.md)) with a handler failure outcome for a commit that cannot complete (see D5.2); `alloc_id` uses `checked_add` before it advances the frontier or spawns ([world.rs](../../../musce_core/src/world.rs)), so `IdSpaceExhausted` leaves no partial entity. A compound handler can mutate then fail, which D5.2 permits: it stops and withholds bindings, and no C-D2/C-D3 blanket no-partial-commit obligation exists to contradict. Successor construction covers native effects (`StateRegistry::successors`, [successor.rs](../../../musce_action/src/state/successor.rs)): normalization, presence-target choice, death closure over the patched graph and repair from it (C-D2.7, C-D2.8), live endpoints, acyclicity on the repaired graph and Focus checked from changed slots, the final clauses, and each locus clause as one locus read of its root, which equals C-D2.3's Area clause on a coherent node; the closure and repair find sources by tag for every world relation (`World::sources_by_tag`). All of it is matched against a literal whole-graph construction (C-D2.7's scanning worklist, C-D2.8's `reparent`, Area by traversal) by enumeration. A Layer 0 Create identity starts live and empty (C-D2.2) and must be live at the end. Its node is a `World` borrow plus a sparse delta, read through the sealed `StateReads` trait that `evaluate_metered` takes, so guards evaluate at a node with the same evaluator ([reads.rs](../../../musce_action/src/state/reads.rs)). Layer 0 uses [`EffectOracle`](../../../musce_action/src/contract.rs) in tests to check the guarantees and selected outcome clauses. The Layer 0 driver checks the frame at record time (D5.3) |
 | C-D3.x identity, allocation, binding | partial | The [planner](../../../musce_agency/src/plan.rs) enumerates Known values and references to earlier results. The [driver](../../../musce_agency/src/driver.rs) looks up the occurrence and result role in its store. See [result tests](../../../musce_agency/src/driver/tests/results.rs). Weights read the fixed snapshot, planned prefix and unresolved label. [Successors](../../../musce_action/src/state/successor.rs) bind each created role once, in order of its last Create, starting at the frontier with checked arithmetic. Registration checks that each Create names an active Entity role. Layer 0 admission requires every result to have a Create. X1 admits [ordinary references](../../../musce_agency/src/plan/tests/x1.rs) and [mixed predictions](../../../musce_action/src/state/successor/tests/results.rs). Section 3 also covers ordinary results and other fresh allocations. See D5.3 for the execution restriction. |
 | D4.1 query validation | implemented | `Query::plan` validates before any goal read ([plan.rs](../../../musce_agency/src/plan.rs)): the goal (`validate_formula`, then the Layer 0 vocabulary), each Known key (an Entity input of a registered affordance), and each exclusion (`AffordanceRegistry::validate_action`, so a dead entity is valid), each failure a `PlanError`; then it rejects any named identity at or above the frontier (C-T3.6 premise 1) as `NamedAboveFrontier`, with no D4.6 fallback. Every check, including each schema walked, charges the query's meter, so exhaustion during validation is `Exhausted`. Participating schemas are validated once at registry build (`validate_schema`, `validate_world`), which D4.1 lets a query reuse for the same registry; alias admission holds by construction for typed registration (a relation's forward component is its own `RelTarget<R>`, never `Id`); the horizon, policy, and witness domain are valid by their types, and the authority context is the query's `Verdict`. The coherent fixed observation and safe frontier are premises the World holds by construction (O1 row) |
@@ -36,6 +36,40 @@
 | D5.5 mismatch and replanning | partial | [Driver::record](../../../musce_agency/src/driver.rs) discards the tail after refusal. Only a handler refusal excludes the action. An unsupported commit stops as `Mismatch`. A perform error stops as `Failed`. Goal and planning errors remain distinct. A false goal after the final step triggers replanning, subject to the retry cap. See [driver tests](../../../musce_agency/src/driver/tests.rs). |
 | D5.6 result taxonomy | partial | D5.1 interruptions discard the tail before performance. Only `Next::Action` requires a record. The [manager](../../../musce_agency/src/manager.rs) separates a completed request without an accepted route (`Abandoned`), meter cutoff (`Exhausted`) and retry cap (`ReplanLimit`). Only the first can mark a room searched ([tests](../../../musce_agency/src/manager/tests.rs)). The driver checks the goal over current perception before each turn. It returns progress without the reference validator's terminal observation and witness. |
 | D6.1 composition premises | partial | D4.9 and D4.13 supply the plain and travel routes for premise 2. Premise 3 depends on O1. The manager maintains premise 4. Premise 5 uses live dispatch, canonical support and a fresh goal read. The app can finish early or replan. T6.1 applies conditionally to supported prefixes. It gives no end-to-end guarantee for arbitrary Rust handlers. |
+
+## X1 callback conformance
+
+[X1-T2.4](../../../proofs/Planning/Canonical.lean) preserves successful
+label sequences and costs under the [transport premises](x1-02-planning.md#x1-t24-canonical-allocation-is-conditional).
+The following arguments cover the reference readers and the default price.
+
+- [Health](../../../musce_ref/src/verbs/combat.rs) depends only on the
+  subject's current and maximum hit points. The root stays fixed.
+  [Modeled reads](../../../musce_action/src/state/gauges.rs) use transported
+  projections, edits and birth defaults.
+- [Load](../../../musce_ref/src/inventory.rs) tests holder and item types
+  and direct containment. Renaming preserves membership and each unsigned
+  mass, including the default of one. Saturating addition gives the sum
+  capped at `u32::MAX` in any order. [Paired worlds](../../../musce_ref/src/affordances.rs)
+  vary the frontier and item order and check both readers before and after
+  a modeled transfer.
+- [Unit](../../../musce_agency/src/plan/x1.rs) always returns one.
+  The [template test](../../../musce_agency/src/plan/tests/x1.rs) checks
+  the same two-step price across allocation gaps.
+
+The reference app supplies no ordinary provider. The [provider test](../../../musce_action/src/state/successor/tests/results.rs)
+offers every live subject, Known ID and current Create binding. Renaming
+maps the live set onto the new live set, fixes Known IDs and sends births
+to the allocated slots. All three sources stay below the new frontier.
+The test checks the full product, aliases, a masked declaration filter and
+a request filter. Guessing the next ID after a known one loses a candidate
+even with identical streams.
+
+[Transport.filters](../../../proofs/Planning/Transport.lean) carries both
+formulas across the renaming given fixed constants, preserved witness masks
+and conforming readers. Each new provider must establish `Laws.provider`
+before filtering. Each new price must establish `Stable` on corresponding
+edges with the same snapshot. Rust tests exercise these premises on examples.
 
 ## Open obligations this map closes against
 
