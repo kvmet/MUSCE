@@ -8,6 +8,7 @@ use musce_action::state::Belief;
 use musce_action::{Abort, Meter, PerformError, PerformOutcome, Refusal, SystemCtx};
 use musce_core::World;
 use std::collections::VecDeque;
+use std::ops::ControlFlow;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Objective {
@@ -432,7 +433,7 @@ impl Driver {
         verdict: &Verdict,
         label: &Label,
         meter: &mut Meter,
-    ) -> Result<(Action, ActionResults, bool, Bindings), Update> {
+    ) -> ControlFlow<Update, (Action, ActionResults, bool, Bindings)> {
         let (world, registry) = ctx.planning();
         let dispatch = (|| {
             let root = Node::observed(world, registry.state(), meter).map_err(evaluation)?;
@@ -448,20 +449,22 @@ impl Driver {
         })();
         let (action, matched, store) = match dispatch {
             Ok(Dispatch::Ready(x, hit, store)) => (x, hit, store),
-            Ok(Dispatch::Blocked) => return Err(Update::Blocked),
-            Ok(Dispatch::Stale) => return Err(Update::Stale),
-            Err(Abort::Exhausted) => return Err(Update::DispatchExhausted),
-            Err(Abort::Error(e)) => return Err(Update::PlanError(e)),
+            Ok(Dispatch::Blocked) => return ControlFlow::Break(Update::Blocked),
+            Ok(Dispatch::Stale) => return ControlFlow::Break(Update::Stale),
+            Err(Abort::Exhausted) => return ControlFlow::Break(Update::DispatchExhausted),
+            Err(Abort::Error(e)) => return ControlFlow::Break(Update::PlanError(e)),
         };
         match ctx.perform_x1(verdict, &action, meter) {
-            Ok(PerformOutcome::Committed(results)) => Ok((action, results, matched, store)),
+            Ok(PerformOutcome::Committed(results)) => {
+                ControlFlow::Continue((action, results, matched, store))
+            }
             Ok(PerformOutcome::Refused(Refusal::Resolution { reason })) => {
                 self.refusals.push(action.clone());
-                Err(Update::Refused(action, reason))
+                ControlFlow::Break(Update::Refused(action, reason))
             }
-            Ok(PerformOutcome::Refused(_)) => Err(Update::Blocked),
-            Err(Abort::Exhausted) => Err(Update::DispatchExhausted),
-            Err(Abort::Error(e)) => Err(Update::PerformError(e)),
+            Ok(PerformOutcome::Refused(_)) => ControlFlow::Break(Update::Blocked),
+            Err(Abort::Exhausted) => ControlFlow::Break(Update::DispatchExhausted),
+            Err(Abort::Error(e)) => ControlFlow::Break(Update::PerformError(e)),
         }
     }
 
@@ -478,8 +481,8 @@ impl Driver {
         let (label, prediction) = self.tail.pop_front()?;
         let (action, results, matched, mut bindings) =
             match self.execute(ctx, verdict, &label, engine) {
-                Ok(commit) => commit,
-                Err(update) => {
+                ControlFlow::Continue(commit) => commit,
+                ControlFlow::Break(update) => {
                     self.tail.clear();
                     return Some(update);
                 }

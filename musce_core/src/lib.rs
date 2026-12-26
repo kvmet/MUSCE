@@ -1088,7 +1088,8 @@ mod tests {
     fn marker_persists_as_null_and_round_trips() {
         crate::marker!(
             /// A test kind.
-            Kind, "kind"
+            Kind,
+            "kind"
         );
         assert_eq!(serde_json::to_value(Kind).unwrap(), Json::Null);
         assert!(serde_json::from_value::<Kind>(Json::Null).is_ok());

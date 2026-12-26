@@ -28,7 +28,7 @@ impl Default for CapRegistry {
     fn default() -> Self {
         Self {
             provenance: NEXT_REGISTRY_PROVENANCE
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
                     current.checked_add(1)
                 })
                 .expect("capability registry provenance exhausted"),

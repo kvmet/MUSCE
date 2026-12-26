@@ -47,7 +47,7 @@ pub enum PursuitState {
 }
 
 enum Execution {
-    Core(Driver),
+    Core(Box<Driver>),
     X1(Box<pursuit::Driver>),
 }
 
@@ -137,12 +137,12 @@ impl Manager {
         self.install(
             actor,
             principal,
-            Execution::Core(Driver::new(
+            Execution::Core(Box::new(Driver::new(
                 actor,
                 goal,
                 self.config.horizon,
                 self.config.cutoff,
-            )),
+            ))),
         );
     }
 

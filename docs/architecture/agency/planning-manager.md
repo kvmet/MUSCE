@@ -132,9 +132,11 @@ verdict from the session floor, and `Manager::principals` lists these pursuits
 ([goal commands](goal-commands.md)). The app passes the default verdict, the
 weights and a `KnowledgePolicy` for Layer 0. A Layer 0 turn reads only
 what the actor perceives. A request also reads the knowledge rungs
-([movement](movement.md)). X1 uses the policy in the owned request. The manager holds each
-actor's driver, keyed by actor, in memory only. After a reboot the app's next
-drive tick pursues each persisted goal again, which starts a fresh pursuit.
+([movement](movement.md)). X1 uses the policy in the owned request.
+The manager boxes both drivers so each entry in the actor map holds only
+a pointer to the selected driver alongside the pursuit state. Drivers live
+in memory only. After a reboot the app's next drive tick starts a fresh
+pursuit for each persisted goal.
 
 ## Where planning runs
 

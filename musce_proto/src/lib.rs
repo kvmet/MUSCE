@@ -39,7 +39,7 @@ impl ConnectionId {
     /// Allocate the next id, or return `None` when the counter is exhausted.
     pub fn next(counter: &AtomicU64) -> Option<Self> {
         counter
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
             .ok()
             .map(ConnectionId)
     }

@@ -25,7 +25,8 @@ use std::sync::Arc;
 musce_core::marker!(
     /// A local stand-in for an app's player kind: the engine has no `Player`
     /// concept, so the router test defines its own marker to pick an actor by.
-    Avatar, "avatar"
+    Avatar,
+    "avatar"
 );
 
 fn test_world() -> World {

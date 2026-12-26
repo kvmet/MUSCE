@@ -88,11 +88,19 @@ macro_rules! symbolic_id {
             }
         }
 
+        impl std::str::FromStr for $name {
+            type Err = NameError;
+
+            fn from_str(value: &str) -> Result<Self, Self::Err> {
+                Self::new(value)
+            }
+        }
+
         impl TryFrom<&str> for $name {
             type Error = NameError;
 
             fn try_from(value: &str) -> Result<Self, Self::Error> {
-                Self::new(value)
+                value.parse()
             }
         }
 
@@ -906,6 +914,9 @@ mod tests {
         assert!(AffordanceId::new("two words").is_err());
         assert!(AffordanceId::new("core:take").is_ok());
         assert!(ParameterId::new("destination").is_ok());
+        for name in ["", "two words", "core:take"] {
+            assert_eq!(name.parse::<AffordanceId>(), AffordanceId::new(name));
+        }
     }
 
     #[test]

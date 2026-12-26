@@ -39,6 +39,10 @@ applying an action. A gift can move an item out of sight. The narrator uses
 the evidence at handoff. Only a commit publishes views to connections and
 [NPC listeners](command-dispatch.md#npc-observations).
 
+Symbolic IDs such as `AffordanceId` and `ParameterId` accept the same names
+through `new`, `FromStr` and `TryFrom`. Names must be nonempty and contain
+no whitespace or control characters.
+
 The schema indexes local parameter IDs by declaration position. Inputs
 use dense slots in `Action.inputs`. Each result has a stable `ParameterId`.
 `AffordanceSchema::results` lists the union of roles. A role can occur in

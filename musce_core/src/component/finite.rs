@@ -93,11 +93,23 @@ impl<S: Serializer> Serializer for Finite<S> {
 
     compound!(SerializeSeq, serialize_seq(len: Option<usize>));
     compound!(SerializeTuple, serialize_tuple(len: usize));
-    compound!(SerializeTupleStruct, serialize_tuple_struct(name: &'static str, len: usize));
-    compound!(SerializeTupleVariant, serialize_tuple_variant(name: &'static str, index: u32, variant: &'static str, len: usize));
+    compound!(
+        SerializeTupleStruct,
+        serialize_tuple_struct(name: &'static str, len: usize)
+    );
+    compound!(
+        SerializeTupleVariant,
+        serialize_tuple_variant(name: &'static str, index: u32, variant: &'static str, len: usize)
+    );
     compound!(SerializeMap, serialize_map(len: Option<usize>));
-    compound!(SerializeStruct, serialize_struct(name: &'static str, len: usize));
-    compound!(SerializeStructVariant, serialize_struct_variant(name: &'static str, index: u32, variant: &'static str, len: usize));
+    compound!(
+        SerializeStruct,
+        serialize_struct(name: &'static str, len: usize)
+    );
+    compound!(
+        SerializeStructVariant,
+        serialize_struct_variant(name: &'static str, index: u32, variant: &'static str, len: usize)
+    );
 }
 
 macro_rules! children {

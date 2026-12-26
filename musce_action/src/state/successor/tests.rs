@@ -196,8 +196,8 @@ fn read(fx: &Fixture, node: &Node<'_>) -> Full {
     };
     for (e, &id) in fx.ids.iter().enumerate() {
         full.live[e] = node.contains(id);
-        for r in 0..R {
-            full.relations[r][e] = index(node.relation_target(&fx.state, &rel(r), id).unwrap());
+        for (r, targets) in full.relations.iter_mut().enumerate() {
+            targets[e] = index(node.relation_target(&fx.state, &rel(r), id).unwrap());
         }
         for (c, tag) in COMPONENTS.iter().enumerate() {
             full.components[c][e] = node.component_present(&fx.state, &comp(tag), id).unwrap();
@@ -497,11 +497,11 @@ fn literal(parent: &Full, effects: &[TestEffect]) -> Vec<Full> {
         }
 
         for e in (0..N).filter(|&e| !full.live[e]) {
-            for r in 0..R {
-                full.relations[r][e] = None;
+            for targets in &mut full.relations {
+                targets[e] = None;
             }
-            for c in 0..2 {
-                full.components[c][e] = false;
+            for present in &mut full.components {
+                present[e] = false;
             }
         }
         let endpoints =

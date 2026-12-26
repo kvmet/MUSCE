@@ -48,7 +48,7 @@ pub(super) fn validate_schema(
                 "guard {index} reason must contain visible text and no control characters"
             )));
         }
-        validate_formula(guard.formula(), schema, state).map_err(&fail)?;
+        validate_formula(guard.formula(), schema, state).map_err(fail)?;
         if guard.formula().conditions().iter().any(|c| {
             matches!(
                 c,
@@ -63,7 +63,7 @@ pub(super) fn validate_schema(
             ));
         }
     }
-    effects::validate(schema, state).map_err(&fail)?;
+    effects::validate(schema, state).map_err(fail)?;
     if let Some(formula) = schema.result_constraint() {
         validate_result_constraint(formula, schema, state).map_err(fail)?;
     }
@@ -81,14 +81,14 @@ pub(crate) fn validate_signature(
         if !ids.insert(parameter.id().clone()) {
             return Err(fail(format!("duplicate parameter id {}", parameter.id())));
         }
-        validate_sort(parameter.sort(), state).map_err(&fail)?;
+        validate_sort(parameter.sort(), state).map_err(fail)?;
         if let Some(slot) = parameter.input_slot()
             && !input_slots.insert(slot)
         {
             return Err(fail(format!("duplicate input slot {slot}")));
         }
     }
-    validate_dense_slots(ParameterMode::Input, &input_slots).map_err(&fail)?;
+    validate_dense_slots(ParameterMode::Input, &input_slots).map_err(fail)?;
     Ok(())
 }
 

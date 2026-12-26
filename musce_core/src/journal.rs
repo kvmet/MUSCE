@@ -47,7 +47,7 @@ impl Default for Journal {
     fn default() -> Self {
         Self {
             id: NEXT_JOURNAL_ID
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
                 .expect("journal IDs exhausted"),
             generation: 0,
             changes: Vec::new(),

@@ -205,11 +205,12 @@ Check liveness, authority, exact exclusions, guards and conditional
 exclusions in order. Test the action goal on this predecessor and block a
 terminal mismatch before opening the successor cursor. Probe one successor.
 
-The shared performer checks the active contract before narration. Append
-the actual outcome, bindings and frontier at this occurrence, even on a
-surprise. Check state achievement immediately, before reactions. A matching
-action completes on any validated commit. A later read error stops the
-request and leaves the commit in the report.
+The shared performer checks the active contract before narration.
+If the step fails to commit, the driver clears the tail and reports the
+update. On commit, record the actual outcome, bindings and frontier even
+when the prediction was wrong. Check state achievement before reactions.
+A matching action completes on any validated commit. A later read error
+stops the request and leaves the commit in the report.
 
 With an open goal and a tail, compare the [chosen child](planner.md#retaining-predictions)
 against the captured post-state. Check bindings before comparing the
