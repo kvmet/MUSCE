@@ -234,6 +234,10 @@ covers the reference readers, `Unit` and example domains with both filters.
 Check each new app's readers, weights and ordinary domains against
 [X1-T2.4](x1-02-planning.md#x1-t24-canonical-allocation-is-conditional) before use.
 
+**Guard binding.** [X1](x1-02-planning.md#lean-coverage) uses leading
+gauge-free guards and retains full admission. The Lean proof and Rust
+implementation are reviewed.
+
 **Open work.** Prove any estimator cuts and travel compression against X1
 before reuse.
 

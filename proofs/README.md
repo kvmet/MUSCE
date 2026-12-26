@@ -69,6 +69,7 @@ lists the theorems and the CPU limited check.
 [Planning/Core.lean](Planning/Core.lean) embeds Layer 0 states, effects and result bindings.
 [Planning/Preservation.lean](Planning/Preservation.lean) proves X1-T2.2 for successors and routes.
 [Planning/Planner.lean](Planning/Planner.lean) proves X1-T2.3 for guided search.
+[Planning/GuardBinding.lean](Planning/GuardBinding.lean) proves ordered applicability under guard binding.
 [Planning/Canonical.lean](Planning/Canonical.lean) proves X1-T2.4 under transport laws.
 [Planning/Exclusions.lean](Planning/Exclusions.lean) covers conditional exclusions in X1-T2.5.
 [Planning/Frontier.lean](Planning/Frontier.lean) restricts ordinary domains and proves core agreement on common routes.
@@ -104,7 +105,7 @@ LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Bindings.o
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Successors.olean Planning/Successors.lean
 LEAN_NUM_THREADS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Core.olean Planning/Core.lean
 LEAN_NUM_THREADS=2 LEAN_IMPORT_WORKERS=2 lake env lean -j2 -o .lake/build/lib/lean/Planning/Preservation.olean Planning/Preservation.lean
-for name in Query Goals Routes Agreement Guided Coverage Meter Guarantees Frontier Edges Work Planner PlannerTests Transport Canonical Exclusions Replay FixedLabel Revalidation Observation Execution Progress
+for name in Query Goals GuardBinding GuardBindingTests Routes Agreement Guided Coverage Meter Guarantees Frontier Edges Work Planner PlannerTests Transport Canonical Exclusions Replay FixedLabel Revalidation Observation Execution Progress
 do
   LEAN_NUM_THREADS=2 LEAN_IMPORT_WORKERS=2 lake env lean -j2 \
     -o ".lake/build/lib/lean/Planning/$name.olean" "Planning/$name.lean" || break

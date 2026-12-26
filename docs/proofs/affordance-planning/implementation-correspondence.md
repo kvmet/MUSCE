@@ -37,6 +37,24 @@
 | D5.6 result taxonomy | partial | D5.1 interruptions discard the tail before performance. Only `Next::Action` requires a record. The [manager](../../../musce_agency/src/manager.rs) separates a completed request without an accepted route (`Abandoned`), meter cutoff (`Exhausted`) and retry cap (`ReplanLimit`). Only the first can mark a room searched ([tests](../../../musce_agency/src/manager/tests.rs)). The driver checks the goal over current perception before each turn. It returns progress without the reference validator's terminal observation and witness. |
 | D6.1 composition premises | partial | D4.9 and D4.13 supply the plain and travel routes for premise 2. Premise 3 depends on O1. The manager maintains premise 4. Premise 5 uses live dispatch, canonical support and a fresh goal read. The app can finish early or replan. T6.1 applies conditionally to supported prefixes. It gives no end-to-end guarantee for arbitrary Rust handlers. |
 
+## X1 guard binding
+
+[`GuardBinding.applicable_eq`](../../../proofs/Planning/GuardBinding.lean)
+justifies filtering Known inputs in [expansion](../../../musce_agency/src/plan/x1/edges.rs).
+The [binder](../../../musce_action/src/state/binding.rs) must find every live
+source that a forward read would match, including modeled overrides and
+nested contents up to the next locus. [Guard tests](../../../musce_action/src/state/tests/guards.rs)
+check binding against evaluation. [Meter tests](../../../musce_action/src/state/tests.rs)
+cover repeated scans, indexed input lookups and the first mixed guard.
+[Reference binding](../../../musce_agency/src/plan/tests/x1/binding.rs)
+must find the correct owner with less work than full admission of the
+wrong owners alone.
+[Search tests](../../../musce_agency/src/plan/tests/walk/binding.rs) compare
+ordered labels with exhaustive admission under two witness masks.
+[Reader tests](../../../musce_agency/src/plan/tests/x1/rules.rs) cover errors
+inside a mixed guard and before a later guard. Lean counts the exhaustive
+product in `Work`. Rust charges the traversal it performs.
+
 ## X1 callback conformance
 
 [X1-T2.4](../../../proofs/Planning/Canonical.lean) preserves successful

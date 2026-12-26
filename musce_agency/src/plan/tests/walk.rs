@@ -8,6 +8,7 @@ use musce_core::{Cascade, Component, Id, marker};
 use super::*;
 
 mod belief;
+mod binding;
 mod travel;
 use crate::plan::estimate::Filter;
 use crate::plan::guided::Edges;

@@ -9,6 +9,7 @@ use musce_action::state::{
 };
 use std::num::NonZeroUsize;
 
+mod binding;
 mod budget;
 mod replay;
 mod rules;

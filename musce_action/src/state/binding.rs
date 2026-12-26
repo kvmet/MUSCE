@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use musce_core::{Containment, EntityId, Relation};
 
 use super::{EvaluationError, Node, StateReads, StateRegistry};
-use crate::meter::{Abort, Meter};
+use crate::meter::{Abort, Exhausted, Meter};
 use crate::schema::{
     AffordanceSchema, Condition, Formula, LocalId, OptionalEntity, ParameterId, RelationId, Term,
 };
@@ -176,15 +176,95 @@ pub fn bind_by_guards(
     meter: &mut Meter,
 ) -> Result<Binding, Abort<EvaluationError>> {
     let walked = Walked::read(state, node, actor, place, meter)?;
+    bind(
+        state,
+        node,
+        schema,
+        Chosen::Named(chosen),
+        parameter,
+        &walked,
+        meter,
+    )
+}
+
+/// Only leading gauge-free guards can rule out a tuple before admission.
+/// A later guard could hide an earlier reader error.
+/// `chosen` holds the slots before `parameter`, with `None` at payload slots.
+pub fn bind_x1_input(
+    state: &StateRegistry,
+    node: &Node<'_>,
+    schema: &AffordanceSchema,
+    actor: EntityId,
+    chosen: &[Option<EntityId>],
+    parameter: &ParameterId,
+    meter: &mut Meter,
+) -> Result<Binding, Abort<EvaluationError>> {
+    let walked = Walked::read(state, node, actor, ActorPlace::AtNode, meter)?;
+    bind(
+        state,
+        node,
+        schema,
+        Chosen::X1(schema, chosen),
+        parameter,
+        &walked,
+        meter,
+    )
+}
+
+#[derive(Clone, Copy)]
+enum Chosen<'a> {
+    Named(&'a [(&'a ParameterId, Option<EntityId>)]),
+    X1(&'a AffordanceSchema, &'a [Option<EntityId>]),
+}
+
+impl Chosen<'_> {
+    fn lookup(self, id: &ParameterId, meter: &mut Meter) -> Result<Option<EntityId>, Exhausted> {
+        match self {
+            Self::Named(values) => Ok(values.iter().find(|(p, _)| *p == id).and_then(|(_, v)| *v)),
+            Self::X1(schema, slots) => {
+                meter.charge()?;
+                Ok(schema
+                    .parameter(id)
+                    .and_then(|p| p.input_slot())
+                    .and_then(|slot| slots.get(usize::from(slot)))
+                    .copied()
+                    .flatten())
+            }
+        }
+    }
+
+    fn charge_scan(self, formula: &Formula, meter: &mut Meter) -> Result<(), Exhausted> {
+        if matches!(self, Self::X1(..)) {
+            meter.charge_n(formula.conditions().len() as u64)?;
+        }
+        Ok(())
+    }
+}
+
+fn bind(
+    state: &StateRegistry,
+    node: &Node<'_>,
+    schema: &AffordanceSchema,
+    chosen: Chosen<'_>,
+    parameter: &ParameterId,
+    walked: &Walked,
+    meter: &mut Meter,
+) -> Result<Binding, Abort<EvaluationError>> {
     let mut bound = Binding::Unconstrained;
     for guard in schema.guards() {
+        if matches!(chosen, Chosen::X1(..)) {
+            meter.charge()?;
+            if guard.formula().reads_gauge() {
+                break;
+            }
+        }
         let binding = bind_in(
             state,
             node,
             guard.formula(),
             chosen,
             parameter,
-            &walked,
+            walked,
             meter,
         )?;
         bound = bound.intersect(binding);
@@ -201,34 +281,32 @@ type Fixed = BTreeMap<LocalId, Option<EntityId>>;
 fn known_value(
     term: &Term,
     actor: EntityId,
-    chosen: &[(&ParameterId, Option<EntityId>)],
+    chosen: Chosen<'_>,
     fixed: &Fixed,
-) -> Option<Option<EntityId>> {
-    match term {
+    meter: &mut Meter,
+) -> Result<Option<Option<EntityId>>, Exhausted> {
+    Ok(match term {
         Term::Actor => Some(Some(actor)),
         Term::Constant(value) => value.as_entity().map(Some),
-        Term::Input(id) => chosen
-            .iter()
-            .find(|(chosen, _)| *chosen == id)
-            .and_then(|(_, value)| value.map(Some)),
+        Term::Input(id) => chosen.lookup(id, meter)?.map(Some),
         Term::Local(id) => fixed.get(id).copied(),
         Term::Result(_) => None,
-    }
+    })
 }
 
 fn bind_in(
     state: &StateRegistry,
     node: &Node<'_>,
     formula: &Formula,
-    chosen: &[(&ParameterId, Option<EntityId>)],
+    chosen: Chosen<'_>,
     parameter: &ParameterId,
     walked: &Walked,
     meter: &mut Meter,
 ) -> Result<Binding, Abort<EvaluationError>> {
     let fixed = fix_locals(state, node, formula, chosen, walked, meter)?;
-    let value = |term: &Term| known_value(term, walked.actor, chosen, &fixed);
     let is_parameter = |term: &Term| matches!(term, Term::Input(id) if id == parameter);
     let mut bound = Binding::Unconstrained;
+    chosen.charge_scan(formula, meter)?;
     for condition in formula.conditions() {
         // `None` for `LocusOf`, which reads the locus slot.
         let (source, relation, target) = match condition {
@@ -244,7 +322,7 @@ fn bind_in(
             _ => continue,
         };
         let binding = if is_parameter(source) {
-            let Some(target) = value(target) else {
+            let Some(target) = known_value(target, walked.actor, chosen, &fixed, meter)? else {
                 continue;
             };
             meter.charge()?;
@@ -259,7 +337,7 @@ fn bind_in(
             meter.charge_n(values.len() as u64)?;
             Binding::candidates(values)
         } else if is_parameter(target) {
-            let Some(source) = value(source) else {
+            let Some(source) = known_value(source, walked.actor, chosen, &fixed, meter)? else {
                 continue;
             };
             if source.is_some_and(|source| walked.moves(source, relation)) {
@@ -305,6 +383,7 @@ pub fn stations(
     meter: &mut Meter,
 ) -> Result<Option<BTreeSet<EntityId>>, Abort<EvaluationError>> {
     let walked = Walked::read(state, node, actor, ActorPlace::Free, meter)?;
+    let chosen = Chosen::Named(chosen);
     let mut stations: Option<BTreeSet<EntityId>> = None;
     for guard in schema.guards() {
         let formula = guard.formula();
@@ -313,7 +392,7 @@ pub fn stations(
             let Some(target) = places_actor(condition) else {
                 continue;
             };
-            let Some(value) = known_value(target, actor, chosen, &fixed) else {
+            let Some(value) = known_value(target, actor, chosen, &fixed, meter)? else {
                 continue;
             };
             meter.charge()?;
@@ -334,13 +413,14 @@ fn fix_locals(
     state: &StateRegistry,
     node: &Node<'_>,
     formula: &Formula,
-    chosen: &[(&ParameterId, Option<EntityId>)],
+    chosen: Chosen<'_>,
     walked: &Walked,
     meter: &mut Meter,
 ) -> Result<Fixed, Abort<EvaluationError>> {
     let mut fixed = Fixed::new();
     loop {
         let mut changed = false;
+        chosen.charge_scan(formula, meter)?;
         for condition in formula.conditions() {
             let (entity, local, relation) = match condition {
                 Condition::LocusOf {
@@ -357,16 +437,7 @@ fn fix_locals(
             if fixed.contains_key(local) {
                 continue;
             }
-            let known = match entity {
-                Term::Actor => Some(walked.actor),
-                Term::Constant(value) => value.as_entity(),
-                Term::Input(id) => chosen
-                    .iter()
-                    .find(|(chosen, _)| *chosen == id)
-                    .and_then(|(_, value)| *value),
-                Term::Local(id) => fixed.get(id).copied().flatten(),
-                Term::Result(_) => None,
-            };
+            let known = known_value(entity, walked.actor, chosen, &fixed, meter)?.flatten();
             let Some(entity) = known.filter(|&entity| !walked.moves(entity, relation)) else {
                 continue;
             };

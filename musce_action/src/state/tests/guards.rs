@@ -561,7 +561,7 @@ fn binding_keeps_every_value_the_guards_allow() {
         } else {
             (Vec::new(), &x)
         };
-        let Some(bound) = bind_by_guards(
+        let binding = bind_by_guards(
             state,
             &node,
             schema,
@@ -571,8 +571,20 @@ fn binding_keeps_every_value_the_guards_allow() {
             ActorPlace::AtNode,
             &mut Meter::new(u64::MAX),
         )
-        .unwrap()
-        .into_candidates() else {
+        .unwrap();
+        assert_eq!(
+            bind_x1_input(
+                state,
+                &node,
+                schema,
+                actor,
+                &[Some(first)][..chosen.len()],
+                parameter,
+                &mut Meter::new(u64::MAX)
+            ),
+            Ok(binding.clone())
+        );
+        let Some(bound) = binding.into_candidates() else {
             continue;
         };
         let holds = |left: EntityId, right: EntityId| {

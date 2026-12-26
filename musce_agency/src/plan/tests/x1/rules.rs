@@ -47,6 +47,38 @@ fn item(name: &str, e: EntityId) -> PartialAction {
 }
 
 #[test]
+fn binding_stops_before_the_first_guard_that_reads_a_gauge() {
+    let impossible = Condition::RelationTarget {
+        source: Term::Actor,
+        relation: containment(),
+        target: OptionalEntity::Is(Term::Input(param("item"))),
+    };
+    let mut mixed = check().conditions().to_vec();
+    mixed.push(impossible.clone());
+    for guards in [
+        vec![Guard::new(Formula::all(mixed), "mixed")],
+        vec![
+            Guard::new(check(), "health"),
+            Guard::new(Formula::all(vec![impossible]), "missing"),
+        ],
+    ] {
+        let fx = probe(guards, Gate::Open);
+        let root = observed(&fx);
+        let guest = Verdict::guest();
+        let target = item("probe", fx.first);
+        let mut q = request(&fx, &root, &guest);
+        q.known.insert((id("probe"), param("item")), vec![fx.first]);
+        q.goal = perform(&target, &fx.always);
+        assert_eq!(
+            q.plan(FULL),
+            Err(PlanError::Evaluation(EvaluationError::Reader(
+                "boom".into()
+            )))
+        );
+    }
+}
+
+#[test]
 fn exact_exclusions_precede_guard_reads_and_include_the_actor() {
     let fx = probe(vec![Guard::new(check(), "health")], Gate::Open);
     let root = Node::observed(&fx.world, fx.registry.state(), &mut Meter::new(1)).unwrap();

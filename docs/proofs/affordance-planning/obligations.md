@@ -57,8 +57,9 @@ Each app still owes callback conformance.
   and fixed fields. X1-T2.1 and X1-T2.2 cover the frame and core projection.
 - X1-T2.3 covers bounded search and cutoffs. X1-T2.4 requires invariant
   readings and prices and preservation of eligible provider values below
-  the compacted frontier. Layer 0 filtering and
-  walk compression have no X1 preservation proof.
+  the compacted frontier. [Guard binding](x1-02-planning.md#lean-coverage)
+  preserves ordered applicability in Lean. The proof and Rust implementation are reviewed.
+  Estimator cuts and walk compression still need X1 preservation proofs.
 - X1-T2.5 preserves both search and allocation guarantees with conditional
   exclusions. [X1-T2.6 revalidation](x1-02-continuation.md#x1-d29-revalidate-a-fixed-sequence) checks fixed labels against actual bindings.
 - [X1-T3.1](x1-03-proof.md#x1-t31-observation-sufficiency-o2) covers O2 in Lean.

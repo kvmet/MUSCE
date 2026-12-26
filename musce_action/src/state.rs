@@ -31,7 +31,7 @@ mod successor;
 mod templates;
 mod validation;
 pub use belief::{Belief, BeliefError};
-pub use binding::{ActorPlace, Binding, bind_by_guards, stations};
+pub use binding::{ActorPlace, Binding, bind_by_guards, bind_x1_input, stations};
 use gauges::GaugeEntry;
 pub use gauges::{Dependency, FixedField, GaugeInputs, GaugeKind, GaugeResult};
 pub use observation::{Baseline, Expected, Reading, Slot};

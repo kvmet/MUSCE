@@ -5,7 +5,7 @@
 > proofs under the [gate](README.md#lean-completion-gate). D4.9 uses guided
 > search in Rust. The Lean entry in Reduced runs the exhaustive canonical
 > procedure. Travel execution takes the scoped labels, level bounds and
-> prefix cost from the paper results. [X1 execution](x1-03-execution.md#lean-coverage) is reviewed through C2.
+> prefix cost from the paper results. [X1 execution](x1-03-execution.md#lean-coverage) is reviewed through C2. [Guard binding](x1-02-planning.md#lean-coverage) is reviewed.
 
 Criterion 7 and the [Lean completion gate](README.md#lean-completion-gate) define
 completion. Each row maps a specification item to its Lean counterpart with a

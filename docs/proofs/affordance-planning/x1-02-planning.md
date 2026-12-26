@@ -1,6 +1,6 @@
 # X1 Section 2. Action goals and bounded planning
 
-> Status: Reviewed on paper, in Lean and in Rust through X1-T2.4.
+> Status: Reviewed on paper, in Lean and in Rust through X1-T2.4, including guard binding.
 > The post-action frontier check and its transport premise await review.
 
 Use the [predictions](x1-02-transitions.md) over [X1 state](x1-01-state-and-evaluation.md).
@@ -191,6 +191,13 @@ assignments.
 Query validation checks request filters against the same active roles.
 `resolves` covers Known inputs and active references. `allowed_iff`,
 `reached_iff` and `request_iff` connect guards and both goal forms to X1-T1.2.
+[GuardBinding](../../../proofs/Planning/GuardBinding.lean) takes the leading
+gauge-free guards. Each satisfying witness agrees with every local fixed
+by a relation or locus read. Thus every accepted tuple passes each prefix
+test on Known inputs. References always survive and supply resolved values
+to later slots. For validated queries, `GuardBinding.applicable_eq` preserves
+the ordered list of labels and actions, including duplicates. The proof uses
+forward reads for reverse membership. It compares neither charges nor errors.
 [Edges](../../../proofs/Planning/Edges.lean) uses X1-T2.1 with the supplied
 finite domains. [Frontier](../../../proofs/Planning/Frontier.lean) restricts each
 ordinary domain before taking products. Work counts every raw provider pull.

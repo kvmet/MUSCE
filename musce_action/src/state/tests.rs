@@ -674,3 +674,114 @@ fn dispatch_reports_a_guard_evaluation_error_as_an_error_not_a_refusal() {
         "{actual:?}"
     );
 }
+
+#[test]
+fn x1_charges_one_lookup_per_use_of_an_unbound_input() {
+    use crate::schema::Local;
+    let state = StateRegistry::new();
+    let mut world = World::new();
+    let actor = entity(&mut world);
+    let name = |i| format!("p{i}");
+    let parameters = (0..128)
+        .rev()
+        .map(|i| input(&name(i), i))
+        .collect::<Vec<_>>();
+    let slot = ParameterId::new(name(126)).unwrap();
+    let local = LocalId::new("container").unwrap();
+    let link = |target| Condition::RelationTarget {
+        source: Term::Input(ParameterId::new(name(127)).unwrap()),
+        relation: RelationId::new(Containment::TARGET_TAG).unwrap(),
+        target: OptionalEntity::Is(target),
+    };
+    let guard = Formula::new(
+        vec![Local::new(local.clone(), ValueSort::Entity)],
+        vec![link(Term::Local(local)), link(Term::Input(slot.clone()))],
+    );
+    let schema = AffordanceSchema::guaranteed(
+        AffordanceId::new("wide").unwrap(),
+        "wide",
+        parameters,
+        vec![Guard::new(guard, "missing")],
+        vec![],
+        Gate::Open,
+        Resolution::Deterministic,
+    );
+    let chosen = [Some(actor); 126];
+    let bind = |budget| {
+        bind_x1_input(
+            &state,
+            &Node::new(&world),
+            &schema,
+            actor,
+            &chosen,
+            &slot,
+            &mut Meter::new(budget),
+        )
+    };
+    // One guard, two conditions on each pass and one input lookup per pass.
+    let cost = 1 + 2 * 2 + 2;
+    assert_eq!(bind(cost - 1), Err(Abort::Exhausted));
+    assert_eq!(bind(cost), Ok(Binding::Unconstrained));
+}
+
+#[test]
+fn x1_charges_each_pass_and_stops_at_the_gauge_boundary() {
+    use crate::schema::Local;
+    let state = StateRegistry::new();
+    let mut world = World::new();
+    let relation = RelationId::new(Containment::TARGET_TAG).unwrap();
+    let [actor, a, b, target] = [(); 4].map(|_| entity(&mut world));
+    world.move_entity(actor, a).unwrap();
+    world.move_entity(a, b).unwrap();
+    world.move_entity(b, target).unwrap();
+    let x = ParameterId::new("x").unwrap();
+    let [first, second] = ["first", "second"].map(|name| LocalId::new(name).unwrap());
+    let link = |source, target| Condition::RelationTarget {
+        source,
+        relation: relation.clone(),
+        target: OptionalEntity::Is(target),
+    };
+    let chain = Formula::new(
+        vec![
+            Local::new(first.clone(), ValueSort::Entity),
+            Local::new(second.clone(), ValueSort::Entity),
+        ],
+        vec![
+            link(Term::Local(second.clone()), Term::Input(x.clone())),
+            link(Term::Local(first.clone()), Term::Local(second)),
+            link(Term::Actor, Term::Local(first)),
+        ],
+    );
+    let mixed = Formula::all(vec![
+        link(Term::Actor, Term::Input(x.clone())),
+        Condition::Gauge {
+            entity: Term::Actor,
+            gauge: "health".into(),
+            test: GaugeTest::IsSet,
+        },
+    ]);
+    let schema = AffordanceSchema::guaranteed(
+        AffordanceId::new("test").unwrap(),
+        "Test",
+        vec![input("x", 0)],
+        vec![Guard::new(chain, "chain"), Guard::new(mixed, "mixed")],
+        Vec::new(),
+        Gate::Open,
+        Resolution::Deterministic,
+    );
+    let bind = |budget| {
+        bind_x1_input(
+            &state,
+            &Node::new(&world),
+            &schema,
+            actor,
+            &[],
+            &x,
+            &mut Meter::new(budget),
+        )
+    };
+    // Two guards, three local passes and one binding pass, three reads and one value.
+    let cost = 2 + 4 * 3 + 3 + 1;
+    assert_eq!(bind(cost - 1), Err(Abort::Exhausted));
+    assert_eq!(bind(cost), Ok(Binding::Determined(target)));
+}

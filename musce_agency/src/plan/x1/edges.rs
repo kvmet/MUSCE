@@ -1,10 +1,11 @@
 use std::ops::ControlFlow;
 
 use musce_action::schema::{AffordanceSchema, ValueSort};
+use musce_action::state::bind_x1_input;
 use musce_action::{Abort, Meter};
 
 use super::*;
-use crate::plan::{PlanArgument, PlanError, Planned, StepId, advance, evaluation, resolve};
+use crate::plan::{PlanArgument, PlanError, Planned, StepId, evaluation, resolve};
 
 impl<'q> Validated<'_, 'q> {
     fn matches(
@@ -204,7 +205,7 @@ impl<'q> Validated<'_, 'q> {
             inputs.sort_by_key(|p| p.input_slot());
             let mut domains = Vec::new();
             let mut payload = Vec::new();
-            for p in &inputs {
+            for (slot, p) in inputs.iter().enumerate() {
                 if *p.sort() != ValueSort::Entity {
                     payload.push(self.payload[&p.input_slot().expect("input")].clone());
                     continue;
@@ -216,56 +217,100 @@ impl<'q> Validated<'_, 'q> {
                 }
                 meter.charge_n(refs.len() as u64)?;
                 domain.extend_from_slice(&refs);
-                domains.push(domain);
+                domains.push((slot, p.id(), domain));
             }
-            if domains.iter().any(Vec::is_empty) {
+            if domains.iter().any(|(_, _, domain)| domain.is_empty()) {
                 continue;
             }
-            let mut choice = vec![0; domains.len()];
-            loop {
-                meter.charge()?;
-                meter.charge_n(inputs.len() as u64)?;
-                let args: Vec<_> = domains
-                    .iter()
-                    .zip(&choice)
-                    .map(|(d, &i)| d[i].clone())
-                    .collect();
-                let mut entities = args.iter();
-                let mut fixed = payload.iter();
-                let mut values = Vec::new();
-                for p in &inputs {
-                    values.push(if *p.sort() == ValueSort::Entity {
-                        Value::Entity(resolve(
-                            entities.next().expect("Entity slot"),
-                            &from.point.bindings,
-                        )?)
-                    } else {
-                        fixed.next().expect("payload slot").clone()
-                    });
-                }
-                let action = Action::new(schema.id().clone(), q.actor, values);
-                let planned = PlannedAction {
-                    step,
-                    affordance: schema.id().clone(),
-                    inputs: args.into(),
-                };
-                self.visit(
-                    from,
-                    schema,
-                    Label {
-                        planned,
-                        payload: payload.clone().into(),
-                    },
-                    action,
-                    meter,
-                    &mut file,
-                )?;
-                if !advance(&mut choice, &domains) {
-                    break;
-                }
-            }
+            self.tuples(
+                &from.point,
+                schema,
+                inputs.len(),
+                &domains,
+                meter,
+                |args, chosen, meter| {
+                    meter.charge()?;
+                    meter.charge_n(inputs.len() as u64)?;
+                    let mut fixed = payload.iter();
+                    let mut values = Vec::new();
+                    for (p, entity) in inputs.iter().zip(chosen) {
+                        values.push(if *p.sort() == ValueSort::Entity {
+                            Value::Entity(entity.expect("resolved Entity slot"))
+                        } else {
+                            fixed.next().expect("payload slot").clone()
+                        });
+                    }
+                    let action = Action::new(schema.id().clone(), q.actor, values);
+                    let planned = PlannedAction {
+                        step,
+                        affordance: schema.id().clone(),
+                        inputs: args.into(),
+                    };
+                    self.visit(
+                        from,
+                        schema,
+                        Label {
+                            planned,
+                            payload: payload.clone().into(),
+                        },
+                        action,
+                        meter,
+                        &mut file,
+                    )
+                },
+            )?;
         }
         Ok(())
+    }
+
+    fn tuples(
+        &self,
+        point: &Point<'q>,
+        schema: &AffordanceSchema,
+        input_count: usize,
+        domains: &[(usize, &ParameterId, Vec<PlanArgument>)],
+        meter: &mut Meter,
+        mut emit: impl FnMut(&[PlanArgument], &[Option<EntityId>], &mut Meter) -> Planned<()>,
+    ) -> Planned<()> {
+        let mut stack = Vec::new();
+        let mut args = Vec::new();
+        let mut chosen = vec![None; input_count];
+        // One cursor per Entity slot keeps schema width off the call stack.
+        'prefix: loop {
+            if let Some((slot, parameter, domain)) = domains.get(args.len()) {
+                // Backtracking leaves stale values at and beyond this slot.
+                let bound = bind_x1_input(
+                    self.query.registry.state(),
+                    &point.node,
+                    schema,
+                    self.query.actor,
+                    &chosen[..*slot],
+                    parameter,
+                    meter,
+                )
+                .map_err(evaluation)?
+                .into_candidates();
+                stack.push((*slot, domain.iter(), bound));
+            } else {
+                emit(&args, &chosen, meter)?;
+            }
+            while let Some((slot, mut options, bound)) = stack.pop() {
+                args.truncate(stack.len());
+                for arg in options.by_ref() {
+                    meter.charge()?;
+                    if let (PlanArgument::Known(id), Some(ids)) = (arg, bound.as_ref())
+                        && !ids.contains(id)
+                    {
+                        continue;
+                    }
+                    chosen[slot] = Some(resolve(arg, &point.bindings)?);
+                    args.push(arg.clone());
+                    stack.push((slot, options, bound));
+                    continue 'prefix;
+                }
+            }
+            return Ok(());
+        }
     }
 }
 

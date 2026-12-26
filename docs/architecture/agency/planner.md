@@ -30,6 +30,21 @@ Text and Symbol inputs must be supplied and appear only on a matching
 final step. A planned label keeps Entity arguments and payloads in two
 sequences, each in slot order. The concrete action interleaves them.
 
+X1 binds Entity inputs in slot order at the current node.
+[`bind_x1_input`](../../../musce_action/src/state/binding.rs) uses positive
+relation and locus equalities in leading gauge-free guards. An earlier
+input, including a resolved reference, can fix a later one. Binding stops
+before the first guard containing any gauge test. Rejecting a tuple on
+a later condition could hide a reader error. Each slot keeps surviving Known
+values in order with duplicates, then every earlier result reference.
+
+The binder uses the schema's parameter index to look up earlier inputs
+by slot. Payload slots keep their positions. Each lookup costs one unit,
+including a lookup of an unchosen input. Binding also charges each guard
+inspected, each condition on every pass to fix locals and bind the slot,
+each option visited, reads and bound values. Work limits can therefore
+stop at different tuples.
+Each surviving tuple still faces the full guard check with the witness mask.
 X1 checks liveness, the gate, exact exclusions, guards, then conditional
 exclusions. The first rejection stops work on the candidate. An exact
 `excluded` entry includes the actor and every resolved value. Each entry
