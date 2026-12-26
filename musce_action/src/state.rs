@@ -23,6 +23,7 @@ mod binding;
 mod fixed;
 mod gauges;
 mod observation;
+mod prefix;
 mod reads;
 mod retained;
 pub(crate) use retained::FixedInputs;
@@ -35,6 +36,7 @@ pub use binding::{ActorPlace, Binding, bind_by_guards, bind_x1_input, stations};
 use gauges::GaugeEntry;
 pub use gauges::{Dependency, FixedField, GaugeInputs, GaugeKind, GaugeResult};
 pub use observation::{Baseline, Expected, Reading, Slot};
+pub use prefix::X1Prefixes;
 pub use reads::{Node, StateReads};
 pub use successor::{
     CandidateContext, Candidates, ResultCandidates, ResultRequest, Successor, SuccessorCursor,

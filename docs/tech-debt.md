@@ -82,3 +82,21 @@ before adding a sorted merge of each baseline with its edits.
 Keep the merge only if it improves representative workloads and agrees
 with the current comparison across different baselines, explicit clears,
 dead subjects, fixed inputs and unequal frontiers.
+
+## X1 dead ends (E1)
+
+Keep `steps_remaining` for ranking. Before pruning a node, prove
+[E1](proofs/affordance-planning/04-estimators.md#d4101-contract) for both X1
+goals. No successful continuation can fit the remaining action horizon.
+Account for intent, ordinary results that alias existing entities, template
+births, native repairs and gauge changes. A `Perform` goal needs a matching
+edge even when the state stays the same. Check against exhaustive search
+and specify which callback errors and charges remain observable.
+
+## X1 travel compression
+
+[Layer 0 walks](proofs/affordance-planning/04-walks-proof.md) count levels.
+X1 counts actions. Prove which walks can be combined without changing the
+horizon, result references, replay, distinct plans or minimum cost. Paths
+to the same room can have different prefix costs. Check derived gauges
+and `Perform` on arrival against search with individual movement steps.

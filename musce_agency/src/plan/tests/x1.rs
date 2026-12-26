@@ -11,6 +11,7 @@ use std::num::NonZeroUsize;
 
 mod binding;
 mod budget;
+mod prefix;
 mod replay;
 mod rules;
 

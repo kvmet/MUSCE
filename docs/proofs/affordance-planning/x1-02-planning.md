@@ -1,6 +1,6 @@
 # X1 Section 2. Action goals and bounded planning
 
-> Status: Reviewed on paper, in Lean and in Rust through X1-T2.4, including guard binding.
+> Status: Reviewed on paper, in Lean and in Rust through X1-T2.4, including guard binding and E2 prefix cuts.
 > The post-action frontier check and its transport premise await review.
 
 Use the [predictions](x1-02-transitions.md) over [X1 state](x1-01-state-and-evaluation.md).
@@ -191,13 +191,15 @@ assignments.
 Query validation checks request filters against the same active roles.
 `resolves` covers Known inputs and active references. `allowed_iff`,
 `reached_iff` and `request_iff` connect guards and both goal forms to X1-T1.2.
-[GuardBinding](../../../proofs/Planning/GuardBinding.lean) takes the leading
-gauge-free guards. Each satisfying witness agrees with every local fixed
-by a relation or locus read. Thus every accepted tuple passes each prefix
-test on Known inputs. References always survive and supply resolved values
-to later slots. For validated queries, `GuardBinding.applicable_eq` preserves
-the ordered list of labels and actions, including duplicates. The proof uses
-forward reads for reverse membership. It compares neither charges nor errors.
+[GuardBinding](../../../proofs/Planning/GuardBinding.lean) uses leading gauge-free guards.
+Each satisfying witness agrees with locals fixed by relation or locus reads.
+Binding filters Known inputs by forward reads and keeps all references.
+[Prefix](../../../proofs/Planning/Prefix.lean) checks structural conditions in the
+same guards when all terms first resolve, including references. Every completion
+agrees on these terms. A failed check rules out all completions (`Prefix.e2`).
+For validated queries, `GuardBinding.applicable_eq` and `Prefix.applicable_eq` preserve
+ordered labels and actions with duplicates, first under binding alone and then
+with both filters. Neither proof compares charges or errors.
 [Edges](../../../proofs/Planning/Edges.lean) uses X1-T2.1 with the supplied
 finite domains. [Frontier](../../../proofs/Planning/Frontier.lean) restricts each
 ordinary domain before taking products. Work counts every raw provider pull.
@@ -294,5 +296,4 @@ The [Rust X1 query](../../../musce_agency/src/plan/x1.rs) uses canonical
 allocation. [Planner tests](../../../musce_agency/src/plan/tests/x1.rs)
 exercise both goals, payloads, templates, ordinary references, per-successor
 costs, cutoff boundaries and errors. App callbacks still owe the transport
-premises. Layer 0 estimator cuts and travel compression need separate X1
-proofs before reuse.
+premises. [E1 and travel](../../tech-debt.md#x1-dead-ends-e1) need separate X1 proofs.

@@ -216,7 +216,7 @@ impl<'q> Query<'q> {
                     return Ok(stop);
                 }
             } else if entry.route.steps.len() < self.horizon {
-                validated.expand(&entry, &mut run.meter, |child, meter| {
+                validated.expand::<true>(&entry, &mut run.meter, |child, meter| {
                     queue.file(self, child, meter)
                 })?;
             }

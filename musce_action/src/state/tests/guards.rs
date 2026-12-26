@@ -7,6 +7,8 @@ use std::collections::BTreeSet;
 
 use crate::schema::{Guard, Local};
 
+mod prefix;
+
 /// An acyclic, detaching relation beside containment.
 pub(super) struct Likes;
 

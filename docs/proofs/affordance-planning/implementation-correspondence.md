@@ -55,6 +55,31 @@ ordered labels with exhaustive admission under two witness masks.
 inside a mixed guard and before a later guard. Lean counts the exhaustive
 product in `Work`. Rust charges the traversal it performs.
 
+## X1 prefix cuts (E2)
+
+[`Prefix.e2` and `Prefix.applicable_eq`](../../../proofs/Planning/Prefix.lean)
+cover rejection and ordered applicability with binding for validated queries.
+Rust [schedules checks](../../../musce_action/src/state/prefix.rs) by the last
+required Entity slot, counting payload slots in the index. Lean counts Entity
+arguments alone. Both test the empty prefix before the first Entity and
+leave complete tuples to admission. [Condition tests](../../../musce_action/src/state/tests/guards/prefix.rs)
+compare scheduled checks with evaluation in 10,000 drawn scenes.
+[Expansion tests](../../../musce_agency/src/plan/tests/x1/prefix.rs) compare
+ordered routes and incoming bits with binding alone, including duplicates,
+aliasing references, masked locals, payload gaps and backtracking.
+The bounded `Query::plan` test must reject the item before binding owners
+across a payload slot. Binding alone would exhaust the search budget.
+
+Measured work for one expansion with 64 choices for the second input includes
+scheduling, admission and successor construction. Validation and queue work
+are excluded. These counts describe the fixtures, not a runtime bound.
+
+| First input choices | Binding alone | Binding with E2 |
+| --- | ---: | ---: |
+| 16 rejected | 10,390 | 156 |
+| Rejected, accepted, rejected | 2,389 | 1,118 |
+| One accepted | 1,099 | 1,108 |
+
 ## X1 callback conformance
 
 [X1-T2.4](../../../proofs/Planning/Canonical.lean) preserves successful

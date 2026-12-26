@@ -1,7 +1,7 @@
 use std::ops::ControlFlow;
 
 use musce_action::schema::{AffordanceSchema, ValueSort};
-use musce_action::state::bind_x1_input;
+use musce_action::state::{X1Prefixes, bind_x1_input};
 use musce_action::{Abort, Meter};
 
 use super::*;
@@ -182,7 +182,7 @@ impl<'q> Validated<'_, 'q> {
         )
     }
 
-    pub(super) fn expand(
+    pub(super) fn expand<const CUT: bool>(
         &self,
         from: &Entry<'q>,
         meter: &mut Meter,
@@ -222,7 +222,7 @@ impl<'q> Validated<'_, 'q> {
             if domains.iter().any(|(_, _, domain)| domain.is_empty()) {
                 continue;
             }
-            self.tuples(
+            self.tuples::<CUT>(
                 &from.point,
                 schema,
                 inputs.len(),
@@ -263,7 +263,7 @@ impl<'q> Validated<'_, 'q> {
         Ok(())
     }
 
-    fn tuples(
+    fn tuples<const CUT: bool>(
         &self,
         point: &Point<'q>,
         schema: &AffordanceSchema,
@@ -272,25 +272,45 @@ impl<'q> Validated<'_, 'q> {
         meter: &mut Meter,
         mut emit: impl FnMut(&[PlanArgument], &[Option<EntityId>], &mut Meter) -> Planned<()>,
     ) -> Planned<()> {
+        let checks = if CUT && !domains.is_empty() && !schema.guards().is_empty() {
+            Some(X1Prefixes::new(schema, meter).map_err(evaluation)?)
+        } else {
+            None
+        };
         let mut stack = Vec::new();
         let mut args = Vec::new();
         let mut chosen = vec![None; input_count];
         // One cursor per Entity slot keeps schema width off the call stack.
         'prefix: loop {
             if let Some((slot, parameter, domain)) = domains.get(args.len()) {
-                // Backtracking leaves stale values at and beyond this slot.
-                let bound = bind_x1_input(
-                    self.query.registry.state(),
-                    &point.node,
-                    schema,
-                    self.query.actor,
-                    &chosen[..*slot],
-                    parameter,
-                    meter,
-                )
-                .map_err(evaluation)?
-                .into_candidates();
-                stack.push((*slot, domain.iter(), bound));
+                let end = stack.last().map_or(0, |&(previous, _, _)| previous + 1);
+                let allowed = match &checks {
+                    None => true,
+                    Some(checks) => checks
+                        .allows(
+                            self.query.registry.state(),
+                            &point.node,
+                            self.query.actor,
+                            &chosen[..end],
+                            meter,
+                        )
+                        .map_err(evaluation)?,
+                };
+                if allowed {
+                    // Backtracking leaves stale values at and beyond this slot.
+                    let bound = bind_x1_input(
+                        self.query.registry.state(),
+                        &point.node,
+                        schema,
+                        self.query.actor,
+                        &chosen[..*slot],
+                        parameter,
+                        meter,
+                    )
+                    .map_err(evaluation)?
+                    .into_candidates();
+                    stack.push((*slot, domain.iter(), bound));
+                }
             } else {
                 emit(&args, &chosen, meter)?;
             }
@@ -311,6 +331,43 @@ impl<'q> Validated<'_, 'q> {
             }
             return Ok(());
         }
+    }
+}
+
+#[cfg(test)]
+impl Query<'_> {
+    pub(in crate::plan) fn expansion<const CUT: bool>(
+        &self,
+        after: Option<&AffordanceId>,
+        meter: &mut Meter,
+    ) -> Planned<Vec<(Route, bool)>> {
+        let setup = &mut Meter::new(u64::MAX);
+        let validated = self.validate(setup)?;
+        let root = Entry {
+            point: Rc::new(Point {
+                node: self.snapshot.clone(),
+                bindings: Bindings::default(),
+            }),
+            prior: vec![],
+            route: Route::default(),
+            incoming: false,
+        };
+        let mut from = None;
+        if let Some(id) = after {
+            validated.expand::<false>(&root, setup, |child, _| {
+                if child.route.steps[0].action.affordance() == id {
+                    assert!(from.replace(child).is_none());
+                }
+                Ok(())
+            })?;
+            assert!(from.is_some());
+        }
+        let mut children = Vec::new();
+        validated.expand::<CUT>(from.as_ref().unwrap_or(&root), meter, |child, _| {
+            children.push((child.route, child.incoming));
+            Ok(())
+        })?;
+        Ok(children)
     }
 }
 

@@ -4,7 +4,8 @@
 > the guided search (D4.11). The [driver](execution.md) uses Layer 0 through
 > `Request::plan`. The X1 query supports state and action goals, gauges,
 > ordinary results, creation templates, conditional exclusions, bounded improvement and fixed-label replay.
-> [X1 pursuit](execution.md#x1-pursuit) uses this query. X1 travel and estimator cuts remain open.
+> [X1 pursuit](execution.md#x1-pursuit) uses this query. X1 supports E2 prefix cuts.
+> [Dead ends and travel](../../tech-debt.md#x1-dead-ends-e1) remain open.
 
 ## Shared work budget
 
@@ -38,12 +39,23 @@ before the first guard containing any gauge test. Rejecting a tuple on
 a later condition could hide a reader error. Each slot keeps surviving Known
 values in order with duplicates, then every earlier result reference.
 
+Before binding each slot, [E2](../../../musce_action/src/state/prefix.rs)
+checks conditions from the same leading guards. Each condition runs at
+the first proper prefix that resolves its terms. The empty prefix can
+test the actor and constants. Later checks use resolved Entity values,
+including references. A false condition skips every completion of that
+prefix. Conditions with locals and checks requiring the final Entity
+wait for full admission.
+
 The binder uses the schema's parameter index to look up earlier inputs
 by slot. Payload slots keep their positions. Each lookup costs one unit,
 including a lookup of an unchosen input. Binding also charges each guard
 inspected, each condition on every pass to fix locals and bind the slot,
-each option visited, reads and bound values. Work limits can therefore
-stop at different tuples.
+each option visited, reads and bound values. E2 schedules checks once per
+schema expansion, charging each guard, condition, term and input lookup.
+Each prefix lookup, condition, input lookup and locus ancestor costs one
+unit. Work limits can therefore stop at different tuples.
+
 Each surviving tuple still faces the full guard check with the witness mask.
 X1 checks liveness, the gate, exact exclusions, guards, then conditional
 exclusions. The first rejection stops work on the candidate. An exact

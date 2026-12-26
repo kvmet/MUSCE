@@ -55,11 +55,16 @@ fn binding_stops_before_the_first_guard_that_reads_a_gauge() {
     };
     let mut mixed = check().conditions().to_vec();
     mixed.push(impossible.clone());
+    let empty_prefix = Condition::Distinct {
+        left: Term::Actor,
+        right: Term::Actor,
+    };
+    mixed.push(empty_prefix.clone());
     for guards in [
         vec![Guard::new(Formula::all(mixed), "mixed")],
         vec![
             Guard::new(check(), "health"),
-            Guard::new(Formula::all(vec![impossible]), "missing"),
+            Guard::new(Formula::all(vec![impossible, empty_prefix]), "missing"),
         ],
     ] {
         let fx = probe(guards, Gate::Open);
